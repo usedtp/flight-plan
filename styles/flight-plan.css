@@ -1,0 +1,24 @@
+#flight-plan-panel {
+  position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%);
+  z-index: 70; min-width: 320px; max-width: 720px;
+  background: rgba(20, 20, 24, 0.88); color: #eee; border: 1px solid #555; border-radius: 8px;
+  padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,0.5); pointer-events: auto;
+}
+#flight-plan-panel .fp-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#flight-plan-panel .fp-name { font-weight: bold; }
+#flight-plan-panel .fp-left b { font-size: 16px; color: #ffd27f; }
+#flight-plan-panel .fp-status { opacity: 0.8; font-style: italic; }
+#flight-plan-panel .fp-buttons { display: flex; gap: 4px; margin-left: auto; }
+#flight-plan-panel button { width: auto; height: 26px; line-height: 24px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
+.fp-report { display: flex; gap: 6px; align-items: center; justify-content: flex-end; margin-top: 4px; font-size: 11px; opacity: 0.75; }
+.fp-report button { width: auto; height: 20px; line-height: 18px; padding: 0 6px; font-size: 11px; flex: 0 0 auto; }
+.flight-plan-card h3 { margin: 0 0 4px; font-size: 14px; border-bottom: 1px solid var(--color-border-light-2, #999); }
+.flight-plan-card .fp-line { margin: 2px 0; }
+.flight-plan-card .fp-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.flight-plan-card .fp-buttons button { flex: 1 1 45%; }
+.flight-plan-card .fp-reaction { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+.flight-plan-card .fp-reaction select { flex: 1 1 60%; }
+.fp-reports .fp-reports-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.fp-reports .fp-report-item { border: 1px solid #888; border-radius: 4px; padding: 6px; margin-bottom: 6px; }
+.fp-reports .fp-report-item footer { display: flex; gap: 6px; }
+.fp-report-row { display: block; }

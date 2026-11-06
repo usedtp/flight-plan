@@ -1,0 +1,213 @@
+// Node tests with a mocked Foundry. Run: node tests/run.mjs
+import assert from "node:assert/strict";
+let pass = 0, failN = 0;
+const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.message); } };
+
+// ---------- mocks ----------
+const GRID = 100; // px per square, 5 ft per square
+const flags = new Map();
+const chat = [];
+const sheetsOpened = [];
+const notes = [];
+globalThis.foundry = {
+  utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML: s => s, deepClone: o => structuredClone(o) },
+  applications: { apps: { FilePicker: { implementation: { uploadPersistent: async () => ({}) } } }, api: { ApplicationV2: class {}, DialogV2: {} } }
+};
+globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0, SQUARE: 1 } };
+globalThis.CONFIG = { DND5E: { movementTypes: { walk: {}, climb: { walkFallback: true }, swim: { walkFallback: true }, fly: {}, burrow: {} } },
+  Token: { movement: { actions: { walk: {}, crawl: {}, climb: {}, blink: { teleport: true } } } } };
+globalThis.ui = { notifications: { info: m => notes.push(m), warn: m => notes.push("WARN " + m), error: m => notes.push("ERR " + m) } };
+globalThis.ChatMessage = { getWhisperRecipients: () => [{ id: "gm" }], create: async d => { chat.push(d); return { id: "m" + chat.length }; } };
+globalThis.Hooks = { on() {}, once() {} };
+globalThis.window = { addEventListener() {} };
+globalThis.canvas = {
+  ready: true, scene: { id: "s1" },
+  grid: {
+    size: GRID, distance: 5, type: 1,
+    getCenterPoint: o => ({ x: o.j * GRID + GRID / 2, y: o.i * GRID + GRID / 2 }),
+    // 5e equidistant diagonals: Chebyshev squares * 5
+    measurePath: ([a, b]) => ({ distance: Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / GRID * 5 })
+  }
+};
+const combat = { id: "c1", round: 1, turn: 0, started: true, scene: null, combatants: [], combatant: null };
+globalThis.game = {
+  combat, version: "14.369", system: { id: "dnd5e", version: "6.1.0" },
+  user: { id: "gm", name: "GM", isGM: true, isActiveGM: true },
+  users: { activeGM: { id: "gm" }, get: id => ({ id, name: id, isGM: id === "gm" }) },
+  modules: { get: () => ({ version: "0.1.0" }) },
+  settings: { get: (m, k) => (k === "enabled" ? true : k === "debug" ? false : []) },
+  socket: { emit() {}, on() {} }
+};
+globalThis.fromUuid = async u => docs.get(u);
+const docs = new Map();
+
+function makeToken({ id, x, y, disposition = 1, speed = 30, reach = 5, owner = true, statuses = [], weapons = [] }) {
+  const f = {};
+  const t = {
+    id, uuid: `Scene.s1.Token.${id}`, name: id, disposition, width: 1, height: 1, shape: 0, elevation: 0, hidden: false,
+    _source: { x, y, elevation: 0, width: 1, height: 1, shape: 0 },
+    get x() { return this._source.x; }, get y() { return this._source.y; },
+    movementHistory: [],
+    hasPlayerOwner: owner,
+    actor: { type: owner ? "character" : "npc", statuses: new Set(statuses), items: weapons, system: { isCreature: true, attributes: { hp: { value: 10 }, movement: { speeds: { walk: speed } } } } },
+    getFlag: (m, k) => f[k], setFlag: async (m, k, v) => { f[k] = structuredClone(v); }, unsetFlag: async (m, k) => { delete f[k]; },
+    testUserPermission: () => true,
+    getOccupiedGridSpaceOffsets: d => [{ i: Math.round(d.y / GRID), j: Math.round(d.x / GRID) }],
+    // Straight-line steps, one square at a time.
+    getCompleteMovementPath(path) {
+      const out = [{ ...path[0], intermediate: false }];
+      for (let k = 1; k < path.length; k++) {
+        let a = out.at(-1); const b = path[k];
+        while (a.x !== b.x || a.y !== b.y) {
+          const nx = a.x + Math.sign(b.x - a.x) * GRID, ny = a.y + Math.sign(b.y - a.y) * GRID;
+          const last = nx === b.x && ny === b.y;
+          a = { ...b, x: nx, y: ny, intermediate: !last };
+          out.push(a);
+        }
+      }
+      return out;
+    },
+    // 5 ft per step; steps whose x is in difficultCols cost double
+    measureMovementPath(steps) {
+      let c = 0; const wps = [{ cost: 0 }];
+      for (let i = 1; i < steps.length; i++) { c += (t.difficultCols?.includes(steps[i].x / GRID) ? 10 : 5); wps.push({ cost: c }); }
+      return { waypoints: wps, distance: (steps.length - 1) * 5, cost: c };
+    },
+    moves: [],
+    async move(piece) { this.moves.push(piece); const end = piece.at(-1); this._source.x = end.x; this._source.y = end.y;
+      this.movementHistory.push(...piece.map(() => ({ cost: 5 }))); this.movement = { id: "mv" + this.moves.length }; return true; },
+    async revertRecordedMovement(id) { this.reverted = [...(this.reverted ?? []), id]; return true; },
+    parent: null, flagsStore: f
+  };
+  t.actor.sheet = { render: () => sheetsOpened.push(id) };
+  docs.set(t.uuid, t);
+  return t;
+}
+const scene = { id: "s1", tokens: [] };
+const add = t => { t.parent = scene; scene.tokens.push(t); combat.combatants.push({ tokenId: t.id, token: t }); return t; };
+
+// ---------- imports ----------
+const G = await import("../scripts/geometry.mjs");
+const T = await import("../scripts/tokens.mjs");
+const E = await import("../scripts/execute.mjs");
+
+// ---------- geometry ----------
+await test("hostility: friendly vs hostile, neutral never", () => {
+  assert.equal(G.isHostile(1, -1), true); assert.equal(G.isHostile(1, -2), true);
+  assert.equal(G.isHostile(1, 1), false); assert.equal(G.isHostile(0, -1), false);
+});
+await test("last reachable step stops at movement left", () => {
+  assert.equal(G.lastReachableIndex([0, 5, 10, 20, 25], 15), 2);
+  assert.equal(G.lastReachableIndex([0, 5, 10], 30), 2);
+  assert.equal(G.lastReachableIndex([0, 10], 5), 0);
+  assert.equal(G.lastReachableIndex([0, 5, Infinity, 15], 30), 1);
+});
+await test("opportunity attack when leaving reach, not when teleporting, once per hostile", () => {
+  const steps = [{ p: 0 }, { p: 1 }, { p: 2, teleport: true }, { p: 3 }];
+  const h = { r: [0] };
+  assert.deepEqual(G.findOpportunityAttacks(steps, [h], (s, x) => x.r.includes(s.p)).map(o => o.index), [0]);
+  const h2 = { r: [1] };
+  assert.equal(G.findOpportunityAttacks(steps, [h2], (s, x) => x.r.includes(s.p)).length, 0, "teleport out of reach never provokes");
+  const h3 = { r: [0, 2] };
+  assert.equal(G.findOpportunityAttacks([{ p: 0 }, { p: 1 }, { p: 2 }, { p: 3 }], [h3], (s, x) => x.r.includes(s.p)).length, 1, "one per hostile");
+});
+await test("segments pause at each attack", () => {
+  assert.deepEqual(G.segmentsFor([3, 1], 6), [{ from: 0, to: 1, pause: true }, { from: 1, to: 3, pause: true }, { from: 3, to: 6, pause: false }]);
+  assert.deepEqual(G.segmentsFor([0], 4), [{ from: 0, to: 0, pause: true }, { from: 0, to: 4, pause: false }]);
+});
+await test("stand up costs half speed rounded down, impossible at 0", () => {
+  assert.equal(G.standUpCost(30), 15); assert.equal(G.standUpCost(25), 12); assert.equal(G.standUpCost(0), null);
+});
+
+// ---------- execution ----------
+await test("plan within speed: moves whole path, clears plan", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const pc = add(makeToken({ id: "pc", x: 0, y: 0 }));
+  await pc.setFlag("flight-plan", "plan", { waypoints: [{ x: 300, y: 0 }] });
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 300, y: 0 }], from: "player" });
+  assert.equal(pc.moves.length, 1);
+  assert.equal(pc._source.x, 300);
+  assert.equal(pc.getFlag("flight-plan", "plan"), undefined);
+});
+await test("over speed: stops when movement runs out, keeps the rest as next plan, warns GM", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0; chat.length = 0;
+  const pc = add(makeToken({ id: "pc2", x: 0, y: 0, speed: 15 }));
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 600, y: 0 }], from: "player" });
+  assert.equal(pc._source.x, 300, "15 ft = 3 squares");
+  assert.deepEqual(pc.getFlag("flight-plan", "plan").waypoints.at(-1), { x: 600, y: 0 });
+  assert.ok(chat.some(c => c.flags["flight-plan"].kind === "overspeed"));
+});
+await test("difficult terrain costs double and shortens the move", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const pc = add(makeToken({ id: "pc3", x: 0, y: 0, speed: 20 }));
+  pc.difficultCols = [2, 3];
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "player" });
+  // col1 5 ft, col2 10 ft (total 15), col3 10 ft (total 25 > 20): stops at col 2
+  assert.equal(pc._source.x, 200);
+});
+await test("opportunity attack: pauses before leaving reach, opens attacker sheet, continues on GM click", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0; chat.length = 0; sheetsOpened.length = 0;
+  const pc = add(makeToken({ id: "pc4", x: 0, y: 0, speed: 30 }));
+  add(makeToken({ id: "goblin", x: 100, y: 100, disposition: -1, owner: false }));
+  const run = E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "player" });
+  await new Promise(r => setTimeout(r, 20));
+  // Goblin at (1,1) reaches cols 0..2 of row 0. Leaving reach = step from col 2 to col 3. Pause at col 2.
+  assert.equal(pc._source.x, 200, "paused at the last square inside reach");
+  assert.deepEqual(sheetsOpened, ["goblin"]);
+  const card = chat.find(c => c.flags["flight-plan"].kind === "oa");
+  assert.ok(card, "GM card posted");
+  assert.ok(E.resolvePause(card.flags["flight-plan"].planId, "continue"));
+  await run;
+  assert.equal(pc._source.x, 500, "finished the path after Continue");
+});
+await test("opportunity attack: Stop here ends the move and drops the rest", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0; chat.length = 0;
+  const pc = add(makeToken({ id: "pc5", x: 0, y: 0 }));
+  add(makeToken({ id: "orc", x: 100, y: 100, disposition: -1, owner: false }));
+  const run = E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "player" });
+  await new Promise(r => setTimeout(r, 20));
+  E.resolvePause(chat.find(c => c.flags["flight-plan"].kind === "oa").flags["flight-plan"].planId, "stop");
+  await run;
+  assert.equal(pc._source.x, 200);
+});
+await test("unconscious or allied creatures never trigger", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0; chat.length = 0;
+  const pc = add(makeToken({ id: "pc6", x: 0, y: 0 }));
+  add(makeToken({ id: "ko", x: 100, y: 100, disposition: -1, owner: false, statuses: ["unconscious"] }));
+  add(makeToken({ id: "ally", x: 100, y: 100, disposition: 1 }));
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "player" });
+  assert.equal(pc._source.x, 500);
+  assert.equal(chat.filter(c => c.flags["flight-plan"].kind === "oa").length, 0);
+});
+await test("reach weapon (10 ft) extends where the pause happens", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0; chat.length = 0;
+  const pc = add(makeToken({ id: "pc7", x: 0, y: 0, speed: 40 }));
+  add(makeToken({ id: "pike", x: 100, y: 100, disposition: -1, owner: false, weapons: [{ type: "weapon", system: { range: { reach: 10 } } }] }));
+  const run = E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 700, y: 0 }], from: "player" });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(pc._source.x, 300, "10 ft reach covers cols 0..3");
+  E.resolvePause(chat.find(c => c.flags["flight-plan"].kind === "oa").flags["flight-plan"].planId, "continue");
+  await run;
+});
+await test("prone mover crawls (action set to crawl)", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const pc = add(makeToken({ id: "pc8", x: 0, y: 0, statuses: ["prone"] }));
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 200, y: 0, action: "walk" }], from: "player" });
+  assert.equal(pc.moves[0].at(-1).action, "crawl");
+});
+await test("Dash bonus from the GM adds movement", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const pc = add(makeToken({ id: "pc9", x: 0, y: 0, speed: 10 }));
+  await T.updateLedger(pc, { bonus: 10, note: "Dash" });
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 400, y: 0 }], from: "player" });
+  assert.equal(pc._source.x, 400);
+});
+await test("rollback reverts recorded moves in reverse and restores the plan", async () => {
+  const pc = add(makeToken({ id: "pc10", x: 0, y: 0 }));
+  await E.rollback(pc.uuid, ["a", "b"], [{ x: 300, y: 0 }]);
+  assert.deepEqual(pc.reverted, ["b", "a"]);
+  assert.deepEqual(pc.getFlag("flight-plan", "plan").waypoints, [{ x: 300, y: 0 }]);
+});
+
+console.log(`\n${pass} passed, ${failN} failed`);
+process.exitCode = failN ? 1 : 0;

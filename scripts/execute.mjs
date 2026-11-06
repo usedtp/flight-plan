@@ -1,0 +1,195 @@
+/**
+ * GM side: run a submitted plan.
+ * Measures the path, stops it where movement runs out, pauses before each Opportunity Attack,
+ * and records everything in the movement log.
+ */
+import { MODULE_ID, log, fail } from "./log.mjs";
+import { findOpportunityAttacks, lastReachableIndex, segmentsFor } from "./geometry.mjs";
+import {
+  actionsOf, hostilesOf, label, measurePlan, reachOf, reachTester, remainingFor, speedFor, strip, usedThisTurn, ledger
+} from "./tokens.mjs";
+import { postCard } from "./cards.mjs";
+
+/** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
+export const running = new Map();
+const busyTokens = new Set();
+
+function gmWhisper() {
+  return ChatMessage.getWhisperRecipients("GM").map(u => u.id);
+}
+
+/**
+ * Run a plan for a token. Called on the active GM's browser only.
+ * @param {object} msg  {tokenUuid, waypoints, planId, from}
+ */
+export async function executePlan(msg) {
+  const tokenDoc = await fromUuid(msg.tokenUuid);
+  if (!tokenDoc) return log("plan.missingToken", msg, "warn");
+  const user = game.users.get(msg.from);
+  if (user && !user.isGM && !tokenDoc.testUserPermission(user, "OWNER")) {
+    return log("plan.notOwner", { token: tokenDoc.uuid, user: user?.name }, "warn");
+  }
+  if (busyTokens.has(tokenDoc.id)) {
+    ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} is already moving.`);
+    return;
+  }
+  busyTokens.add(tokenDoc.id);
+  const planId = msg.planId ?? foundry.utils.randomID();
+  const record = { planId, token: tokenDoc.uuid, by: user?.name, waypoints: msg.waypoints, movementIds: [] };
+  try {
+    let waypoints = msg.waypoints.map(strip);
+
+    // A Prone creature can only crawl (PHB, Prone condition).
+    const prone = tokenDoc.actor?.statuses?.has("prone");
+    if (prone && CONFIG.Token.movement.actions.crawl) {
+      waypoints = waypoints.map(w => ({ ...w, action: CONFIG.Token.movement.actions[w.action]?.teleport ? w.action : "crawl" }));
+    }
+
+    const actions = actionsOf(waypoints);
+    const remaining = remainingFor(tokenDoc, actions);
+    const { steps, costs, distance, cost } = measurePlan(tokenDoc, waypoints);
+    const end = lastReachableIndex(costs, remaining);
+    Object.assign(record, {
+      prone, actions, remaining, distance, cost,
+      speed: speedFor(tokenDoc.actor, actions), used: usedThisTurn(tokenDoc), ledger: ledger(tokenDoc),
+      stepCount: steps.length, end, costs
+    });
+
+    // Opportunity Attacks along the part of the path it can actually walk.
+    const hostiles = hostilesOf(tokenDoc);
+    const inReach = reachTester(tokenDoc);
+    const oas = findOpportunityAttacks(steps, hostiles, inReach, end);
+    record.opportunityAttacks = oas.map(o => ({ index: o.index, hostiles: o.hostiles.map(h => ({ uuid: h.uuid, name: h.name, reach: reachOf(h.actor) })) }));
+    log("plan.measured", record);
+
+    // Leftover path (beyond movement left) becomes the next plan.
+    const over = end < steps.length - 1;
+    const leftover = over ? steps.slice(end + 1).filter((s, i, arr) => !s.intermediate || i === arr.length - 1).map(strip) : null;
+
+    if (end === 0 && !oas.some(o => o.index === 0)) {
+      await postOverSpeed(tokenDoc, record, leftover ?? waypoints);
+      await tokenDoc.setFlag(MODULE_ID, "plan", { waypoints: leftover ?? waypoints, t: Date.now() });
+      return;
+    }
+
+    // Walk the path in pieces, pausing at each Opportunity Attack.
+    const oaAt = new Map(oas.map(o => [o.index, o.hostiles]));
+    for (const seg of segmentsFor([...oaAt.keys()], end)) {
+      if (seg.to > seg.from) {
+        const piece = steps.slice(seg.from + 1, seg.to + 1)
+          .filter((s, i, arr) => !s.intermediate || i === arr.length - 1)
+          .map(strip);
+        const done = await tokenDoc.move(piece, { autoRotate: true, showRuler: true });
+        const id = tokenDoc.movement?.id;
+        if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
+        if (!done) {
+          log("plan.stopped", { planId, at: seg.to }, "warn");
+          break;
+        }
+      }
+      if (seg.pause) {
+        const decision = await pauseForOpportunityAttack(tokenDoc, oaAt.get(seg.to), record);
+        log("plan.oaDecision", { planId, at: seg.to, decision });
+        if (decision === "stop") { record.stoppedByGM = true; break; }
+      }
+    }
+
+    // Save what is left as the next plan, or clear it.
+    if (over && !record.stoppedByGM) {
+      await tokenDoc.setFlag(MODULE_ID, "plan", { waypoints: leftover, t: Date.now() });
+      await postOverSpeed(tokenDoc, record, leftover);
+    } else {
+      await tokenDoc.unsetFlag(MODULE_ID, "plan");
+    }
+    await tokenDoc.setFlag(MODULE_ID, "lastMove", {
+      planId, waypoints: msg.waypoints, movementIds: record.movementIds, cost: costs[end], t: Date.now()
+    });
+    log("plan.done", { planId, moved: costs[end], movementIds: record.movementIds, over });
+  } catch (err) {
+    fail("executePlan", err, record);
+  } finally {
+    busyTokens.delete(tokenDoc.id);
+    running.delete(planId);
+  }
+}
+
+/** Stop before the token leaves reach, open the attacker's sheet, wait for the GM. */
+async function pauseForOpportunityAttack(tokenDoc, hostiles, record) {
+  const reactions = reactionOptions(tokenDoc.actor);
+  const names = hostiles.map(h => label(h)).join(", ");
+  await postCard({
+    kind: "oa",
+    whisper: gmWhisper(),
+    title: "Opportunity Attack",
+    lines: [
+      `${label(tokenDoc)} is about to leave the reach of ${names}.`,
+      "Roll the attack from the sheet that just opened, apply any damage, then continue."
+    ],
+    flags: { planId: record.planId, tokenUuid: tokenDoc.uuid, hostiles: hostiles.map(h => h.uuid) },
+    reactions,
+    buttons: [
+      { action: "fp-continue", label: "Continue movement", icon: "fa-solid fa-play" },
+      { action: "fp-stop", label: "Stop here", icon: "fa-solid fa-stop" }
+    ]
+  });
+  for (const h of hostiles) {
+    try { h.actor?.sheet?.render(true); } catch (err) { fail("openSheet", err, h.uuid); }
+  }
+  return new Promise(resolve => running.set(record.planId, resolve));
+}
+
+/** Reactions on the mover's sheet the GM can use on the player's behalf. */
+function reactionOptions(actor) {
+  const out = [];
+  for (const item of actor?.items ?? []) {
+    for (const activity of item.system?.activities ?? []) {
+      if (activity.activation?.type === "reaction") {
+        out.push({ uuid: activity.uuid, label: activity.name && activity.name !== item.name ? `${item.name}: ${activity.name}` : item.name });
+      }
+    }
+  }
+  return out;
+}
+
+async function postOverSpeed(tokenDoc, record, leftover) {
+  await postCard({
+    kind: "overspeed",
+    whisper: gmWhisper(),
+    title: "Movement ran out",
+    lines: [
+      `${label(tokenDoc)} planned ${round(record.cost)} ft but had ${round(record.remaining)} ft left.`,
+      record.end > 0 ? `Moved ${round(record.costs[record.end])} ft. The rest of the path is saved as their next plan.` : "No movement left. The whole path is saved as their next plan.",
+      "Add movement (Dash) from the Flight Plan panel, or roll back and talk it through."
+    ],
+    flags: { planId: record.planId, tokenUuid: tokenDoc.uuid, movementIds: record.movementIds, original: record.waypoints },
+    buttons: record.movementIds.length ? [{ action: "fp-rollback", label: "Roll back this move", icon: "fa-solid fa-rotate-left" }] : []
+  });
+  log("plan.overSpeed", { planId: record.planId, planned: record.cost, remaining: record.remaining, leftover });
+}
+
+const round = n => (Number.isFinite(n) ? Math.round(n * 10) / 10 : "?");
+
+/** Undo the recorded moves of a plan and put the original plan back. */
+export async function rollback(tokenUuid, movementIds, original) {
+  const tokenDoc = await fromUuid(tokenUuid);
+  if (!tokenDoc) return;
+  let undone = 0;
+  for (const id of [...(movementIds ?? [])].reverse()) {
+    try { if (await tokenDoc.revertRecordedMovement(id)) undone++; } catch (err) { fail("rollback", err, { id }); }
+  }
+  if (original?.length) await tokenDoc.setFlag(MODULE_ID, "plan", { waypoints: original, t: Date.now() });
+  log("plan.rollback", { token: tokenUuid, movementIds, undone });
+  ui.notifications.info(`Flight Plan: rolled back ${undone} move(s) for ${label(tokenDoc)}. Their plan is restored.`);
+}
+
+/** Resolve a paused plan from a card button. */
+export function resolvePause(planId, decision) {
+  const resolve = running.get(planId);
+  if (!resolve) {
+    ui.notifications.warn("Flight Plan: that movement is no longer waiting (finished, or the page was reloaded).");
+    return false;
+  }
+  running.delete(planId);
+  resolve(decision);
+  return true;
+}

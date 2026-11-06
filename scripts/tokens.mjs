@@ -1,0 +1,183 @@
+/**
+ * Foundry and dnd5e adapters: speed, movement used, reach, hostiles, path steps.
+ */
+import { MODULE_ID } from "./log.mjs";
+import { isHostile, movementLeft, NO_REACTION_STATUSES, spaceDistance } from "./geometry.mjs";
+
+/** The combat running on this scene, if any. */
+export function activeCombat(scene = canvas?.scene) {
+  const c = game.combat;
+  if (!c?.started || !scene) return null;
+  if (c.scene && c.scene.id !== scene.id) return null;
+  return c;
+}
+
+/** Is this token a combatant in the active combat? */
+export function inCombat(tokenDoc) {
+  const c = activeCombat(tokenDoc?.parent);
+  return !!c?.combatants.find(cb => cb.tokenId === tokenDoc.id);
+}
+
+/** Is it this token's turn? */
+export function isTurnOf(tokenDoc) {
+  const c = activeCombat(tokenDoc?.parent);
+  return !!c && c.combatant?.tokenId === tokenDoc.id;
+}
+
+/** A key that changes every turn, so per-turn data resets itself. */
+export function turnKey(combat = game.combat) {
+  return combat ? `${combat.id}.${combat.round}.${combat.turn}` : "none";
+}
+
+/** Per-turn data the GM adds: Dash and similar (bonus), Stand Up and similar (extra). */
+export function ledger(tokenDoc) {
+  const l = tokenDoc.getFlag(MODULE_ID, "ledger");
+  if (!l || l.key !== turnKey()) return { key: turnKey(), bonus: 0, extra: 0, notes: [] };
+  return { bonus: 0, extra: 0, notes: [], ...l };
+}
+
+export async function updateLedger(tokenDoc, change) {
+  const l = ledger(tokenDoc);
+  const next = {
+    ...l,
+    bonus: l.bonus + (change.bonus ?? 0),
+    extra: l.extra + (change.extra ?? 0),
+    notes: change.note ? [...l.notes, change.note] : l.notes
+  };
+  await tokenDoc.setFlag(MODULE_ID, "ledger", next);
+  return next;
+}
+
+/** dnd5e speeds after conditions and Exhaustion. */
+export function speeds(actor) {
+  const m = actor?.system?.attributes?.movement ?? {};
+  return m.speeds ?? m;
+}
+
+/** The speed that applies to a path, given the movement actions it uses. */
+export function speedFor(actor, actions = ["walk"]) {
+  const s = speeds(actor);
+  const types = CONFIG.DND5E?.movementTypes ?? {};
+  const walk = Number(s.walk) || 0;
+  let best = 0;
+  for (const a of new Set(actions.length ? actions : ["walk"])) {
+    let v = Number(s[a]) || 0;
+    if (!types[a] || types[a].walkFallback || a === "crawl") v = Math.max(v, walk);
+    best = Math.max(best, v);
+  }
+  return best;
+}
+
+/** Movement spent this turn. Core records history during combat and clears it at turn start. */
+export function usedThisTurn(tokenDoc) {
+  return (tokenDoc.movementHistory ?? []).reduce((sum, w) => sum + (Number.isFinite(w.cost) ? w.cost : 0), 0);
+}
+
+export function remainingFor(tokenDoc, actions) {
+  const l = ledger(tokenDoc);
+  return movementLeft({ speed: speedFor(tokenDoc.actor, actions), used: usedThisTurn(tokenDoc), bonus: l.bonus, extra: l.extra });
+}
+
+/** Melee reach in feet: longest melee weapon (equipped, or any for NPCs), default 5. */
+export function reachOf(actor) {
+  let reach = 5;
+  for (const item of actor?.items ?? []) {
+    if (item.type !== "weapon") continue;
+    const sys = item.system;
+    if (actor.type === "character" && !sys.equipped) continue;
+    const r = Number(sys.range?.reach);
+    if (Number.isFinite(r) && r > reach) reach = r;
+  }
+  return reach;
+}
+
+/** Can this creature make an Opportunity Attack at all right now? */
+export function canReact(tokenDoc) {
+  const st = tokenDoc.actor?.statuses;
+  if (!tokenDoc.actor) return false;
+  if (st && NO_REACTION_STATUSES.some(s => st.has(s))) return false;
+  const hp = tokenDoc.actor.system?.attributes?.hp?.value;
+  return !(Number.isFinite(hp) && hp <= 0);
+}
+
+/** Hostile, conscious creatures on the scene that could make an Opportunity Attack against the mover. */
+export function hostilesOf(tokenDoc) {
+  return tokenDoc.parent.tokens.filter(t =>
+    t.id !== tokenDoc.id && t.actor && !t.hidden
+    && isHostile(tokenDoc.disposition, t.disposition) && canReact(t));
+}
+
+/** Centers of the grid spaces a token covers at a position. */
+export function spaceCenters(tokenDoc, pos) {
+  const grid = canvas.grid;
+  const data = {
+    x: pos.x, y: pos.y, elevation: pos.elevation ?? tokenDoc.elevation,
+    width: pos.width ?? tokenDoc.width, height: pos.height ?? tokenDoc.height, shape: pos.shape ?? tokenDoc.shape
+  };
+  let offsets = [];
+  try { offsets = tokenDoc.getOccupiedGridSpaceOffsets(data); } catch { offsets = []; }
+  if (offsets.length) return offsets.map(o => grid.getCenterPoint(o));
+  // Gridless: use the token center.
+  return [{ x: data.x + (data.width * grid.size) / 2, y: data.y + (data.height * grid.size) / 2 }];
+}
+
+/** Build an "is this step inside that hostile's reach?" test for a mover. */
+export function reachTester(mover) {
+  const grid = canvas.grid;
+  const measure = (a, b) => grid.measurePath([a, b]).distance;
+  const cache = new Map();
+  const hostileSpaces = h => {
+    if (!cache.has(h.id)) cache.set(h.id, { spaces: spaceCenters(h, h), reach: reachOf(h.actor) });
+    return cache.get(h.id);
+  };
+  const gridless = grid.type === CONST.GRID_TYPES.GRIDLESS;
+  return (step, h) => {
+    const hs = hostileSpaces(h);
+    let d = spaceDistance(spaceCenters(mover, step), hs.spaces, step.elevation, h.elevation, measure);
+    if (gridless) d -= ((h.width + (step.width ?? mover.width)) / 2) * grid.distance; // edge to edge
+    return d <= hs.reach + 1e-6;
+  };
+}
+
+/** Position fields the movement API accepts. */
+export function strip(w) {
+  const out = { x: w.x, y: w.y };
+  for (const k of ["elevation", "width", "height", "shape", "action", "snapped", "explicit", "checkpoint"]) {
+    if (w[k] !== undefined && w[k] !== null) out[k] = w[k];
+  }
+  return out;
+}
+
+/** The token's current position as a waypoint. */
+export function origin(tokenDoc) {
+  const s = tokenDoc._source;
+  return { x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape };
+}
+
+/**
+ * Every grid step of a planned path, measured. steps[0] is the start.
+ * @returns {{steps:object[], costs:number[]}}
+ */
+export function measurePlan(tokenDoc, waypoints) {
+  const path = [origin(tokenDoc), ...waypoints.map(strip)];
+  const steps = tokenDoc.getCompleteMovementPath(path);
+  // Make sure steps[0] is the start, so costs line up with steps.
+  const s0 = steps[0];
+  if (!s0 || s0.x !== path[0].x || s0.y !== path[0].y) steps.unshift({ ...path[0], intermediate: false });
+  const measurer = tokenDoc.object ?? tokenDoc;
+  const result = measurer.measureMovementPath(steps);
+  const costs = result.waypoints.map(w => w.cost);
+  const actions = CONFIG.Token?.movement?.actions ?? {};
+  for (const s of steps) s.teleport = !!actions[s.action]?.teleport;
+  return { steps, costs, distance: result.distance, cost: result.cost };
+}
+
+/** Movement actions used by a path (for picking the speed). */
+export function actionsOf(waypoints) {
+  return [...new Set(waypoints.map(w => w.action).filter(Boolean))];
+}
+
+/** Name to show for a token: its token name, which the GM controls. */
+export function label(tokenDoc) {
+  return tokenDoc?.name ?? "Unknown";
+}
