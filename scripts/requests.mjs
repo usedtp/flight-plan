@@ -4,7 +4,8 @@
  * - Back: undo the last leg moved this turn. Immediate, unless that leg involved the GM
  *   (Opportunity Attack or movement ran out), then the GM approves.
  */
-import { MODULE_ID, CHANNEL, log, fail, sendToGM } from "./log.mjs";
+import { log } from "./diag.mjs";
+import { MODULE_ID, CHANNEL, record, sendToGM } from "./movement-log.mjs";
 import { label, turnKey, updateLedger } from "./tokens.mjs";
 import { postCard } from "./cards.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
@@ -56,8 +57,9 @@ export async function requestExtraMovement(tokenDoc) {
   if (result.amount <= 0) return ui.notifications.warn("Flight Plan: enter how many feet.");
   if (!result.reason) return ui.notifications.warn("Flight Plan: enter a reason for the GM.");
   const outcome = sendToGM({ type: "extraRequest", tokenUuid: tokenDoc.uuid, amount: result.amount, reason: result.reason, duration: { units: result.units, value: result.value } });
-  log("extra.request", { token: tokenDoc.uuid, ...result });
-  ui.notifications.info(outcome === "sent" ? "Request sent to the GM." : "No GM is online. Your request will be sent when a GM connects.");
+  record("extra.request", { token: tokenDoc.uuid, ...result });
+  if (outcome === "sent") ui.notifications.info("Request sent to the GM.");
+  else ui.notifications.warn("No GM is online. Ask again when the GM is back.");
 }
 
 /** GM: post the approval card. */
@@ -106,7 +108,7 @@ export async function approveExtra(message) {
   }
   await markDone(message, "Approved");
   notify(tokenDoc, `GM approved +${f.amount} ft (${f.reason}) for ${describeDuration(f.duration)}.`);
-  log("extra.approved", f);
+  record("extra.approved", f);
 }
 
 export async function denyExtra(message) {
@@ -114,7 +116,7 @@ export async function denyExtra(message) {
   const tokenDoc = await fromUuid(f.tokenUuid);
   await markDone(message, "Denied");
   if (tokenDoc) notify(tokenDoc, `GM denied +${f.amount} ft (${f.reason}).`);
-  log("extra.denied", f);
+  record("extra.denied", f);
 }
 
 /* -------------------------------------------- */
@@ -136,7 +138,7 @@ export async function recordLeg(tokenDoc, leg) {
 /** Player: ask to undo the last leg. */
 export function requestBack(tokenDoc) {
   if (!movedLegs(tokenDoc).length) return ui.notifications.info("Flight Plan: nothing to undo this turn.");
-  sendToGM({ type: "back", tokenUuid: tokenDoc.uuid });
+  if (sendToGM({ type: "back", tokenUuid: tokenDoc.uuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online to undo your move.");
 }
 
 /** GM: undo now, or ask the GM first if that leg involved the GM. */
@@ -166,7 +168,7 @@ export async function undoLastLeg(tokenDoc) {
   if (!last) return;
   let undone = 0;
   for (const id of [...(last.movementIds ?? [])].reverse()) {
-    try { if (await tokenDoc.revertRecordedMovement(id)) undone++; } catch (err) { fail("back", err, { id }); }
+    try { if (await tokenDoc.revertRecordedMovement(id)) undone++; } catch (err) { log().error("back", err, { id }); }
   }
   const plan = getPlan(tokenDoc);
   let rest = plan?.legs ?? [];
@@ -174,7 +176,7 @@ export async function undoLastLeg(tokenDoc) {
   await savePlan(tokenDoc, [{ waypoints: last.waypoints }, ...rest], { armed: false });
   await tokenDoc.setFlag(MODULE_ID, "done", { key: turnKey(), legs: legs.slice(0, -1) });
   notify(tokenDoc, "Last move undone. It's back in your plan.");
-  log("back.undone", { token: tokenDoc.uuid, undone, leg: last });
+  record("back.undone", { token: tokenDoc.uuid, undone, leg: last });
 }
 
 export async function markDone(message, text) {

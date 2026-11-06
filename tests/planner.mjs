@@ -25,10 +25,11 @@ const t = {
     measureMovementPath: s => ({ waypoints: s.map((w, i) => ({ cost: i * 5 })) })
   }
 };
+Object.defineProperty(globalThis, "navigator", { value: { platform: "MacIntel", userAgent: "Mac" }, configurable: true });
 globalThis.canvas = { ready: true, app: { view }, grid: { size: 100 }, interface: new C(), canvasCoordinatesFromClient: p => p };
 const P = await import("../scripts/planner.mjs");
-const click = (x, y, button = 0) => {
-  const ev = { target: view, clientX: x, clientY: y, button, stopPropagation() { this.stopped = true; }, preventDefault() {} };
+const click = (x, y, button = 0, extra = {}) => {
+  const ev = { target: view, clientX: x, clientY: y, button, pointerType: "mouse", ...extra, stopPropagation() { this.stopped = true; }, preventDefault() {} };
   L.pointerdown.forEach(f => f(ev)); L.pointerup.forEach(f => f(ev)); return ev;
 };
 let changes = 0;
@@ -39,6 +40,13 @@ click(350, 350);
 assert.deepEqual(P.session.legs[0].waypoints.map(w => [w.x, w.y]), [[300, 0], [300, 300]]);
 click(10, 10, 2); // right-click removes last
 assert.equal(P.session.legs[0].waypoints.length, 1);
+click(350, 350); click(10, 10, 0, { ctrlKey: true }); // Mac Ctrl+click removes
+assert.equal(P.session.legs[0].waypoints.length, 1, "Ctrl+click on Mac removes the last point");
+// trackpad tap with a small wobble still counts as a click
+{ const ev = { target: view, clientX: 350, clientY: 350, button: 0, pointerType: "mouse", stopPropagation() {}, preventDefault() {} };
+  L.pointerdown.forEach(f => f(ev)); L.pointerup.forEach(f => f({ ...ev, clientX: 357, clientY: 354 })); }
+assert.equal(P.session.legs[0].waypoints.length, 2, "tap with wobble adds a point");
+P.undoPoint();
 P.newLeg(); click(650, 50);
 assert.equal(P.session.legs.length, 2);
 assert.equal(P.summary().preview[0].cost, 5);

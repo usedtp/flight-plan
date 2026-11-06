@@ -3,7 +3,8 @@
  * Measures the path, stops it where movement runs out, pauses before each Opportunity Attack,
  * and records everything in the movement log.
  */
-import { MODULE_ID, log, fail } from "./log.mjs";
+import { log } from "./diag.mjs";
+import { MODULE_ID, record as recordMove } from "./movement-log.mjs";
 import { findOpportunityAttacks, lastReachableIndex, segmentsFor } from "./geometry.mjs";
 import {
   actionsOf, hostilesOf, label, measurePlan, reachOf, reachTester, remainingFor, speedFor, strip, usedThisTurn, ledger
@@ -26,10 +27,10 @@ function gmWhisper() {
  */
 export async function executePlan(msg) {
   const tokenDoc = await fromUuid(msg.tokenUuid);
-  if (!tokenDoc) return log("plan.missingToken", msg, "warn");
+  if (!tokenDoc) return log().warn("plan: token not found", { tokenUuid: msg.tokenUuid });
   const user = game.users.get(msg.from);
   if (user && !user.isGM && !tokenDoc.testUserPermission(user, "OWNER")) {
-    return log("plan.notOwner", { token: tokenDoc.uuid, user: user?.name }, "warn");
+    return log().warn("plan: sender does not own the token", { token: tokenDoc.uuid, user: user?.name });
   }
   if (busyTokens.has(tokenDoc.id)) {
     ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} is already moving.`);
@@ -58,11 +59,12 @@ export async function executePlan(msg) {
     });
 
     // Opportunity Attacks along the part of the path it can actually walk.
-    const hostiles = hostilesOf(tokenDoc);
+    // NPC moves never pause: player characters' Opportunity Attacks go to the GM's hidden Grant card.
+    const hostiles = tokenDoc.hasPlayerOwner ? hostilesOf(tokenDoc) : [];
     const inReach = reachTester(tokenDoc);
     const oas = findOpportunityAttacks(steps, hostiles, inReach, end);
     record.opportunityAttacks = oas.map(o => ({ index: o.index, hostiles: o.hostiles.map(h => ({ uuid: h.uuid, name: h.name, reach: reachOf(h.actor) })) }));
-    log("plan.measured", record);
+    recordMove("plan.measured", record);
 
     // Leftover path (beyond movement left) becomes the next plan.
     const over = end < steps.length - 1;
@@ -90,13 +92,14 @@ export async function executePlan(msg) {
         const id = tokenDoc.movement?.id;
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
         if (!done) {
-          log("plan.stopped", { planId, at: seg.to }, "warn");
+          recordMove("plan.stopped", { planId, at: seg.to });
+          log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
           break;
         }
       }
       if (seg.pause) {
         const decision = await pauseForOpportunityAttack(tokenDoc, oaAt.get(seg.to), record);
-        log("plan.oaDecision", { planId, at: seg.to, decision });
+        recordMove("plan.oaDecision", { planId, at: seg.to, decision });
         if (decision === "stop") { record.stoppedByGM = true; break; }
       }
     }
@@ -112,9 +115,9 @@ export async function executePlan(msg) {
     await tokenDoc.setFlag(MODULE_ID, "lastMove", {
       planId, waypoints: msg.waypoints, movementIds: record.movementIds, cost: costs[end], t: Date.now()
     });
-    log("plan.done", { planId, moved: costs[end], movementIds: record.movementIds, over });
+    recordMove("plan.done", { planId, moved: costs[end], movementIds: record.movementIds, over });
   } catch (err) {
-    fail("executePlan", err, record);
+    log().error("executePlan", err, record);
   } finally {
     busyTokens.delete(tokenDoc.id);
     running.delete(planId);
@@ -141,7 +144,7 @@ async function pauseForOpportunityAttack(tokenDoc, hostiles, record) {
     ]
   });
   for (const h of hostiles) {
-    try { h.actor?.sheet?.render(true); } catch (err) { fail("openSheet", err, h.uuid); }
+    try { h.actor?.sheet?.render(true); } catch (err) { log().error("openSheet", err, h.uuid); }
   }
   return new Promise(resolve => running.set(record.planId, resolve));
 }
@@ -172,7 +175,7 @@ async function postOverSpeed(tokenDoc, record, leftover) {
     flags: { planId: record.planId, tokenUuid: tokenDoc.uuid, movementIds: record.movementIds, original: record.waypoints, laterLegs: record.laterLegs ?? [] },
     buttons: record.movementIds.length ? [{ action: "fp-rollback", label: "Roll back this move", icon: "fa-solid fa-rotate-left" }] : []
   });
-  log("plan.overSpeed", { planId: record.planId, planned: record.cost, remaining: record.remaining, leftover });
+  recordMove("plan.overSpeed", { planId: record.planId, planned: record.cost, remaining: record.remaining, leftover });
 }
 
 const round = n => (Number.isFinite(n) ? Math.round(n * 10) / 10 : "?");
@@ -183,10 +186,10 @@ export async function rollback(tokenUuid, movementIds, original, laterLegs = [])
   if (!tokenDoc) return;
   let undone = 0;
   for (const id of [...(movementIds ?? [])].reverse()) {
-    try { if (await tokenDoc.revertRecordedMovement(id)) undone++; } catch (err) { fail("rollback", err, { id }); }
+    try { if (await tokenDoc.revertRecordedMovement(id)) undone++; } catch (err) { log().error("rollback", err, { id }); }
   }
   if (original?.length) await savePlan(tokenDoc, [{ waypoints: original }, ...laterLegs], { armed: false });
-  log("plan.rollback", { token: tokenUuid, movementIds, undone });
+  recordMove("plan.rollback", { token: tokenUuid, movementIds, undone });
   ui.notifications.info(`Flight Plan: rolled back ${undone} move(s) for ${label(tokenDoc)}. Their plan is restored.`);
 }
 

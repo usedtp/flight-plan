@@ -1,0 +1,115 @@
+/**
+ * The movement log: data Flight Plan records on purpose (every plan, cost, pause, decision, rollback).
+ * Batched and written by the active GM's browser to the module's persistent storage folder:
+ *   Data/modules/flight-plan/storage/logs/YYYY-MM-DD/HHMMSS-n.jsonl
+ * Each batch is its own file, so nothing is overwritten. Players' entries are relayed to the GM.
+ * Diagnostics (errors, warnings, reports) do not go here: they go to usedtp Logger via diag.mjs.
+ */
+import { log } from "./diag.mjs";
+
+export const MODULE_ID = "flight-plan";
+export const CHANNEL = `module.${MODULE_ID}`;
+const FLUSH_MS = 60_000;
+const FLUSH_SIZE = 200;
+
+let buffer = [];
+let batch = 0;
+let timer = null;
+
+function versions() {
+  return {
+    module: game.modules?.get(MODULE_ID)?.version,
+    core: game.version,
+    system: `${game.system?.id} ${game.system?.version}`
+  };
+}
+
+/** Make anything safe to JSON-encode (drops documents, cycles, functions). */
+export function plain(value, depth = 0) {
+  if (value === null || value === undefined) return value;
+  if (depth > 6) return "[deep]";
+  if (["string", "number", "boolean"].includes(typeof value)) return value;
+  if (value instanceof Error) return { error: value.message };
+  if (Array.isArray(value)) return value.slice(0, 500).map(v => plain(v, depth + 1));
+  if (typeof value === "object") {
+    if (value.documentName && value.uuid) return { uuid: value.uuid, name: value.name };
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (typeof v === "function") continue;
+      out[k] = plain(v, depth + 1);
+    }
+    return out;
+  }
+  return String(value);
+}
+
+/**
+ * Record a movement event.
+ * @param {string} event   short name, e.g. "plan.submit"
+ * @param {object} data
+ * @param {"info"|"warn"} level
+ */
+export function record(event, data = {}, level = "info") {
+  const entry = {
+    t: new Date().toISOString(),
+    level,
+    event,
+    user: game.user?.name,
+    userId: game.user?.id,
+    scene: canvas?.scene?.id,
+    data: plain(data)
+  };
+  if (game.user?.isActiveGM) push(entry);
+  else if (game.users?.activeGM && game.socket) game.socket.emit(CHANNEL, { type: "log", entry, from: game.user.id });
+}
+
+function push(entry) {
+  buffer.push(entry);
+  if (buffer.length >= FLUSH_SIZE) flush();
+  else if (!timer) timer = setTimeout(flush, FLUSH_MS);
+}
+
+/** Write the buffered entries to a new file. GM only. */
+export async function flush() {
+  clearTimeout(timer); timer = null;
+  if (!buffer.length || !game.user?.isActiveGM) return;
+  const entries = buffer; buffer = [];
+  const now = new Date();
+  const day = now.toISOString().slice(0, 10);
+  const name = `${now.toISOString().slice(11, 19).replaceAll(":", "")}-${++batch}.jsonl`;
+  const header = JSON.stringify({ t: now.toISOString(), event: "batch", data: versions() });
+  const text = [header, ...entries.map(e => JSON.stringify(e))].join("\n") + "\n";
+  try {
+    const FP = foundry.applications.apps.FilePicker.implementation;
+    const file = new File([text], name, { type: "application/x-ndjson" });
+    await FP.uploadPersistent(MODULE_ID, `logs/${day}`, file, {}, { notify: false });
+  } catch (err) {
+    log().error("movement log write failed", err, { day, entries: entries.length });
+    buffer = entries.concat(buffer); // keep them for the next try
+  }
+}
+
+/** GM side: store a movement-log entry relayed from a player's browser. */
+export function receiveLog(entry) {
+  if (game.user?.isActiveGM && entry) push({ ...entry, relayed: true });
+}
+
+/** Handler for module messages when this browser is the active GM (sockets don't echo to the sender). */
+let localHandler = null;
+export function setLocalHandler(fn) { localHandler = fn; }
+
+/**
+ * Send a module message (move, stand up, extra movement, undo, proposal answer) to the active GM.
+ * @returns {"sent"|"no-gm"}
+ */
+export function sendToGM(message) {
+  if (game.user?.isActiveGM && localHandler) {
+    Promise.resolve(localHandler({ ...message, from: game.user.id })).catch(err => log().error("local message failed", err, { type: message?.type }));
+    return "sent";
+  }
+  if (game.users?.activeGM && game.socket) {
+    game.socket.emit(CHANNEL, { ...message, from: game.user.id });
+    return "sent";
+  }
+  return "no-gm";
+}

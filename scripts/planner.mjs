@@ -3,10 +3,12 @@
  * Click the map to add a point, right-click to remove the last one, New leg to start the next move.
  * Shows the running cost at every point against the movement left, and where a wall stops the path.
  */
-import { MODULE_ID, log, safe } from "./log.mjs";
+import { log } from "./diag.mjs";
+import { MODULE_ID, record } from "./movement-log.mjs";
 import { lastReachableIndex } from "./geometry.mjs";
 import { actionsOf, remainingFor, strip } from "./tokens.mjs";
 import { getPlan, legStart, savePlan } from "./plan.mjs";
+import { getProposal, plansAsProposal, saveProposal } from "./proposals.mjs";
 
 /** The planning session, or null. */
 export let session = null;
@@ -25,9 +27,11 @@ export function isPlanning(tokenDoc) {
 /** Start planning for a token, continuing any saved plan. */
 export function startPlanning(tokenDoc, onChange) {
   stopPlanning(false);
-  const saved = getPlan(tokenDoc);
+  const asProposal = plansAsProposal(tokenDoc);
+  const saved = asProposal ? getProposal(tokenDoc) : getPlan(tokenDoc);
   session = {
     tokenDoc,
+    asProposal,
     onChange,
     legs: saved ? foundry.utils.deepClone(saved.legs) : [],
     current: saved ? saved.legs.length - 1 : 0,
@@ -39,15 +43,17 @@ export function startPlanning(tokenDoc, onChange) {
   const view = canvas.app.view;
   const onBoard = fn => ev => { if (ev.target === view) fn(ev); };
   const on = (type, fn) => { const h = onBoard(fn); window.addEventListener(type, h, true); listeners.push([type, h]); };
-  on("pointerdown", safe("planner.down", ev => {
-    downAt = { x: ev.clientX, y: ev.clientY, button: ev.button };
-    if (ev.button === 0) { ev.stopPropagation(); ev.preventDefault(); } // left click: ours. Right drag still pans.
+  on("pointerdown", ev => log().guard("planner.down", () => {
+    // Mac: Ctrl+click is a right-click. Trackpad two-finger tap arrives as button 2.
+    const remove = ev.button === 2 || (ev.button === 0 && ev.ctrlKey && isMac());
+    downAt = { x: ev.clientX, y: ev.clientY, button: remove ? 2 : ev.button, pointerType: ev.pointerType };
+    if (ev.button === 0) { ev.stopPropagation(); ev.preventDefault(); } // left click or tap: ours. Right drag still pans.
   }));
-  on("pointerup", safe("planner.up", onPointerUp));
+  on("pointerup", ev => log().guard("planner.up", () => onPointerUp(ev)));
   on("contextmenu", ev => { ev.preventDefault(); ev.stopPropagation(); });
   document.addEventListener("keydown", onKey, true);
   canvas.app.view.style.cursor = "crosshair";
-  log("planner.start", { token: tokenDoc.uuid, legs: session.legs.length });
+  record("planner.start", { token: tokenDoc.uuid, legs: session.legs.length });
   redraw();
   onChange?.();
 }
@@ -63,8 +69,9 @@ export async function stopPlanning(save = true) {
   if (view) view.style.cursor = "";
   gfx?.clear(); labels?.removeChildren().forEach(c => c.destroy());
   if (save) {
-    await savePlan(s.tokenDoc, s.legs);
-    log("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
+    if (s.asProposal) await saveProposal(s.tokenDoc, s.legs, "draft");
+    else await savePlan(s.tokenDoc, s.legs);
+    record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
   }
   s.onChange?.();
 }
@@ -98,17 +105,29 @@ export function summary() {
   return { legs: session.legs.map(l => l.waypoints.length), current: session.current, preview: session.preview };
 }
 
+function isMac() {
+  return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+}
+
 function onKey(ev) {
   if (!session) return;
   if (ev.key === "Escape") { ev.stopPropagation(); ev.preventDefault(); stopPlanning(true); }
-  else if (ev.key === "Backspace" || (ev.key === "z" && (ev.metaKey || ev.ctrlKey))) { ev.stopPropagation(); ev.preventDefault(); undoPoint(); }
+  else if (ev.key === "Enter") { ev.stopPropagation(); ev.preventDefault(); stopPlanning(true); }
+  else if (ev.key === "Backspace" || ev.key === "Delete" || (ev.key === "z" && (ev.metaKey || ev.ctrlKey))) {
+    if (ev.target?.closest?.("input, textarea, [contenteditable]")) return; // typing in chat
+    ev.stopPropagation(); ev.preventDefault(); undoPoint();
+  }
 }
 
 function onPointerUp(ev) {
   if (!session || !downAt) return;
   const moved = Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y);
-  const button = downAt.button; downAt = null;
-  if (moved > 6) return; // a drag (panning), not a click
+  const button = downAt.button;
+  // Trackpads and touch wobble a few pixels during a tap; more than this is a drag (panning).
+  // Mac trackpads report as "mouse", so allow some wobble for everyone.
+  const slop = downAt.pointerType === "touch" || downAt.pointerType === "pen" ? 16 : 10;
+  if (moved > slop) { downAt = null; return; }
+  downAt = null;
   if (button === 2) { ev.stopPropagation(); undoPoint(); return; }
   if (button !== 0) return;
   ev.stopPropagation(); ev.preventDefault();
@@ -155,7 +174,7 @@ function redraw() {
     if (!leg.waypoints.length) { session.preview.push({ cost: 0, over: false, blocked: false }); return; }
     const start = legStart(t, session.legs, li);
     let m;
-    try { m = measureLeg(t, start, leg.waypoints); } catch (err) { log("planner.measureFailed", { message: err.message }, "warn"); return; }
+    try { m = measureLeg(t, start, leg.waypoints); } catch (err) { log().warn("planner: could not measure a leg", { message: err.message }); return; }
     // Only the first leg is priced against movement left this turn; later legs are shown at full length.
     const budget = li === 0 ? remaining : Infinity;
     const reach = lastReachableIndex(m.costs, budget);

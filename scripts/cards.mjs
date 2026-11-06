@@ -1,7 +1,8 @@
 /**
  * Chat cards: building them, and wiring their buttons.
  */
-import { MODULE_ID, log, safe, sendToGM } from "./log.mjs";
+import { log } from "./diag.mjs";
+import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { reportBar } from "./report.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -34,7 +35,7 @@ export async function postCard(c) {
     speaker: { alias: "Flight Plan" },
     flags: { [MODULE_ID]: { kind: c.kind, ...(c.flags ?? {}) } }
   });
-  log(`card.${c.kind}`, { message: msg?.id, lines: c.lines, flags: c.flags });
+  record(`card.${c.kind}`, { message: msg?.id, lines: c.lines, flags: c.flags });
   return msg;
 }
 
@@ -42,7 +43,7 @@ export async function postCard(c) {
 export const handlers = {};
 
 export function registerCardHooks() {
-  Hooks.on("renderChatMessageHTML", safe("renderCard", (message, html) => {
+  Hooks.on("renderChatMessageHTML", (message, html) => log().guard("renderCard", () => {
     const data = message.getFlag(MODULE_ID, "kind") ? message.flags[MODULE_ID] : null;
     if (!data) return;
     const root = html.querySelector(".flight-plan-card");
@@ -50,7 +51,7 @@ export function registerCardHooks() {
     for (const button of root.querySelectorAll("button[data-action]")) {
       const fn = handlers[button.dataset.action];
       if (!fn) continue;
-      button.addEventListener("click", safe(`card.${button.dataset.action}`, async ev => {
+      button.addEventListener("click", ev => log().guard(`card.${button.dataset.action}`, async () => {
         ev.preventDefault();
         button.disabled = true;
         try { await fn(message, button, root); } finally { button.disabled = false; }
@@ -72,4 +73,3 @@ export function notifyOwners(tokenDoc, text, openSheet = false) {
   game.socket.emit(`module.${MODULE_ID}`, { type: "notify", tokenUuid: tokenDoc.uuid, text, openSheet });
 }
 
-export { sendToGM };

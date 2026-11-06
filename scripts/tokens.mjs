@@ -1,7 +1,7 @@
 /**
  * Foundry and dnd5e adapters: speed, movement used, reach, hostiles, path steps.
  */
-import { MODULE_ID } from "./log.mjs";
+import { MODULE_ID } from "./movement-log.mjs";
 import { isHostile, movementLeft, NO_REACTION_STATUSES, spaceDistance } from "./geometry.mjs";
 
 /** The combat running on this scene, if any. */

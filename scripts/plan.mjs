@@ -5,7 +5,8 @@
  * Each leg is one move (move, act, move again). Execute runs the first leg.
  * "armed" means: run the first leg automatically when this token's turn starts.
  */
-import { MODULE_ID, CHANNEL, log } from "./log.mjs";
+import { log } from "./diag.mjs";
+import { MODULE_ID, CHANNEL, record } from "./movement-log.mjs";
 import { inCombat, isTurnOf, origin, strip } from "./tokens.mjs";
 
 function enabled() {
@@ -34,7 +35,7 @@ export async function setArmed(tokenDoc, armed) {
   const p = getPlan(tokenDoc);
   if (!p) return;
   await tokenDoc.setFlag(MODULE_ID, "plan", { ...p, armed });
-  log("plan.armed", { token: tokenDoc.uuid, armed });
+  record("plan.armed", { token: tokenDoc.uuid, armed });
 }
 
 /** Where a leg starts: the token, or the end of the previous leg. */
@@ -62,7 +63,7 @@ export function onPreMoveToken(tokenDoc, movement) {
   if (!["dragging", "keyboard"].includes(movement.method)) return;
   const waypoints = pathOf(tokenDoc, movement);
   if (!waypoints.length) return;
-  log("plan.drawn", { token: tokenDoc.uuid, method: movement.method, count: waypoints.length, turn: isTurnOf(tokenDoc) });
+  record("plan.drawn", { token: tokenDoc.uuid, method: movement.method, count: waypoints.length, turn: isTurnOf(tokenDoc) });
   if (isTurnOf(tokenDoc)) sendMove(tokenDoc, waypoints, false);
   else savePlan(tokenDoc, [{ waypoints }]);
   return false;
@@ -83,14 +84,14 @@ export function sendMove(tokenDoc, waypoints, fromPlan) {
   }
   const planId = foundry.utils.randomID();
   const msg = { type: "submit", tokenUuid: tokenDoc.uuid, waypoints, fromPlan, planId, from: game.user.id };
-  log("plan.submit", { planId, token: tokenDoc.uuid, count: waypoints.length, fromPlan });
+  record("plan.submit", { planId, token: tokenDoc.uuid, count: waypoints.length, fromPlan });
   if (game.user.isActiveGM) return import("./execute.mjs").then(m => m.executePlan(msg));
   game.socket.emit(CHANNEL, msg);
 }
 
 export async function clearPlan(tokenDoc) {
   await tokenDoc.unsetFlag(MODULE_ID, "plan");
-  log("plan.cleared", { token: tokenDoc.uuid });
+  record("plan.cleared", { token: tokenDoc.uuid });
 }
 
 /* -------------------------------------------- */
@@ -110,6 +111,18 @@ export function drawPlans() {
   const size = canvas.grid.size;
   for (const t of canvas.scene.tokens) {
     if (!(game.user.isGM || t.isOwner)) continue; // GM and owner only
+    // A GM-proposed path: drawn white and thin until the player accepts it.
+    const prop = t.getFlag(MODULE_ID, "proposal");
+    if (prop?.legs?.length) {
+      const c2 = w => ({ x: w.x + ((w.width ?? t.width) * size) / 2, y: w.y + ((w.height ?? t.height) * size) / 2 });
+      prop.legs.forEach((leg, i) => {
+        if (!leg.waypoints?.length) return;
+        const pts = [legStart(t, prop.legs, i), ...leg.waypoints].map(c2);
+        layer.lineStyle({ width: 2, color: 0xffffff, alpha: 0.9 });
+        layer.moveTo(pts[0].x, pts[0].y); for (const p of pts.slice(1)) layer.lineTo(p.x, p.y);
+        for (const p of pts.slice(1)) { layer.beginFill(0xffffff, 0.9); layer.drawRect(p.x - 5, p.y - 5, 10, 10); layer.endFill(); }
+      });
+    }
     const plan = getPlan(t);
     if (!plan) continue;
     const color = Number(game.users.get(plan.by)?.color ?? 0xffcc00);

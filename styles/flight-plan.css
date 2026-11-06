@@ -18,9 +18,6 @@
 .flight-plan-card .fp-buttons button { flex: 1 1 45%; }
 .flight-plan-card .fp-reaction { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
 .flight-plan-card .fp-reaction select { flex: 1 1 60%; }
-.fp-reports .fp-reports-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.fp-reports .fp-report-item { border: 1px solid #888; border-radius: 4px; padding: 6px; margin-bottom: 6px; }
-.fp-reports .fp-report-item footer { display: flex; gap: 6px; }
 .fp-report-row { display: block; }
 #flight-plan-panel .fp-status { display: block; margin-top: 4px; opacity: 0.85; font-style: italic; }
 #flight-plan-panel button.fp-primary { background: #2f6f3f; color: #fff; border-color: #3fbf5f; }

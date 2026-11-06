@@ -3,16 +3,17 @@
  * Movement is priced by dnd5e and Foundry, stops when movement runs out,
  * and pauses before each Opportunity Attack for the GM.
  */
-import { MODULE_ID, CHANNEL, log, safe, fail, captureGlobalErrors, resendQueued, receiveLog, flush } from "./log.mjs";
+import { log } from "./diag.mjs";
+import { MODULE_ID, CHANNEL, record, receiveLog, flush, setLocalHandler } from "./movement-log.mjs";
 import { onPreMoveToken, drawPlans, getPlan } from "./plan.mjs";
 import { refreshPlanner } from "./planner.mjs";
 import { executePlan, resolvePause, rollback } from "./execute.mjs";
 import { onMoveToken } from "./npc-oa.mjs";
 import { handlers, registerCardHooks } from "./cards.mjs";
 import { renderPanel } from "./panel.mjs";
-import { ReportsApp, storeReport } from "./report.mjs";
 import { label, speedFor, updateLedger, remainingFor } from "./tokens.mjs";
 import { standUpCost } from "./geometry.mjs";
+import { onProposalReply } from "./proposals.mjs";
 import { onExtraRequest, approveExtra, denyExtra, onBack, undoLastLeg, markDone } from "./requests.mjs";
 
 Hooks.once("init", () => {
@@ -22,30 +23,22 @@ Hooks.once("init", () => {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => { renderPanel(); drawPlans(); }
   });
-  game.settings.register(MODULE_ID, "debug", {
-    name: "Debug logging",
-    hint: "Write every plan, cost and pause to the browser console (F12). Turn on when reporting a problem.",
-    scope: "client", config: true, type: Boolean, default: false
+  game.settings.register(MODULE_ID, "gmProposals", {
+    name: "GM can propose paths",
+    hint: "When the GM plans a path for a player character, it is sent to that player to Accept, Edit or Decline instead of replacing their plan.",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => renderPanel()
   });
-  game.settings.register(MODULE_ID, "reports", { scope: "world", config: false, type: Array, default: [] });
-  game.settings.registerMenu(MODULE_ID, "reportsMenu", {
-    name: "Reports",
-    label: "Flight Plan reports",
-    hint: "Read the Error and Unclear reports sent from movement cards and the Flight Plan bar.",
-    icon: "fa-solid fa-flag",
-    type: ReportsApp,
-    restricted: true
-  });
-  captureGlobalErrors();
   // Register card hooks early so cards rendered while the world loads get their buttons.
   registerCardHooks();
   registerButtons();
 });
 
-Hooks.once("ready", safe("ready", () => {
-  game.socket.on(CHANNEL, safe("socket", onSocket));
-  setTimeout(() => resendQueued(), 3000);
-  log("ready", { gm: game.user.isGM });
+Hooks.once("ready", () => log().guard("ready", () => {
+  log().info("ready", { gm: game.user.isGM });
+  game.socket.on(CHANNEL, msg => log().guard("socket", () => onSocket(msg)));
+  setLocalHandler(msg => log().guard("local message", () => onSocket(msg)));
+  record("ready", { gm: game.user.isGM });
   renderPanel();
 }));
 
@@ -53,36 +46,39 @@ Hooks.once("ready", safe("ready", () => {
 /*  Hooks                                       */
 /* -------------------------------------------- */
 
-Hooks.on("preMoveToken", safe("preMoveToken", onPreMoveToken, undefined));
-Hooks.on("moveToken", safe("moveToken", onMoveToken));
-Hooks.on("canvasReady", safe("canvasReady", () => { drawPlans(); renderPanel(); }));
-Hooks.on("updateToken", safe("updateToken", (doc, change) => {
+// preMoveToken must return false synchronously to stop the move, so it can't use the async guard.
+Hooks.on("preMoveToken", (doc, movement) => {
+  try { return onPreMoveToken(doc, movement); } catch (err) { log().error("preMoveToken", err, { token: doc?.uuid }); }
+});
+/** Run a hook handler through the logger: any error is logged and shown, never thrown into Foundry. */
+const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
+
+hook("moveToken", onMoveToken);
+hook("canvasReady", () => { drawPlans(); renderPanel(); });
+hook("updateToken", (doc, change) => {
   if (doc.parent?.id !== canvas?.scene?.id) return;
   if (change.flags?.[MODULE_ID] !== undefined || "x" in change || "y" in change || "_movementHistory" in change) drawPlans();
   renderPanel();
   refreshPlanner();
-}));
-Hooks.on("controlToken", safe("controlToken", () => renderPanel()));
-Hooks.on("updateCombat", safe("updateCombat", () => { renderPanel(); drawPlans(); }));
-Hooks.on("deleteCombat", safe("deleteCombat", () => renderPanel()));
-Hooks.on("combatTurnChange", safe("combatTurnChange", async combat => {
+});
+hook("controlToken", () => renderPanel());
+hook("updateCombat", () => { renderPanel(); drawPlans(); });
+hook("deleteCombat", () => renderPanel());
+hook("combatTurnChange", async combat => {
   const t = combat.combatant?.token;
   const plan = t ? getPlan(t) : null;
   if (!plan) return;
   // "Run on my turn": the GM's browser starts the first leg as the turn begins.
   if (plan.armed && game.user.isActiveGM) {
-    log("plan.autoRun", { token: t.uuid });
+    record("plan.autoRun", { token: t.uuid });
     await executePlan({ type: "submit", tokenUuid: t.uuid, waypoints: plan.legs[0].waypoints, fromPlan: true, planId: foundry.utils.randomID(), from: plan.by });
     return;
   }
   if (!plan.armed && t.isOwner && !game.user.isGM) {
-    ui.notifications.info("Your turn. Your plan is ready: press Execute on the Flight Plan bar.");
+    ui.notifications.info("Your turn. Your plan is ready: press Next on the Flight Plan bar.");
   }
-}));
-Hooks.on("updateActor", safe("updateActor", () => renderPanel()));
-Hooks.on("userConnected", safe("userConnected", (user, connected) => {
-  if (connected && user.isGM) setTimeout(() => resendQueued(), 3000);
-}));
+});
+hook("updateActor", () => renderPanel());
 
 /* -------------------------------------------- */
 /*  Socket                                      */
@@ -105,7 +101,7 @@ async function onSocket(msg) {
     case "standUp": return standUp(msg);
     case "extraRequest": return onExtraRequest(msg);
     case "back": return onBack(msg);
-    case "report": return storeReport(msg.report);
+    case "proposalReply": return onProposalReply(msg);
     case "log": return receiveLog(msg.entry);
   }
 }
@@ -121,7 +117,7 @@ async function standUp(msg) {
   if (remainingFor(t, ["walk"]) < cost) return ui.notifications.warn(`Flight Plan: ${label(t)} doesn't have ${cost} ft left to stand up.`);
   await updateLedger(t, { extra: cost, note: `Stand up (${cost} ft)` });
   await t.actor.toggleStatusEffect("prone", { active: false });
-  log("standUp", { token: t.uuid, cost });
+  record("standUp", { token: t.uuid, cost });
 }
 
 /* -------------------------------------------- */
@@ -140,7 +136,7 @@ function registerButtons() {
     const uuid = root.querySelector("select[data-fp=reaction]")?.value;
     const activity = uuid ? await fromUuid(uuid) : null;
     if (!activity) return ui.notifications.warn("Flight Plan: that reaction could not be found.");
-    log("reaction.use", { activity: uuid, planId: m.getFlag(MODULE_ID, "planId") });
+    record("reaction.use", { activity: uuid, planId: m.getFlag(MODULE_ID, "planId") });
     await activity.use();
   });
   handlers["fp-extra-yes"] = gmOnly(m => approveExtra(m));
@@ -163,10 +159,10 @@ function registerButtons() {
       type: "notify", tokenUuid: pc.uuid, openSheet: true,
       text: `Opportunity Attack: ${label(npc)} left your reach. Make one melee attack with your Reaction.`
     });
-    log("npc.granted", { pc: pc.uuid, npc: npc?.uuid });
+    record("npc.granted", { pc: pc.uuid, npc: npc?.uuid });
     ui.notifications.info(`Flight Plan: Opportunity Attack granted to ${label(pc)}.`);
   });
 }
 
-// Make the flush and the manual tools reachable from the console for troubleshooting.
-globalThis.FlightPlan = { flush, log, version: () => game.modules.get(MODULE_ID)?.version };
+// Write the buffered movement log now (e.g. before closing the world), from the console.
+globalThis.FlightPlan = { flush, version: () => game.modules.get(MODULE_ID)?.version };

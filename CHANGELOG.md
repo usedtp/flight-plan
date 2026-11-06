@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.4.0
+- Diagnostics and reports now go through usedtp Logger. Requires the usedtp Logger module (installed automatically with Flight Plan).
+- Removed: the Debug logging setting, the Flight Plan reports window and its settings menu, and Flight Plan's own error capture. Use usedtp Logger's settings and log viewer instead.
+- The Error and Unclear buttons on Flight Plan cards and the bar keep their form (tick the lines in question, add a comment) and send through usedtp Logger. Reports from a chat card carry the card's message, so the viewer can show it in chat.
+- The movement log (every plan, cost, pause, decision and undo) is unchanged and still written to `Data/modules/flight-plan/storage/logs/`.
+- GM: plan paths for NPCs from the Flight Plan bar (Plan path, Next, Back). NPC moves never pause; players' possible Opportunity Attacks go to the GM's hidden Grant card.
+- GM: suggest a path to a player (setting "GM can propose paths", on by default). The player chooses Accept, Edit or Decline.
+- Planner works with mouse and trackpad on Mac and PC: click or tap to add a point; right-click, two-finger tap, Ctrl+click (Mac), Backspace or Delete removes the last one; Enter, Esc or Done saves.
+- Player requests to the GM (extra movement, undo, Stand up) now tell the player straight away if no GM is online, instead of waiting in the browser.
+- Releases are now built by GitHub Actions when the version in module.json changes.
+
+## 0.3.0
+- Next and Back: run a multi-leg plan one leg at a time, and undo the last leg this turn. Undoing a leg that involved the GM needs the GM's approval.
+- Extra movement request: amount, reason and duration, approved or denied by the GM.
+- +5 ft / -5 ft and Dash are GM-only.
+
+## 0.2.0
+- Point-and-click planner on the Flight Plan bar, with running cost per point, wall markers, and legs.
+- Run on my turn.
+
+## 0.1.0
+- First release: plan before your turn, movement priced by dnd5e, stop when movement runs out, Opportunity Attack pause with the attacker's sheet, NPC Opportunity Attack grant card, rollback, movement log.

@@ -6,7 +6,9 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 **Players** (all from the Flight Plan bar at the bottom of the screen, once combat has started)
 - **Plan path:** click the map to place each turn of your path. Each point shows the running cost in feet. Green is within your movement this turn, red is beyond it. "Wall" marks where a wall stops the path.
-  - Right-click, **Undo** or Backspace removes the last point. **Start over** clears it.
+  - Works with a mouse or a trackpad, on Mac and PC. Click or tap to add a point.
+  - Remove the last point: right-click, two-finger tap, Ctrl+click (Mac), Backspace, or **Undo**. **Start over** clears it.
+  - Enter, Esc or **Done** saves.
   - **New leg:** start the next move, for move, act, move again. Legs after the first are shown fainter.
   - **Done** or Esc saves the plan. Only you and the GM see it.
 - **Next** (your turn): moves along the next leg only. Click Next again for the following leg, after your action.
@@ -30,23 +32,24 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - Reach is 5 ft, or the longest melee weapon's reach. Teleporting never provokes. Unconscious, incapacitated and allied creatures never attack.
 - **Movement ran out:** a card with **Roll back this move**, which undoes the move and restores the full plan.
 - **NPC leaves a character's reach:** a GM-only card with **Grant** buttons. Players see nothing unless you click; the player then gets a notice and their sheet opens.
-- **Flight Plan bar (GM only):** for the current combatant: **Dash** (adds their Speed), **+5 ft**, **-5 ft**, **Run their plan**. Players never see these.
+- **Flight Plan bar (GM only):** shows the combatant token you have selected, or whoever's turn it is.
+  - **Plan path**, **Next** and **Back** work for NPCs the same way as for players, with no approvals. NPC moves never pause; if an NPC leaves a character's reach you get the hidden **Grant** card.
+  - **Dash** (adds their Speed), **+5 ft**, **-5 ft**. Players never see these.
+- **Suggest a path to a player** (setting "GM can propose paths", on by default): select a player character and press **Suggest path**, plan it, then **Send to player**. The player sees it in white on the map and chooses **Accept** (it becomes their plan), **Edit** (opens it in their planner) or **Decline** (keeps their own plan). You get a notice with their answer. Nothing moves until they run it. With the setting off, your planning for a player character replaces their plan directly.
 
 ## Logging and reports
 
-- **Movement log:** every plan, cost, pause, decision, rollback and error is written by the GM's browser to `Data/modules/flight-plan/storage/logs/YYYY-MM-DD/`. Delete old days by hand.
-- **Debug logging** (client setting): also writes everything to the browser console (F12), prefixed `flight-plan |`.
-- **Error capture:** any failure in the module is logged with its context and the GM gets a notice. A failed move stops where it is.
-- **Error / Unclear buttons** on every Flight Plan card and on the bar. Reports reach the GM over Foundry's live connection; if no GM is online they wait in the player's browser.
-- **Reports window:** Game Settings > Configure Settings > Flight Plan > **Flight Plan reports**.
+- **Requires [usedtp Logger](https://github.com/usedtp/usedtp-logger).** Foundry installs it with Flight Plan.
+- **Errors, warnings and reports** go to usedtp Logger: `Data/usedtp-logs/flight-plan/`. Read them in its log viewer (Game Settings > usedtp Logger), filtered by Flight Plan. Console detail and debug logging are set in usedtp Logger's settings.
+- **Error / Unclear buttons** on every Flight Plan card and on the bar: tick the lines in question, add a comment, send. Reports from a card link back to it ("Show in chat" in the viewer). With no GM online, usedtp Logger holds the report until a GM connects.
+- **Movement log** (Flight Plan's own data): every plan, cost, pause, decision, undo and proposal, written by the GM's browser to `Data/modules/flight-plan/storage/logs/YYYY-MM-DD/`. Delete old days by hand. `qa/review.js` summarises it from the GM console.
 
 ## Settings
 
 | Setting | Default | Effect |
 |---|---|---|
 | Enable Flight Plan | On | Turns plan capture on or off |
-| Debug logging | Off | Writes details to the browser console |
-| Flight Plan reports | | Opens the reports window (GM) |
+| GM can propose paths | On | GM paths for player characters go to the player to accept |
 
 ## Install
 
@@ -57,10 +60,14 @@ https://github.com/usedtp/flight-plan/releases/latest/download/module.json
 
 ## Requirements and limits
 
-- Foundry v14, dnd5e 6.0 or newer. A GM must be online to run plans.
+- Foundry v14 (verified 14.370), dnd5e 6.0 or newer (verified 6.0.6), usedtp Logger 1.0 or newer.
+- A GM must be online to run plans and answer requests.
 - Opportunity Attacks are flagged for every hostile that can react. The module does not track whether a hostile already used its Reaction this round.
-- Phase 2 (planned): height checks and falls, feats that change Opportunity Attacks (Sentinel, Polearm Master), jumping, mounts.
-- Status: built against the Foundry v14 API and dnd5e 6.1 source and tested with mocks. Not yet run in a live world.
+- Planned: height checks and falls, feats that change Opportunity Attacks (Sentinel, Polearm Master), jumping, mounts.
+
+## Releases
+
+Bump `version` in module.json and add a CHANGELOG entry, then push to main. GitHub Actions runs the tests and publishes the release with `module.json` and `module.zip`.
 
 ## License
 

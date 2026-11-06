@@ -2,7 +2,7 @@
  * When the GM moves an NPC out of a player character's reach, tell only the GM,
  * with a Grant button per character. Nothing is shown to players unless the GM clicks it.
  */
-import { MODULE_ID, log } from "./log.mjs";
+import { MODULE_ID, record } from "./movement-log.mjs";
 import { findOpportunityAttacks, isHostile } from "./geometry.mjs";
 import { activeCombat, canReact, label, reachTester, strip } from "./tokens.mjs";
 import { postCard } from "./cards.mjs";
@@ -30,7 +30,7 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (!oas.length) return;
 
   const leavers = oas.flatMap(o => o.hostiles);
-  log("npc.leftReach", { npc: tokenDoc.uuid, pcs: leavers.map(p => p.uuid), movement: movement.id });
+  record("npc.leftReach", { npc: tokenDoc.uuid, pcs: leavers.map(p => p.uuid), movement: movement.id });
   await postCard({
     kind: "npcoa",
     whisper: ChatMessage.getWhisperRecipients("GM").map(u => u.id),

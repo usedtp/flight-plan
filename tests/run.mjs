@@ -35,7 +35,7 @@ globalThis.game = {
   user: { id: "gm", name: "GM", isGM: true, isActiveGM: true },
   users: { activeGM: { id: "gm" }, get: id => ({ id, name: id, isGM: id === "gm" }) },
   modules: { get: () => ({ version: "0.1.0" }) },
-  settings: { get: (m, k) => (k === "enabled" ? true : k === "debug" ? false : []) },
+  settings: { get: (m, k) => (k === "enabled" || k === "gmProposals" ? true : []) },
   socket: { emit() {}, on() {} }
 };
 globalThis.fromUuid = async u => docs.get(u);
@@ -91,6 +91,7 @@ const G = await import("../scripts/geometry.mjs");
 const T = await import("../scripts/tokens.mjs");
 const E = await import("../scripts/execute.mjs");
 const R = await import("../scripts/requests.mjs");
+const PR = await import("../scripts/proposals.mjs");
 
 // ---------- geometry ----------
 await test("hostility: friendly vs hostile, neutral never", () => {
@@ -276,6 +277,55 @@ await test("Extra movement approved for 10 rounds creates a movement bonus effec
   await R.approveExtra(msg);
   assert.equal(created.system.changes[0].key, "system.attributes.movement.bonus");
   assert.deepEqual(created.duration, { value: 10, units: "rounds" });
+});
+
+await test("NPC plan run by the GM never pauses for player Opportunity Attacks", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0; chat.length = 0;
+  const npc = add(makeToken({ id: "wolf", x: 0, y: 0, disposition: -1, owner: false }));
+  add(makeToken({ id: "pcA", x: 100, y: 100, disposition: 1 }));
+  await E.executePlan({ tokenUuid: npc.uuid, waypoints: [{ x: 500, y: 0 }], fromPlan: true, from: "gm" });
+  assert.equal(npc._source.x, 500);
+  assert.equal(chat.filter(c => c.flags["flight-plan"].kind === "oa").length, 0);
+});
+
+await test("GM proposal: GM's path is a proposal for a PC; player's plan untouched until Accept", async () => {
+  const pc = add(makeToken({ id: "pc18", x: 0, y: 0 }));
+  await pc.setFlag("flight-plan", "plan", { legs: [{ waypoints: [{ x: 0, y: 100 }] }], by: "player" });
+  assert.equal(PR.plansAsProposal(pc), true);
+  await PR.saveProposal(pc, [{ waypoints: [{ x: 300, y: 0 }] }], "draft");
+  await PR.sendProposal(pc);
+  assert.equal(PR.getProposal(pc).status, "sent");
+  assert.deepEqual(pc.getFlag("flight-plan", "plan").legs[0].waypoints, [{ x: 0, y: 100 }], "player's plan kept");
+  await PR.acceptProposal(pc);
+  assert.deepEqual(pc.getFlag("flight-plan", "plan").legs[0].waypoints, [{ x: 300, y: 0 }]);
+  assert.equal(PR.getProposal(pc), null);
+});
+await test("GM proposal: Decline keeps the player's own plan", async () => {
+  const pc = add(makeToken({ id: "pc19", x: 0, y: 0 }));
+  await pc.setFlag("flight-plan", "plan", { legs: [{ waypoints: [{ x: 0, y: 100 }] }] });
+  await PR.saveProposal(pc, [{ waypoints: [{ x: 300, y: 0 }] }], "sent");
+  await PR.declineProposal(pc);
+  assert.equal(PR.getProposal(pc), null);
+  assert.deepEqual(pc.getFlag("flight-plan", "plan").legs[0].waypoints, [{ x: 0, y: 100 }]);
+});
+await test("NPCs never get proposals (GM plans them directly)", async () => {
+  const npc = add(makeToken({ id: "npc20", x: 0, y: 0, owner: false, disposition: -1 }));
+  assert.equal(PR.plansAsProposal(npc), false);
+});
+
+await test("Error/Unclear form sends through usedtp Logger with messageId and ticked lines", async () => {
+  const sent = [];
+  game.modules.get = id => id === "usedtp-logger"
+    ? { api: { register: () => ({ report: async (c, p) => { sent.push([c, p]); return "logged"; }, error() {}, warn() {}, info() {}, guard: async (l, fn) => fn() }) } }
+    : { version: "0.4.0" };
+  foundry.applications.api.DialogV2 = { prompt: async o => o.ok.callback(null, { form: { elements: { row0: { checked: false }, row1: { checked: true }, comment: { value: "cost looks wrong" } } } }) };
+  const { openReport } = await import("../scripts/report.mjs");
+  await openReport("error", { source: "card", messageId: "m42", kind: "oa", text: ["line A", "line B"], flags: { planId: "p1" } });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], "error");
+  assert.equal(sent[0][1].comment, "cost looks wrong");
+  assert.equal(sent[0][1].context.messageId, "m42");
+  assert.deepEqual(sent[0][1].context.rows, ["line B"]);
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);
