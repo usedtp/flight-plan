@@ -4,14 +4,19 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 ## What it does
 
-**Players**
-- Drag your token during combat to draw a path. Walls block it as usual.
-- Not your turn yet: the path is saved and drawn on the map (only you and the GM see it). Press **Go** on your turn.
-- Your turn: dragging moves you right away along the path.
-- Arrow keys add a step to your saved plan.
-- The Flight Plan bar shows how many feet you have left this turn.
-- Prone: **Stand up** costs half your Speed and removes Prone. Otherwise you crawl.
-- Split your movement freely: move, act, move again.
+**Players** (all from the Flight Plan bar at the bottom of the screen, once combat has started)
+- **Plan path:** click the map to place each turn of your path. Each point shows the running cost in feet. Green is within your movement this turn, red is beyond it. "Wall" marks where a wall stops the path.
+  - Right-click, **Undo** or Backspace removes the last point. **Start over** clears it.
+  - **New leg:** start the next move, for move, act, move again. Legs after the first are shown fainter.
+  - **Done** or Esc saves the plan. Only you and the GM see it.
+- **Next** (your turn): moves along the next leg only. Click Next again for the following leg, after your action.
+- **Back** (your turn): undoes your last leg this turn and puts it back in your plan. If that leg involved the GM (an Opportunity Attack, or movement ran out), the GM approves the undo first.
+- **Extra movement:** ask the GM for more movement. Enter feet, a reason (Dash, Longstrider, Step of the Wind) and how long (this turn, rounds, minutes, or until removed). The GM approves or denies. Approved for this turn adds to your movement left; longer adds a movement bonus effect to your character with that duration.
+- **Run on my turn** (not your turn yet): tick it and the first leg runs as soon as your turn starts.
+- **Edit plan** reopens the planner. **Clear** deletes the plan.
+- Dragging still works: on your turn it moves now, before your turn it becomes a one-leg plan.
+- **Stand up** (your turn, Prone): costs half your Speed and removes Prone. Otherwise you crawl.
+- If nothing needs the GM, the move just happens. If it does (Opportunity Attack), the token pauses and the GM is notified.
 
 **Automatic (by dnd5e and Foundry rules)**
 - Difficult terrain, creatures' spaces, crawling, and climbing or swimming without that speed cost extra movement.
@@ -25,7 +30,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - Reach is 5 ft, or the longest melee weapon's reach. Teleporting never provokes. Unconscious, incapacitated and allied creatures never attack.
 - **Movement ran out:** a card with **Roll back this move**, which undoes the move and restores the full plan.
 - **NPC leaves a character's reach:** a GM-only card with **Grant** buttons. Players see nothing unless you click; the player then gets a notice and their sheet opens.
-- **Flight Plan bar (GM):** for the current combatant: **Dash** (adds their Speed), **+5 ft**, **-5 ft**, **Run their plan**.
+- **Flight Plan bar (GM only):** for the current combatant: **Dash** (adds their Speed), **+5 ft**, **-5 ft**, **Run their plan**. Players never see these.
 
 ## Logging and reports
 

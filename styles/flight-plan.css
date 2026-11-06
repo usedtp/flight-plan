@@ -22,3 +22,8 @@
 .fp-reports .fp-report-item { border: 1px solid #888; border-radius: 4px; padding: 6px; margin-bottom: 6px; }
 .fp-reports .fp-report-item footer { display: flex; gap: 6px; }
 .fp-report-row { display: block; }
+#flight-plan-panel .fp-status { display: block; margin-top: 4px; opacity: 0.85; font-style: italic; }
+#flight-plan-panel button.fp-primary { background: #2f6f3f; color: #fff; border-color: #3fbf5f; }
+#flight-plan-panel button.fp-on { background: #2f4f6f; color: #fff; }
+.fp-form label { display: block; margin: 6px 0; }
+.fp-form input, .fp-form select { width: 100%; }

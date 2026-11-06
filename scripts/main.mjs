@@ -4,7 +4,8 @@
  * and pauses before each Opportunity Attack for the GM.
  */
 import { MODULE_ID, CHANNEL, log, safe, fail, captureGlobalErrors, resendQueued, receiveLog, flush } from "./log.mjs";
-import { onPreMoveToken, drawPlans } from "./plan.mjs";
+import { onPreMoveToken, drawPlans, getPlan } from "./plan.mjs";
+import { refreshPlanner } from "./planner.mjs";
 import { executePlan, resolvePause, rollback } from "./execute.mjs";
 import { onMoveToken } from "./npc-oa.mjs";
 import { handlers, registerCardHooks } from "./cards.mjs";
@@ -12,6 +13,7 @@ import { renderPanel } from "./panel.mjs";
 import { ReportsApp, storeReport } from "./report.mjs";
 import { label, speedFor, updateLedger, remainingFor } from "./tokens.mjs";
 import { standUpCost } from "./geometry.mjs";
+import { onExtraRequest, approveExtra, denyExtra, onBack, undoLastLeg, markDone } from "./requests.mjs";
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "enabled", {
@@ -58,14 +60,23 @@ Hooks.on("updateToken", safe("updateToken", (doc, change) => {
   if (doc.parent?.id !== canvas?.scene?.id) return;
   if (change.flags?.[MODULE_ID] !== undefined || "x" in change || "y" in change || "_movementHistory" in change) drawPlans();
   renderPanel();
+  refreshPlanner();
 }));
 Hooks.on("controlToken", safe("controlToken", () => renderPanel()));
 Hooks.on("updateCombat", safe("updateCombat", () => { renderPanel(); drawPlans(); }));
 Hooks.on("deleteCombat", safe("deleteCombat", () => renderPanel()));
-Hooks.on("combatTurnChange", safe("combatTurnChange", combat => {
+Hooks.on("combatTurnChange", safe("combatTurnChange", async combat => {
   const t = combat.combatant?.token;
-  if (t?.isOwner && !game.user.isGM && t.getFlag(MODULE_ID, "plan")) {
-    ui.notifications.info("Your turn. Your plan is ready: press Go on the Flight Plan bar.");
+  const plan = t ? getPlan(t) : null;
+  if (!plan) return;
+  // "Run on my turn": the GM's browser starts the first leg as the turn begins.
+  if (plan.armed && game.user.isActiveGM) {
+    log("plan.autoRun", { token: t.uuid });
+    await executePlan({ type: "submit", tokenUuid: t.uuid, waypoints: plan.legs[0].waypoints, fromPlan: true, planId: foundry.utils.randomID(), from: plan.by });
+    return;
+  }
+  if (!plan.armed && t.isOwner && !game.user.isGM) {
+    ui.notifications.info("Your turn. Your plan is ready: press Execute on the Flight Plan bar.");
   }
 }));
 Hooks.on("updateActor", safe("updateActor", () => renderPanel()));
@@ -92,6 +103,8 @@ async function onSocket(msg) {
   switch (msg.type) {
     case "submit": return executePlan(msg);
     case "standUp": return standUp(msg);
+    case "extraRequest": return onExtraRequest(msg);
+    case "back": return onBack(msg);
     case "report": return storeReport(msg.report);
     case "log": return receiveLog(msg.entry);
   }
@@ -122,13 +135,25 @@ function registerButtons() {
   };
   handlers["fp-continue"] = gmOnly(m => resolvePause(m.getFlag(MODULE_ID, "planId"), "continue"));
   handlers["fp-stop"] = gmOnly(m => resolvePause(m.getFlag(MODULE_ID, "planId"), "stop"));
-  handlers["fp-rollback"] = gmOnly(m => rollback(m.getFlag(MODULE_ID, "tokenUuid"), m.getFlag(MODULE_ID, "movementIds"), m.getFlag(MODULE_ID, "original")));
+  handlers["fp-rollback"] = gmOnly(m => rollback(m.getFlag(MODULE_ID, "tokenUuid"), m.getFlag(MODULE_ID, "movementIds"), m.getFlag(MODULE_ID, "original"), m.getFlag(MODULE_ID, "laterLegs")));
   handlers["fp-reaction"] = gmOnly(async (m, button, root) => {
     const uuid = root.querySelector("select[data-fp=reaction]")?.value;
     const activity = uuid ? await fromUuid(uuid) : null;
     if (!activity) return ui.notifications.warn("Flight Plan: that reaction could not be found.");
     log("reaction.use", { activity: uuid, planId: m.getFlag(MODULE_ID, "planId") });
     await activity.use();
+  });
+  handlers["fp-extra-yes"] = gmOnly(m => approveExtra(m));
+  handlers["fp-extra-no"] = gmOnly(m => denyExtra(m));
+  handlers["fp-back-yes"] = gmOnly(async m => {
+    const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
+    if (t) await undoLastLeg(t);
+    await markDone(m, "Undo allowed");
+  });
+  handlers["fp-back-no"] = gmOnly(async m => {
+    const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
+    if (t) game.socket.emit(CHANNEL, { type: "notify", tokenUuid: t.uuid, text: "The GM kept your last move." });
+    await markDone(m, "Undo refused");
   });
   handlers["fp-grant"] = gmOnly(async (m, button) => {
     const pc = await fromUuid(button.dataset.value);

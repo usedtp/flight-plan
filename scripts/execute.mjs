@@ -9,6 +9,8 @@ import {
   actionsOf, hostilesOf, label, measurePlan, reachOf, reachTester, remainingFor, speedFor, strip, usedThisTurn, ledger
 } from "./tokens.mjs";
 import { postCard } from "./cards.mjs";
+import { getPlan, savePlan } from "./plan.mjs";
+import { recordLeg } from "./requests.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
 export const running = new Map();
@@ -66,9 +68,14 @@ export async function executePlan(msg) {
     const over = end < steps.length - 1;
     const leftover = over ? steps.slice(end + 1).filter((s, i, arr) => !s.intermediate || i === arr.length - 1).map(strip) : null;
 
+    // Legs after this one (when it came from a saved plan). Kept for rollback.
+    const saved = getPlan(tokenDoc);
+    const laterLegs = msg.fromPlan ? (saved?.legs.slice(1) ?? []) : (saved?.legs ?? []);
+    record.laterLegs = laterLegs;
+
     if (end === 0 && !oas.some(o => o.index === 0)) {
       await postOverSpeed(tokenDoc, record, leftover ?? waypoints);
-      await tokenDoc.setFlag(MODULE_ID, "plan", { waypoints: leftover ?? waypoints, t: Date.now() });
+      if (!msg.fromPlan) await savePlan(tokenDoc, [{ waypoints: leftover ?? waypoints }, ...laterLegs]);
       return;
     }
 
@@ -94,12 +101,13 @@ export async function executePlan(msg) {
       }
     }
 
-    // Save what is left as the next plan, or clear it.
-    if (over && !record.stoppedByGM) {
-      await tokenDoc.setFlag(MODULE_ID, "plan", { waypoints: leftover, t: Date.now() });
-      await postOverSpeed(tokenDoc, record, leftover);
-    } else {
-      await tokenDoc.unsetFlag(MODULE_ID, "plan");
+    // Save what is left: the unreached part of this leg (if any), then the later legs.
+    const next = (over && !record.stoppedByGM) ? [{ waypoints: leftover }, ...laterLegs] : laterLegs;
+    await savePlan(tokenDoc, next, { armed: false });
+    if (over && !record.stoppedByGM) await postOverSpeed(tokenDoc, record, leftover);
+    if (record.movementIds.length) {
+      const gmEvent = oas.length ? "an Opportunity Attack" : (over ? "movement ran out" : null);
+      await recordLeg(tokenDoc, { waypoints: msg.waypoints.map(strip), movementIds: record.movementIds, gmEvent, leftover: over && !record.stoppedByGM });
     }
     await tokenDoc.setFlag(MODULE_ID, "lastMove", {
       planId, waypoints: msg.waypoints, movementIds: record.movementIds, cost: costs[end], t: Date.now()
@@ -161,7 +169,7 @@ async function postOverSpeed(tokenDoc, record, leftover) {
       record.end > 0 ? `Moved ${round(record.costs[record.end])} ft. The rest of the path is saved as their next plan.` : "No movement left. The whole path is saved as their next plan.",
       "Add movement (Dash) from the Flight Plan panel, or roll back and talk it through."
     ],
-    flags: { planId: record.planId, tokenUuid: tokenDoc.uuid, movementIds: record.movementIds, original: record.waypoints },
+    flags: { planId: record.planId, tokenUuid: tokenDoc.uuid, movementIds: record.movementIds, original: record.waypoints, laterLegs: record.laterLegs ?? [] },
     buttons: record.movementIds.length ? [{ action: "fp-rollback", label: "Roll back this move", icon: "fa-solid fa-rotate-left" }] : []
   });
   log("plan.overSpeed", { planId: record.planId, planned: record.cost, remaining: record.remaining, leftover });
@@ -170,14 +178,14 @@ async function postOverSpeed(tokenDoc, record, leftover) {
 const round = n => (Number.isFinite(n) ? Math.round(n * 10) / 10 : "?");
 
 /** Undo the recorded moves of a plan and put the original plan back. */
-export async function rollback(tokenUuid, movementIds, original) {
+export async function rollback(tokenUuid, movementIds, original, laterLegs = []) {
   const tokenDoc = await fromUuid(tokenUuid);
   if (!tokenDoc) return;
   let undone = 0;
   for (const id of [...(movementIds ?? [])].reverse()) {
     try { if (await tokenDoc.revertRecordedMovement(id)) undone++; } catch (err) { fail("rollback", err, { id }); }
   }
-  if (original?.length) await tokenDoc.setFlag(MODULE_ID, "plan", { waypoints: original, t: Date.now() });
+  if (original?.length) await savePlan(tokenDoc, [{ waypoints: original }, ...laterLegs], { armed: false });
   log("plan.rollback", { token: tokenUuid, movementIds, undone });
   ui.notifications.info(`Flight Plan: rolled back ${undone} move(s) for ${label(tokenDoc)}. Their plan is restored.`);
 }

@@ -1,12 +1,47 @@
 /**
- * Player side: turn a drag into a plan, keep it until their turn, submit with one click,
- * and draw saved plans for their owner and the GM.
+ * Plans: storage, drag capture, submit, and drawing saved plans for their owner and the GM.
+ *
+ * A plan is stored on the token: { legs: [{ waypoints: [...] }, ...], armed: boolean, by, t }
+ * Each leg is one move (move, act, move again). Execute runs the first leg.
+ * "armed" means: run the first leg automatically when this token's turn starts.
  */
 import { MODULE_ID, CHANNEL, log } from "./log.mjs";
 import { inCombat, isTurnOf, origin, strip } from "./tokens.mjs";
 
 function enabled() {
   try { return game.settings.get(MODULE_ID, "enabled"); } catch { return false; }
+}
+
+/** Read a plan, upgrading the old single-path format. */
+export function getPlan(tokenDoc) {
+  const p = tokenDoc?.getFlag(MODULE_ID, "plan");
+  if (!p) return null;
+  const legs = p.legs ?? (p.waypoints?.length ? [{ waypoints: p.waypoints }] : []);
+  const clean = legs.filter(l => l?.waypoints?.length);
+  return clean.length ? { ...p, legs: clean, armed: !!p.armed } : null;
+}
+
+export async function savePlan(tokenDoc, legs, extra = {}) {
+  const clean = (legs ?? []).filter(l => l?.waypoints?.length).map(l => ({ waypoints: l.waypoints.map(strip) }));
+  if (!clean.length) return tokenDoc.unsetFlag(MODULE_ID, "plan");
+  const prev = getPlan(tokenDoc);
+  // Replace the whole object so stale legs never linger.
+  await tokenDoc.unsetFlag(MODULE_ID, "plan");
+  return tokenDoc.setFlag(MODULE_ID, "plan", { legs: clean, armed: extra.armed ?? prev?.armed ?? false, by: prev?.by ?? game.user.id, t: Date.now() });
+}
+
+export async function setArmed(tokenDoc, armed) {
+  const p = getPlan(tokenDoc);
+  if (!p) return;
+  await tokenDoc.setFlag(MODULE_ID, "plan", { ...p, armed });
+  log("plan.armed", { token: tokenDoc.uuid, armed });
+}
+
+/** Where a leg starts: the token, or the end of the previous leg. */
+export function legStart(tokenDoc, legs, index) {
+  if (index === 0) return origin(tokenDoc);
+  const prev = legs[index - 1]?.waypoints?.at(-1);
+  return prev ? { ...origin(tokenDoc), ...prev } : origin(tokenDoc);
 }
 
 /** Waypoints of a movement, excluding the starting position. */
@@ -17,46 +52,38 @@ function pathOf(tokenDoc, movement) {
 }
 
 /**
- * preMoveToken: players' moves during combat become plans.
+ * preMoveToken: players' drags and arrow keys during combat go through Flight Plan.
+ * On their turn they run now. Otherwise they become a one-leg plan.
  * Returns false to stop Foundry from moving the token directly.
  */
 export function onPreMoveToken(tokenDoc, movement) {
   if (!enabled() || game.user.isGM) return;
   if (!inCombat(tokenDoc) || !tokenDoc.isOwner) return;
   if (!["dragging", "keyboard"].includes(movement.method)) return;
-
-  let waypoints = pathOf(tokenDoc, movement);
+  const waypoints = pathOf(tokenDoc, movement);
   if (!waypoints.length) return;
-
-  if (movement.method === "keyboard") {
-    // Arrow keys add a step to the end of the saved plan.
-    const saved = tokenDoc.getFlag(MODULE_ID, "plan")?.waypoints ?? [];
-    if (saved.length) {
-      const start = origin(tokenDoc);
-      const last = saved.at(-1);
-      const dest = waypoints.at(-1);
-      waypoints = [...saved, { ...dest, x: last.x + (dest.x - start.x), y: last.y + (dest.y - start.y),
-        elevation: (last.elevation ?? start.elevation) + ((dest.elevation ?? start.elevation) - start.elevation) }];
-    }
-  }
-
-  const plan = { waypoints, by: game.user.id, t: Date.now() };
   log("plan.drawn", { token: tokenDoc.uuid, method: movement.method, count: waypoints.length, turn: isTurnOf(tokenDoc) });
-  if (isTurnOf(tokenDoc)) submit(tokenDoc, plan);
-  else tokenDoc.setFlag(MODULE_ID, "plan", plan);
+  if (isTurnOf(tokenDoc)) sendMove(tokenDoc, waypoints, false);
+  else savePlan(tokenDoc, [{ waypoints }]);
   return false;
 }
 
-/** Send a plan to the GM to run. */
-export function submit(tokenDoc, plan = tokenDoc.getFlag(MODULE_ID, "plan")) {
-  if (!plan?.waypoints?.length) return ui.notifications.warn("Flight Plan: no plan to submit. Drag your token to draw one.");
+/** Execute: run the first leg of the saved plan. */
+export function submit(tokenDoc) {
+  const plan = getPlan(tokenDoc);
+  if (!plan) return ui.notifications.warn("Flight Plan: no plan yet. Press Plan path and click the map.");
+  return sendMove(tokenDoc, plan.legs[0].waypoints, true);
+}
+
+/** Send a move to the GM's browser, which runs it. */
+export function sendMove(tokenDoc, waypoints, fromPlan) {
   if (!game.users.activeGM) {
-    tokenDoc.setFlag(MODULE_ID, "plan", plan);
+    if (!fromPlan) savePlan(tokenDoc, [{ waypoints }]);
     return ui.notifications.warn("Flight Plan: no GM is online to move your token. Your plan is saved.");
   }
   const planId = foundry.utils.randomID();
-  const msg = { type: "submit", tokenUuid: tokenDoc.uuid, waypoints: plan.waypoints, planId, from: game.user.id };
-  log("plan.submit", { planId, token: tokenDoc.uuid, count: plan.waypoints.length });
+  const msg = { type: "submit", tokenUuid: tokenDoc.uuid, waypoints, fromPlan, planId, from: game.user.id };
+  log("plan.submit", { planId, token: tokenDoc.uuid, count: waypoints.length, fromPlan });
   if (game.user.isActiveGM) return import("./execute.mjs").then(m => m.executePlan(msg));
   game.socket.emit(CHANNEL, msg);
 }
@@ -83,17 +110,18 @@ export function drawPlans() {
   const size = canvas.grid.size;
   for (const t of canvas.scene.tokens) {
     if (!(game.user.isGM || t.isOwner)) continue; // GM and owner only
-    const plan = t.getFlag(MODULE_ID, "plan");
-    if (!plan?.waypoints?.length) continue;
+    const plan = getPlan(t);
+    if (!plan) continue;
     const color = Number(game.users.get(plan.by)?.color ?? 0xffcc00);
     const center = w => ({ x: w.x + ((w.width ?? t.width) * size) / 2, y: w.y + ((w.height ?? t.height) * size) / 2 });
-    const pts = [origin(t), ...plan.waypoints].map(center);
-    layer.lineStyle({ width: 6, color: 0x000000, alpha: 0.5 });
-    layer.moveTo(pts[0].x, pts[0].y);
-    for (const p of pts.slice(1)) layer.lineTo(p.x, p.y);
-    layer.lineStyle({ width: 3, color, alpha: 0.9 });
-    layer.moveTo(pts[0].x, pts[0].y);
-    for (const p of pts.slice(1)) layer.lineTo(p.x, p.y);
-    for (const p of pts.slice(1)) { layer.beginFill(color, 0.9); layer.drawCircle(p.x, p.y, 6); layer.endFill(); }
+    plan.legs.forEach((leg, i) => {
+      const pts = [legStart(t, plan.legs, i), ...leg.waypoints].map(center);
+      const alpha = i === 0 ? 0.95 : 0.55;
+      layer.lineStyle({ width: 6, color: 0x000000, alpha: 0.4 * alpha });
+      layer.moveTo(pts[0].x, pts[0].y); for (const p of pts.slice(1)) layer.lineTo(p.x, p.y);
+      layer.lineStyle({ width: 3, color, alpha });
+      layer.moveTo(pts[0].x, pts[0].y); for (const p of pts.slice(1)) layer.lineTo(p.x, p.y);
+      for (const p of pts.slice(1)) { layer.beginFill(color, alpha); layer.drawCircle(p.x, p.y, i === 0 ? 6 : 4); layer.endFill(); }
+    });
   }
 }
