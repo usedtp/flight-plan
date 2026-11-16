@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+- Fix: the movement log was never saved. Foundry refused the `.jsonl` files and showed a red "disallowed extension" error about once a minute. Each batch is now saved as a `.json` file (one JSON object with the batch header and an `entries` list).
+- `qa/review.js` reads the new `.json` files.
+
 ## 0.4.0
 - Diagnostics and reports now go through usedtp Logger. Requires the usedtp Logger module (installed automatically with Flight Plan).
 - Removed: the Debug logging setting, the Flight Plan reports window and its settings menu, and Flight Plan's own error capture. Use usedtp Logger's settings and log viewer instead.

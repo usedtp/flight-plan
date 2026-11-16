@@ -42,7 +42,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Requires [usedtp Logger](https://github.com/usedtp/usedtp-logger).** Foundry installs it with Flight Plan.
 - **Errors, warnings and reports** go to usedtp Logger: `Data/usedtp-logs/flight-plan/`. Read them in its log viewer (Game Settings > usedtp Logger), filtered by Flight Plan. Console detail and debug logging are set in usedtp Logger's settings.
 - **Error / Unclear buttons** on every Flight Plan card and on the bar: tick the lines in question, add a comment, send. Reports from a card link back to it ("Show in chat" in the viewer). With no GM online, usedtp Logger holds the report until a GM connects.
-- **Movement log** (Flight Plan's own data): every plan, cost, pause, decision, undo and proposal, written by the GM's browser to `Data/modules/flight-plan/storage/logs/YYYY-MM-DD/`. Delete old days by hand. `qa/review.js` summarises it from the GM console.
+- **Movement log** (Flight Plan's own data): every plan, cost, pause, decision, undo and proposal, written by the GM's browser to `Data/modules/flight-plan/storage/logs/YYYY-MM-DD/`, one `.json` file per batch. Delete old days by hand. `qa/review.js` summarises it from the GM console.
 
 ## Settings
 

@@ -1,8 +1,11 @@
 /**
  * The movement log: data Flight Plan records on purpose (every plan, cost, pause, decision, rollback).
  * Batched and written by the active GM's browser to the module's persistent storage folder:
- *   Data/modules/flight-plan/storage/logs/YYYY-MM-DD/HHMMSS-n.jsonl
- * Each batch is its own file, so nothing is overwritten. Players' entries are relayed to the GM.
+ *   Data/modules/flight-plan/storage/logs/YYYY-MM-DD/HHMMSS-n.json
+ * Each batch is its own file, so nothing is overwritten. A file is one JSON object:
+ * the batch header (time, versions) plus an `entries` array.
+ * Foundry only accepts listed file types for upload, so the file must be .json, not .jsonl.
+ * Players' entries are relayed to the GM.
  * Diagnostics (errors, warnings, reports) do not go here: they go to usedtp Logger via diag.mjs.
  */
 import { log } from "./diag.mjs";
@@ -69,6 +72,16 @@ function push(entry) {
   else if (!timer) timer = setTimeout(flush, FLUSH_MS);
 }
 
+/** File name for a batch: UTC time HHMMSS, batch number, .json (an extension Foundry accepts for upload). */
+export function batchFileName(now, n) {
+  return `${now.toISOString().slice(11, 19).replaceAll(":", "")}-${n}.json`;
+}
+
+/** File content for a batch: one JSON object with the header fields and the entries. */
+export function batchText(now, versionInfo, entries) {
+  return JSON.stringify({ t: now.toISOString(), event: "batch", data: versionInfo, entries }) + "\n";
+}
+
 /** Write the buffered entries to a new file. GM only. */
 export async function flush() {
   clearTimeout(timer); timer = null;
@@ -76,12 +89,11 @@ export async function flush() {
   const entries = buffer; buffer = [];
   const now = new Date();
   const day = now.toISOString().slice(0, 10);
-  const name = `${now.toISOString().slice(11, 19).replaceAll(":", "")}-${++batch}.jsonl`;
-  const header = JSON.stringify({ t: now.toISOString(), event: "batch", data: versions() });
-  const text = [header, ...entries.map(e => JSON.stringify(e))].join("\n") + "\n";
+  const name = batchFileName(now, ++batch);
+  const text = batchText(now, versions(), entries);
   try {
     const FP = foundry.applications.apps.FilePicker.implementation;
-    const file = new File([text], name, { type: "application/x-ndjson" });
+    const file = new File([text], name, { type: "application/json" });
     await FP.uploadPersistent(MODULE_ID, `logs/${day}`, file, {}, { notify: false });
   } catch (err) {
     log().error("movement log write failed", err, { day, entries: entries.length });

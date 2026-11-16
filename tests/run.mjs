@@ -328,5 +328,27 @@ await test("Error/Unclear form sends through usedtp Logger with messageId and ti
   assert.deepEqual(sent[0][1].context.rows, ["line B"]);
 });
 
+await test("movement log batches are saved as .json files Foundry accepts", async () => {
+  const ML = await import("../scripts/movement-log.mjs");
+  const now = new Date("2026-11-16T01:21:21.000Z");
+  assert.equal(ML.batchFileName(now, 1), "012121-1.json");
+  const parsed = JSON.parse(ML.batchText(now, { module: "0.4.1" }, [{ event: "plan.done" }, { event: "card.oa" }]));
+  assert.equal(parsed.event, "batch");
+  assert.equal(parsed.data.module, "0.4.1");
+  assert.deepEqual(parsed.entries.map(e => e.event), ["plan.done", "card.oa"]);
+  const uploads = [];
+  const FP = foundry.applications.apps.FilePicker.implementation;
+  const before = FP.uploadPersistent;
+  FP.uploadPersistent = async (id, path, file) => { uploads.push({ id, path, name: file.name, text: await file.text() }); return {}; };
+  game.user.isActiveGM = true;
+  ML.record("plan.done", { cost: 30 });
+  await ML.flush();
+  FP.uploadPersistent = before;
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].id, "flight-plan");
+  assert.match(uploads[0].name, /^\d{6}-\d+\.json$/);
+  assert.equal(JSON.parse(uploads[0].text).entries.at(-1).event, "plan.done");
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exitCode = failN ? 1 : 0;

@@ -9,8 +9,8 @@ globalThis.FlightPlanReview = async function (from = "0000-00-00", to = "9999-99
   const entries = [];
   for (const dir of days) {
     for (const f of (await FP.browse("data", dir)).files) {
-      const text = await (await fetch(f)).text();
-      for (const line of text.split("\n")) if (line.trim()) { try { entries.push(JSON.parse(line)); } catch {} }
+      if (!f.endsWith(".json")) continue;
+      try { entries.push(...((await (await fetch(f)).json()).entries ?? [])); } catch {}
     }
   }
   const count = e => entries.filter(x => x.event === e).length;
