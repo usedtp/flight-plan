@@ -339,15 +339,43 @@ await test("movement log batches are saved as .json files Foundry accepts", asyn
   const uploads = [];
   const FP = foundry.applications.apps.FilePicker.implementation;
   const before = FP.uploadPersistent;
-  FP.uploadPersistent = async (id, path, file) => { uploads.push({ id, path, name: file.name, text: await file.text() }); return {}; };
+  const made = new Set(["modules", "modules/flight-plan", "modules/flight-plan/storage"]);
+  const before2 = { browse: FP.browse, createDirectory: FP.createDirectory };
+  FP.browse = async (src, p) => { if (!made.has(p)) throw new Error("does not exist"); return { files: [] }; };
+  FP.createDirectory = async (src, p) => { made.add(p); return {}; };
+  FP.uploadPersistent = async (id, path, file) => {
+    if (!made.has(`modules/${id}/storage/${path}`)) return false; // Foundry: target directory does not exist
+    uploads.push({ id, path, name: file.name, text: await file.text() });
+    return { path: `modules/${id}/storage/${path}/${file.name}` };
+  };
   game.user.isActiveGM = true;
   ML.record("plan.done", { cost: 30 });
   await ML.flush();
-  FP.uploadPersistent = before;
-  assert.equal(uploads.length, 1);
+  FP.uploadPersistent = before; Object.assign(FP, before2);
+  assert.equal(uploads.length, 1, "the day's log folder is created before the upload");
+  assert.ok(made.has("modules/flight-plan/storage/logs"));
   assert.equal(uploads[0].id, "flight-plan");
   assert.match(uploads[0].name, /^\d{6}-\d+\.json$/);
   assert.equal(JSON.parse(uploads[0].text).entries.at(-1).event, "plan.done");
+});
+
+await test("a refused movement-log upload goes to the logger and keeps the entries", async () => {
+  const ML = await import("../scripts/movement-log.mjs");
+  const FP = foundry.applications.apps.FilePicker.implementation;
+  const { log } = await import("../scripts/diag.mjs");
+  const lg = log();
+  const saved = { up: FP.uploadPersistent, browse: FP.browse, error: lg.error };
+  const errors = [];
+  lg.error = (m) => errors.push(m);
+  FP.browse = async () => ({ files: [] });
+  let calls = 0;
+  FP.uploadPersistent = async () => { calls++; return calls === 1 ? false : { path: "x" }; };
+  ML.record("plan.done", { cost: 5 });
+  await ML.flush();
+  assert.ok(errors.includes("movement log write failed"), "refused upload is reported");
+  await ML.flush();
+  assert.equal(calls, 2, "entries kept and retried");
+  Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse }); lg.error = saved.error;
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

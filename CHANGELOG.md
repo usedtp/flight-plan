@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+- Fix: the movement log still was not saved. Foundry does not create folders on upload, so each new day's log folder was missing and the server refused the file ("Target directory ... does not exist"), about a minute after the GM loaded the world. Flight Plan now creates the folder first.
+- A refused movement-log write is now reported to usedtp Logger and the entries are kept for the next try. Before, Foundry's refusal was missed and the entries were dropped.
+
 ## 0.4.1
 - Fix: the movement log was never saved. Foundry refused the `.jsonl` files and showed a red "disallowed extension" error about once a minute. Each batch is now saved as a `.json` file (one JSON object with the batch header and an `entries` list).
 - `qa/review.js` reads the new `.json` files.

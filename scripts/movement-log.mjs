@@ -72,6 +72,27 @@ function push(entry) {
   else if (!timer) timer = setTimeout(flush, FLUSH_MS);
 }
 
+const STORAGE = `modules/${MODULE_ID}/storage`;
+const madeDirs = new Set();
+
+/**
+ * Make sure a folder exists, creating each missing level. Foundry's upload does not create folders,
+ * so a new day's log folder must be made before the first file goes in.
+ */
+export async function ensureDir(path) {
+  if (madeDirs.has(path)) return;
+  const FP = foundry.applications.apps.FilePicker.implementation;
+  const parts = path.split("/");
+  for (let i = 1; i <= parts.length; i++) {
+    const p = parts.slice(0, i).join("/");
+    if (madeDirs.has(p)) continue;
+    let exists = false;
+    try { await FP.browse("data", p); exists = true; } catch { exists = false; }
+    if (!exists) { try { await FP.createDirectory("data", p, {}); } catch { /* made by another client */ } }
+    madeDirs.add(p);
+  }
+}
+
 /** File name for a batch: UTC time HHMMSS, batch number, .json (an extension Foundry accepts for upload). */
 export function batchFileName(now, n) {
   return `${now.toISOString().slice(11, 19).replaceAll(":", "")}-${n}.json`;
@@ -93,8 +114,11 @@ export async function flush() {
   const text = batchText(now, versions(), entries);
   try {
     const FP = foundry.applications.apps.FilePicker.implementation;
+    await ensureDir(`${STORAGE}/logs/${day}`);
     const file = new File([text], name, { type: "application/json" });
-    await FP.uploadPersistent(MODULE_ID, `logs/${day}`, file, {}, { notify: false });
+    const res = await FP.uploadPersistent(MODULE_ID, `logs/${day}`, file, {}, { notify: false });
+    // Foundry returns false (and shows its own error) instead of throwing when the server refuses an upload.
+    if (res === false || !res?.path) throw new Error("upload refused by the server");
   } catch (err) {
     log().error("movement log write failed", err, { day, entries: entries.length });
     buffer = entries.concat(buffer); // keep them for the next try
