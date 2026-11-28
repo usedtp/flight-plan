@@ -1,0 +1,77 @@
+/**
+ * Disengage (2024 PHB, Actions): the creature's movement doesn't provoke Opportunity Attacks for the rest of the turn.
+ * Marked per turn on the token's ledger. Set by:
+ *   - an activity or item named Disengage (Cunning Action: Disengage, the Disengage action) or Step of the Wind;
+ *   - Nimble Escape (Disengage or Hide): the GM picks on a card;
+ *   - the Disengage button on the Flight Plan bar.
+ * While a token is disengaged, its moves never pause for, or post, an Opportunity Attack.
+ */
+import { log } from "./diag.mjs";
+import { record, sendToGM } from "./movement-log.mjs";
+import { activeCombat, label, ledger, updateLedger } from "./tokens.mjs";
+import { notifyOwners, postCard } from "./cards.mjs";
+
+/** Name of an activity or item, and what it means for Disengage: "yes", "ask" or null. */
+export function disengageKind(names) {
+  const text = names.filter(Boolean).join(" | ");
+  if (/\bnimble escape\b/i.test(text)) return "ask";
+  if (/\bdisengage\b/i.test(text) || /\bstep of the wind\b/i.test(text)) return "yes";
+  return null;
+}
+
+export const isDisengaged = tokenDoc => !!ledger(tokenDoc).disengaged;
+
+/** The combatant token of an actor in the active combat, preferring the one whose turn it is. */
+function combatTokenOf(actor) {
+  const c = activeCombat();
+  if (!c || !actor) return null;
+  const mine = c.combatants.filter(cb => cb.token && (cb.actor === actor || cb.actorId === actor.id || cb.token.actor === actor));
+  return (mine.find(cb => cb.id === c.combatant?.id) ?? mine[0])?.token ?? null;
+}
+
+/** dnd5e.postUseActivity, in the browser of whoever used it. */
+export function onActivityUsed(activity) {
+  const kind = disengageKind([activity?.name, activity?.item?.name]);
+  if (!kind) return;
+  const tokenDoc = combatTokenOf(activity.actor);
+  if (!tokenDoc) return;
+  const source = activity.item?.name ?? activity.name;
+  sendToGM({ type: "disengage", tokenUuid: tokenDoc.uuid, kind, source });
+}
+
+/** Bar button: mark (or clear, GM only) Disengage for this turn. */
+export function requestDisengage(tokenDoc) {
+  if (game.user.isGM) return setDisengaged(tokenDoc, !isDisengaged(tokenDoc), "GM");
+  if (sendToGM({ type: "disengage", tokenUuid: tokenDoc.uuid, kind: "yes", source: "Disengage action" }) !== "sent") {
+    ui.notifications.warn("Flight Plan: no GM is online to record Disengage.");
+  }
+}
+
+/** GM side: a Disengage message from any browser. */
+export async function onDisengage(msg) {
+  const tokenDoc = await fromUuid(msg.tokenUuid);
+  if (!tokenDoc) return;
+  if (msg.kind === "ask") {
+    await postCard({
+      kind: "nimble",
+      whisper: ChatMessage.getWhisperRecipients("GM").map(u => u.id),
+      title: "Nimble Escape",
+      lines: [`${label(tokenDoc)} used ${msg.source}: Disengage or Hide?`, "Disengage: its movement this turn provokes no Opportunity Attacks."],
+      flags: { tokenUuid: tokenDoc.uuid },
+      buttons: [
+        { action: "fp-disengage", label: "Disengage", icon: "fa-solid fa-person-walking-arrow-right" },
+        { action: "fp-hide", label: "Hide", icon: "fa-solid fa-eye-slash" }
+      ]
+    });
+    return;
+  }
+  return setDisengaged(tokenDoc, true, msg.source);
+}
+
+export async function setDisengaged(tokenDoc, on, source) {
+  if (!activeCombat(tokenDoc.parent)) return;
+  await updateLedger(tokenDoc, { disengaged: on, note: on ? `Disengage (${source})` : "Disengage removed" });
+  record("disengage", { token: tokenDoc.uuid, on, source });
+  if (on && tokenDoc.hasPlayerOwner) notifyOwners(tokenDoc, "Disengage: your movement this turn provokes no Opportunity Attacks.");
+  log().info("disengage", { token: tokenDoc.uuid, on, source });
+}

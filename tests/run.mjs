@@ -172,6 +172,23 @@ await test("opportunity attack: Stop here ends the move and drops the rest", asy
   await run;
   assert.equal(pc._source.x, 200);
 });
+await test("Disengage: no Opportunity Attack pause for the rest of the turn", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0; chat.length = 0;
+  const pc = add(makeToken({ id: "pc6", x: 0, y: 0, speed: 30 }));
+  add(makeToken({ id: "gob2", x: 100, y: 100, disposition: -1, owner: false }));
+  const T2 = await import("../scripts/tokens.mjs");
+  await T2.updateLedger(pc, { disengaged: true, note: "Disengage" });
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "player" });
+  assert.equal(pc._source.x, 500, "walked the whole path");
+  assert.ok(!chat.some(c => c.flags["flight-plan"].kind === "oa"), "no Opportunity Attack card");
+});
+await test("Disengage names: Disengage and Step of the Wind count, Nimble Escape asks, Dash does not", async () => {
+  const { disengageKind } = await import("../scripts/disengage.mjs");
+  assert.equal(disengageKind(["Disengage", "Cunning Action"]), "yes");
+  assert.equal(disengageKind([null, "Step of the Wind"]), "yes");
+  assert.equal(disengageKind(["Nimble Escape", "Nimble Escape"]), "ask");
+  assert.equal(disengageKind(["Dash", "Cunning Action"]), null);
+});
 await test("unconscious or allied creatures never trigger", async () => {
   scene.tokens.length = 0; combat.combatants.length = 0; chat.length = 0;
   const pc = add(makeToken({ id: "pc6", x: 0, y: 0 }));

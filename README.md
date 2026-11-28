@@ -17,6 +17,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Run on my turn** (not your turn yet): tick it and the first leg runs as soon as your turn starts.
 - **Edit plan** reopens the planner. **Clear** deletes the plan.
 - Dragging still works: on your turn it moves now, before your turn it becomes a one-leg plan.
+- **Disengage** (your turn): your movement this turn provokes no Opportunity Attacks. Also set automatically when you use Cunning Action: Disengage, the Disengage action or Step of the Wind.
 - **Stand up** (your turn, Prone): costs half your Speed and removes Prone. Otherwise you crawl.
 - If nothing needs the GM, the move just happens. If it does (Opportunity Attack), the token pauses and the GM is notified.
 
@@ -34,7 +35,8 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **NPC leaves a character's reach:** a GM-only card with **Grant** buttons. Players see nothing unless you click; the player then gets a notice and their sheet opens.
 - **Flight Plan bar (GM only):** shows the combatant token you have selected, or whoever's turn it is.
   - **Plan path**, **Next** and **Back** work for NPCs the same way as for players, with no approvals. NPC moves never pause; if an NPC leaves a character's reach you get the hidden **Grant** card.
-  - **Dash** (adds their Speed), **+5 ft**, **-5 ft**. Players never see these.
+  - **Disengage** (toggle for this turn), **Dash** (adds their Speed), **+5 ft**, **-5 ft**. Players never see Dash or +/-5.
+- **Nimble Escape:** when a creature uses it, you get a card: Disengage or Hide.
 - **Suggest a path to a player** (setting "GM can propose paths", on by default): select a player character and press **Suggest path**, plan it, then **Send to player**. The player sees it in white on the map and chooses **Accept** (it becomes their plan), **Edit** (opens it in their planner) or **Decline** (keeps their own plan). You get a notice with their answer. Nothing moves until they run it. With the setting off, your planning for a player character replaces their plan directly.
 
 ## Logging and reports
@@ -66,6 +68,7 @@ https://github.com/usedtp/flight-plan/releases/latest/download/module.json
 
 - Foundry v14 (verified 14.370), dnd5e 6.0 or newer (verified 6.0.6), usedtp Logger 1.0 or newer.
 - A GM must be online to run plans and answer requests.
+- A token that took Disengage provokes no Opportunity Attacks for the rest of its turn.
 - Opportunity Attacks are flagged for every hostile that can react. The module does not track whether a hostile already used its Reaction this round.
 - Planned: height checks and falls, feats that change Opportunity Attacks (Sentinel, Polearm Master), jumping, mounts.
 

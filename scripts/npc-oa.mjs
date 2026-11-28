@@ -6,6 +6,7 @@ import { MODULE_ID, record } from "./movement-log.mjs";
 import { findOpportunityAttacks, isHostile } from "./geometry.mjs";
 import { activeCombat, canReact, label, reachTester, strip } from "./tokens.mjs";
 import { postCard } from "./cards.mjs";
+import { isDisengaged } from "./disengage.mjs";
 
 export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return;
@@ -13,6 +14,7 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (operation?.[MODULE_ID]?.skipNpcCheck) return;
   const passed = movement.passed?.waypoints ?? [];
   if (!passed.length) return;
+  if (isDisengaged(tokenDoc)) return record("npc.disengaged", { npc: tokenDoc.uuid, movement: movement.id });
 
   // Player characters hostile to this NPC, able to react.
   const pcs = tokenDoc.parent.tokens.filter(t => t.hasPlayerOwner && t.actor && isHostile(t.disposition, tokenDoc.disposition) && canReact(t));

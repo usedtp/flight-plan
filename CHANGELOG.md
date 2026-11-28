@@ -1,7 +1,11 @@
 # Changelog
 
 ## 0.5.0
-- Live self-test, run by usedtp Logger once after each update in the GM's browser, in a hidden combat: a test fighter walks a path inside its speed, stops where movement runs out with the rest saved as its plan, is rolled back, and pauses before a test goblin's Opportunity Attack, then continues. The movement log is written to a .json file.
+- Disengage (2024 PHB): a token that took Disengage provokes no Opportunity Attacks for the rest of its turn. No pause for players, no "Possible Opportunity Attack" card for NPCs. From GM reports: a goblin that used Nimble Escape still got a card.
+  - Set automatically when an activity or item named Disengage (Cunning Action: Disengage) or Step of the Wind is used.
+  - Nimble Escape (Disengage or Hide): the GM gets a card with Disengage and Hide buttons.
+  - Disengage button on the Flight Plan bar: players on their turn, the GM for any combatant (click again to remove). The bar shows "Disengaged".
+- Live self-test, run by usedtp Logger once after each update in the GM's browser, in a hidden combat: a test fighter walks a path inside its speed, stops where movement runs out with the rest saved as its plan, is rolled back, and pauses before a test goblin's Opportunity Attack, then continues, and after Disengage is not paused. The movement log is written to a .json file.
 - Requires usedtp Logger 1.1.2 or newer.
 
 ## 0.4.2

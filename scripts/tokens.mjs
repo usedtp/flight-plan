@@ -42,7 +42,8 @@ export async function updateLedger(tokenDoc, change) {
     ...l,
     bonus: l.bonus + (change.bonus ?? 0),
     extra: l.extra + (change.extra ?? 0),
-    notes: change.note ? [...l.notes, change.note] : l.notes
+    notes: change.note ? [...l.notes, change.note] : l.notes,
+    disengaged: change.disengaged ?? !!l.disengaged
   };
   await tokenDoc.setFlag(MODULE_ID, "ledger", next);
   return next;

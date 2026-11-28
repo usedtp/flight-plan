@@ -15,6 +15,7 @@ import { label, speedFor, updateLedger, remainingFor } from "./tokens.mjs";
 import { standUpCost } from "./geometry.mjs";
 import { onProposalReply } from "./proposals.mjs";
 import { suite } from "./selftest.mjs";
+import { onActivityUsed, onDisengage, setDisengaged } from "./disengage.mjs";
 import { onExtraRequest, approveExtra, denyExtra, onBack, undoLastLeg, markDone } from "./requests.mjs";
 
 Hooks.once("init", () => {
@@ -58,6 +59,7 @@ Hooks.on("preMoveToken", (doc, movement) => {
 const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
 
 hook("moveToken", onMoveToken);
+hook("dnd5e.postUseActivity", onActivityUsed);
 hook("canvasReady", () => { drawPlans(); renderPanel(); });
 hook("updateToken", (doc, change) => {
   if (doc.parent?.id !== canvas?.scene?.id) return;
@@ -106,6 +108,7 @@ async function onSocket(msg) {
     case "extraRequest": return onExtraRequest(msg);
     case "back": return onBack(msg);
     case "proposalReply": return onProposalReply(msg);
+    case "disengage": return onDisengage(msg);
     case "log": return receiveLog(msg.entry);
   }
 }
@@ -143,6 +146,12 @@ function registerButtons() {
     record("reaction.use", { activity: uuid, planId: m.getFlag(MODULE_ID, "planId") });
     await activity.use();
   });
+  handlers["fp-disengage"] = gmOnly(async m => {
+    const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
+    if (t) await setDisengaged(t, true, "Nimble Escape");
+    await markDone(m, "Disengage");
+  });
+  handlers["fp-hide"] = gmOnly(m => markDone(m, "Hide"));
   handlers["fp-extra-yes"] = gmOnly(m => approveExtra(m));
   handlers["fp-extra-no"] = gmOnly(m => denyExtra(m));
   handlers["fp-back-yes"] = gmOnly(async m => {

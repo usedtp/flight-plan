@@ -10,6 +10,7 @@ import { activeCombat, inCombat, isTurnOf, label, remainingFor, speedFor, action
 import { clearPlan, getPlan, setArmed, submit } from "./plan.mjs";
 import { clearAll, isPlanning, legCosts, newLeg, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
 import { reportBar } from "./report.mjs";
+import { isDisengaged, requestDisengage } from "./disengage.mjs";
 import { movedLegs, requestBack, requestExtraMovement, undoLastLeg } from "./requests.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 
@@ -56,6 +57,7 @@ export const renderPanel = () => log().guard("panel", () => {
   const prone = t.actor?.statuses?.has("prone");
   const standCost = standUpCost(speedFor(t.actor, ["walk"]));
   const planning = isPlanning(t);
+  const disengaged = isDisengaged(t);
 
   let status = "";
   let buttons = "";
@@ -75,6 +77,7 @@ export const renderPanel = () => log().guard("panel", () => {
     }
     if (moved) buttons += btn("gmback", "fa-solid fa-backward-step", "Back", "Undo this token's last leg this turn.");
     if (plan) buttons += btn("go", "fa-solid fa-forward-step", "Next", "Move along the next leg now.", "fp-primary");
+    buttons += btn("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "This turn their movement provokes no Opportunity Attacks. Click again to remove.", disengaged ? "fp-on" : "");
     buttons += btn("dash", "fa-solid fa-person-running", "Dash", "Add movement equal to their Speed (Dash, Cunning Action and similar).");
     buttons += btn("plus", "fa-solid fa-plus", "5 ft", "Add 5 ft of movement.");
     buttons += btn("minus", "fa-solid fa-minus", "5 ft", "Remove 5 ft of movement.");
@@ -114,6 +117,7 @@ export const renderPanel = () => log().guard("panel", () => {
       buttons += btn("arm", plan.armed ? "fa-solid fa-square-check" : "fa-regular fa-square", "Run on my turn",
         "Move the first leg automatically as soon as your turn starts. Later legs wait for Next.", plan.armed ? "fp-on" : "");
     }
+    if (myTurn && !disengaged) buttons += btn("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "Take the Disengage action: your movement this turn provokes no Opportunity Attacks.");
     buttons += btn("extra", "fa-solid fa-person-running", "Extra movement", "Ask the GM for extra movement: amount, reason and how long.");
     if (myTurn && prone && standCost !== null && left >= standCost) {
       buttons += btn("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half your Speed and removes Prone.");
@@ -124,7 +128,7 @@ export const renderPanel = () => log().guard("panel", () => {
   el.innerHTML = `
     <div class="fp-main">
       <span class="fp-name">${esc(label(t))}</span>
-      <span class="fp-left"><b>${left}</b> ft left</span>
+      <span class="fp-left"><b>${left}</b> ft left${disengaged ? " · Disengaged" : ""}</span>
       <span class="fp-buttons">${buttons}</span>
     </div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
@@ -147,6 +151,7 @@ export const renderPanel = () => log().guard("panel", () => {
   on("decline", () => declineProposal(t));
   on("edit", async () => { await takeProposalForEdit(t); startPlanning(t, () => renderPanel()); });
   on("extra", () => requestExtraMovement(t));
+  on("disengage", () => requestDisengage(t));
   on("stand", () => { if (sendToGM({ type: "standUp", tokenUuid: t.uuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online to apply Stand up."); });
   on("dash", () => adjust(t, speedFor(t.actor, actionsOf(allWaypoints)), "Dash"));
   on("plus", () => adjust(t, 5, "+5 ft"));

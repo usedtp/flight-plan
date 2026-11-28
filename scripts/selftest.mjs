@@ -2,11 +2,12 @@ import { MODULE_ID, flush } from "./movement-log.mjs";
 import { executePlan, resolvePause, rollback, running } from "./execute.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { remainingFor } from "./tokens.mjs";
+import { setDisengaged } from "./disengage.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
  * In a hidden combat: a test fighter (Speed 30) moves inside its speed, runs out of movement, is rolled back,
- * and is paused before a test goblin's Opportunity Attack, then continues. The movement log is written.
+ * is paused before a test goblin's Opportunity Attack, then continues, and after Disengage is not paused. The movement log is written.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
@@ -76,6 +77,17 @@ export async function suite(t) {
     t.ok(resolvePause(planId, "continue"), "Continue accepted");
     await done;
     await t.waitFor(() => at(2 * SQ, 2 * SQ), { timeout: 10000, message: "token finishes the path" });
+  });
+
+  await t.step("after Disengage, leaving reach does not pause", async () => {
+    await gt.update({ x: 3 * SQ, y: 3 * SQ });
+    await t.waitFor(() => gt.x === 3 * SQ, { message: "goblin next to the fighter again" });
+    await setDisengaged(ft, true, "self-test");
+    const before = game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa").length;
+    await run([{ x: 1 * SQ, y: 2 * SQ }]);
+    await t.waitFor(() => at(1 * SQ, 2 * SQ), { timeout: 10000, message: "token walks out of reach" });
+    const after = game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa").length;
+    t.equal(after, before, "no new Opportunity Attack card");
   });
 
   if (game.user.isActiveGM) {

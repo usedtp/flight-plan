@@ -12,6 +12,7 @@ import {
 import { postCard } from "./cards.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { recordLeg } from "./requests.mjs";
+import { isDisengaged } from "./disengage.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
 export const running = new Map();
@@ -60,7 +61,9 @@ export async function executePlan(msg) {
 
     // Opportunity Attacks along the part of the path it can actually walk.
     // NPC moves never pause: player characters' Opportunity Attacks go to the GM's hidden Grant card.
-    const hostiles = tokenDoc.hasPlayerOwner ? hostilesOf(tokenDoc) : [];
+    // Disengage: no Opportunity Attacks for the rest of the turn (PHB, Actions).
+    record.disengaged = isDisengaged(tokenDoc);
+    const hostiles = tokenDoc.hasPlayerOwner && !record.disengaged ? hostilesOf(tokenDoc) : [];
     const inReach = reachTester(tokenDoc);
     const oas = findOpportunityAttacks(steps, hostiles, inReach, end);
     record.opportunityAttacks = oas.map(o => ({ index: o.index, hostiles: o.hostiles.map(h => ({ uuid: h.uuid, name: h.name, reach: reachOf(h.actor) })) }));
