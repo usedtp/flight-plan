@@ -39,6 +39,8 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Nimble Escape:** when a creature uses it, you get a card: Disengage or Hide.
 - **Suggest a path to a player** (setting "GM can propose paths", on by default): select a player character and press **Suggest path**, plan it, then **Send to player**. The player sees it in white on the map and chooses **Accept** (it becomes their plan), **Edit** (opens it in their planner) or **Decline** (keeps their own plan). You get a notice with their answer. Nothing moves until they run it. With the setting off, your planning for a player character replaces their plan directly.
 
+**Moving the bar (everyone):** drag the grip at the bar's left edge to put it anywhere on screen. Each user's position is saved. Double-click the grip to put it back at the bottom.
+
 ## Logging and reports
 
 - **Requires [usedtp Logger](https://github.com/usedtp/usedtp-logger).** Foundry installs it with Flight Plan.

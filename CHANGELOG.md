@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- The Flight Plan bar can be moved: drag it by the grip at its left edge. The position is saved per user and kept after a reload. Double-click the grip to put it back. The bar stays on screen when the window is resized.
+
 ## 0.5.0
 - Disengage (2024 PHB): a token that took Disengage provokes no Opportunity Attacks for the rest of its turn. No pause for players, no "Possible Opportunity Attack" card for NPCs. From GM reports: a goblin that used Nimble Escape still got a card.
   - Set automatically when an activity or item named Disengage (Cunning Action: Disengage) or Step of the Wind is used.
