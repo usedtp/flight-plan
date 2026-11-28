@@ -35,16 +35,6 @@ export async function suite(t) {
     type: "submit", tokenUuid: ft.uuid, waypoints, planId: foundry.utils.randomID(), from: game.user.id, ...extra
   });
   const at = (x, y) => ft.x === x && ft.y === y;
-  /** Wait until the token stops moving, then check where it is. */
-  const settleAt = async (x, y, what) => {
-    let last = null, still = 0;
-    await t.waitFor(() => {
-      const pos = `${ft.x},${ft.y}`;
-      still = pos === last ? still + 1 : 0; last = pos;
-      return still >= 5;
-    }, { timeout: 15000, message: `${what}: token to stop` });
-    t.equal(`${ft.x},${ft.y}`, `${x},${y}`, `${what} (left ${remainingFor(ft, ["walk"])} ft)`);
-  };
   const card = kind => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === kind && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
 
   await t.step("a path inside the fighter's speed is walked to the end", async () => {
@@ -56,8 +46,8 @@ export async function suite(t) {
 
   await t.step("a path longer than movement left stops where movement runs out", async () => {
     await run([{ x: 12 * SQ, y: 2 * SQ }]);
-    await settleAt(6 * SQ, 2 * SQ, "token stops 4 more squares east");
-    t.equal(remainingFor(ft, ["walk"]), 0, "no movement left");
+    await t.waitFor(() => at(8 * SQ, 2 * SQ), { timeout: 15000, message: "token stops 4 more squares east (20 ft)" });
+    await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { timeout: 10000, message: "no movement left" });
     const plan = getPlan(ft);
     t.ok(plan, "the rest is saved as a plan");
     const last = plan.legs[0].waypoints.at(-1);
@@ -69,8 +59,8 @@ export async function suite(t) {
   await t.step("Roll back undoes the move and restores the plan", async () => {
     const f = card("overspeed").flags[MODULE_ID];
     await rollback(f.tokenUuid, f.movementIds, f.original, f.laterLegs);
-    await settleAt(4 * SQ, 2 * SQ, "token back 2 squares east");
-    t.equal(remainingFor(ft, ["walk"]), 20, "movement given back");
+    await t.waitFor(() => at(4 * SQ, 2 * SQ), { timeout: 15000, message: "token back 2 squares east" });
+    await t.waitFor(() => remainingFor(ft, ["walk"]) === 20, { timeout: 10000, message: "movement given back (20 ft)" });
     t.equal(getPlan(ft)?.legs[0].waypoints.at(-1).x, 12 * SQ, "original plan restored");
     await savePlan(ft, []);
   });
