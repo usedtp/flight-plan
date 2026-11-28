@@ -10,6 +10,7 @@ import { activeCombat, inCombat, isTurnOf, label, remainingFor, speedFor, action
 import { clearPlan, getPlan, setArmed, submit } from "./plan.mjs";
 import { clearAll, isPlanning, legCosts, newLeg, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
 import { reportBar } from "./report.mjs";
+import { addGrip, applyPos } from "./drag.mjs";
 import { isDisengaged, requestDisengage } from "./disengage.mjs";
 import { movedLegs, requestBack, requestExtraMovement, undoLastLeg } from "./requests.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
@@ -132,6 +133,8 @@ export const renderPanel = () => log().guard("panel", () => {
       <span class="fp-buttons">${buttons}</span>
     </div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
+  addGrip(el);
+  applyPos(el);
   el.append(reportBar({ source: "panel", kind: "panel", text: [`${label(t)}: ${left} ft left`, status], flags: { token: t.uuid, lastMove: t.getFlag(MODULE_ID, "lastMove"), plan } }));
 
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));

@@ -24,3 +24,7 @@
 #flight-plan-panel button.fp-on { background: #2f4f6f; color: #fff; }
 .fp-form label { display: block; margin: 6px 0; }
 .fp-form input, .fp-form select { width: 100%; }
+#flight-plan-panel.fp-moved { transform: none; }
+#flight-plan-panel .fp-grip { cursor: grab; opacity: 0.6; padding: 0 2px; touch-action: none; user-select: none; }
+#flight-plan-panel .fp-grip:hover { opacity: 1; }
+#flight-plan-panel.fp-dragging, #flight-plan-panel.fp-dragging .fp-grip { cursor: grabbing; }

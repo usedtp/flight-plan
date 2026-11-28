@@ -17,6 +17,7 @@ import { onProposalReply } from "./proposals.mjs";
 import { suite } from "./selftest.mjs";
 import { onActivityUsed, onDisengage, setDisengaged } from "./disengage.mjs";
 import { onExtraRequest, approveExtra, denyExtra, onBack, undoLastLeg, markDone } from "./requests.mjs";
+import { registerDragSetting } from "./drag.mjs";
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "enabled", {
@@ -31,6 +32,7 @@ Hooks.once("init", () => {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => renderPanel()
   });
+  registerDragSetting();
   // Register card hooks early so cards rendered while the world loads get their buttons.
   registerCardHooks();
   registerButtons();
