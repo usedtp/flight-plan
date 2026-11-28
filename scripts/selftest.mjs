@@ -35,6 +35,16 @@ export async function suite(t) {
     type: "submit", tokenUuid: ft.uuid, waypoints, planId: foundry.utils.randomID(), from: game.user.id, ...extra
   });
   const at = (x, y) => ft.x === x && ft.y === y;
+  /** Wait until the token stops moving, then check where it is. */
+  const settleAt = async (x, y, what) => {
+    let last = null, still = 0;
+    await t.waitFor(() => {
+      const pos = `${ft.x},${ft.y}`;
+      still = pos === last ? still + 1 : 0; last = pos;
+      return still >= 5;
+    }, { timeout: 15000, message: `${what}: token to stop` });
+    t.equal(`${ft.x},${ft.y}`, `${x},${y}`, `${what} (left ${remainingFor(ft, ["walk"])} ft)`);
+  };
   const card = kind => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === kind && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
 
   await t.step("a path inside the fighter's speed is walked to the end", async () => {
@@ -46,7 +56,7 @@ export async function suite(t) {
 
   await t.step("a path longer than movement left stops where movement runs out", async () => {
     await run([{ x: 12 * SQ, y: 2 * SQ }]);
-    await t.waitFor(() => at(6 * SQ, 2 * SQ), { timeout: 10000, message: "token stops 4 more squares east" });
+    await settleAt(6 * SQ, 2 * SQ, "token stops 4 more squares east");
     t.equal(remainingFor(ft, ["walk"]), 0, "no movement left");
     const plan = getPlan(ft);
     t.ok(plan, "the rest is saved as a plan");
@@ -59,7 +69,7 @@ export async function suite(t) {
   await t.step("Roll back undoes the move and restores the plan", async () => {
     const f = card("overspeed").flags[MODULE_ID];
     await rollback(f.tokenUuid, f.movementIds, f.original, f.laterLegs);
-    await t.waitFor(() => at(4 * SQ, 2 * SQ), { timeout: 10000, message: "token back 2 squares east" });
+    await settleAt(4 * SQ, 2 * SQ, "token back 2 squares east");
     t.equal(remainingFor(ft, ["walk"]), 20, "movement given back");
     t.equal(getPlan(ft)?.legs[0].waypoints.at(-1).x, 12 * SQ, "original plan restored");
     await savePlan(ft, []);
@@ -69,7 +79,8 @@ export async function suite(t) {
     await gt.update({ x: 5 * SQ, y: 3 * SQ }); // diagonal to the fighter: inside 5 ft reach
     await t.waitFor(() => gt.x === 5 * SQ && gt.y === 3 * SQ, { message: "goblin next to the fighter" });
     const done = run([{ x: 2 * SQ, y: 2 * SQ }]);
-    const msg = await t.waitFor(() => card("oa"), { timeout: 10000, message: "Opportunity Attack card" });
+    const msg = await t.waitFor(() => card("oa"), { timeout: 10000, message: "Opportunity Attack card" })
+      .catch(err => { throw new Error(`${err.message}; token at ${ft.x},${ft.y}, ${remainingFor(ft, ["walk"])} ft left`); });
     t.ok(msg.content.includes("fp-continue") && msg.content.includes("fp-stop"), "card has Continue and Stop");
     t.ok(at(4 * SQ, 2 * SQ), "token waits inside the goblin's reach");
     const planId = msg.getFlag(MODULE_ID, "planId");
