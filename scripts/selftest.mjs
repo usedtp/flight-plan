@@ -28,12 +28,17 @@ export async function suite(t) {
   const gt = await t.token(goblin, { x: 10 * SQ, y: 8 * SQ });
   // Opportunity Attacks are checked only for player-owned movers. Pretend, for this token only, without giving a player access.
   Object.defineProperty(ft, "hasPlayerOwner", { get: () => true, configurable: true });
-  await t.combat([ft, gt]);
+  const combat = await t.combat([ft, gt]);
+  // Core records movement only for the combat the tracker is showing. Another started combat in the world can take
+  // the tracker over after a move, so keep it on the sandbox combat before every move.
+  const view = () => { if (game.combat?.id !== combat.id) ui.combat?.initialize?.({ combat, render: false }); };
+  view();
   await t.waitFor(() => game.combat?.combatant?.tokenId === ft.id, { message: "fighter's turn" });
 
-  const run = (waypoints, extra = {}) => executePlan({
-    type: "submit", tokenUuid: ft.uuid, waypoints, planId: foundry.utils.randomID(), from: game.user.id, ...extra
-  });
+  const run = (waypoints, extra = {}) => {
+    view();
+    return executePlan({ type: "submit", tokenUuid: ft.uuid, waypoints, planId: foundry.utils.randomID(), from: game.user.id, ...extra });
+  };
   const at = (x, y) => ft.x === x && ft.y === y;
   const card = kind => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === kind && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
 
@@ -58,6 +63,7 @@ export async function suite(t) {
 
   await t.step("Roll back undoes the move and restores the plan", async () => {
     const f = card("overspeed").flags[MODULE_ID];
+    view();
     await rollback(f.tokenUuid, f.movementIds, f.original, f.laterLegs);
     await t.waitFor(() => at(4 * SQ, 2 * SQ), { timeout: 15000, message: "token back 2 squares east" });
     await t.waitFor(() => remainingFor(ft, ["walk"]) === 20, { timeout: 10000, message: "movement given back (20 ft)" });
