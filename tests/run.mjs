@@ -378,5 +378,10 @@ await test("a refused movement-log upload goes to the logger and keeps the entri
   Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse }); lg.error = saved.error;
 });
 
+await test("live self-test suite is a function usedtp Logger can register", async () => {
+  const { suite } = await import("../scripts/selftest.mjs");
+  assert.equal(typeof suite, "function");
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exitCode = failN ? 1 : 0;

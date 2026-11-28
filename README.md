@@ -44,6 +44,10 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Error / Unclear buttons** on every Flight Plan card and on the bar: tick the lines in question, add a comment, send. Reports from a card link back to it ("Show in chat" in the viewer). With no GM online, usedtp Logger holds the report until a GM connects.
 - **Movement log** (Flight Plan's own data): every plan, cost, pause, decision, undo and proposal, written by the GM's browser to `Data/modules/flight-plan/storage/logs/YYYY-MM-DD/`, one `.json` file per batch. Delete old days by hand. `qa/review.js` summarises it from the GM console.
 
+## Self-test
+
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+
 ## Settings
 
 | Setting | Default | Effect |

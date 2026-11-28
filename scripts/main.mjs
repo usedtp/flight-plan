@@ -14,6 +14,7 @@ import { renderPanel } from "./panel.mjs";
 import { label, speedFor, updateLedger, remainingFor } from "./tokens.mjs";
 import { standUpCost } from "./geometry.mjs";
 import { onProposalReply } from "./proposals.mjs";
+import { suite } from "./selftest.mjs";
 import { onExtraRequest, approveExtra, denyExtra, onBack, undoLastLeg, markDone } from "./requests.mjs";
 
 Hooks.once("init", () => {
@@ -40,6 +41,9 @@ Hooks.once("ready", () => log().guard("ready", () => {
   setLocalHandler(msg => log().guard("local message", () => onSocket(msg)));
   record("ready", { gm: game.user.isGM });
   renderPanel();
+  try {
+    (game.modules.get("usedtp-logger")?.api ?? globalThis.UsedtpLogger)?.selfTest?.register(MODULE_ID, suite, { title: "Flight Plan" });
+  } catch (err) { log().error("self-test register", err); }
 }));
 
 /* -------------------------------------------- */

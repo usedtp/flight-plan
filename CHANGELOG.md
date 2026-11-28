@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+- Live self-test, run by usedtp Logger once after each update in the GM's browser, in a hidden combat: a test fighter walks a path inside its speed, stops where movement runs out with the rest saved as its plan, is rolled back, and pauses before a test goblin's Opportunity Attack, then continues. The movement log is written to a .json file.
+- Requires usedtp Logger 1.1.2 or newer.
+
 ## 0.4.2
 - Fix: the movement log still was not saved. Foundry does not create folders on upload, so each new day's log folder was missing and the server refused the file ("Target directory ... does not exist"), about a minute after the GM loaded the world. Flight Plan now creates the folder first.
 - A refused movement-log write is now reported to usedtp Logger and the entries are kept for the next try. Before, Foundry's refusal was missed and the entries were dropped.
