@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- Fix: the bar failed to update ("panel failed") when the token had a saved plan.
+
 ## 0.10.0
 
 - Movement types per point (walk, fly, climb, swim, burrow, crawl, jump) and height (Shift+wheel or [ ]). Distance includes height.

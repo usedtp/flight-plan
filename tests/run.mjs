@@ -464,6 +464,30 @@ await test("dismiss: a failing hide from the key reaches the logger", async () =
   combat.started = true;
   lg.guard = guard;
 });
+await test("the bar draws for a token that has a saved plan", async () => {
+  const P = await import("../scripts/panel.mjs");
+  const { log } = await import("../scripts/diag.mjs");
+  const lg = log();
+  const saved = { guard: lg.guard, doc: globalThis.document, controlled: canvas.tokens, scene: canvas.scene.tokens };
+  const errors = [];
+  lg.guard = async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } };
+  let html = "";
+  const element = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, querySelector: () => null, querySelectorAll: () => [],
+    append() {}, appendChild() {}, prepend() {}, addEventListener() {}, setAttribute() {}, remove() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
+    set innerHTML(v) { if (v.includes("fp-main")) html = v; } });
+  globalThis.document = { createElement: element, body: element(), getElementById: () => null };
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const pc = add(makeToken({ id: "pcBar", x: 0, y: 0 }));
+  canvas.scene.tokens = scene.tokens;
+  canvas.tokens = { controlled: [{ document: pc }] };
+  store.barHidden = null;
+  await pc.setFlag("flight-plan", "plan", { legs: [{ waypoints: [{ x: 100, y: 0, action: "walk" }] }] });
+  await P.renderPanel();
+  assert.deepEqual(errors, []);
+  assert.ok(html.includes('data-fp="go"'), "Next button drawn");
+  lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene;
+});
 Object.assign(game.settings, settings); game.user = gmUser;
 
 await test("reach uses where a moving hostile ends up, not where it is drawn (Foundry v14)", async () => {
