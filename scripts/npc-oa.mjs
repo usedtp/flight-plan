@@ -10,6 +10,7 @@ import { isDisengaged } from "./disengage.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { getOverride } from "./override.mjs";
 import { cantOpportunityAttack, oaDisadvantage } from "./blocks.mjs";
+import { draggedBy } from "./grapple.mjs";
 
 export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return;
@@ -23,13 +24,14 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (override?.noPause || override?.free) return record("npc.override", { npc: tokenDoc.uuid, movement: movement.id });
 
   // Player characters hostile to this NPC, able to react.
-  const pcs = tokenDoc.parent.tokens.filter(t => t.hasPlayerOwner && t.actor && isHostile(t.disposition, tokenDoc.disposition) && canReact(t) && !reactionUsed(t) && !cantOpportunityAttack(t));
+  const along = new Set(draggedBy(tokenDoc).map(d => d.token.id));
+  const pcs = tokenDoc.parent.tokens.filter(t => !along.has(t.id) && t.hasPlayerOwner && t.actor && isHostile(t.disposition, tokenDoc.disposition) && canReact(t) && !reactionUsed(t) && !cantOpportunityAttack(t));
   if (!pcs.length) return;
 
   const start = movement.origin ?? passed[0];
   const steps = tokenDoc.getCompleteMovementPath([strip(start), ...passed.map(strip)]);
   const actions = CONFIG.Token?.movement?.actions ?? {};
-  for (const s of steps) s.teleport = !!actions[s.action]?.teleport || s.action === "fall";
+  for (const s of steps) s.teleport = !!actions[s.action]?.teleport || s.action === "fall" || s.action === "displace";
 
   // Reach of each PC, tested against the NPC's position at each step.
   const tests = new Map(pcs.map(pc => [pc.id, reachTester(tokenDoc)]));

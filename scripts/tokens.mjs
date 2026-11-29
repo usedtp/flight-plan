@@ -244,7 +244,7 @@ export function measurePlan(tokenDoc, waypoints, { preview = false } = {}) {
   const distances = at.map(i => result.waypoints[i].distance ?? result.waypoints[i].cost);
   const actions = CONFIG.Token?.movement?.actions ?? {};
   // Teleporting and falling never provoke.
-  for (const s of steps) s.teleport = !!actions[s.action]?.teleport || s.action === "fall";
+  for (const s of steps) s.teleport = !!actions[s.action]?.teleport || s.action === "fall" || s.action === "displace";
   return { steps, costs, distances, distance: result.distance, cost: result.cost };
 }
 

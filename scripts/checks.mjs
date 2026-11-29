@@ -107,8 +107,8 @@ export function checkCard(check, name, options = []) {
 }
 
 /** GM side: ask for a check or save. roll = { type: "ability"|"skill"|"save", key } */
-export async function postCheckCard(tokenDoc, { roll, dc, title, reason = "", purpose = "test" }) {
-  const check = { tokenUuid: tokenDoc.uuid, roll, dc, title, reason, purpose, mode: null, result: null, resolved: false, used: [], notes: [] };
+export async function postCheckCard(tokenDoc, { roll, dc, title, reason = "", purpose = "test", data = null }) {
+  const check = { tokenUuid: tokenDoc.uuid, roll, dc, title, reason, purpose, data, mode: null, result: null, resolved: false, used: [], notes: [] };
   const options = openOptions(check, tokenDoc);
   return postCard({
     ...checkCard(check, label(tokenDoc), options),
@@ -186,6 +186,9 @@ export async function rollCheck(message, { event, dialog = {} } = {}) {
   if (!check.noMode && type !== "save" && fearInSight(tokenDoc)) mode.disadvantage = true;
   const climber = Array.from(actor.appliedEffects ?? actor.effects ?? []).some(e => !e.disabled && e.name === "Climber");
   if (!check.noMode && check.purpose === "climb" && climber) mode.advantage = true;
+  // Powerful Build (Goliath): Advantage on checks to end Grappled.
+  if (!check.noMode && check.purpose === "escape" && check.data?.grappled
+    && Array.from(actor.items ?? []).some(i => i.name === "Powerful Build")) mode.advantage = true;
   const config = { target: check.dc, ...(event ? { event } : {}), ...mode };
   let rolls;
   if (type === "skill") rolls = await actor.rollSkill({ ...config, skill: key }, dialog);

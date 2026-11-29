@@ -20,6 +20,9 @@ import { movedLegs, requestBack, requestExtraMovement, undoLastLeg } from "./req
 import { reactionUsed, toggleReaction, trackingOn } from "./reaction.mjs";
 import { askAllow, describeOverride, getOverride, openOverrideMenu } from "./override.mjs";
 import { cantOpportunityAttack, effectsOn, openEffectsMenu } from "./blocks.mjs";
+import { openForcedMenu, openSwapMenu } from "./forced.mjs";
+import { holdBar } from "./hold-bar.mjs";
+import { holdText } from "./grapple.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -116,6 +119,8 @@ export const renderPanel = () => log().guard("panel", () => {
     if (!prone && !noSpeed) buttons += btn("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
     if (prone && !noSpeed) buttons += btn("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half its Speed and removes Prone.");
     buttons += btn("compel", "fa-solid fa-hand-point-right", "Compel", "Make it move away, toward, in a direction or not at all, or switch that off.", constraint ? "fp-on" : "");
+    buttons += btn("forced", "fa-solid fa-arrows-left-right", "Forced move", "Push, pull or move it. Uses no movement and provokes nothing.");
+    buttons += btn("swap", "fa-solid fa-right-left", "Swap", "Swap places with a creature within 5 ft.");
     if (climbs) buttons += btn("climb", "fa-solid fa-mountain", "Athletics check", "DM option: DC 15 Strength (Athletics) for a slippery climb or rough water.");
     if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
   } else if (planning) {
@@ -186,8 +191,12 @@ export const renderPanel = () => log().guard("panel", () => {
     if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
   }
 
+  // Escape, Let go, Drag, Carry.
+  const holds = planning ? [] : holdBar(t);
+  for (const h of holds) buttons += btn(h.fp, h.icon, h.text, h.title, h.on ? "fp-on" : "");
+
   if (!planning) {
-    const notes = [constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
+    const notes = [holdText(t), constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
       next?.falls ? `Falls ${next.falls} ft` : "", next?.occupied ? `Can't end in ${next.occupied.name}'s space` : "",
       next?.why && next.why !== "movement" ? next.why : "", ...(next?.amber ?? [])].filter(Boolean);
     if (notes.length) status = `${notes.join(". ")}. ${status}`;
@@ -231,6 +240,9 @@ export const renderPanel = () => log().guard("panel", () => {
   on("extra", () => requestExtraMovement(t));
   on("disengage", () => requestDisengage(t));
   on("reaction", () => toggleReaction(t));
+  on("forced", () => openForcedMenu(t));
+  on("swap", () => openSwapMenu(t));
+  for (const h of holds) on(h.fp, h.run);
   on("override", () => openOverrideMenu(t));
   on("effects", () => openEffectsMenu(t));
   on("ask", () => askAllow(t));

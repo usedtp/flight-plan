@@ -19,6 +19,8 @@ import { applyAlacrity, chooseDesignated, confirmHit, expireEffects, onAuraActiv
 import { executePlan, isBusy } from "./execute.mjs";
 import { getPlan } from "./plan.mjs";
 import { onMoveToken } from "./npc-oa.mjs";
+import { allowForced, answerPlate, onForcedMessage, onPlateMessage } from "./forced.mjs";
+import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
 export function registerFeatureSettings(rerender = () => {}) {
   const add = (key, data) => {
@@ -54,6 +56,12 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => rerender()
   });
+  add("grapple", {
+    name: "Grapple escape and dragging",
+    hint: "Escape checks, Let go, ending a grapple by distance or Incapacitated, dragging and carrying (2024 PHB).",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => rerender()
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -79,7 +87,9 @@ export function onFeatureMessage(msg) {
   const fn = {
     standUp: onStandUp, dropProne: onDropProne, compelSpell: onCompelSpell, command: onCommandMessage, direction: onDirectionMessage,
     reaction: onReactionMessage, allowRequest: onAllowRequest, checkResult: applyResult,
-    checkOption: applyCheckOption, checkAccept: applyAccept, hit: onHitMessage, aura: onAuraMessage
+    checkOption: applyCheckOption, checkAccept: applyAccept, hit: onHitMessage, aura: onAuraMessage,
+    forced: onForcedMessage, plate: onPlateMessage, escape: onEscapeMessage, slip: onSlipMessage, letGo: onLetGoMessage,
+    drag: onDragMessage, escapeArtist: onEscapeArtist
   }[msg.type];
   if (!fn) return false;
   return Promise.resolve(fn(msg)).then(() => true);
@@ -155,6 +165,9 @@ export function registerFeatureButtons() {
   handlers["fp-drop"] = gmOnly(m => dropNow(m));
   handlers["fp-water"] = gmOnly((m, button) => intoWater(m, button));
   handlers["fp-descend"] = gmOnly(m => descendButton(m));
+  handlers["fp-forced-yes"] = gmOnly(m => allowForced(m));
+  handlers["fp-plate"] = (m, button) => answerPlate(m, button);
+  registerHoldButtons(handlers, gmOnly);
 }
 
 export function registerFeatureHooks(rerender = () => {}) {
@@ -165,6 +178,13 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("dnd5e.postUseActivity", onAuraActivity);
   hook("dnd5e.postUseActivity", onCompelActivity);
   hook("dnd5e.rollSavingThrow", onSaveRoll);
+  hook("dnd5e.postUseActivity", onHoldActivity);
+  hook("createActiveEffect", async effect => {
+    if (!game.user.isActiveGM) return;
+    await onHoldEffect(effect);
+    // A grappler that becomes Incapacitated lets go.
+    if (effect.statuses?.size) await checkHolds();
+  });
   hook("createActiveEffect", async effect => {
     if (!game.user.isActiveGM) return;
     await onFallingEffect(effect);
@@ -191,10 +211,15 @@ export function registerFeatureHooks(rerender = () => {}) {
     await onTurnStartCompel(t);
   });
   hook("moveToken", async (tokenDoc, movement, operation, user) => {
+    // Drag followers and end grapples the move broke. Not the work of the player's browser.
+    const holds = game.user.isActiveGM ? log().guard("hold move", () => onHoldMove(tokenDoc, movement, operation)) : null;
+    // A creature moved for it (dragged, pushed, swapped) spends nothing and provokes nothing.
+    if (operation?.[MODULE_ID]?.displaced) return holds;
     if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return onMoveToken(tokenDoc, movement, operation, user);
     // The NPC check reads the override before it is spent.
     const npc = onMoveToken(tokenDoc, movement, operation, user);
     if (!isBusy(tokenDoc.id)) await onOtherMove(tokenDoc, movement);
+    await holds;
     return npc;
   });
   hook("deleteCombat", async combat => {
@@ -203,7 +228,7 @@ export function registerFeatureHooks(rerender = () => {}) {
       if (!cb.token) continue;
       await clearOverride(cb.token);
       await clearEffects(cb.token);
-      for (const flag of ["compelled", "proneChoice", "slowFall"]) {
+      for (const flag of ["compelled", "proneChoice", "slowFall", "drag"]) {
         if (cb.token.getFlag(MODULE_ID, flag)) await cb.token.unsetFlag(MODULE_ID, flag);
       }
     }

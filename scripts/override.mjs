@@ -12,6 +12,7 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { actionsOf, label, ledger, remainingFor, tokenSpeed, turnKey, updateLedger, usedThisTurn } from "./tokens.mjs";
 import { getPlan } from "./plan.mjs";
+import { dragSurcharge } from "./grapple.mjs";
 
 export const CHOICES = { allow: "Allow this plan", free: "Free move", noPause: "No pauses", terrain: "Ignore terrain" };
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -72,6 +73,16 @@ export async function setMovementLeft(tokenDoc, value) {
 export async function onOtherMove(tokenDoc, movement) {
   if (movement?.method === "undo") return;
   const o = getOverride(tokenDoc);
+  const drag = dragSurcharge(tokenDoc);
+  const passed = movement.passed ?? {};
+  if (drag && !o?.free && Number.isFinite(passed.distance)) {
+    // A dragged move: add 1 ft per foot (to the distance alone when terrain is ignored).
+    const distance = passed.distance + (movement.pending?.distance ?? 0);
+    const cost = o?.terrain ? distance : (passed.cost ?? passed.distance) + (movement.pending?.cost ?? 0);
+    await countAs(tokenDoc, movement.id, cost + distance * drag);
+    if (o) await consumeOverride(tokenDoc);
+    return;
+  }
   if (!o) return;
   if (o.free) await countAs(tokenDoc, movement.id, 0);
   else if (o.terrain && Number.isFinite(movement.passed?.distance)) {

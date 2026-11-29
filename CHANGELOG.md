@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0
+
+- Forced movement (GM bar, Forced move): push, pull or move a creature in a direction, with presets from the 2024 PHB. Uses no movement, never provokes, stops at walls and creatures. dnd5e handles falling.
+- Swap places (GM bar, Swap). Bait and Switch costs 5 ft.
+- Other modules can call game.modules.get("flight-plan").api.forcedMove(token, { from, feet, direction }).
+- Dwarven Plate: the wearer is asked to reduce a forced move with its Reaction.
+- Grappled and Restrained: the bar shows who holds the creature and the escape DC. Escape buttons post a check card. Let go. A grapple ends when the grappler is Incapacitated or out of range; the GM can keep it.
+- Freedom of Movement and Wormlike Movement: Slip free for 5 ft. Boon of Speed: Escape Artist. Powerful Build: Advantage to escape. Net and similar: another creature can help.
+- Drag a grappled creature: it follows and each foot costs 1 extra (not for Tiny, two sizes smaller, or the Grappler feat). GM: Carry, and Over capacity (Speed at most 5 ft).
+- New setting "Grapple escape and dragging".
+
 ## 0.10.1
 
 - Fix: the bar failed to update ("panel failed") when the token had a saved plan.

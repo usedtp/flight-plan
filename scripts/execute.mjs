@@ -17,6 +17,7 @@ import { awaiting, reactionUsed } from "./reaction.mjs";
 import { consumeOverride, countAs, getOverride } from "./override.mjs";
 import { applyAlacrity, cantOpportunityAttack, oaDisadvantage } from "./blocks.mjs";
 import { pricePlan } from "./pricing.mjs";
+import { draggedBy } from "./grapple.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
 export const running = new Map();
@@ -75,7 +76,9 @@ export async function executePlan(msg) {
     // Disengage: no Opportunity Attacks for the rest of the turn (PHB, Actions).
     record.disengaged = isDisengaged(tokenDoc);
     const noPause = !!(override?.noPause || override?.free);
-    const hostiles = tokenDoc.hasPlayerOwner && !record.disengaged && !noPause ? hostilesOf(tokenDoc) : [];
+    // A dragged creature moves along, so the mover never leaves its reach.
+    const along = new Set(draggedBy(tokenDoc).map(d => d.token.id));
+    const hostiles = tokenDoc.hasPlayerOwner && !record.disengaged && !noPause ? hostilesOf(tokenDoc).filter(h => !along.has(h.id)) : [];
     const inReach = reachTester(tokenDoc);
     const leaving = findOpportunityAttacks(steps, hostiles, inReach, end);
     // A creature that used its Reaction, or is blocked, can't attack. It is listed on the card, greyed.
@@ -127,7 +130,8 @@ export async function executePlan(msg) {
         const id = tokenDoc.movement?.id;
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
         if (override?.free) await countAs(tokenDoc, id, 0);
-        else if (override?.terrain) await countAs(tokenDoc, id, distances[seg.to] - distances[seg.from]);
+        // Core records the price without the drag surcharge (or with terrain being ignored).
+        else if (override?.terrain || plan.drag) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
         if (!done) {
           recordMove("plan.stopped", { planId, at: seg.to });
           log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
