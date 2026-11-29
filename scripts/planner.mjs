@@ -139,7 +139,7 @@ function onPointerUp(ev) {
   const leg = session.legs[session.current];
   const prev = leg.waypoints.at(-1) ?? legStart(t, session.legs, session.current);
   if (Math.round(prev.x) === Math.round(snapped.x) && Math.round(prev.y) === Math.round(snapped.y)) return;
-  leg.waypoints.push({ x: Math.round(snapped.x), y: Math.round(snapped.y), elevation: prev.elevation ?? t.elevation, action: t.movementAction ?? "walk", explicit: true });
+  leg.waypoints.push({ x: Math.round(snapped.x), y: Math.round(snapped.y), elevation: prev.elevation ?? t._source?.elevation ?? t.elevation, action: t.movementAction ?? "walk", explicit: true });
   redraw(); session.onChange?.();
 }
 

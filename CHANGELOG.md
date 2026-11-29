@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Fix: the Opportunity Attack check measured a hostile from where it was drawn, not where it ends up. On Foundry v14 a token's position follows its move animation for a moment. If the GM ended an NPC's turn while it was still sliding and the next plan ran at once (Run on my turn), the pause could be missed or wrong. Hostiles are now measured from their saved position and elevation, as the mover already was.
+
 ## 0.7.0
 
 - The Flight Plan bar can be hidden with the X button at its right end. It hides only for you.

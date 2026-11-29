@@ -465,6 +465,16 @@ await test("dismiss: a failing hide from the key reaches the logger", async () =
 });
 Object.assign(game.settings, settings); game.user = gmUser;
 
+await test("reach uses where a moving hostile ends up, not where it is drawn (Foundry v14)", async () => {
+  const mover = makeToken({ id: "rmover", x: 0, y: 0 });
+  const h = makeToken({ id: "rgob", x: 100, y: 0, disposition: -1, owner: false });
+  Object.defineProperty(h, "x", { get: () => 400 }); // drawn 3 squares further, still sliding in
+  h.elevation = 20; // drawn elevation mid-animation; saved elevation is 0
+  const inReach = T.reachTester(mover);
+  assert.equal(inReach({ x: 0, y: 0, elevation: 0 }, h), true, "adjacent at its saved square");
+  assert.equal(inReach({ x: 1000, y: 0, elevation: 0 }, h), false);
+});
+
 await test("live self-test suite is a function usedtp Logger can register", async () => {
   const { suite } = await import("../scripts/selftest.mjs");
   assert.equal(typeof suite, "function");
