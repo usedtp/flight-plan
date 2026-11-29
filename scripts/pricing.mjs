@@ -109,7 +109,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const prone = applyProne(waypoints.map(w => ({ ...w })), startProne, isTeleport);
   const points = prone.points.map(strip);
 
-  let measured = measurePlan(tokenDoc, points);
+  let measured = measurePlan(tokenDoc, points, { preview: !!constrain });
   let { steps, costs, distances } = measured;
   let wall = false;
   if (constrain) {

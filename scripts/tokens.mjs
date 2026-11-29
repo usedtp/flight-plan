@@ -4,7 +4,7 @@
 import { MODULE_ID } from "./movement-log.mjs";
 import { isHostile, movementLeft, NO_REACTION_STATUSES, spaceDistance } from "./geometry.mjs";
 import { reducesSpeed } from "./effects.mjs";
-import { speedOfAction } from "./movement-core.mjs";
+import { alignSteps, speedOfAction } from "./movement-core.mjs";
 import { FREEDOM } from "./block-traits.mjs";
 
 /** The combat running on this scene, if any. */
@@ -229,16 +229,19 @@ export function origin(tokenDoc) {
  * Every grid step of a planned path, measured. steps[0] is the start.
  * @returns {{steps:object[], costs:number[]}}
  */
-export function measurePlan(tokenDoc, waypoints) {
+export function measurePlan(tokenDoc, waypoints, { preview = false } = {}) {
   const path = [origin(tokenDoc), ...waypoints.map(strip)];
   const steps = tokenDoc.getCompleteMovementPath(path);
   // Make sure steps[0] is the start, so costs line up with steps.
   const s0 = steps[0];
   if (!s0 || s0.x !== path[0].x || s0.y !== path[0].y) steps.unshift({ ...path[0], intermediate: false });
   const measurer = tokenDoc.object ?? tokenDoc;
-  const result = measurer.measureMovementPath(steps);
-  const costs = result.waypoints.map(w => w.cost);
-  const distances = result.waypoints.map(w => w.distance ?? w.cost);
+  // Region terrain (Difficult Terrain) is only priced once it is written into the path.
+  const terrain = measurer.createTerrainMovementPath?.(steps, { preview }) ?? steps;
+  const result = measurer.measureMovementPath(terrain);
+  const at = alignSteps(steps, terrain);
+  const costs = at.map(i => result.waypoints[i].cost);
+  const distances = at.map(i => result.waypoints[i].distance ?? result.waypoints[i].cost);
   const actions = CONFIG.Token?.movement?.actions ?? {};
   // Teleporting and falling never provoke.
   for (const s of steps) s.teleport = !!actions[s.action]?.teleport || s.action === "fall";

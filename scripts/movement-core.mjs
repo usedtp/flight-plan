@@ -41,6 +41,20 @@ export function stepSegments(steps, waypoints) {
 }
 
 /**
+ * Adding terrain can insert extra points where a path crosses a region's edge.
+ * For each original step, its index in the longer path.
+ */
+export function alignSteps(steps, path) {
+  const same = (a, b) => Math.round(a.x) === Math.round(b.x) && Math.round(a.y) === Math.round(b.y) && (a.elevation ?? 0) === (b.elevation ?? 0);
+  let from = 0;
+  return steps.map((s, i) => {
+    if (i === 0) return 0;
+    for (let j = from + 1; j < path.length; j++) if (same(s, path[j])) { from = j; return j; }
+    return from;
+  });
+}
+
+/**
  * Prone along a plan. A point may carry fpBefore (first point only: done before leaving the start)
  * or fpAfter ("drop" or "stand", done on arriving there).
  * @returns {{points:object[], events:{at:number, type:string}[]}}

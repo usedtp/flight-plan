@@ -122,6 +122,16 @@ await test("climb 10 ft without a Climb Speed costs 20", () => {
   assert.equal(p.cost, 20);
   assert.equal(p.marks[0].text, "10 ft climb (+10)");
 });
+await test("region terrain is priced, even when it adds points to the path", () => {
+  reset();
+  const pc = mover({ id: "pc", x: 0 });
+  pc.createTerrainMovementPath = steps => steps.flatMap((s, i) => i === 1 ? [{ ...s, x: s.x - 50 }, { ...s, hard: true }] : [s]);
+  pc.measureMovementPath = path => {
+    let cost = 0;
+    return { waypoints: path.map((s, i) => { if (i) cost += s.hard ? 10 : s.x - path[i - 1].x === 50 ? 0 : 5; return { cost, distance: i * 5 }; }) };
+  };
+  assert.deepEqual(P.pricePlan(pc, [{ ...at(2), action: "walk" }]).costs, [0, 10, 15]);
+});
 await test("speed switching: walk 10 then Fly 30 leaves 20 to fly", () => {
   reset();
   const pc = mover({ id: "pc", x: 0 });

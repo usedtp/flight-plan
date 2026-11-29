@@ -378,8 +378,10 @@ export async function suite(t) {
       await t.waitFor(() => fighter.statuses.has("falling"), { timeout: 10000, message: "Falling" });
       await t.waitFor(() => card("fall"), { timeout: 10000, message: "fall card" });
     } finally {
+      // dnd5e removes Falling itself once the token is down; removing it at the same time fails.
       await ft.update({ elevation: 0 }, { animate: false });
-      if (fighter.statuses.has("falling")) await fighter.toggleStatusEffect("falling", { active: false });
+      await fighter._falling;
+      await t.waitFor(() => !fighter.statuses.has("falling"), { timeout: 5000, message: "Falling removed on landing" });
     }
   });
 

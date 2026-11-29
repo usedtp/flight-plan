@@ -10,6 +10,7 @@
 - A move can't end in another creature's space; ending a turn there makes the creature Prone. New setting "Moving around creatures".
 - Frightened: no step may move closer to the source. Immunity and Aura of Courage lift it. Disadvantage on check cards while the source is in sight.
 - Compelled movement: Command, Fear, Eyebite, Antipathy and Sympathy, Turn Undead, Mace of Terror, Compulsion, Confusion, Dissonant Whispers, Suggestion, Irresistible Dance, and a GM Compel button.
+- Fix: the planner and the movement limit now count Difficult Terrain from scene regions.
 - Climb and swim check button for the GM. Potion of Climbing gives it Advantage.
 
 ## 0.9.0
