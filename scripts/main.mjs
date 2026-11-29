@@ -8,7 +8,6 @@ import { MODULE_ID, CHANNEL, record, receiveLog, flush, setLocalHandler } from "
 import { onPreMoveToken, drawPlans, getPlan } from "./plan.mjs";
 import { refreshPlanner } from "./planner.mjs";
 import { executePlan, resolvePause, rollback } from "./execute.mjs";
-import { onMoveToken } from "./npc-oa.mjs";
 import { handlers, registerCardHooks } from "./cards.mjs";
 import { renderPanel, onToggleKey, showBar } from "./panel.mjs";
 import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
@@ -19,6 +18,8 @@ import { suite } from "./selftest.mjs";
 import { onActivityUsed, onDisengage, setDisengaged } from "./disengage.mjs";
 import { onExtraRequest, approveExtra, denyExtra, onBack, undoLastLeg, markDone } from "./requests.mjs";
 import { registerDragSetting } from "./drag.mjs";
+import { markReaction, reactionUsed } from "./reaction.mjs";
+import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "enabled", {
@@ -35,6 +36,7 @@ Hooks.once("init", () => {
   });
   registerDragSetting();
   registerDismissSetting();
+  registerFeatureSettings(() => renderPanel());
   game.keybindings.register(MODULE_ID, "toggleBar", {
     name: "Show or hide the Flight Plan bar",
     editable: [{ key: "KeyF", modifiers: ["Shift"] }],
@@ -46,7 +48,11 @@ Hooks.once("init", () => {
   // Register card hooks early so cards rendered while the world loads get their buttons.
   registerCardHooks();
   registerButtons();
+  registerFeatureButtons();
 });
+
+// Table Rules sets its api in "init", so house rules are registered in "setup".
+Hooks.once("setup", () => log().guard("setup", registerHouseRules));
 
 Hooks.once("ready", () => log().guard("ready", () => {
   log().info("ready", { gm: game.user.isGM });
@@ -70,7 +76,7 @@ Hooks.on("preMoveToken", (doc, movement) => {
 /** Run a hook handler through the logger: any error is logged and shown, never thrown into Foundry. */
 const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
 
-hook("moveToken", onMoveToken);
+registerFeatureHooks(() => renderPanel());
 hook("dnd5e.postUseActivity", onActivityUsed);
 hook("canvasReady", () => { drawPlans(); renderPanel(); });
 hook("updateToken", (doc, change) => {
@@ -115,6 +121,7 @@ async function onSocket(msg) {
   }
   // Everything else is for the active GM
   if (!game.user.isActiveGM) return;
+  if (await onFeatureMessage(msg)) return;
   switch (msg.type) {
     case "submit": return executePlan(msg);
     case "standUp": return standUp(msg);
@@ -181,6 +188,8 @@ function registerButtons() {
     const pc = await fromUuid(button.dataset.value);
     const npc = await fromUuid(m.getFlag(MODULE_ID, "npc"));
     if (!pc) return;
+    if (reactionUsed(pc)) return ui.notifications.warn(`Flight Plan: ${label(pc)} has already used their Reaction.`);
+    await markReaction(pc, "Opportunity Attack");
     game.socket.emit(CHANNEL, {
       type: "notify", tokenUuid: pc.uuid, openSheet: true,
       text: `Opportunity Attack: ${label(npc)} left your reach. Make one melee attack with your Reaction.`

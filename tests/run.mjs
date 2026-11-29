@@ -75,7 +75,8 @@ function makeToken({ id, x, y, disposition = 1, speed = 30, reach = 5, owner = t
     },
     moves: [],
     async move(piece) { this.moves.push(piece); const end = piece.at(-1); this._source.x = end.x; this._source.y = end.y;
-      this.movementHistory.push(...piece.map(() => ({ cost: 5 }))); this.movement = { id: "mv" + this.moves.length }; return true; },
+      const mvId = `${id}-mv${this.moves.length}`;
+      this.movementHistory.push(...piece.map(() => ({ cost: 5, movementId: mvId }))); this.movement = { id: "mv" + this.moves.length }; this.movement.id = mvId; return true; },
     async revertRecordedMovement(id) { this.reverted = [...(this.reverted ?? []), id]; return true; },
     parent: null, flagsStore: f
   };
@@ -265,7 +266,7 @@ await test("Back: undoes the last leg this turn and puts it back first in the pl
   await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 200, y: 0 }], fromPlan: true, from: "player" });
   assert.equal(R.movedLegs(pc).length, 1);
   await R.onBack({ tokenUuid: pc.uuid });
-  assert.deepEqual(pc.reverted, ["mv1"]);
+  assert.deepEqual(pc.reverted, ["pc14-mv1"]);
   assert.deepEqual(pc.getFlag("flight-plan", "plan").legs.map(l => l.waypoints), [[{ x: 200, y: 0 }], [{ x: 200, y: 200 }]]);
   assert.equal(R.movedLegs(pc).length, 0);
 });
