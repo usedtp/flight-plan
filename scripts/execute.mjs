@@ -22,6 +22,7 @@ import { canSee } from "./sight.mjs";
 import { provokeExempt } from "./hide-core.mjs";
 import { hideOn, isHidden, postSpotCard, spotStops } from "./hide.mjs";
 import { postSkipCard, skipLine } from "./oa-skip.mjs";
+import { closeStrikes, isHalted, openStrike, postStrikeCard, stillAble, strikeStops } from "./strikes.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
 export const running = new Map();
@@ -97,6 +98,9 @@ export async function executePlan(msg) {
     const whyNot = h => cantOpportunityAttack(h) ?? (reactionUsed(h) ? `Reaction used (${reactionUsed(h).what})` : null);
     const spent = leaving.flatMap(o => o.hostiles).filter(whyNot).map(h => `${label(h)}: ${whyNot(h)}`);
     const oas = leaving.map(o => ({ ...o, hostiles: o.hostiles.filter(h => !whyNot(h)) })).filter(o => o.hostiles.length);
+    // Polearm Master: entering reach. Any mover, whether or not it Disengaged.
+    const strikeAt = noPause ? new Map() : strikeStops(tokenDoc, steps, end, { ignore: along });
+    record.reactiveStrikes = [...strikeAt].map(([index, holders]) => ({ index, holders: holders.map(h => h.uuid) }));
     record.reactionSpent = spent;
     record.opportunityAttacks = oas.map(o => ({ index: o.index, hostiles: o.hostiles.map(h => ({ uuid: h.uuid, name: h.name, reach: reachOf(h.actor) })) }));
     recordMove("plan.measured", record);
@@ -110,7 +114,7 @@ export async function executePlan(msg) {
     const laterLegs = msg.fromPlan ? (saved?.legs.slice(1) ?? []) : (saved?.legs ?? []);
     record.laterLegs = laterLegs;
 
-    if (end === 0 && !events.length && !oas.some(o => o.index === 0)) {
+    if (end === 0 && !events.length && !strikeAt.size && !oas.some(o => o.index === 0)) {
       if (!over) return;
       await postOverSpeed(tokenDoc, record, leftover ?? waypoints);
       if (!msg.fromPlan) await savePlan(tokenDoc, [{ waypoints: leftover ?? waypoints }, ...laterLegs]);
@@ -124,7 +128,7 @@ export async function executePlan(msg) {
     // enemy's sight, and wherever the creature drops or stands.
     const oaAt = new Map(oas.map(o => [o.index, o.hostiles]));
     const spotAt = noPause ? new Map() : spotStops(tokenDoc, steps, end);
-    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
+    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
     const segs = segmentsFor(stops, end);
     const applied = new Set();
     const applyEvents = async at => {
@@ -162,6 +166,20 @@ export async function executePlan(msg) {
         if (seg.pause) await pauseForSpot(tokenDoc, spotters, planId);
         else await postSpotCard(tokenDoc, spotters);
       }
+      const wasProne = !!tokenDoc.actor?.statuses?.has("prone");
+      // Reactive Strike comes first: the creature has just entered reach.
+      const strikers = seg.to > 0 && strikeAt.has(seg.to) ? stillAble(strikeAt.get(seg.to)) : [];
+      if (strikers.length) {
+        strikeAt.delete(seg.to);
+        record.struck = true;
+        // At the end of the move there is nothing left to hold up.
+        if (!seg.pause) await postStrikeCard(tokenDoc, strikers, { planId });
+        else {
+          const decision = await pauseForReactiveStrike(tokenDoc, strikers, planId);
+          recordMove("plan.strikeDecision", { planId, at: seg.to, decision });
+          if (interrupted(tokenDoc, record, steps, seg.to, decision, wasProne)) break;
+        }
+      }
       // Checked again here: a Reaction may have been used since the path was measured.
       let attackers = seg.pause && oaAt.has(seg.to) ? oaAt.get(seg.to).filter(h => !reactionUsed(h) && !cantOpportunityAttack(h)) : [];
       // An Opportunity Attack needs sight of the creature (2024 PHB).
@@ -176,28 +194,21 @@ export async function executePlan(msg) {
       }
       if (attackers.length) {
         oaAt.delete(seg.to);
-        const wasProne = !!tokenDoc.actor?.statuses?.has("prone");
         const decision = await pauseForOpportunityAttack(tokenDoc, attackers, record,
           [...spent, ...unseen.map(h => skipLine(h, "can't see them"))]);
         recordMove("plan.oaDecision", { planId, at: seg.to, decision });
-        if (decision === "stop") { record.stoppedByGM = true; break; }
-        // Knocked Prone on the way: stop, so the player chooses Stand up or Crawl.
-        if (!wasProne && tokenDoc.actor?.statuses?.has("prone")) {
-          record.becameProne = true;
-          record.rest = steps.slice(seg.to + 1).filter((s, i, arr) => !s.intermediate || i === arr.length - 1).map(strip);
-          break;
-        }
+        if (interrupted(tokenDoc, record, steps, seg.to, decision, wasProne)) break;
       }
       await applyEvents(seg.to);
     }
-    if (plan.turnEnds && !record.stoppedByGM && !record.becameProne) await updateLedger(tokenDoc, { ended: true, note: "Turn ended by the spell" });
+    if (plan.turnEnds && !record.stoppedByGM && !record.becameProne && !record.halted) await updateLedger(tokenDoc, { ended: true, note: "Turn ended by the spell" });
 
     if (record.movementIds.length) await applyAlacrity(tokenDoc, steps.slice(0, end + 1));
 
     // Save what is left: the unreached part of this leg (if any), then the later legs.
     if (record.movementIds.length) await consumeOverride(tokenDoc);
-    const ranOut = over && !record.stoppedByGM && !record.becameProne;
-    const rest = record.becameProne ? record.rest : ranOut ? leftover : null;
+    const ranOut = over && !record.stoppedByGM && !record.becameProne && !record.halted;
+    const rest = record.becameProne || record.halted ? record.rest : ranOut ? leftover : null;
     // Falling clears the plan (the fall card does it); don't write it back. dnd5e sets the status just after a move.
     await tokenDoc.actor?._falling;
     const falling = !!tokenDoc.actor?.statuses?.has("falling");
@@ -205,7 +216,7 @@ export async function executePlan(msg) {
     if (record.becameProne) await tokenDoc.setFlag(MODULE_ID, "proneChoice", turnKey());
     if (ranOut) await postOverSpeed(tokenDoc, record, leftover);
     if (record.movementIds.length) {
-      const gmEvent = oas.length ? "an Opportunity Attack" : (over ? "movement ran out" : null);
+      const gmEvent = oas.length ? "an Opportunity Attack" : record.struck ? "a Reactive Strike" : (over ? "movement ran out" : null);
       await recordLeg(tokenDoc, { waypoints: msg.waypoints.map(keep), movementIds: record.movementIds, gmEvent, leftover: ranOut });
     }
     await tokenDoc.setFlag(MODULE_ID, "lastMove", {
@@ -221,6 +232,33 @@ export async function executePlan(msg) {
   }
 }
 
+/** After a pause: should the move end here? Notes on the record what is left to run. */
+function interrupted(tokenDoc, record, steps, at, decision, wasProne) {
+  const rest = () => steps.slice(at + 1).filter((s, i, arr) => !s.intermediate || i === arr.length - 1).map(strip);
+  // Sentinel Halt: the rest of the path becomes the next plan.
+  if (isHalted(tokenDoc)) { record.halted = true; record.rest = rest(); return true; }
+  if (decision === "stop") { record.stoppedByGM = true; return true; }
+  // Knocked Prone on the way: stop, so the player chooses Stand up or Crawl.
+  if (!wasProne && tokenDoc.actor?.statuses?.has("prone")) { record.becameProne = true; record.rest = rest(); return true; }
+  return false;
+}
+
+/** Stop just inside reach, open an NPC holder's sheet, wait for the GM. */
+async function pauseForReactiveStrike(tokenDoc, holders, planId) {
+  // Listen before the card exists, so a quick click is not lost.
+  const answered = new Promise(resolve => running.set(planId, resolve));
+  const attackers = Object.assign([...holders], { what: "Reactive Strike" });
+  awaiting.set(planId, attackers);
+  await postStrikeCard(tokenDoc, holders, { planId, pause: true });
+  for (const h of holders.filter(t => !t.hasPlayerOwner)) {
+    try { h.actor?.sheet?.render(true); } catch (err) { log().error("openSheet", err, h.uuid); }
+  }
+  const decision = await answered;
+  awaiting.delete(planId);
+  closeStrikes(holders);
+  return decision;
+}
+
 /** Wait for the GM to say whether a hidden creature stays hidden. */
 async function pauseForSpot(tokenDoc, enemies, planId) {
   // Listen before the card exists, so a quick click is not lost.
@@ -233,7 +271,7 @@ async function pauseForSpot(tokenDoc, enemies, planId) {
 async function pauseForOpportunityAttack(tokenDoc, hostiles, record, spent = []) {
   const reactions = reactionOptions(tokenDoc.actor);
   const names = hostiles.map(h => label(h)).join(", ");
-  await postCard({
+  const card = await postCard({
     kind: "oa",
     whisper: gmWhisper(),
     title: "Opportunity Attack",
@@ -254,7 +292,9 @@ async function pauseForOpportunityAttack(tokenDoc, hostiles, record, spent = [])
     try { h.actor?.sheet?.render(true); } catch (err) { log().error("openSheet", err, h.uuid); }
   }
   awaiting.set(record.planId, hostiles);
-  return new Promise(resolve => running.set(record.planId, decision => { awaiting.delete(record.planId); resolve(decision); }));
+  // Sentinel: the roll that follows may Halt the mover.
+  for (const h of hostiles) openStrike(h, tokenDoc, { messageId: card?.id });
+  return new Promise(resolve => running.set(record.planId, decision => { awaiting.delete(record.planId); closeStrikes(hostiles); resolve(decision); }));
 }
 
 /** Reactions on the mover's sheet the GM can use on the player's behalf. */

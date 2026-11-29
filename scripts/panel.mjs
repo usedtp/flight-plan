@@ -23,6 +23,7 @@ import { cantOpportunityAttack, effectsOn, openEffectsMenu } from "./blocks.mjs"
 import { openForcedMenu, openSwapMenu } from "./forced.mjs";
 import { holdBar } from "./hold-bar.mjs";
 import { holdText } from "./grapple.mjs";
+import { isHalted } from "./strikes.mjs";
 import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 
@@ -206,7 +207,7 @@ export const renderPanel = () => log().guard("panel", () => {
   for (const h of holds) buttons += btn(h.fp, h.icon, h.text, h.title, h.on ? "fp-on" : "");
 
   if (!planning) {
-    const notes = [holdText(t), constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
+    const notes = [holdText(t), isHalted(t) ? "Halted: Speed 0 until the turn ends" : "", constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
       next?.falls ? `Falls ${next.falls} ft` : "", next?.occupied ? `Can't end in ${next.occupied.name}'s space` : "",
       next?.why && next.why !== "movement" ? next.why : "", ...(next?.amber ?? [])].filter(Boolean);
     if (notes.length) status = `${notes.join(". ")}. ${status}`;

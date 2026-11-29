@@ -49,10 +49,10 @@ const toPoint = (tokenDoc, spot) => {
 };
 
 /** Move a token without using its movement, one square at a time so reach and areas see the path. */
-export async function displace(tokenDoc, spots, extra = {}) {
+export async function displace(tokenDoc, spots, extra = {}, options = NOT_ITS_MOVE) {
   if (!spots.length) return false;
   const points = spots.map(s => ({ ...toPoint(tokenDoc, s), ...extra, action: "displace" }));
-  return tokenDoc.move(points, { autoRotate: false, constrainOptions: { ignoreWalls: true, ignoreCost: true }, ...NOT_ITS_MOVE });
+  return tokenDoc.move(points, { autoRotate: false, constrainOptions: { ignoreWalls: true, ignoreCost: true }, ...options });
 }
 
 function sourceFootprint(tokenDoc, from) {

@@ -10,6 +10,7 @@ import { log } from "./diag.mjs";
 import { record, sendToGM } from "./movement-log.mjs";
 import { activeCombat, label, ledger, updateLedger } from "./tokens.mjs";
 import { notifyOwners, postCard } from "./cards.mjs";
+import { guardianOnDisengage } from "./strikes.mjs";
 
 /** Name of an activity or item, and what it means for Disengage: "yes", "ask" or null. */
 export function disengageKind(names) {
@@ -70,8 +71,11 @@ export async function onDisengage(msg) {
 
 export async function setDisengaged(tokenDoc, on, source) {
   if (!activeCombat(tokenDoc.parent)) return;
+  const was = isDisengaged(tokenDoc);
   await updateLedger(tokenDoc, { disengaged: on, note: on ? `Disengage (${source})` : "Disengage removed" });
   record("disengage", { token: tokenDoc.uuid, on, source });
   if (on && tokenDoc.hasPlayerOwner) notifyOwners(tokenDoc, "Disengage: your movement this turn provokes no Opportunity Attacks.");
   log().info("disengage", { token: tokenDoc.uuid, on, source });
+  // Sentinel: Guardian answers the Disengage action.
+  if (on && !was) await guardianOnDisengage(tokenDoc);
 }

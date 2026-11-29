@@ -151,7 +151,9 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const used = current ? usedThisTurn(tokenDoc) : 0;
   const bonus = current ? l.bonus : 0;
   const extra = current ? l.extra : 0;
-  const left = speedAt.map((s, i) => l.ended && current ? 0 : s + bonus - used - extra - extraAt[i]);
+  // Halted (Sentinel): Speed 0 for the rest of the turn, whatever was added.
+  const halted = !!actor?.statuses?.has("fphalted");
+  const left = speedAt.map((s, i) => (l.ended || halted) && current ? 0 : s + bonus - used - extra - extraAt[i]);
 
   const unlimited = !current || !!(override?.allow || override?.free);
   let end = steps.length - 1;
@@ -177,6 +179,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     stopAt(last, "movement");
   }
   if (l.ended && !unlimited) stopAt(0, "The turn has ended");
+  if (halted && !unlimited) stopAt(0, "Halted (Sentinel)");
 
   // Rules that forbid a step. The GM override runs them as drawn.
   const willing = !unlimited;

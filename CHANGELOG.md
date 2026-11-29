@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0
+
+Sentinel and Polearm Master (2024 PHB).
+
+- **Sentinel, Guardian:** a creature within 5 ft that Disengages, or hits someone else, posts a GM card: **Grant** (player) or **Take** (NPC), or **Skip**. If the hit is not certain the button says **It hit**.
+- **Sentinel, Halt:** a Sentinel's Opportunity Attack that hits sets the target's Speed to 0 for the rest of the turn. A waiting move keeps the rest of the path as the next plan. **Allow anyway** lifts it. If an NPC already moved on, **Move it back** returns it to where it left reach.
+- **Polearm Master, Reactive Strike:** a planned move that enters reach pauses on the first square inside. Dragged and pushed creatures get a **Reactive Strike available** card.
+- House rule (Table Rules): what triggers Reactive Strike. Default: any entry into reach.
+- New settings: Sentinel (on), Polearm Master (on).
+
 ## 0.12.0
 
 Sight and Hide (2024 PHB and Monster Manual).
