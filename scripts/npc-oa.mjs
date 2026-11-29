@@ -9,6 +9,7 @@ import { postCard } from "./cards.mjs";
 import { isDisengaged } from "./disengage.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { getOverride } from "./override.mjs";
+import { cantOpportunityAttack, oaDisadvantage } from "./blocks.mjs";
 
 export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return;
@@ -22,7 +23,7 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (override?.noPause || override?.free) return record("npc.override", { npc: tokenDoc.uuid, movement: movement.id });
 
   // Player characters hostile to this NPC, able to react.
-  const pcs = tokenDoc.parent.tokens.filter(t => t.hasPlayerOwner && t.actor && isHostile(t.disposition, tokenDoc.disposition) && canReact(t) && !reactionUsed(t));
+  const pcs = tokenDoc.parent.tokens.filter(t => t.hasPlayerOwner && t.actor && isHostile(t.disposition, tokenDoc.disposition) && canReact(t) && !reactionUsed(t) && !cantOpportunityAttack(t));
   if (!pcs.length) return;
 
   const start = movement.origin ?? passed[0];
@@ -44,7 +45,8 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
     title: "Possible Opportunity Attack",
     lines: [
       `${label(tokenDoc)} left the reach of ${leavers.map(label).join(", ")}.`,
-      "Players were not told. Grant it if a player calls it out."
+      "Players were not told. Grant it if a player calls it out.",
+      ...(oaDisadvantage(tokenDoc) ? [`The attack has Disadvantage (${oaDisadvantage(tokenDoc)}).`] : [])
     ],
     flags: { npc: tokenDoc.uuid, pcs: leavers.map(p => p.uuid) },
     buttons: leavers.map(p => ({ action: "fp-grant", label: `Grant to ${label(p)}`, icon: "fa-solid fa-hand-fist", data: p.uuid }))

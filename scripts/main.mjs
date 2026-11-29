@@ -19,6 +19,7 @@ import { onActivityUsed, onDisengage, setDisengaged } from "./disengage.mjs";
 import { onExtraRequest, approveExtra, denyExtra, onBack, undoLastLeg, markDone } from "./requests.mjs";
 import { registerDragSetting } from "./drag.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
+import { cantOpportunityAttack } from "./blocks.mjs";
 import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 
 Hooks.once("init", () => {
@@ -189,6 +190,8 @@ function registerButtons() {
     const npc = await fromUuid(m.getFlag(MODULE_ID, "npc"));
     if (!pc) return;
     if (reactionUsed(pc)) return ui.notifications.warn(`Flight Plan: ${label(pc)} has already used their Reaction.`);
+    const blocked = cantOpportunityAttack(pc);
+    if (blocked) return ui.notifications.warn(`Flight Plan: ${label(pc)}: ${blocked}.`);
     await markReaction(pc, "Opportunity Attack");
     game.socket.emit(CHANNEL, {
       type: "notify", tokenUuid: pc.uuid, openSheet: true,

@@ -10,7 +10,7 @@ const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 /**
  * The HTML of a module chat card.
  * @param {object} c  {kind, title, lines[], muted[], buttons[], reactions[]}
- *   A button with gm: true is shown to the GM only; inspiration: true only while the character has Heroic Inspiration.
+ *   A button with gm: true is shown to the GM only; owner: tokenUuid only to the owners of that token.
  */
 export function cardContent(c) {
   const reactions = c.reactions?.length
@@ -21,7 +21,7 @@ export function cardContent(c) {
        </div>`
     : "";
   const buttons = (c.buttons ?? []).map(b =>
-    `<button type="button" data-action="${b.action}" ${b.data ? `data-value="${esc(b.data)}"` : ""}${b.gm ? ' data-fp-gm="1"' : ""}${b.inspiration ? ' data-fp-inspiration="1"' : ""}><i class="${b.icon}"></i> ${esc(b.label)}</button>`
+    `<button type="button" data-action="${b.action}" ${b.data ? `data-value="${esc(b.data)}"` : ""}${b.gm ? ' data-fp-gm="1"' : ""}${b.owner ? ` data-fp-owner="${esc(b.owner)}"` : ""}><i class="${b.icon}"></i> ${esc(b.label)}</button>`
   ).join("");
   return `
     <div class="flight-plan-card fp-${c.kind}">
@@ -89,8 +89,8 @@ function decorate(message, root, data) {
   const token = data.tokenUuid ? fromUuidSync(data.tokenUuid) : null;
   const actor = token?.actor;
   for (const b of root.querySelectorAll("button[data-fp-gm]")) if (!game.user.isGM) b.remove();
-  for (const b of root.querySelectorAll("button[data-fp-inspiration]")) {
-    if (!(actor?.isOwner && actor.type === "character" && actor.system?.attributes?.inspiration)) b.remove();
+  for (const b of root.querySelectorAll("button[data-fp-owner]")) {
+    if (!fromUuidSync(b.dataset.fpOwner)?.actor?.isOwner) b.remove();
   }
   if (!game.user.isGM || actor?.type !== "character") return;
   const b = document.createElement("button");

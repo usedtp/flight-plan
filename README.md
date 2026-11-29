@@ -23,6 +23,27 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Stand up** (your turn, Prone): costs half your Speed and removes Prone. Otherwise you crawl.
 - If nothing needs the GM, the move just happens. If it does (Opportunity Attack), the token pauses and the GM is notified.
 
+**Check cards**
+- Roll, then use any option that applies (Heroic Inspiration, Indomitable, Bardic Inspiration, Cutting Words and others), then **Accept**. If another creature can still change the roll, the GM presses **Resolve**.
+- Halfling Luck, Reliable Talent, Exhaustion and effect bonuses are applied by dnd5e when the sheet has them.
+
+**Movement effects**
+- Shocking Grasp (on a hit), Addle, Staggering Blow, Slow, Confusion and Arms of Hadar block Opportunity Attacks or Reactions, by hit or by the effect on the creature.
+- **Effects** button (GM): block, Speed effect, Spirit Guardians area, or remove what Flight Plan set.
+- Spirit Guardians halves movement from where the path enters the area. Freedom of Movement stops magical slowing.
+- The planning preview does not show area slowing yet; the move itself does.
+
+**Settings**
+| Setting | Default |
+|---|---|
+| Enable Flight Plan | on |
+| GM can propose paths | on |
+| Track Reactions | on |
+| Check card roll options | on |
+| Movement effects | on |
+| Halved Speed inside an area (house rule) | Halve |
+| Allow house rules (homebrew) | off |
+
 **Automatic (by dnd5e and Foundry rules)**
 - Difficult terrain, creatures' spaces, crawling, and climbing or swimming without that speed cost extra movement.
 - Exhaustion and conditions that change Speed are applied.

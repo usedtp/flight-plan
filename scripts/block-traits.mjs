@@ -1,0 +1,55 @@
+/**
+ * Effects, spells, items and features that stop Reactions or Opportunity Attacks, give Opportunity Attacks
+ * Disadvantage, change Speed after a hit, or free a creature from magical slowing. Matched by name.
+ */
+
+/** Effects on a creature that stop all its Reactions. `change` tells Slow apart from other "Slowed" effects. */
+export const NO_REACTIONS = [
+  { effect: "Slowed", change: "system.attributes.ac.bonus", why: "Slow" },
+  { effect: "Confused", why: "Confusion" },
+  { effect: "Confusion", why: "Confusion" },
+  { effect: "Arms of Hadar", why: "Arms of Hadar" }
+];
+
+/** Effects on a creature that stop its Opportunity Attacks. */
+export const NO_OA = [
+  { effect: "Shocked", why: "Shocking Grasp" },
+  { effect: "Addled", why: "Addle" },
+  { effect: "Staggered", why: "Staggering Blow" },
+  { effect: "Stony Lethargy", why: "Stony Lethargy" }
+];
+
+/** Opportunity Attacks against a creature with one of these have Disadvantage. */
+export const OA_DISADVANTAGE = [
+  { effect: "Boots of Speed Active", why: "Boots of Speed" },
+  { item: "Speedy", why: "Speedy: Agile Movement" },
+  { item: "Agile Movement", why: "Agile Movement" },
+  { item: "Escape the Horde", why: "Escape the Horde" }
+];
+
+/**
+ * After a hit by one of these (item or activity name). dnd5e's own effects cover the rest
+ * (Hamstring Blow, Stunning Strike, Addle, Staggering Blow, Ray of Frost).
+ */
+export const ON_HIT = [
+  { names: ["Shocking Grasp"], block: "oa", until: "targetStart" }
+];
+
+/** Offered to the GM as ready-made Speed effects: what dnd5e has no effect for. */
+export const SPEED_PRESETS = [
+  { id: "relentless", label: "Relentless Avenger (Speed 0)", kind: "zero", until: "turnEnd", magical: false },
+  { id: "hamstring-blow", label: "Hamstring Blow (-15 ft)", kind: "minus", feet: 15, until: "sourceStart", magical: false, replace: true },
+  { id: "hamstring", label: "Hamstring (-10 ft)", kind: "minus", feet: 10, until: "sourceStart", magical: false },
+  { id: "frost-chill", label: "Frost's Chill (-10 ft)", kind: "minus", feet: 10, until: "sourceStart", magical: false },
+  { id: "stunning-strike", label: "Stunning Strike, saved (halved)", kind: "half", until: "sourceStart", magical: false },
+  { id: "stony-lethargy", label: "Stony Lethargy (halved)", kind: "half", until: "targetEnd", magical: true }
+];
+
+/** Effects that give Freedom of Movement (spell, Ring of Free Action, Oil of Slipperiness). */
+export const FREEDOM = ["Unrestricted Movement", "Freedom of Movement", "Free Action", "Oil of Slipperiness"];
+
+/** Areas that move with a token. */
+export const AURAS = {
+  "spirit-guardians": { label: "Spirit Guardians", names: ["Spirit Guardians"], radius: 15, halves: true },
+  "alacrity": { label: "Aura of Alacrity", feature: ["Aura of Alacrity"], plus: 10 }
+};

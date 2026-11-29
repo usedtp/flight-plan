@@ -15,6 +15,8 @@ import { recordLeg } from "./requests.mjs";
 import { isDisengaged } from "./disengage.mjs";
 import { awaiting, reactionUsed } from "./reaction.mjs";
 import { consumeOverride, countAs, getOverride } from "./override.mjs";
+import { applyAlacrity, areaSlowMode, cantOpportunityAttack, insideAreas, oaDisadvantage, slowingAreas, unhalved } from "./blocks.mjs";
+import { areaReach } from "./effects.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
 export const running = new Map();
@@ -58,9 +60,25 @@ export async function executePlan(msg) {
     const { steps, distances, distance } = measured;
     // GM override: price as normal ground, ignore the movement limit, or skip pauses.
     const override = getOverride(tokenDoc);
-    const costs = override?.terrain ? distances : measured.costs;
-    const cost = override?.terrain ? distance : measured.cost;
-    const end = lastReachableIndex(costs, override?.allow || override?.free ? Infinity : remaining);
+    let costs = override?.terrain ? distances : measured.costs;
+    let cost = override?.terrain ? distance : measured.cost;
+    const unlimited = !!(override?.allow || override?.free);
+    let end = lastReachableIndex(costs, unlimited ? Infinity : remaining);
+    // An area that halves Speed (Spirit Guardians) changes the limit partway along the path.
+    const areas = slowingAreas(tokenDoc);
+    if (areas.length) {
+      const mode = areaSlowMode();
+      // dnd5e's own area effect is taken off first, so the halving is applied once, step by step.
+      const full = unhalved(tokenDoc.actor);
+      const l = ledger(tokenDoc);
+      const reach = areaReach(costs, insideAreas(tokenDoc, steps, areas), {
+        speed: speedFor(full, actions), bonus: l.bonus, extra: l.extra, used: usedThisTurn(tokenDoc), mode
+      });
+      costs = reach.costs;
+      cost = costs.at(-1);
+      if (!unlimited) end = reach.end;
+      record.areas = areas.map(a => a.id);
+    }
     record.override = override ?? undefined;
     Object.assign(record, {
       prone, actions, remaining, distance, cost,
@@ -76,10 +94,10 @@ export async function executePlan(msg) {
     const hostiles = tokenDoc.hasPlayerOwner && !record.disengaged && !noPause ? hostilesOf(tokenDoc) : [];
     const inReach = reachTester(tokenDoc);
     const leaving = findOpportunityAttacks(steps, hostiles, inReach, end);
-    // A creature that already used its Reaction can't attack. It is listed on the card, greyed.
-    const spent = leaving.flatMap(o => o.hostiles).filter(reactionUsed)
-      .map(h => `${label(h)}: Reaction used (${reactionUsed(h).what})`);
-    const oas = leaving.map(o => ({ ...o, hostiles: o.hostiles.filter(h => !reactionUsed(h)) })).filter(o => o.hostiles.length);
+    // A creature that used its Reaction, or is blocked, can't attack. It is listed on the card, greyed.
+    const whyNot = h => cantOpportunityAttack(h) ?? (reactionUsed(h) ? `Reaction used (${reactionUsed(h).what})` : null);
+    const spent = leaving.flatMap(o => o.hostiles).filter(whyNot).map(h => `${label(h)}: ${whyNot(h)}`);
+    const oas = leaving.map(o => ({ ...o, hostiles: o.hostiles.filter(h => !whyNot(h)) })).filter(o => o.hostiles.length);
     record.reactionSpent = spent;
     record.opportunityAttacks = oas.map(o => ({ index: o.index, hostiles: o.hostiles.map(h => ({ uuid: h.uuid, name: h.name, reach: reachOf(h.actor) })) }));
     recordMove("plan.measured", record);
@@ -118,13 +136,15 @@ export async function executePlan(msg) {
         }
       }
       // Checked again here: a Reaction may have been used since the path was measured.
-      const attackers = seg.pause ? oaAt.get(seg.to).filter(h => !reactionUsed(h)) : [];
+      const attackers = seg.pause ? oaAt.get(seg.to).filter(h => !reactionUsed(h) && !cantOpportunityAttack(h)) : [];
       if (attackers.length) {
         const decision = await pauseForOpportunityAttack(tokenDoc, attackers, record, spent);
         recordMove("plan.oaDecision", { planId, at: seg.to, decision });
         if (decision === "stop") { record.stoppedByGM = true; break; }
       }
     }
+
+    if (record.movementIds.length) await applyAlacrity(tokenDoc, steps.slice(0, end + 1));
 
     // Save what is left: the unreached part of this leg (if any), then the later legs.
     if (record.movementIds.length) await consumeOverride(tokenDoc);
@@ -158,7 +178,8 @@ async function pauseForOpportunityAttack(tokenDoc, hostiles, record, spent = [])
     title: "Opportunity Attack",
     lines: [
       `${label(tokenDoc)} is about to leave the reach of ${names}.`,
-      "Roll the attack from the sheet that just opened, apply any damage, then continue."
+      "Roll the attack from the sheet that just opened, apply any damage, then continue.",
+      ...(oaDisadvantage(tokenDoc) ? [`Opportunity Attacks against ${label(tokenDoc)} have Disadvantage (${oaDisadvantage(tokenDoc)}).`] : [])
     ],
     muted: spent,
     flags: { planId: record.planId, tokenUuid: tokenDoc.uuid, hostiles: hostiles.map(h => h.uuid) },

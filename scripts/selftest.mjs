@@ -1,11 +1,12 @@
 import { MODULE_ID, flush } from "./movement-log.mjs";
 import { executePlan, resolvePause, rollback, running } from "./execute.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
-import { remainingFor } from "./tokens.mjs";
+import { remainingFor, speedFor } from "./tokens.mjs";
 import { setDisengaged } from "./disengage.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { answerAllow, getOverride, onAllowRequest, setMovementLeft, setOverride } from "./override.mjs";
-import { hasInspiration, postCheckCard, rollCheck, useInspiration } from "./checks.mjs";
+import { accept, checkHandlers, hasInspiration, openOptions, postCheckCard, resolveNow, rollCheck, useInspiration, useOption } from "./checks.mjs";
+import { addSpeedEffect, cantOpportunityAttack, cantReact, clearEffects, setAura } from "./blocks.mjs";
 import { renderPanel, hideBar } from "./panel.mjs";
 
 /*
@@ -13,6 +14,7 @@ import { renderPanel, hideBar } from "./panel.mjs";
  * In a hidden combat: a test fighter (Speed 30) moves inside its speed, runs out of movement, is rolled back,
  * is paused before a test goblin's Opportunity Attack, then continues, and after Disengage is not paused. The movement log is written.
  * A used Reaction stops the pause until the goblin's turn; the GM overrides and a check card with Heroic Inspiration work.
+ * Roll options, blocked Reactions and Opportunity Attacks, Speed effects and Spirit Guardians work.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
@@ -198,11 +200,113 @@ export async function suite(t) {
     const msg = await postCheckCard(ft, { roll: { type: "ability", key: "str" }, dc: 10, title: "Test check" });
     await rollCheck(msg, { dialog: { configure: false } });
     await t.waitFor(() => msg.getFlag(MODULE_ID, "check").result?.by === "roll", { timeout: 10000, message: "roll recorded" });
-    t.ok(msg.content.includes("fp-check-inspire"), "reroll offered");
+    t.ok(msg.content.includes(`inspiration|${ft.uuid}`), "reroll offered");
     t.ok(hasInspiration(fighter), "fighter has Heroic Inspiration");
     await useInspiration(msg);
     await t.waitFor(() => msg.getFlag(MODULE_ID, "check").result?.by === "inspiration", { timeout: 10000, message: "reroll recorded" });
     t.ok(!hasInspiration(fighter), "Heroic Inspiration spent");
+    await accept(msg);
+    t.ok(msg.getFlag(MODULE_ID, "check").resolved, "Accept closes the card when no one else has an option");
+  });
+
+  const feat = (actor, name, uses) => actor.createEmbeddedDocuments("Item", [{ name, type: "feat", system: uses ? { uses: { max: String(uses), spent: 0 } } : {} }])
+    .then(([item]) => item);
+  const state = msg => msg.getFlag(MODULE_ID, "check");
+  const offered = (msg, id) => openOptions(state(msg), ft).some(o => o.trait.id === id);
+  const checkFor = async (type, dc) => {
+    const msg = await postCheckCard(ft, { roll: { type, key: "str" }, dc, title: "Test check", purpose: "selftest" });
+    await rollCheck(msg, { dialog: { configure: false } });
+    await t.waitFor(() => state(msg).result, { timeout: 10000, message: "roll recorded" });
+    return msg;
+  };
+
+  await t.step("Indomitable is offered only on a failed save, rerolls once and spends a use", async () => {
+    t.fixDice(0.53);
+    const item = await feat(fighter, "Indomitable", 1);
+    try {
+      t.ok(!offered(await checkFor("save", 1), "indomitable"), "not offered on a success");
+      const msg = await checkFor("save", 99);
+      t.ok(offered(msg, "indomitable"), "offered on a failed save");
+      const before = state(msg).result.total;
+      await useOption(msg, "indomitable");
+      await t.waitFor(() => state(msg).result.by === "indomitable", { timeout: 10000, message: "reroll recorded" });
+      t.equal(state(msg).result.total, before, "same die, and no Fighter levels to add");
+      await t.waitFor(() => item.system.uses.spent === 1, { message: "one use spent" });
+      t.ok(!offered(msg, "indomitable"), "only once per roll");
+    } finally { await item.delete(); }
+  });
+
+  await t.step("a card another creature can still change waits for the GM", async () => {
+    await fresh();
+    t.fixDice(0.53);
+    const items = [await feat(goblin, "Cutting Words"), await feat(goblin, "Bardic Inspiration", 2)];
+    let heard = 0;
+    checkHandlers.selftest = () => heard++;
+    try {
+      const msg = await checkFor("ability", 1);
+      t.ok(offered(msg, "cutting-words"), "goblin may use Cutting Words");
+      await accept(msg);
+      t.ok(!state(msg).resolved && heard === 0, "still open after Accept");
+      await resolveNow(msg);
+      t.ok(state(msg).resolved && heard === 1, "GM Resolve closes it");
+    } finally {
+      delete checkHandlers.selftest;
+      for (const i of items) await i.delete();
+    }
+  });
+
+  await t.step("a Shocking Grasp hit stops the Opportunity Attack until the goblin's next turn", async () => {
+    await fresh();
+    t.fixDice(0.53);
+    await goblin.update({ "system.attributes.ac": { calc: "flat", flat: 1 } });
+    const [spell] = await t.items(fighter, "dnd5e.spells24", ["Shocking Grasp"]);
+    const activity = spell.system.activities.find(a => a.type === "attack");
+    t.target(gt);
+    await activity.rollAttack({}, { configure: false });
+    await t.waitFor(() => cantOpportunityAttack(gt), { timeout: 10000, message: "goblin blocked by the hit" });
+    await noPause([{ x: 4 * SQ, y: 5 * SQ }], 4, 5);
+    await turnOf(gt);
+    await t.waitFor(() => !cantOpportunityAttack(gt), { timeout: 10000, message: "block gone on the goblin's turn" });
+  });
+
+  await t.step("an Arms of Hadar effect stops Reactions", async () => {
+    const [effect] = await goblin.createEmbeddedDocuments("ActiveEffect", [{ name: "Arms of Hadar" }]);
+    try { t.equal(cantReact(gt), "Arms of Hadar", "goblin can't take Reactions"); } finally { await effect.delete(); }
+  });
+
+  await t.step("a -15 ft Speed effect lasts until the start of the fighter's next turn", async () => {
+    await fresh();
+    await turnOf(gt);
+    await turnOf(ft);
+    await addSpeedEffect(gt, { kind: "minus", feet: 15, until: "sourceStart", source: ft });
+    await t.waitFor(() => speedFor(goblin, ["walk"]) === 15, { message: "goblin Speed 15" });
+    await turnOf(gt);
+    await turnOf(ft);
+    await t.waitFor(() => speedFor(goblin, ["walk"]) === 30, { timeout: 10000, message: "goblin Speed back to 30" });
+  });
+
+  await t.step("Freedom of Movement: magical slowing does not count", async () => {
+    const made = await fighter.createEmbeddedDocuments("ActiveEffect", [
+      { name: "Unrestricted Movement" },
+      { name: "Test slow", system: { magical: true, changes: [{ key: "system.attributes.movement.bonus", type: "add", value: -10 }] } }
+    ]);
+    try { t.equal(speedFor(fighter, ["walk"]), 30, "Speed stays 30"); }
+    finally { await fighter.deleteEmbeddedDocuments("ActiveEffect", made.map(e => e.id)); }
+  });
+
+  await t.step("Spirit Guardians: a path into the area stops at 15 ft of a Speed of 30", async () => {
+    // The goblin stands 25 ft east, so the second square of the path is inside its 15 ft area.
+    await fresh();
+    await place(gt, 6, 5);
+    try {
+      await setAura(gt, "spirit-guardians", []);
+      await run([{ x: 8 * SQ, y: 5 * SQ }]);
+      await arrives(4, 5);
+      await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { timeout: 10000, message: "no movement left" });
+    } finally {
+      await clearEffects(gt);
+      await savePlan(ft, []);
+    }
   });
 
   if (game.modules.get("table-rules")?.active) {

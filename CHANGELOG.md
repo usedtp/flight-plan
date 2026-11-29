@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- Check cards: roll options (Lucky, Portent, Restore Balance, rerolls, added and subtracted dice, set results). A card closes on Accept, or on the GM's Resolve when another creature has an option.
+- Reactions and Opportunity Attacks can be blocked (Slow, Confusion, Arms of Hadar, Shocking Grasp, Addle, Staggering Blow, or set by the GM). Cards say when an Opportunity Attack has Disadvantage.
+- GM Effects button: blocks, Speed effects, Spirit Guardians area.
+- Spirit Guardians halves movement partway along a path. House rule: each foot inside costs 1 extra.
+- Aura of Alacrity. Freedom of Movement stops magical slowing.
+- New settings: Check card roll options, Movement effects, Halved Speed inside an area (house rule).
+- Verified on dnd5e 6.1.2.
+
 ## 0.8.0
 
 - Reactions are tracked (2024 PHB: one per round, back at the start of your turn). A creature that used its Reaction is not offered an Opportunity Attack; the card lists it greyed. Marked by using a Reaction on the sheet, by an attack roll while its Opportunity Attack card is open, by Grant, or by the GM's Reaction button. The combat tracker shows a marker. New setting "Track Reactions".
