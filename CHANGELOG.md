@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- The Flight Plan bar can be hidden with the X button at its right end. It hides only for you.
+  - Shift+F shows or hides it. Change the key in Configure Controls.
+  - It comes back by itself when your turn starts (GM: when an NPC's turn starts), in a new combat, and when the GM sends you a suggested path.
+  - A path you are drawing is saved when you hide the bar.
+
 ## 0.6.0
 
 - The Flight Plan bar can be moved: drag it by the grip at its left edge. The position is saved per user and kept after a reload. Double-click the grip to put it back. The bar stays on screen when the window is resized.

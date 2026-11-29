@@ -7,6 +7,7 @@ import { log } from "./diag.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { standUpCost } from "./geometry.mjs";
 import { activeCombat, inCombat, isTurnOf, label, remainingFor, speedFor, actionsOf, updateLedger } from "./tokens.mjs";
+import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { clearPlan, getPlan, setArmed, submit } from "./plan.mjs";
 import { clearAll, isPlanning, legCosts, newLeg, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
 import { reportBar } from "./report.mjs";
@@ -42,7 +43,7 @@ const btn = (fp, icon, text, title = "", cls = "") =>
 
 export const renderPanel = () => log().guard("panel", () => {
   const t = enabled() ? subject() : null;
-  if (!t) {
+  if (!t || isDismissed(activeCombat())) {
     if (isPlanning()) stopPlanning(true);
     el?.remove(); el = null; return;
   }
@@ -126,6 +127,8 @@ export const renderPanel = () => log().guard("panel", () => {
     if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
   }
 
+  buttons += btn("dismiss", "fa-solid fa-xmark", "", "Hide this bar.", "fp-dismiss");
+
   el.innerHTML = `
     <div class="fp-main">
       <span class="fp-name">${esc(label(t))}</span>
@@ -138,6 +141,7 @@ export const renderPanel = () => log().guard("panel", () => {
   el.append(reportBar({ source: "panel", kind: "panel", text: [`${label(t)}: ${left} ft left`, status], flags: { token: t.uuid, lastMove: t.getFlag(MODULE_ID, "lastMove"), plan } }));
 
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));
+  on("dismiss", () => hideBar());
   on("plan", () => startPlanning(t, () => renderPanel()));
   on("undo", () => undoPoint());
   on("leg", () => newLeg());
@@ -160,6 +164,35 @@ export const renderPanel = () => log().guard("panel", () => {
   on("plus", () => adjust(t, 5, "+5 ft"));
   on("minus", () => adjust(t, -5, "-5 ft"));
 });
+
+/** Hide the bar. A path being planned is saved first. */
+export async function hideBar() {
+  const combat = activeCombat();
+  if (!combat) return;
+  if (isPlanning()) await stopPlanning(true);
+  await dismiss(combat);
+  renderPanel();
+  const until = game.user.isGM ? "the next NPC turn" : "your next turn";
+  ui.notifications.info(`Flight Plan: bar hidden until ${until}. Shift+F shows it (or your key in Configure Controls).`);
+}
+
+export async function showBar() {
+  await restore();
+  renderPanel();
+}
+
+/**
+ * The "Show or hide the bar" key. Returns false when there is no bar to act on, so the key is not consumed.
+ * Must answer at once, so the work runs on its own under the logger.
+ */
+export function onToggleKey() {
+  const combat = activeCombat();
+  if (!enabled() || !combat) return false;
+  if (isDismissed(combat)) { log().guard("bar show", showBar); return true; }
+  if (!subject()) return false;
+  log().guard("bar hide", hideBar);
+  return true;
+}
 
 async function adjust(tokenDoc, bonus, note) {
   await updateLedger(tokenDoc, { bonus, note });

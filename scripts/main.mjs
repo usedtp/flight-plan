@@ -10,7 +10,8 @@ import { refreshPlanner } from "./planner.mjs";
 import { executePlan, resolvePause, rollback } from "./execute.mjs";
 import { onMoveToken } from "./npc-oa.mjs";
 import { handlers, registerCardHooks } from "./cards.mjs";
-import { renderPanel } from "./panel.mjs";
+import { renderPanel, onToggleKey, showBar } from "./panel.mjs";
+import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
 import { label, speedFor, updateLedger, remainingFor } from "./tokens.mjs";
 import { standUpCost } from "./geometry.mjs";
 import { onProposalReply } from "./proposals.mjs";
@@ -33,6 +34,15 @@ Hooks.once("init", () => {
     onChange: () => renderPanel()
   });
   registerDragSetting();
+  registerDismissSetting();
+  game.keybindings.register(MODULE_ID, "toggleBar", {
+    name: "Show or hide the Flight Plan bar",
+    editable: [{ key: "KeyF", modifiers: ["Shift"] }],
+    // Key handlers must answer synchronously, so they can't use the async guard.
+    onDown: () => {
+      try { return onToggleKey(); } catch (err) { log().error("toggle bar key", err); return false; }
+    }
+  });
   // Register card hooks early so cards rendered while the world loads get their buttons.
   registerCardHooks();
   registerButtons();
@@ -72,7 +82,8 @@ hook("updateToken", (doc, change) => {
 hook("controlToken", () => renderPanel());
 hook("updateCombat", () => { renderPanel(); drawPlans(); });
 hook("deleteCombat", () => renderPanel());
-hook("combatTurnChange", async combat => {
+hook("combatTurnChange", async (combat, prior, current) => {
+  if (turnRestores(combat, prior, current)) await showBar();
   const t = combat.combatant?.token;
   const plan = t ? getPlan(t) : null;
   if (!plan) return;

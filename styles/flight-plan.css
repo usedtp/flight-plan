@@ -28,3 +28,5 @@
 #flight-plan-panel .fp-grip { cursor: grab; opacity: 0.6; padding: 0 2px; touch-action: none; user-select: none; }
 #flight-plan-panel .fp-grip:hover { opacity: 1; }
 #flight-plan-panel.fp-dragging, #flight-plan-panel.fp-dragging .fp-grip { cursor: grabbing; }
+#flight-plan-panel button.fp-dismiss { padding: 0 6px; }
+#flight-plan-panel button.fp-dismiss i { margin: 0; }

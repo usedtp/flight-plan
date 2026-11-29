@@ -3,6 +3,7 @@ import { executePlan, resolvePause, rollback, running } from "./execute.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { remainingFor } from "./tokens.mjs";
 import { setDisengaged } from "./disengage.mjs";
+import { renderPanel, hideBar } from "./panel.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
@@ -95,6 +96,26 @@ export async function suite(t) {
     await t.waitFor(() => at(1 * SQ, 2 * SQ), { timeout: 10000, message: "token walks out of reach" });
     const after = game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa").length;
     t.equal(after, before, "no new Opportunity Attack card");
+  });
+
+  await t.step("the bar can be hidden and comes back on the next NPC turn", async () => {
+    if (!game.settings.get(MODULE_ID, "enabled")) return; // no bar to test while Flight Plan is switched off
+    const before = game.settings.get(MODULE_ID, "barHidden") ?? null;
+    const bar = () => document.getElementById("flight-plan-panel");
+    try {
+      view();
+      await game.settings.set(MODULE_ID, "barHidden", null);
+      await renderPanel();
+      await t.waitFor(() => bar()?.querySelector("[data-fp=dismiss]"), { message: "bar with a hide button" });
+      await hideBar();
+      await t.waitFor(() => !bar(), { message: "bar hidden" });
+      await combat.nextTurn();
+      view();
+      await t.waitFor(() => bar(), { timeout: 10000, message: "bar back on the goblin's turn" });
+    } finally {
+      await game.settings.set(MODULE_ID, "barHidden", before);
+      await renderPanel();
+    }
   });
 
   if (game.user.isActiveGM) {
