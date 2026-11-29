@@ -258,7 +258,6 @@ export async function suite(t) {
   await t.step("a Shocking Grasp hit stops the Opportunity Attack until the goblin's next turn", async () => {
     await fresh();
     t.fixDice(0.53);
-    await goblin.update({ "system.attributes.ac": { calc: "flat", flat: 1 } });
     const [spell] = await t.items(fighter, "dnd5e.spells24", ["Shocking Grasp"]);
     const activity = spell.system.activities.find(a => a.type === "attack");
     t.target(gt);
@@ -300,7 +299,7 @@ export async function suite(t) {
     await place(gt, 6, 5);
     try {
       await setAura(gt, "spirit-guardians", []);
-      await run([{ x: 8 * SQ, y: 5 * SQ }]);
+      await run([{ x: 5 * SQ, y: 5 * SQ }]);
       await arrives(4, 5);
       await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { timeout: 10000, message: "no movement left" });
     } finally {
