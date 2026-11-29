@@ -40,7 +40,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - High Jump: [ and ] change the height 1 ft at a time. A ledge within reach (jump height plus 1.5 times your height) is caught: put a climb or walk point after it. With no ledge you come back down; it is not a fall.
 - The height comes from the sheet's Height field, otherwise the creature's size.
 - A Long Jump that lands in Difficult Terrain posts a DC 10 Acrobatics card. On a failure: Prone.
-- Step of the Wind (Focus Point) doubles the distance; Peerless Athlete adds 10 ft. The Jump spell and Boots of Striding and Springing give one 30 ft jump a turn for 10 ft.
+- Step of the Wind (Focus Point) doubles the distance; Peerless Athlete adds 10 ft. The Jump spell and Boots of Striding and Springing give one 30 ft jump a turn for 10 ft. Boots also ignore the 5 ft Over capacity cap.
 - GM bar: **Jump x** multiplies the distance until the turn ends. **Obstacle check** asks DC 10 Athletics.
 - A red jump: **Ask GM to allow**, or the GM's **Override > Allow this plan**.
 - Not covered: monster Leap and Standing Leap traits (use **Jump x** or Allow). A path saved mid-way loses its running start.

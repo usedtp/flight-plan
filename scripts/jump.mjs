@@ -24,10 +24,12 @@ export const midJump = new Set();
 
 export const isAthlete = actor => hasItem(actor, "Athlete");
 
+/** Boots of Striding and Springing, worn (DMG). */
+export const wearsStriding = actor => items(actor).some(i => norm(i.name) === "boots of striding and springing" && i.system?.equipped !== false);
+
 /** What gives the 10 ft jump of up to 30 ft, or null. */
 export function springSource(actor) {
-  const boots = items(actor).find(i => norm(i.name) === "boots of striding and springing");
-  if (boots && boots.system?.equipped !== false) return "Boots";
+  if (wearsStriding(actor)) return "Boots";
   return hasEffect(actor, "Jump") ? "Jump spell" : null;
 }
 
@@ -114,6 +116,7 @@ export function priceJumps(tokenDoc, { points, steps, segments, costs, distances
     let why = null;
     if (point.fpProne ?? startProne) why = "Prone: stand up to jump";
     else if (!walk) why = "Speed 0: can't jump";
+    else if (kind === "long" && rise > 1e-6) why = "A Long Jump can't gain height: use High Jump";
     else if (!useSpring) {
       const name = `${kind === "high" ? "High" : "Long"} Jump`;
       if (kind === "high" && flat(to) > canvas.grid.distance + 1e-6) why = "High Jump goes up: land no more than one square away";

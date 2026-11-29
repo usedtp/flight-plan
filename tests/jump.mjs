@@ -168,6 +168,21 @@ await test("no fall card in the middle of a jump", async () => {
   assert.equal(chat.size, 0);
   JM.midJump.clear();
 });
+await test("a Long Jump can't gain height", () => {
+  reset();
+  assert.match(P.pricePlan(jumper(), [jump(1, "long", 10)]).why, /can't gain height/);
+});
+await test("Boots of Striding and Springing: the Over capacity cap does not apply", async () => {
+  reset();
+  await import("../scripts/grapple.mjs");
+  const pc = jumper();
+  mover({ id: "dragged", x: 1 });
+  await pc.setFlag("flight-plan", "drag", { ids: [], carry: ["dragged"], over: true });
+  assert.equal(T.speedFor(pc.actor, ["walk"]), 30);
+  assert.equal(T.tokenSpeed(pc, ["walk"]), 5);
+  pc.actor.items = [{ name: "Boots of Striding and Springing", system: { equipped: true } }];
+  assert.equal(T.tokenSpeed(pc, ["walk"]), 30);
+});
 await test("an error while jumping reaches the logger", async () => {
   reset();
   const pc = jumper();

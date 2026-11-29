@@ -10,7 +10,7 @@ Jumping (2024 PHB and DMG). Athlete and Peerless Athlete.
 - **Long Jump into Difficult Terrain:** DC 10 Acrobatics card. On a failure: Prone, with **Undo Prone**.
 - **Athlete:** Stand up costs 5 ft.
 - **Step of the Wind (Focus Point)** doubles jump distance for the turn. **Jumper** uses Dexterity. **Peerless Athlete** adds 10 ft and gives Advantage on Athletics and Acrobatics.
-- **Jump spell** and **Boots of Striding and Springing:** once a turn, up to 30 ft for 10 ft of movement.
+- **Jump spell** and **Boots of Striding and Springing:** once a turn, up to 30 ft for 10 ft of movement. Boots also ignore the 5 ft Over capacity cap.
 - GM bar: **Jump x** (multiply jump distance this turn) and **Obstacle check** (DC 10 Athletics).
 - New settings: Jump limits and landing checks (on). House rules (Table Rules): coming down from a High Jump with no ledge; High Jump running start on foot.
 
