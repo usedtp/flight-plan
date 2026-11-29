@@ -52,10 +52,12 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
 
   // An Opportunity Attack needs sight of the creature, where it was just before it left reach (2024 PHB).
   const leavers = [];
+  const back = [];
   for (const o of oas) {
     for (const pc of o.hostiles) {
       if (hideOn() && canSee(pc, tokenDoc, { to: strip(steps[o.index]) }) === false) skipped.set(pc, "can't see them");
       else leavers.push(pc);
+      back.push({ pc: pc.uuid, pos: { x: steps[o.index].x, y: steps[o.index].y, elevation: steps[o.index].elevation } });
     }
   }
   const left = [...leavers, ...skipped.keys()];
@@ -71,7 +73,7 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
       ...(leavers.length && oaDisadvantage(tokenDoc) ? [`The attack has Disadvantage (${oaDisadvantage(tokenDoc)}).`] : [])
     ],
     muted: [...skipped].map(([p, why]) => skipLine(p, why)),
-    flags: { npc: tokenDoc.uuid, pcs: left.map(p => p.uuid) },
+    flags: { npc: tokenDoc.uuid, pcs: left.map(p => p.uuid), back },
     buttons: [
       ...leavers.map(p => ({ action: "fp-grant", label: `Grant to ${label(p)}`, icon: "fa-solid fa-hand-fist", data: p.uuid })),
       ...[...skipped.keys()].map(p => ({ action: "fp-grant", label: `Allow anyway: grant to ${label(p)}`, icon: "fa-solid fa-unlock-keyhole", data: p.uuid }))

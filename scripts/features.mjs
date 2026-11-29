@@ -13,7 +13,7 @@ import { descend, descendButton, dropNow, intoWater, onFallingEffect } from "./f
 import { askFearSource, pickFearSource } from "./fear.mjs";
 import { onTurnEndSpaces, undoProne } from "./spaces.mjs";
 import { clearReaction, markTracker, onAttackRoll, onReactionActivity, onReactionMessage } from "./reaction.mjs";
-import { answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride } from "./override.mjs";
+import { answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride, getOverride } from "./override.mjs";
 import { accept, applyAccept, applyCheckOption, applyResult, decide, resolveNow, rollCheck, setMode, useOption } from "./checks.mjs";
 import { applyAlacrity, chooseDesignated, confirmHit, expireEffects, onAuraActivity, onAuraMessage, onHitMessage, onHitRoll, clearEffects } from "./blocks.mjs";
 import { executePlan, isBusy, resolvePause, running } from "./execute.mjs";
@@ -23,7 +23,14 @@ import { allowForced, answerPlate, onForcedMessage, onPlateMessage } from "./for
 import { allowHide, keepHidden, markFound, markNotFound, onHiddenMove, onHideAttack, onHideAttackRoll, onHideCast, onHideMessage, onHideNoise, onHideSearch, onHideSearchMessage, refuseHide, spotFound, spotStays } from "./hide.mjs";
 import { allowSkipped } from "./oa-skip.mjs";
 import { markDone } from "./requests.mjs";
+import { ensureHaltStatus, guardButton, guardSkipButton, haltBackButton, haltButton, liftHalt, onStrikeMessage, onStrikeMove, onStrikeRoll, strikeButton } from "./strikes.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
+
+const PAM_CHOICES = {
+  raw: "Any entry into reach (default)",
+  ownMove: "Only the creature's own movement",
+  noTeleport: "Own and forced movement, never teleport"
+};
 
 export function registerFeatureSettings(rerender = () => {}) {
   const add = (key, data) => {
@@ -71,6 +78,21 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => rerender()
   });
+  add("sentinel", {
+    name: "Sentinel: Guardian and Halt",
+    hint: "Offers the Opportunity Attack when a creature within 5 ft Disengages or hits someone else. A Sentinel's Opportunity Attack that hits sets Speed 0 for the turn (2024 PHB).",
+    scope: "world", config: true, type: Boolean, default: true
+  });
+  add("polearmMaster", {
+    name: "Polearm Master: Reactive Strike",
+    hint: "Pauses a move that enters the reach of a creature with the feat holding a Quarterstaff, Spear, or Heavy Reach weapon (2024 PHB).",
+    scope: "world", config: true, type: Boolean, default: true
+  });
+  add("pamTrigger", {
+    name: "Polearm Master: what triggers Reactive Strike (house rule)",
+    hint: "The PHB: any entry into reach.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "raw", choices: PAM_CHOICES
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -87,6 +109,10 @@ export function registerHouseRules() {
       key: "areaSlow", type: "choice", label: "Halved Speed inside an area during a move",
       hint: "Spirit Guardians and similar.", phb: "PHB: does not say. Flight Plan halves.",
       choices: { halve: "Halve (default)", doubleCost: "Each foot costs 1 extra" }
+    }, {
+      key: "pamTrigger", type: "choice", label: "Polearm Master: what triggers Reactive Strike",
+      hint: "Reactive Strike is not an Opportunity Attack.", phb: "PHB: a creature that enters your reach.",
+      choices: PAM_CHOICES
     }]
   });
 }
@@ -99,6 +125,7 @@ export function onFeatureMessage(msg) {
     checkOption: applyCheckOption, checkAccept: applyAccept, hit: onHitMessage, aura: onAuraMessage,
     forced: onForcedMessage, plate: onPlateMessage, escape: onEscapeMessage, slip: onSlipMessage, letGo: onLetGoMessage,
     drag: onDragMessage, escapeArtist: onEscapeArtist,
+    strike: onStrikeMessage,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
   }[msg.type];
   if (!fn) return false;
@@ -113,6 +140,15 @@ async function allowOverSpeed(message) {
   await setOverride(tokenDoc, { allow: true }, { card: message.id });
   await markAllowed(message, ["fp-allow"], "GM: allowed");
   await executePlan({ type: "submit", tokenUuid: tokenDoc.uuid, waypoints: plan.legs[0].waypoints, fromPlan: true, planId: foundry.utils.randomID(), from: game.user.id });
+}
+
+/** "Allow anyway" on a Halt: lift it, and let a move that waits go on. */
+export async function allowUnhalt(message, button) {
+  const target = await fromUuid(JSON.parse(button.dataset.value).target);
+  if (target) await liftHalt(target);
+  await markAllowed(message, ["fp-unhalt", "fp-halt-back"], "GM: Halt lifted.");
+  const planId = message.getFlag(MODULE_ID, "planId");
+  if (planId && running.has(planId)) resolvePause(planId, "continue");
 }
 
 /** May this sender act for the token? Messages from this browser carry no sender. */
@@ -197,14 +233,23 @@ export function registerFeatureButtons() {
   handlers["fp-notfound"] = gmOnly(m => markNotFound(m));
   handlers["fp-spot-stays"] = gmOnly(m => answerSpot(m, spotStays));
   handlers["fp-spot-found"] = gmOnly(m => answerSpot(m, spotFound));
-  handlers["fp-oa-anyway"] = gmOnly((m, button) => allowSkipped(button.dataset.value));
+  handlers["fp-oa-anyway"] = gmOnly((m, button) => allowSkipped(button.dataset.value, m));
+  // Sentinel and Polearm Master.
+  handlers["fp-guard"] = gmOnly(m => guardButton(m));
+  handlers["fp-guard-skip"] = gmOnly(m => guardSkipButton(m));
+  handlers["fp-strike"] = gmOnly((m, button) => strikeButton(m, button));
+  handlers["fp-halt"] = gmOnly((m, button) => haltButton(m, button));
+  handlers["fp-halt-back"] = gmOnly((m, button) => haltBackButton(m, button));
+  handlers["fp-unhalt"] = gmOnly((m, button) => allowUnhalt(m, button));
 }
 
 export function registerFeatureHooks(rerender = () => {}) {
+  ensureHaltStatus();
   const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
   hook("dnd5e.postUseActivity", onReactionActivity);
   hook("dnd5e.rollAttackV2", onAttackRoll);
   hook("dnd5e.rollAttackV2", onHitRoll);
+  hook("dnd5e.rollAttackV2", onStrikeRoll);
   hook("dnd5e.postUseActivity", onAuraActivity);
   hook("dnd5e.postUseActivity", onCompelActivity);
   hook("dnd5e.rollSavingThrow", onSaveRoll);
@@ -249,8 +294,11 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("moveToken", async (tokenDoc, movement, operation, user) => {
     // Drag followers and end grapples the move broke. Not the work of the player's browser.
     const holds = game.user.isActiveGM ? log().guard("hold move", () => onHoldMove(tokenDoc, movement, operation)) : null;
-    // A creature moved for it (dragged, pushed, swapped) spends nothing and provokes nothing.
-    if (operation?.[MODULE_ID]?.displaced) return holds;
+    // Polearm Master, for moves Flight Plan did not run. Read the override before it is spent.
+    const strikes = game.user.isActiveGM && !isBusy(tokenDoc.id)
+      ? log().guard("reactive strike move", () => onStrikeMove(tokenDoc, movement, operation, { override: getOverride(tokenDoc) })) : null;
+    // A creature moved for it (dragged, pushed, swapped) spends nothing and provokes no Opportunity Attack.
+    if (operation?.[MODULE_ID]?.displaced) { await strikes; return holds; }
     if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return onMoveToken(tokenDoc, movement, operation, user);
     // The NPC check reads the override before it is spent.
     const npc = onMoveToken(tokenDoc, movement, operation, user);
@@ -259,6 +307,7 @@ export function registerFeatureHooks(rerender = () => {}) {
       await onOtherMove(tokenDoc, movement);
     }
     await holds;
+    await strikes;
     return npc;
   });
   hook("deleteCombat", async combat => {

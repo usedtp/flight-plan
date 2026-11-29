@@ -128,7 +128,8 @@ export function tokenSpeed(tokenDoc, actions) {
 
 export function remainingFor(tokenDoc, actions) {
   const l = ledger(tokenDoc);
-  if (l.ended) return 0;
+  // Halted (Sentinel): Speed 0, whatever was added this turn.
+  if (l.ended || tokenDoc.actor?.statuses?.has("fphalted")) return 0;
   return movementLeft({ speed: tokenSpeed(tokenDoc, actions), used: usedThisTurn(tokenDoc), bonus: l.bonus, extra: l.extra });
 }
 
@@ -177,13 +178,13 @@ export function spaceCenters(tokenDoc, pos) {
 }
 
 /** Build an "is this step inside that hostile's reach?" test for a mover. */
-export function reachTester(mover) {
+export function reachTester(mover, reachFor = h => reachOf(h.actor)) {
   const grid = canvas.grid;
   const measure = (a, b) => grid.measurePath([a, b]).distance;
   const cache = new Map();
   const hostileSpaces = h => {
     // Where the hostile ends up: on Foundry v14 x, y and elevation follow the move animation for a moment.
-    if (!cache.has(h.id)) { const at = origin(h); cache.set(h.id, { at, spaces: spaceCenters(h, at), reach: reachOf(h.actor) }); }
+    if (!cache.has(h.id)) { const at = origin(h); cache.set(h.id, { at, spaces: spaceCenters(h, at), reach: reachFor(h) }); }
     return cache.get(h.id);
   };
   const gridless = grid.type === CONST.GRID_TYPES.GRIDLESS;

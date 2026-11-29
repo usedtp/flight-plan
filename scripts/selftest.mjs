@@ -17,6 +17,8 @@ import { forcedMove, swapPlaces } from "./forced.mjs";
 import { holdsOn, keepHold, onDragMessage, onEscapeMessage } from "./grapple.mjs";
 import { allowHide, endHiding, hiddenState, isHidden, onHideMessage, setHidden, spotStays } from "./hide.mjs";
 import { canSee } from "./sight.mjs";
+import { guardButton, isHalted, liftHalt, polearmHolders } from "./strikes.mjs";
+import { polearmReach } from "./strike-core.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
@@ -27,6 +29,7 @@ import { canSee } from "./sight.mjs";
  * Movement types, speed switching, Prone, falls, creature spaces, Frightened and compelled movement work.
  * Forced movement, swapping, grapple escape and automatic end, dragging and restraints work.
  * Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile work.
+ * Sentinel (Guardian, Halt) and Polearm Master (Reactive Strike) work.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
@@ -698,6 +701,123 @@ export async function suite(t) {
     const agile = await feat(fighter, "Agile");
     try { await noPause([east(4)], 4, 5); }
     finally { await agile.delete(); }
+  });
+
+  // Sentinel and Polearm Master (0.13.0).
+  const spearFor = async actor => {
+    const [spear] = await t.items(actor, "dnd5e.equipment24", ["Spear"]);
+    await spear.update({ "system.equipped": true });
+    return spear;
+  };
+  const stab = async (weapon, target) => {
+    // 0.22 is a 16 on the d20.
+    t.fixDice(0.22);
+    t.target(target);
+    await weapon.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
+  };
+  const cardAbout = (kind, token) => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === kind && m.getFlag(MODULE_ID, "tokenUuid") === token.uuid);
+  const unhalt = async () => { for (const token of [ft, gt]) if (isHalted(token)) await liftHalt(token); };
+
+  await t.step("Sentinel: a Disengage within 5 ft offers the attack; its hit Halts until the turn ends", async () => {
+    await fresh();
+    await goblin.update({ "system.attributes.ac": { calc: "flat", flat: 5 } });
+    const sentinel = await feat(fighter, "Sentinel");
+    const spear = await spearFor(fighter);
+    try {
+      await setDisengaged(gt, true, "self-test");
+      const msg = await t.waitFor(() => lastCard("sentinel"), { message: "Sentinel card" });
+      await guardButton(msg);
+      t.ok(reactionUsed(ft), "Reaction used");
+      await stab(spear, gt);
+      await t.waitFor(() => isHalted(gt), { timeout: 10000, message: "goblin Halted" });
+      await t.waitFor(() => speedFor(goblin, ["walk"]) === 0, { message: "Speed 0" });
+      await turnOf(gt);
+      await t.waitFor(() => !isHalted(gt), { timeout: 10000, message: "Halt gone when the turn ends" });
+    } finally {
+      await unhalt();
+      await spear.delete();
+      await sentinel.delete();
+    }
+  });
+
+  await t.step("Sentinel: a hit from the paused Opportunity Attack Halts the mover and keeps the rest of the path", async () => {
+    await fresh();
+    const sentinel = await feat(goblin, "Sentinel");
+    const spear = await spearFor(goblin);
+    try {
+      const before = card("oa")?.id;
+      const done = run([east(4)]);
+      const msg = await t.waitFor(() => (card("oa")?.id !== before ? card("oa") : null), { timeout: 10000, message: "Opportunity Attack card" });
+      await stab(spear, ft);
+      await t.waitFor(() => isHalted(ft), { timeout: 10000, message: "fighter Halted" });
+      await t.waitFor(() => msg.content.includes("fp-unhalt"), { message: "Allow anyway on the card" });
+      t.ok(!msg.content.includes('data-action="fp-continue"'), "no Continue while Halted");
+      resolvePause(msg.getFlag(MODULE_ID, "planId"), "stop");
+      await done;
+      t.equal(remainingFor(ft, ["walk"]), 0, "no movement left");
+      t.equal(getPlan(ft)?.legs[0].waypoints.at(-1).x, 4 * SQ, "the rest is the next plan");
+    } finally {
+      for (const planId of running.keys()) resolvePause(planId, "stop");
+      await unhalt();
+      await spear.delete();
+      await sentinel.delete();
+      await savePlan(ft, []);
+    }
+  });
+
+  await t.step("Polearm Master: a move into reach pauses on the first square inside", async () => {
+    await fresh();
+    await place(gt, 5, 5);
+    const master = await feat(fighter, "Polearm Master");
+    const spear = await spearFor(fighter);
+    try {
+      await turnOf(gt);
+      await t.waitFor(() => !reactionUsed(ft), { message: "fighter's Reaction free" });
+      // The goblin was just moved to set up. Its whole Speed has to be back before it plans.
+      await gt.clearMovementHistory();
+      await t.waitFor(() => remainingFor(gt, ["walk"]) === 30, { timeout: 10000, message: "goblin has 30 ft" });
+      view();
+      const done = executePlan({ type: "submit", tokenUuid: gt.uuid, waypoints: [east(2), east(2, 3)], planId: foundry.utils.randomID(), from: game.user.id });
+      const msg = await t.waitFor(() => cardAbout("pam", gt), { timeout: 15000, message: "Reactive Strike card" });
+      t.equal(gt._source.x, 2 * SQ, "stopped just inside reach");
+      t.equal(gt._source.y, 5 * SQ, "stopped just inside reach");
+      t.ok(msg.content.includes("fp-continue"), `Continue on the card: ${msg.content}`);
+      t.ok(msg.content.includes("fp-strike"), `Grant on the card: ${msg.content}`);
+      await stab(spear, gt);
+      await t.waitFor(() => reactionUsed(ft)?.what === "Reactive Strike", { timeout: 10000, message: "Reaction used" });
+      resolvePause(msg.getFlag(MODULE_ID, "planId"), "continue");
+      await done;
+      await t.waitFor(() => gt._source.y === 3 * SQ, { timeout: 15000, message: "goblin finishes" });
+      t.equal(cardAbout("pam", gt).id, msg.id, "a planned move posts no second card");
+
+      // A push into reach can't be paused: the GM is told it is available.
+      await fresh();
+      await place(gt, 4, 5);
+      view();
+      await t.waitFor(() => !reactionUsed(ft), { timeout: 10000, message: "fighter's Reaction free again" });
+      const before = cardAbout("pam", gt)?.id;
+      // What the move hook saw, so a failure names its cause.
+      const seen = [];
+      const watch = Hooks.on("moveToken", (doc, movement, operation) => {
+        if (doc.id !== gt.id) return;
+        const pos = w => `${(w?.x ?? NaN) / SQ},${(w?.y ?? NaN) / SQ}`;
+        seen.push(`from ${pos(movement.origin)} via ${(movement.passed?.waypoints ?? []).map(pos).join(" ")} displaced=${!!operation?.[MODULE_ID]?.displaced} method=${movement.method}`);
+      });
+      let after;
+      try {
+        const moved = await forcedMove(gt, { feet: 10, direction: "w", noAsk: true });
+        after = await t.waitFor(() => (cardAbout("pam", gt)?.id !== before ? cardAbout("pam", gt) : null), { timeout: 10000, message: "Reactive Strike available card" })
+          .catch(err => {
+            throw new Error(`${err.message}; moved=${JSON.stringify(moved)} goblin=${gt._source.x / SQ},${gt._source.y / SQ} hooks=[${seen.join(" | ")}] testCombat=${game.combat?.id === combat.id} used=${JSON.stringify(reactionUsed(ft))} holders=${polearmHolders(gt).length} reach=${polearmReach(fighter)}`);
+          });
+      } finally { Hooks.off("moveToken", watch); }
+      t.ok(!after.content.includes('data-action="fp-continue"'), "nothing waits");
+    } finally {
+      for (const planId of running.keys()) resolvePause(planId, "stop");
+      await spear.delete();
+      await master.delete();
+      await savePlan(gt, []);
+    }
   });
 
   if (!globalThis.flightPlanDryRun) {

@@ -20,6 +20,7 @@ import { registerDragSetting } from "./drag.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantOpportunityAttack } from "./blocks.mjs";
 import { forcedMove } from "./forced.mjs";
+import { ensureHaltStatus, openStrike } from "./strikes.mjs";
 import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 
 Hooks.once("init", () => {
@@ -35,6 +36,7 @@ Hooks.once("init", () => {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => renderPanel()
   });
+  ensureHaltStatus();
   registerDragSetting();
   registerDismissSetting();
   registerFeatureSettings(() => renderPanel());
@@ -182,6 +184,7 @@ function registerButtons() {
     const blocked = cantOpportunityAttack(pc);
     if (blocked) return ui.notifications.warn(`Flight Plan: ${label(pc)}: ${blocked}.`);
     await markReaction(pc, "Opportunity Attack");
+    openStrike(pc, npc, { messageId: m.id, back: m.getFlag(MODULE_ID, "back")?.find(b => b.pc === pc.uuid)?.pos ?? null });
     game.socket.emit(CHANNEL, {
       type: "notify", tokenUuid: pc.uuid, openSheet: true,
       text: `Opportunity Attack: ${label(npc)} left your reach. Make one melee attack with your Reaction.`

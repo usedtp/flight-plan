@@ -70,8 +70,9 @@ export async function onAttackRoll(rolls, data) {
   for (const hostiles of awaiting.values()) {
     const h = hostiles.find(t => t.actor === actor || (t.actor?.uuid && t.actor.uuid === actor.uuid));
     if (!h) continue;
-    if (game.user.isActiveGM) await markReaction(h, "Opportunity Attack");
-    else sendToGM({ type: "reaction", tokenUuid: h.uuid, what: "Opportunity Attack" });
+    const what = hostiles.what ?? "Opportunity Attack";
+    if (game.user.isActiveGM) await markReaction(h, what);
+    else sendToGM({ type: "reaction", tokenUuid: h.uuid, what });
     return;
   }
 }

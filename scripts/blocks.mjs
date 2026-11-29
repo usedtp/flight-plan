@@ -105,7 +105,7 @@ export async function expireEffects(combat, prior, current) {
     const keep = blocks.filter(b => !isExpired(b.time, before, now));
     if (keep.length !== blocks.length) await t.setFlag(MODULE_ID, "blocked", keep);
     const gone = Array.from(t.actor?.effects ?? [])
-      .filter(e => { const s = e.getFlag?.(MODULE_ID, "speed"); return s && s.time.target === t.id && isExpired(s.time, before, now); })
+      .filter(e => { const s = e.getFlag?.(MODULE_ID, "speed") ?? e.getFlag?.(MODULE_ID, "halted"); return s && s.time.target === t.id && isExpired(s.time, before, now); })
       .map(e => e.id);
     if (gone.length) await t.actor.deleteEmbeddedDocuments("ActiveEffect", gone);
   }
@@ -114,7 +114,7 @@ export async function expireEffects(combat, prior, current) {
 export async function clearEffects(tokenDoc) {
   if (flagBlocks(tokenDoc).length) await tokenDoc.unsetFlag(MODULE_ID, "blocked");
   if (tokenDoc.getFlag(MODULE_ID, "aura")) await tokenDoc.unsetFlag(MODULE_ID, "aura");
-  const ids = Array.from(tokenDoc.actor?.effects ?? []).filter(e => e.getFlag?.(MODULE_ID, "speed")).map(e => e.id);
+  const ids = Array.from(tokenDoc.actor?.effects ?? []).filter(e => e.getFlag?.(MODULE_ID, "speed") || e.getFlag?.(MODULE_ID, "halted")).map(e => e.id);
   if (ids.length) await tokenDoc.actor.deleteEmbeddedDocuments("ActiveEffect", ids);
 }
 

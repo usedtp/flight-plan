@@ -5,6 +5,7 @@ import { MODULE_ID, record } from "./movement-log.mjs";
 import { postCard } from "./cards.mjs";
 import { label } from "./tokens.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
+import { openStrike } from "./strikes.mjs";
 
 export const skipLine = (hostile, why) => `${label(hostile)}: no Opportunity Attack (${why}).`;
 
@@ -21,11 +22,13 @@ export function postSkipCard(tokenDoc, skipped, planId = null) {
 }
 
 /** GM: the attack happens after all. */
-export async function allowSkipped(uuid) {
+export async function allowSkipped(uuid, message = null) {
   const h = await fromUuid(uuid);
   if (!h) return;
   if (reactionUsed(h)) return ui.notifications.warn(`Flight Plan: ${label(h)} has already used their Reaction.`);
   await markReaction(h, "Opportunity Attack");
+  const moverUuid = message?.getFlag(MODULE_ID, "tokenUuid");
+  openStrike(h, moverUuid ? await fromUuid(moverUuid) : null, { messageId: message?.id });
   h.actor?.sheet?.render(true);
   record("override", { token: uuid, who: game.user.name, what: "Opportunity Attack allowed", flag: MODULE_ID });
   ui.notifications.info(`Flight Plan: ${label(h)} may make the Opportunity Attack.`);

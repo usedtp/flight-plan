@@ -51,6 +51,12 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - Dwarven Plate: the wearer is asked to reduce the move by 5 or 10 ft with its Reaction.
 - Other modules: `game.modules.get("flight-plan").api.forcedMove(token, { from, feet, direction })`.
 
+**Sentinel and Polearm Master** (by feat name)
+- **Guardian:** a hostile within 5 ft of a Sentinel that Disengages, or hits someone else, posts a GM card: **Grant** or **Take**, or **Skip**. With no certain hit (no target, or several) the button says **It hit**.
+- **Halt:** a Sentinel's Opportunity Attack that hits sets Speed 0 for the rest of the turn. Roll with the target selected, or press **Hit: Halt**. **Allow anyway** lifts it. An NPC that already moved on can be moved back.
+- **Reactive Strike:** while the holder has a Quarterstaff, Spear, or Heavy Reach weapon, a planned move that enters its reach pauses on the first square inside. Drags and pushes post **Reactive Strike available**. Disengage and sight don't matter: it is not an Opportunity Attack.
+- Not covered: Pole Strike (not movement). An unsent offer is forgotten if the GM reloads; Halt can then be set with Effects (Speed 0).
+
 **Sight and Hide**
 - Sight is Foundry's own test from that creature: walls, light, Darkvision, Blindsight, Truesight, Blinded and Invisible. Tremorsense is not sight. On a scene without token vision, light is ignored.
 - **Opportunity Attacks need sight** of the creature leaving reach. Skipped ones go to a GM card with **Allow the attack anyway**.
@@ -110,7 +116,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
 
 ## Settings
 
@@ -125,6 +131,9 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | Moving around creatures (end in a space, Prone at turn end) | On | A move can't end in a space; Prone if a turn ends there |
 | Grapple escape and dragging | On | Escape checks, Let go, automatic end, dragging and carrying |
 | Hide checks and hidden movement | On | Hide, finding, hidden movement, and Opportunity Attacks needing sight |
+| Sentinel: Guardian and Halt | On | The Sentinel feat |
+| Polearm Master: Reactive Strike | On | Reactive Strike pauses and cards |
+| Polearm Master trigger (house rule) | Any entry into reach | Or own movement only, or never teleport. Needs house rules allowed. Shown in Table Rules when it is on |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install
@@ -144,7 +153,7 @@ https://github.com/usedtp/flight-plan/releases/latest/download/module.json
 - The character sheet still shows magically reduced Speed under Freedom of Movement; Flight Plan's moves ignore the reduction.
 - Recommends Table Rules.
 - Cloak of the Bat bright light ignores walls.
-- Planned: feats that change Opportunity Attacks (Sentinel, Polearm Master), jumping, mounts.
+- Planned: jumping, teleporting, mounts.
 
 ## Releases
 
