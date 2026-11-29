@@ -71,7 +71,8 @@ export function applyProne(waypoints, startProne, isTeleport = () => false) {
   };
   const points = waypoints.map((w, i) => {
     if (i === 0) change(w.fpBefore, -1);
-    const action = isTeleport(w.action) ? w.action : prone ? "crawl" : w.action === "crawl" ? "walk" : w.action;
+    // A jump while Prone stays a jump, so it can be refused by name.
+    const action = isTeleport(w.action) || w.action === "jump" ? w.action : prone ? "crawl" : w.action === "crawl" ? "walk" : w.action;
     const out = { ...w, action, fpProne: prone };
     change(w.fpAfter, i);
     return out;

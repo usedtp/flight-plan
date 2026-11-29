@@ -14,6 +14,7 @@ import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { NO_REACTION_STATUSES } from "./geometry.mjs";
 import { sourceActor, sourceItem } from "./sources.mjs";
 import { hasFreedom } from "./blocks.mjs";
+import { wearsStriding } from "./jump.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const norm = s => String(s ?? "").trim().toLowerCase();
@@ -354,7 +355,8 @@ export function dragSurcharge(tokenDoc) {
 export const overCapacity = tokenDoc => !!tokenDoc?.getFlag?.(MODULE_ID, "drag")?.over && draggedBy(tokenDoc).length > 0;
 
 // Dragging more than you can carry: Speed no more than 5 ft (PHB, Carrying Capacity).
-speedAdjusters.push((tokenDoc, actions, speed) => (overCapacity(tokenDoc) ? Math.min(speed, 5) : speed));
+// Boots of Striding and Springing: carried weight doesn't reduce Speed (DMG).
+speedAdjusters.push((tokenDoc, actions, speed) => (overCapacity(tokenDoc) && !wearsStriding(tokenDoc.actor) ? Math.min(speed, 5) : speed));
 
 const emptyDrag = () => ({ ids: [], carry: [], over: false });
 

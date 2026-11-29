@@ -12,6 +12,7 @@ import { checkPath, underUseNote } from "./constraints.mjs";
 import { creatureSpacesOn, occupantAt } from "./spaces.mjs";
 import { dragSurcharge, draggedBy } from "./grapple.mjs";
 import { dragCosts } from "./hold-core.mjs";
+import { addDescents, isAthlete, jumpText, priceJumps } from "./jump.mjs";
 
 const EPS = 1e-6;
 const isTeleport = a => !!CONFIG.Token?.movement?.actions?.[a]?.teleport || a === "fall";
@@ -98,6 +99,17 @@ function describe(action, distance, cost, drag = 0) {
   return `${round(distance)} ft ${action}${extra > 0 ? ` (+${extra})` : ""}`;
 }
 
+/** Is the last square of a move Difficult Terrain? Priced as a walk into it. */
+export function difficultAt(tokenDoc, from, to) {
+  try {
+    const walk = [from, to].map(s => ({ x: s.x, y: s.y, elevation: s.elevation, width: s.width, height: s.height, shape: s.shape, action: "walk" }));
+    const measurer = tokenDoc.object ?? tokenDoc;
+    const path = measurer.createTerrainMovementPath?.(walk, { preview: false }) ?? walk;
+    const last = measurer.measureMovementPath(path).waypoints.at(-1);
+    return last.cost > (last.distance ?? last.cost) + EPS;
+  } catch { return false; }
+}
+
 /**
  * @param {TokenDocument} tokenDoc
  * @param {object[]} waypoints      the leg's points
@@ -110,7 +122,12 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const actor = tokenDoc.actor;
   const startProne = !!actor?.statuses?.has("prone");
   const prone = applyProne(waypoints.map(w => ({ ...w })), startProne, isTeleport);
-  const points = prone.points.map(strip);
+  // The way back down from a High Jump is added to the path.
+  const marked = prone.points.map((w, i) => ({ ...strip(w), fpProne: w.fpProne, fpJump: waypoints[i].fpJump, fpAfter: waypoints[i].fpAfter, fpBefore: waypoints[i].fpBefore }));
+  const expanded = addDescents(tokenDoc, marked, floorAt);
+  const points = expanded.map(strip);
+  // Prone events are counted by point: move them past the added ones.
+  const shifted = prone.events.map(e => ({ ...e, at: e.at < 0 ? e.at : expanded.indexOf(expanded.filter(w => !w.fpDown)[e.at]) }));
 
   let measured = measurePlan(tokenDoc, points, { preview: !!constrain });
   let { steps, costs, distances } = measured;
@@ -126,13 +143,19 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   }
   // "Ignore terrain": priced by distance.
   if (override?.terrain) costs = distances;
+  const segments = stepSegments(steps, points);
+  const events = eventSteps(shifted, segments);
+  // Each foot jumped costs a foot: jumps are priced by their own length. Steps carry what the jump is.
+  for (let i = 1; i < steps.length; i++) if (expanded[segments[i]]?.fpDown) steps[i].fpDown = true;
+  const jumping = priceJumps(tokenDoc, { points: expanded, steps, segments, costs, distances, events, current, startProne });
+  ({ costs, distances } = jumping);
+  const jumps = jumping.jumps;
+  for (const j of jumps) steps[j.to].fpJump = j.kind;
   // Dragging a grappled creature: each foot costs 1 extra.
   const drag = dragSurcharge(tokenDoc);
   if (drag) costs = dragCosts(costs, distances, drag, i => isTeleport(steps[i].action));
 
-  const segments = stepSegments(steps, points);
-  const events = eventSteps(prone.events, segments);
-  const standCost = standUpCost(speedFor(actor, ["walk"]));
+  const standCost = standUpCost(speedFor(actor, ["walk"]), isAthlete(actor));
   const { extraAt, blockedStep } = standCosts(steps.length, events, standCost);
 
   // The Speed at each step. After standing up, the creature's Speeds are no longer Prone's.
@@ -156,6 +179,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const left = speedAt.map((s, i) => (l.ended || halted) && current ? 0 : s + bonus - used - extra - extraAt[i]);
 
   const unlimited = !current || !!(override?.allow || override?.free);
+  const jumpBad = current ? jumps.find(j => j.why) : null;
   let end = steps.length - 1;
   let why = null;
   const stopAt = (index, reason) => { if (index < end) { end = Math.max(0, index); why = reason; } };
@@ -190,6 +214,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     if (check.stopBefore !== null) forbidden = { index: check.stopBefore, why: check.why };
     if (item && (!forbidden || item.index < forbidden.index)) forbidden = item;
     if (blockedStep !== null && (!forbidden || blockedStep + 1 < forbidden.index)) forbidden = { index: blockedStep + 1, why: "Speed 0: can't stand up" };
+    if (jumpBad && (!forbidden || jumpBad.from + 1 < forbidden.index)) forbidden = { index: jumpBad.from + 1, why: jumpBad.why };
     if (forbidden) stopAt(forbidden.index - 1, forbidden.why);
     if (check.stopAt !== null) stopAt(check.stopAt, "turn ends");
   }
@@ -207,6 +232,8 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   // Standing up needs the movement for it.
   const short = willing && standCost !== null && events.find(e => e.type === "stand" && e.step <= end && left[e.step] - costs[e.step] < standCost - EPS);
   if (short) stopAt(short.step, "movement");
+  // A jump can't stop half way: stay at the take-off.
+  for (const j of jumps) if (end > j.from && end < j.to) { end = j.from; why = why ?? "movement"; }
   const eventsInReach = events.filter(e => e.step <= end && e !== short);
   const amber = [...check.amber];
   const spent = costs[end] ?? 0;
@@ -219,15 +246,19 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   points.forEach((w, k) => {
     const to = segments.lastIndexOf(k);
     if (to < 0) return;
-    marks.push({ step: to, cost: costs[to], prone: !!prone.points[k].fpProne, text: describe(w.action ?? "walk", distances[to] - distances[from], costs[to] - costs[from], drag) });
+    if (expanded[k].fpDown) { from = to; return; }
+    const jump = jumps.find(j => j.k === k);
+    const text = jump && !drag ? jumpText(jump) : describe(w.action ?? "walk", distances[to] - distances[from], costs[to] - costs[from], drag);
+    marks.push({ step: to, cost: costs[to], prone: !!expanded[k].fpProne, text });
     from = to;
   });
 
+  for (const j of jumps) if (j.kind === "long") j.difficult = difficultAt(tokenDoc, steps[j.to - 1], steps[j.to]);
   const last = steps.at(-1);
   const falls = fallsFrom(tokenDoc, last, { prone: prone.endsProne, action: last.action });
   return {
     points, steps, costs, distances, speedAt, left, end, why, occupied, wall, falls, amber, marks,
-    events: eventsInReach, drag, standCost, startProne, endsProne: prone.endsProne,
+    events: eventsInReach, jumps, drag, standCost, startProne, endsProne: prone.endsProne,
     turnEnds: willing && check.stopAt !== null && end >= check.stopAt,
     cost: costs.at(-1) ?? 0, distance: distances.at(-1) ?? 0,
     maxIndex: lastReachableIndex(costs, Infinity)

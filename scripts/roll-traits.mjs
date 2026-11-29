@@ -25,6 +25,10 @@ export const ROLL_TRAITS = [
   { id: "restore-balance", label: "Restore Balance", kind: "noMode", items: ["Restore Balance"], pool: ["Restore Balance"], types: ALL, other: true, self: true, range: 60, reaction: true },
   { id: "climbing-potion", kind: "autoAdvantage", effects: ["Climber"], purposes: ["climb"], types: ALL },
 
+  { id: "peerless-athlete", kind: "autoAdvantage", effects: ["Peerless Athlete"], keys: ["ath", "acr"], types: ["skill"] },
+  // A Pole used to vault (PHB, Pole): the jump's Athletics check has Advantage.
+  { id: "pole-vault", kind: "autoAdvantage", items: ["Pole"], purposes: ["obstacle"], types: ["skill"] },
+
   // Floors apply by themselves.
   { id: "reliable-talent", label: "Reliable Talent", kind: "floor", items: ["Reliable Talent"], types: ["skill"], min: 10, proficient: true, flag: "reliableTalent" },
   { id: "trance-of-order", label: "Trance of Order", kind: "floor", effects: ["Trance of Order"], types: ALL, min: 10 },

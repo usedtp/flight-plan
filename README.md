@@ -32,6 +32,19 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Drop prone here** and **Stand up here** (half Speed). Crawling is drawn dashed. Knocked Prone mid-move: the move stops and you choose Stand up or Crawl.
 - A move can't end in another creature's space.
 
+**Jumping** (2024 PHB)
+- Pick **Long Jump** or **High Jump** on the bar, then click the landing. The bar shows your running and standing limit.
+- Each foot jumped costs a foot of movement. The ground you jump over costs nothing.
+- Running start: 10 ft right before the jump, in the same plan (High Jump: walking). Athlete: 5 ft.
+- Long Jump: your Strength score in feet. High Jump: 3 + Strength modifier. Standing: half. Jumper uses Dexterity.
+- High Jump: [ and ] change the height 1 ft at a time. A ledge within reach (jump height plus 1.5 times your height) is caught: put a climb or walk point after it. With no ledge you come back down; it is not a fall.
+- The height comes from the sheet's Height field, otherwise the creature's size.
+- A Long Jump that lands in Difficult Terrain posts a DC 10 Acrobatics card. On a failure: Prone.
+- Step of the Wind (Focus Point) doubles the distance; Peerless Athlete adds 10 ft. The Jump spell and Boots of Striding and Springing give one 30 ft jump a turn for 10 ft. Boots also ignore the 5 ft Over capacity cap.
+- GM bar: **Jump x** multiplies the distance until the turn ends. **Obstacle check** asks DC 10 Athletics.
+- A red jump: **Ask GM to allow**, or the GM's **Override > Allow this plan**.
+- Not covered: monster Leap and Standing Leap traits (use **Jump x** or Allow). A path saved mid-way loses its running start.
+
 **Falling, fear and compulsion**
 - Falling: the GM gets **Drop now** and **Into water** (DC 15 check, halves the damage).
 - Frightened: no step may move closer to the source of fear.
@@ -116,7 +129,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
 
 ## Settings
 
@@ -134,6 +147,9 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | Sentinel: Guardian and Halt | On | The Sentinel feat |
 | Polearm Master: Reactive Strike | On | Reactive Strike pauses and cards |
 | Polearm Master trigger (house rule) | Any entry into reach | Or own movement only, or never teleport. Needs house rules allowed. Shown in Table Rules when it is on |
+| Jump limits and landing checks | On | Long and High Jump limits, running start, landing checks |
+| High Jump with no ledge (house rule) | Not a fall | Or a fall. Needs house rules allowed. Shown in Table Rules when it is on |
+| High Jump running start on foot (house rule) | Walking only | Or walking or crawling. Needs house rules allowed. Shown in Table Rules when it is on |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install
@@ -153,7 +169,7 @@ https://github.com/usedtp/flight-plan/releases/latest/download/module.json
 - The character sheet still shows magically reduced Speed under Freedom of Movement; Flight Plan's moves ignore the reduction.
 - Recommends Table Rules.
 - Cloak of the Bat bright light ignores walls.
-- Planned: jumping, teleporting, mounts.
+- Planned: teleporting, mounts.
 
 ## Releases
 

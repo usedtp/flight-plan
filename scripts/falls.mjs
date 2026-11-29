@@ -10,6 +10,7 @@ import { floorAt } from "./pricing.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { SLOW_FALL } from "./movement-traits.mjs";
+import { midJump } from "./jump.mjs";
 
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
 const norm = s => String(s ?? "").trim().toLowerCase();
@@ -22,6 +23,8 @@ export const fallHeight = tokenDoc => Math.max(0, (tokenDoc._source.elevation ??
 export async function onFallingEffect(effect) {
   const actor = effect.parent?.documentName === "Actor" ? effect.parent : null;
   if (!actor || !Array.from(effect.statuses ?? []).includes("falling")) return;
+  // In the air on purpose: Flight Plan checks again when the move ends.
+  if (midJump.has(actor.uuid)) return;
   for (const cb of activeCombat()?.combatants ?? []) {
     const t = cb.token;
     if (t?.actor?.uuid === actor.uuid) await postFallCard(t);

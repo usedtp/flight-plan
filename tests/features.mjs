@@ -92,11 +92,11 @@ await test("settings: Track Reactions on, house rules off", () => {
   assert.equal(game.settings.get("flight-plan", "trackReactions"), true);
   assert.equal(game.settings.get("flight-plan", "homebrew"), false);
 });
-await test("Table Rules: registered with allow key homebrew, areaSlow and pamTrigger, only when it is on", () => {
+await test("Table Rules: registered with allow key homebrew, its four house rules, only when it is on", () => {
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
   hubActive = true; F.registerHouseRules(); hubActive = false;
-  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["areaSlow", "pamTrigger"]]);
+  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp"]]);
 });
 await test("only a Reaction activity marks the Reaction", async () => {
   reset();

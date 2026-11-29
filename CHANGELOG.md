@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.0
+
+Jumping (2024 PHB and DMG). Athlete and Peerless Athlete.
+
+- **Long Jump** and **High Jump** on the movement picker. The bar shows the running and standing limit. Each foot jumped costs a foot of movement. A jump over the limit, while Prone or at Speed 0 is red; **Ask GM to allow** or **Allow this plan** runs it.
+- **Running start:** 10 ft right before the jump in the same plan (High Jump: walking). Athlete: 5 ft.
+- **High Jump:** the next point is set to your full height; [ and ] change it 1 ft at a time. A ledge within reach is caught. With no ledge you come back down, which is not a fall.
+- **Long Jump into Difficult Terrain:** DC 10 Acrobatics card. On a failure: Prone, with **Undo Prone**.
+- **Athlete:** Stand up costs 5 ft.
+- **Step of the Wind (Focus Point)** doubles jump distance for the turn. **Jumper** uses Dexterity. **Peerless Athlete** adds 10 ft and gives Advantage on Athletics and Acrobatics.
+- **Jump spell** and **Boots of Striding and Springing:** once a turn, up to 30 ft for 10 ft of movement. Boots also ignore the 5 ft Over capacity cap.
+- GM bar: **Jump x** (multiply jump distance this turn) and **Obstacle check** (DC 10 Athletics).
+- New settings: Jump limits and landing checks (on). House rules (Table Rules): coming down from a High Jump with no ledge; High Jump running start on foot.
+
 ## 0.13.0
 
 Sentinel and Polearm Master (2024 PHB).

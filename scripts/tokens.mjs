@@ -47,7 +47,8 @@ export async function updateLedger(tokenDoc, change) {
     extra: l.extra + (change.extra ?? 0),
     notes: change.note ? [...l.notes, change.note] : l.notes,
     disengaged: change.disengaged ?? !!l.disengaged,
-    ended: change.ended ?? !!l.ended
+    ended: change.ended ?? !!l.ended,
+    ...(change.set ?? {})
   };
   await tokenDoc.setFlag(MODULE_ID, "ledger", next);
   return next;
@@ -216,7 +217,7 @@ export function strip(w) {
 /** A plan point as saved: the movement fields plus Flight Plan's Prone markers. */
 export function keep(w) {
   const out = strip(w);
-  for (const k of ["fpBefore", "fpAfter"]) if (w[k]) out[k] = w[k];
+  for (const k of ["fpBefore", "fpAfter", "fpJump"]) if (w[k]) out[k] = w[k];
   return out;
 }
 
