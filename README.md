@@ -1,6 +1,6 @@
 # Flight Plan
 
-Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movement and submit it on their turn with one click. The token walks the path, movement is priced by dnd5e, and the GM steps in only for Opportunity Attacks or when movement runs out.
+Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movement (any movement type and height) and submit it on their turn with one click. The token walks the path, movement is priced by dnd5e, and the GM steps in only for Opportunity Attacks or when movement runs out.
 
 ## What it does
 
@@ -20,8 +20,24 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Disengage** (your turn): your movement this turn provokes no Opportunity Attacks. Also set automatically when you use Cunning Action: Disengage, the Disengage action or Step of the Wind.
 - **Ask GM to allow:** shown when your next leg is longer than your movement left.
 - **Reaction used** shows on the bar and the combat tracker until your next turn.
-- **Stand up** (your turn, Prone): costs half your Speed and removes Prone. Otherwise you crawl.
+- **Drop prone** (free) and **Stand up** (half your Speed) on your turn. While Prone you crawl.
 - If nothing needs the GM, the move just happens. If it does (Opportunity Attack), the token pauses and the GM is notified.
+
+**Movement types and height** (while planning)
+- Pick walk, fly, climb, swim, burrow, crawl or jump on the bar. Auto is walk, or fly when the point is in the air.
+- Shift+wheel or [ and ] set the height of the next point, 5 ft a step. Click your own square to go straight up or down.
+- Each point shows the running cost and what that part costs. Each Speed has its total minus the feet moved this turn.
+- "Falls N ft" warns that you would fall.
+- **Drop prone here** and **Stand up here** (half Speed). Crawling is drawn dashed. Knocked Prone mid-move: the move stops and you choose Stand up or Crawl.
+- A move can't end in another creature's space.
+
+**Falling, fear and compulsion**
+- Falling: the GM gets **Drop now** and **Into water** (DC 15 check, halves the damage).
+- Frightened: no step may move closer to the source of fear.
+- Command, Dissonant Whispers and Suggestion post a card when the caster has targets selected. Fear, Eyebite, Antipathy, Sympathy, Turn Undead, Mace of Terror, Compulsion, Confusion and Irresistible Dance work from their effect.
+- A red path breaks a rule; **Override > Allow this plan** runs it anyway. Amber is a warning only.
+- GM bar: **Compel** (set or switch off a constraint), **Athletics check** for a climb or swim.
+- Items with no code of their own: for ice, snow and web, use dnd5e Difficult Terrain regions of that type. Put "slippery" in a region's name to stop Slippers of Spider Climbing there. Earth Elemental Command passing through rock: GM Free move. Berserker Axe: GM Compel.
 
 **Check cards**
 - Roll, then use any option that applies (Heroic Inspiration, Indomitable, Bardic Inspiration, Cutting Words and others), then **Accept**. If another creature can still change the roll, the GM presses **Resolve**.
@@ -68,7 +84,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
 
 ## Settings
 
@@ -80,6 +96,7 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | Check card roll options | On | Rerolls, added dice and set results on check cards |
 | Movement effects | On | Blocks, Speed effects, Spirit Guardians, Freedom of Movement |
 | Halved Speed inside an area (house rule) | Halve | Or each foot inside costs 1 extra. Needs house rules allowed. Shown in Table Rules when it is on |
+| Moving around creatures (end in a space, Prone at turn end) | On | A move can't end in a space; Prone if a turn ends there |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install
@@ -98,7 +115,8 @@ https://github.com/usedtp/flight-plan/releases/latest/download/module.json
 - A reroll replaces one d20. Minimum-roll features (Reliable Talent) apply to the new die.
 - The character sheet still shows magically reduced Speed under Freedom of Movement; Flight Plan's moves ignore the reduction.
 - Recommends Table Rules.
-- Planned: height checks and falls, feats that change Opportunity Attacks (Sentinel, Polearm Master), jumping, mounts.
+- Cloak of the Bat bright light ignores walls.
+- Planned: feats that change Opportunity Attacks (Sentinel, Polearm Master), jumping, mounts.
 
 ## Releases
 

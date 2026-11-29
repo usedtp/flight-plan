@@ -49,7 +49,7 @@ export async function postCard(c) {
 /** Remove some of a card's buttons and say what the GM decided. */
 export async function markAllowed(message, actions, text) {
   let html = message.content;
-  for (const action of actions) html = html.replace(new RegExp(`<button type="button" data-action="${action}"[\\s\\S]*?</button>`), "");
+  for (const action of new Set(actions)) html = html.replace(new RegExp(`<button type="button" data-action="${action}"[\\s\\S]*?</button>`, "g"), "");
   html = html.replace('<div class="fp-buttons">', `<p class="fp-line"><b>${esc(text)}</b></p><div class="fp-buttons">`);
   await message.update({ content: html });
 }

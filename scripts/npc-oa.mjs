@@ -29,7 +29,7 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   const start = movement.origin ?? passed[0];
   const steps = tokenDoc.getCompleteMovementPath([strip(start), ...passed.map(strip)]);
   const actions = CONFIG.Token?.movement?.actions ?? {};
-  for (const s of steps) s.teleport = !!actions[s.action]?.teleport;
+  for (const s of steps) s.teleport = !!actions[s.action]?.teleport || s.action === "fall";
 
   // Reach of each PC, tested against the NPC's position at each step.
   const tests = new Map(pcs.map(pc => [pc.id, reachTester(tokenDoc)]));

@@ -8,6 +8,7 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { activeCombat, label, origin, speedAdjusters, speedFor, tokenDistance, without } from "./tokens.mjs";
 import { isExpired, speedChanges, SPEED_KINDS, UNTIL } from "./effects.mjs";
+import { sourceItemName } from "./sources.mjs";
 import { AURAS, FREEDOM, NO_OA, NO_REACTIONS, OA_DISADVANTAGE, ON_HIT, SPEED_PRESETS } from "./block-traits.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -32,7 +33,8 @@ function matching(actor, list) {
   const effects = activeEffects(actor);
   return list.find(entry => entry.item
     ? hasItem(actor, entry.item)
-    : effects.some(e => norm(e.name) === norm(entry.effect) && (!entry.change || changesOf(e).some(c => c.key === entry.change))));
+    : effects.some(e => norm(e.name) === norm(entry.effect) && (!entry.change || changesOf(e).some(c => c.key === entry.change))
+      && (!entry.from || norm(sourceItemName(e)) === norm(entry.from))));
 }
 
 const flagBlocks = tokenDoc => tokenDoc?.getFlag?.(MODULE_ID, "blocked") ?? [];

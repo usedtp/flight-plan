@@ -63,7 +63,7 @@ export async function setMovementLeft(tokenDoc, value) {
   const actions = actionsOf(getPlan(tokenDoc)?.legs.flatMap(l => l.waypoints) ?? []);
   const l = ledger(tokenDoc);
   const now = tokenSpeed(tokenDoc, actions) + l.bonus - l.extra - usedThisTurn(tokenDoc);
-  await updateLedger(tokenDoc, { bonus: value - now, note: `GM set movement left to ${value} ft` });
+  await updateLedger(tokenDoc, { bonus: value - now, ended: false, note: `GM set movement left to ${value} ft` });
   logOverride(tokenDoc, `Movement left set to ${value} ft`);
   return remainingFor(tokenDoc, actions);
 }
