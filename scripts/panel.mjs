@@ -16,6 +16,7 @@ import { isDisengaged, requestDisengage } from "./disengage.mjs";
 import { movedLegs, requestBack, requestExtraMovement, undoLastLeg } from "./requests.mjs";
 import { reactionUsed, toggleReaction, trackingOn } from "./reaction.mjs";
 import { askAllow, describeOverride, getOverride, openOverrideMenu } from "./override.mjs";
+import { cantOpportunityAttack, effectsOn, openEffectsMenu } from "./blocks.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -64,6 +65,7 @@ export const renderPanel = () => log().guard("panel", () => {
   const disengaged = isDisengaged(t);
   const reaction = reactionUsed(t);
   const override = getOverride(t);
+  const blocked = cantOpportunityAttack(t);
 
   let status = "";
   let buttons = "";
@@ -88,6 +90,7 @@ export const renderPanel = () => log().guard("panel", () => {
       buttons += btn("reaction", "fa-solid fa-reply", "Reaction", reaction ? `Used (${reaction.what}). Click to give it back.` : "Mark their Reaction as used.", reaction ? "fp-on" : "");
     }
     buttons += btn("override", "fa-solid fa-unlock-keyhole", "Override", "Rule of cool: allow this plan, free move, no pauses, ignore terrain, set movement left.", override ? "fp-on" : "");
+    if (effectsOn()) buttons += btn("effects", "fa-solid fa-hourglass-half", "Effects", "Block Reactions or Opportunity Attacks, change Speed, set Spirit Guardians.", blocked ? "fp-on" : "");
     buttons += btn("dash", "fa-solid fa-person-running", "Dash", "Add movement equal to their Speed (Dash, Cunning Action and similar).");
     buttons += btn("plus", "fa-solid fa-plus", "5 ft", "Add 5 ft of movement.");
     buttons += btn("minus", "fa-solid fa-minus", "5 ft", "Remove 5 ft of movement.");
@@ -144,7 +147,7 @@ export const renderPanel = () => log().guard("panel", () => {
   el.innerHTML = `
     <div class="fp-main">
       <span class="fp-name">${esc(label(t))}</span>
-      <span class="fp-left"><b>${left}</b> ft left${disengaged ? " · Disengaged" : ""}${reaction ? " · Reaction used" : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
+      <span class="fp-left"><b>${left}</b> ft left${disengaged ? " · Disengaged" : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
       <span class="fp-buttons">${buttons}</span>
     </div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
@@ -173,6 +176,7 @@ export const renderPanel = () => log().guard("panel", () => {
   on("disengage", () => requestDisengage(t));
   on("reaction", () => toggleReaction(t));
   on("override", () => openOverrideMenu(t));
+  on("effects", () => openEffectsMenu(t));
   on("ask", () => askAllow(t));
   on("stand", () => { if (sendToGM({ type: "standUp", tokenUuid: t.uuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online to apply Stand up."); });
   on("dash", () => adjust(t, speedFor(t.actor, actionsOf(allWaypoints)), "Dash"));

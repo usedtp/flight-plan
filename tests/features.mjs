@@ -20,7 +20,7 @@ let msgId = 0;
 const makeMessage = data => {
   const m = { id: "m" + ++msgId, ...structuredClone(data),
     getFlag: (mod, k) => m.flags[mod]?.[k],
-    update: async change => { if (change.content) m.content = change.content; const c = change["flags.flight-plan.check"]; if (c) m.flags["flight-plan"].check = structuredClone(c); } };
+    update: async change => { if (change.whisper) m.whisper = change.whisper; if (change.content) m.content = change.content; const c = change["flags.flight-plan.check"]; if (c) m.flags["flight-plan"].check = structuredClone(c); } };
   chat.set(m.id, m); return m;
 };
 globalThis.ChatMessage = { getWhisperRecipients: () => [{ id: "gm" }], create: async d => makeMessage(d), getSpeaker: () => ({}) };
@@ -92,11 +92,11 @@ await test("settings: Track Reactions on, house rules off", () => {
   assert.equal(game.settings.get("flight-plan", "trackReactions"), true);
   assert.equal(game.settings.get("flight-plan", "homebrew"), false);
 });
-await test("Table Rules: registered with allow key homebrew and no rules, only when it is on", () => {
+await test("Table Rules: registered with allow key homebrew and areaSlow, only when it is on", () => {
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
   hubActive = true; F.registerHouseRules(); hubActive = false;
-  assert.deepEqual(hubCalls[0], ["flight-plan", { title: "Flight Plan", allowKey: "homebrew", rules: [] }]);
+  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["areaSlow"]]);
 });
 await test("only a Reaction activity marks the Reaction", async () => {
   reset();
@@ -237,14 +237,21 @@ await test("check card: GM Advantage only is passed; fail, reroll, success, Insp
   assert.equal(config.advantage, true);
   assert.ok(!("disadvantage" in config));
   assert.equal(msg.getFlag("flight-plan", "check").result.success, false);
-  assert.match(msg.content, /fp-check-inspire/);
+  assert.match(msg.content, /data-value="inspiration\|Token\.pc"/);
   nextDie = 15;
   await C.useInspiration(msg);
   const r = msg.getFlag("flight-plan", "check").result;
   assert.deepEqual([r.total, r.success, r.by], [18, true, "inspiration"]);
+  assert.equal(msg.getFlag("flight-plan", "check").resolved, false);
   assert.equal(pc.actor.system.attributes.inspiration, false);
+  let heard = 0;
+  C.checkHandlers.test = () => heard++;
+  assert.equal(heard, 0, "the outcome waits for Accept");
+  await C.accept(msg);
+  assert.deepEqual([msg.getFlag("flight-plan", "check").resolved, heard], [true, 1]);
+  delete C.checkHandlers.test;
   await C.decide(msg, false);
-  assert.equal(msg.getFlag("flight-plan", "check").result.by, "gm");
+  assert.equal(msg.getFlag("flight-plan", "check").result.success, true, "a resolved card is closed");
 });
 await test("a stranger's roll result is ignored; Give says when it is already held", async () => {
   reset();
@@ -274,6 +281,161 @@ await test("hooks: the turn start gives the Reaction back, and a failing handler
   assert.equal(R.reactionUsed(gob), null);
   await hooks.get("dnd5e.postUseActivity")[0]({ get activation() { throw new Error("boom"); } });
   assert.deepEqual(errors.at(-1), ["dnd5e.postUseActivity", "boom"]);
+});
+
+const B = await import("../scripts/blocks.mjs");
+const RO = await import("../scripts/roll-options.mjs");
+const RT = await import("../scripts/roll-traits.mjs");
+const EF = await import("../scripts/effects.mjs");
+const who = (o = {}) => ({ items: [], effects: [], flags: {}, inspiration: false, ...o });
+const item = (name, max = 0, value = max) => ({ name, uses: { max, value } });
+const rolled = (type, success, kept = 5, key = "str") => ({ roll: { type, key }, used: [], result: { total: kept + 3, success, by: "roll", d20: { faces: [kept], kept, mode: null } } });
+const ids = list => list.map(t => t.id);
+const SELF = { self: true, distance: 0, reactionFree: true };
+const OTHER = { self: false, distance: 30, reactionFree: true };
+
+await test("Halfling Luck only on a 1, and never when dnd5e already applies it", () => {
+  const h = who({ items: [item("Luck")] });
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", false, 1), h, SELF)), ["halfling-luck"]);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", false, 2), h, SELF)), []);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", false, 1), { ...h, flags: { halflingLucky: true } }, SELF)), []);
+});
+await test("Indomitable: failed saves only, with uses left, adds the Fighter level", () => {
+  const h = who({ items: [item("Indomitable", 1)] });
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", false), h, SELF)), ["indomitable"]);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", true), h, SELF)), []);
+  assert.deepEqual(ids(RO.optionsFor(rolled("ability", false), h, SELF)), []);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", false), who({ items: [item("Indomitable", 1, 0)] }), SELF)), []);
+  const t = RT.ROLL_TRAITS.find(x => x.id === "indomitable");
+  const r = RO.applyOption(rolled("save", false).result, t, { value: 4, bonus: 9 }, 15);
+  assert.deepEqual([r.total, r.success], [16, true]);
+});
+await test("Reliable Talent: floor only on proficient checks; set, add and subtract change the total", () => {
+  const h = who({ items: [item("Reliable Talent")] });
+  assert.equal(RO.floorFor({ roll: { type: "skill", key: "ath" }, proficient: true }, h).min, 10);
+  assert.equal(RO.floorFor({ roll: { type: "skill", key: "ath" }, proficient: false }, h), null);
+  const base = rolled("save", false, 5).result;
+  const T2 = id => RT.ROLL_TRAITS.find(x => x.id === id);
+  assert.equal(RO.applyOption(base, T2("stroke-of-luck"), {}, 20).total, 23);
+  assert.equal(RO.applyOption(base, T2("guarded-mind"), {}, 20).success, true);
+  assert.equal(RO.applyOption(base, T2("tactical-mind"), { value: 7 }, 15).success, true);
+  assert.equal(RO.applyOption({ ...base, total: 16 }, T2("cutting-words"), { value: 2 }, 15).success, false);
+});
+await test("other creatures: in range, Reaction free, and each option once", () => {
+  const bard = who({ items: [item("Cutting Words"), item("Bardic Inspiration", 3)] });
+  const check = rolled("ability", true);
+  assert.deepEqual(ids(RO.optionsFor(check, bard, OTHER)), ["cutting-words"]);
+  assert.deepEqual(ids(RO.optionsFor(check, bard, { ...OTHER, distance: 65 })), []);
+  assert.deepEqual(ids(RO.optionsFor(check, bard, { ...OTHER, reactionFree: false })), []);
+  assert.deepEqual(ids(RO.optionsFor({ ...check, used: ["cutting-words"] }, bard, OTHER)), []);
+  assert.deepEqual(ids(RO.optionsFor(check, bard, SELF)), []);
+});
+await test("a card with another creature's option stays open on Accept until the GM resolves", async () => {
+  reset();
+  const pc = makeToken({ id: "pc", x: 0 });
+  const bard = makeToken({ id: "bard", x: 200, owner: false, disposition: -1 });
+  bard.actor.items = [{ id: "cw", name: "Cutting Words", system: {} }];
+  pc.actor.rollAbilityCheck = async () => [{ total: 18, dice: [{ results: [{ result: 15, active: true }] }] }];
+  const msg = await C.postCheckCard(pc, { roll: { type: "ability", key: "str" }, dc: 15, title: "Test" });
+  await C.rollCheck(msg);
+  assert.match(msg.content, /cutting-words\|Token\.bard/);
+  await C.accept(msg);
+  assert.equal(msg.getFlag("flight-plan", "check").resolved, false);
+  await C.resolveNow(msg);
+  assert.equal(msg.getFlag("flight-plan", "check").resolved, true);
+});
+await test("Shocked: no Opportunity Attack pause, listed on the card; Slow blocks Reactions, other Slowed does not", async () => {
+  reset();
+  const pc = makeToken({ id: "pc", x: 0 });
+  const gob = makeToken({ id: "gob", x: 100, y: 100, owner: false, disposition: -1 });
+  gob.actor.effects = [{ name: "Shocked" }];
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
+  assert.equal(oas().length, 0);
+  assert.equal(B.cantOpportunityAttack(gob), "Can't make Opportunity Attacks (Shocking Grasp)");
+  gob.actor.effects = [{ name: "Slowed", system: { changes: [{ key: "system.attributes.movement.multiplier" }] } }];
+  assert.equal(B.cantReact(gob), null, "Stunning Strike's Slowed");
+  gob.actor.effects[0].system.changes.push({ key: "system.attributes.ac.bonus" });
+  assert.equal(B.cantReact(gob), "Slow");
+  settings.set("movementEffects", false);
+  assert.equal(B.cantReact(gob), null);
+});
+await test("a flag block ends at the start of the target's next turn", async () => {
+  reset();
+  const pc = makeToken({ id: "pc", x: 0 });
+  const gob = makeToken({ id: "gob", x: 100, owner: false });
+  await B.addBlock(gob, "oa", "Shocking Grasp", B.timing(gob, "targetStart"));
+  await B.expireEffects(combat, { round: 1, turn: 0, combatantId: "cb-pc" }, { round: 1, turn: 1, combatantId: "cb-gob" });
+  assert.equal(B.cantOpportunityAttack(gob), null);
+});
+await test("hit result: natural 20 and 1, AC, and unknown", () => {
+  assert.equal(B.hitResult({ isCritical: true, total: 2, options: { target: 30 } }), true);
+  assert.equal(B.hitResult({ isFumble: true, total: 30, options: { target: 5 } }), false);
+  assert.equal(B.hitResult({ total: 12, options: { target: 12 } }), true);
+  assert.equal(B.hitResult({ total: 12, options: {} }), null);
+});
+await test("expiry times", () => {
+  const t = { target: "a", source: "b", round: 1, turn: 0, rounds: 1 };
+  const at = (round, turn, tokenId) => ({ round, turn, tokenId });
+  const x = (until, p, c) => EF.isExpired({ ...t, until }, p, c);
+  assert.equal(x("turnEnd", at(1, 0, "b"), at(1, 1, "a")), true);
+  assert.equal(x("sourceStart", at(1, 0, "b"), at(1, 1, "a")), false);
+  assert.equal(x("sourceStart", at(1, 1, "a"), at(2, 0, "b")), true);
+  assert.equal(x("targetEnd", at(1, 0, "a"), at(1, 1, "b")), false, "not the turn it was set in");
+  assert.equal(x("targetEnd", at(2, 0, "a"), at(2, 1, "b")), true);
+  assert.equal(x("rounds", at(1, 0, "a"), at(1, 1, "b")), false);
+  assert.equal(x("rounds", at(1, 1, "b"), at(2, 0, "a")), true);
+  assert.equal(x("removed", at(1, 0, "a"), at(5, 0, "b")), false);
+});
+await test("Speed changes and which changes count as slowing", () => {
+  assert.deepEqual(EF.speedChanges("minus", 15), [{ key: "system.attributes.movement.bonus", type: "add", value: -15 }]);
+  for (const k of ["zero", "half", "minus"]) assert.equal(EF.reducesSpeed(EF.speedChanges(k, 10)[0]), true, k);
+  assert.equal(EF.reducesSpeed(EF.speedChanges("plus", 10)[0]), false);
+  assert.equal(EF.reducesSpeed({ key: "system.attributes.ac.bonus", type: "add", value: -2 }), false);
+});
+await test("halving area: 10 ft moved then entering leaves 5 ft; doubling charges each foot inside", () => {
+  const costs = [0, 5, 10, 15, 20, 25, 30];
+  const inside = [false, false, false, true, true, true, true];
+  assert.equal(EF.areaReach(costs, inside, { speed: 30 }).end, 3);
+  assert.equal(EF.areaReach(costs, inside, { speed: 30, mode: "doubleCost" }).end, 4);
+  assert.deepEqual(EF.areaReach(costs, inside, { speed: 30, mode: "doubleCost" }).costs.slice(2, 5), [10, 20, 30]);
+});
+await test("Spirit Guardians stops the mover, spares a designated creature", async () => {
+  reset();
+  const pc = makeToken({ id: "pc", x: 0 });
+  const cleric = makeToken({ id: "cleric", x: 600, owner: false, disposition: -1 });
+  await B.setAura(cleric, "spirit-guardians", []);
+  assert.equal(B.slowingAreas(pc).length, 1);
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 600, y: 0 }], from: "gm" });
+  assert.equal(pc._source.x, 300, "entering at 15 ft stops at 15 ft");
+  assert.equal(T.remainingFor(pc, ["walk"]), 0);
+  await B.setAura(cleric, "spirit-guardians", ["pc"]);
+  assert.equal(B.slowingAreas(pc).length, 0);
+});
+
+await test("PHB: Mage Slayer grants the save success, the Psi Warrior's Guarded Mind does not", () => {
+  const check = rolled("save", false, 5, "wis");
+  assert.deepEqual(ids(RO.optionsFor(check, who({ items: [item("Mage Slayer", 1)] }), SELF)), ["guarded-mind"]);
+  assert.deepEqual(ids(RO.optionsFor(check, who({ items: [item("Guarded Mind")] }), SELF)), []);
+});
+await test("PHB: Cosmic Omen before the roll only; Bend Luck at any range; Knack needs proficiency", () => {
+  const druid = who({ items: [item("Cosmic Omen", 3)] });
+  const before = { roll: { type: "save", key: "str" }, used: [], result: null };
+  assert.deepEqual(ids(RO.optionsFor(before, druid, OTHER)), ["cosmic-omen-add", "cosmic-omen-sub"]);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", false), druid, OTHER)), []);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", true), who({ items: [item("Bend Luck")] }), { ...OTHER, distance: 200 })), ["bend-luck-add", "bend-luck-sub"]);
+  const rogue = who({ items: [item("Psi-Bolstered Knack")] });
+  assert.deepEqual(ids(RO.optionsFor({ ...rolled("skill", false, 5, "ste"), proficient: true }, rogue, SELF)), ["psi-knack"]);
+  assert.deepEqual(ids(RO.optionsFor(rolled("skill", false, 5, "ste"), rogue, SELF)), []);
+});
+await test("PHB: penalties apply by themselves, Starry Dragon covers Int and Wis checks only", () => {
+  const target = who({ effects: ["Mind Sliver"] });
+  const save = { roll: { type: "save", key: "wis" } };
+  assert.deepEqual(ids(RO.penaltiesFor(save, target)), ["mind-sliver"]);
+  assert.deepEqual(ids(RO.penaltiesFor(save, { ...target, numeric: ["Mind Sliver"] })), []);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", false), target, SELF)), []);
+  const dragon = who({ effects: ["Starry Form: Dragon"] });
+  assert.equal(RO.floorFor({ roll: { type: "ability", key: "wis" } }, dragon).min, 10);
+  assert.equal(RO.floorFor({ roll: { type: "save", key: "wis" } }, dragon), null);
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

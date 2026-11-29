@@ -1,14 +1,24 @@
 /**
- * Check cards: a Flight Plan card that asks for a check or save, with the GM's rule-of-cool buttons
- * (Advantage, Disadvantage, Success, Failure) and the Heroic Inspiration reroll.
- * State: flags.flight-plan.check = { tokenUuid, roll: {type, key}, dc, purpose, title, reason, mode, result, notes }
+ * Check cards: a Flight Plan card that asks for a check or save, with roll options (rerolls, added dice,
+ * set results) and the GM's rule-of-cool buttons.
+ * Stages: asked, rolled (options open), resolved. The outcome applies only when resolved.
+ * State: flags.flight-plan.check = { tokenUuid, roll: {type, key}, dc, purpose, title, reason, mode, noMode,
+ *   portent, result, resolved, used: [], notes: [] }
  * A later feature asks with postCheckCard() and hears the outcome through checkHandlers[purpose].
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { cardContent, postCard } from "./cards.mjs";
-import { label } from "./tokens.mjs";
+import { activeCombat, label, tokenDistance, turnKey } from "./tokens.mjs";
+import { traitById } from "./roll-traits.mjs";
+import { applyOption, autoAdvantage, floorFor, optionsFor, penaltiesFor, poolItem, replacedKept } from "./roll-options.mjs";
+import { markReaction, reactionUsed } from "./reaction.mjs";
+import { cantReact } from "./blocks.mjs";
 
 export const checkHandlers = {};
+
+export function rollOptionsOn() {
+  try { return game.settings.get(MODULE_ID, "rollOptions") !== false; } catch { return false; }
+}
 
 const rollLabel = ({ type, key }) => {
   const dnd = CONFIG.DND5E ?? {};
@@ -18,15 +28,57 @@ const rollLabel = ({ type, key }) => {
 
 const whisperFor = tokenDoc => game.users.filter(u => u.isGM || tokenDoc.testUserPermission(u, "OWNER")).map(u => u.id);
 
+/** The parts of a creature the roll options read. */
+export function holderOf(actor) {
+  const items = Array.from(actor?.items ?? [], i => {
+    const max = Number(i.system?.uses?.max) || 0;
+    return { id: i.id, name: i.name, uses: { max, value: max ? Number(i.system.uses.value ?? max - (i.system.uses.spent ?? 0)) : 0 } };
+  });
+  const active = Array.from(actor?.appliedEffects ?? actor?.effects ?? []).filter(e => !e.disabled);
+  const effects = active.map(e => e.name);
+  const numeric = active.filter(e => (e.system?.changes ?? e.changes ?? []).length).map(e => e.name);
+  return { items, effects, numeric, flags: actor?.flags?.dnd5e ?? {}, inspiration: hasInspiration(actor) };
+}
+
+function checkContext(check, actor) {
+  const ability = check.roll.type === "skill"
+    ? actor?.system?.skills?.[check.roll.key]?.ability ?? CONFIG.DND5E?.skills?.[check.roll.key]?.ability
+    : check.roll.key;
+  const proficient = check.roll.type === "skill" && (actor?.system?.skills?.[check.roll.key]?.value ?? 0) >= 1;
+  return { ...check, ability, proficient };
+}
+
+/** Every option open on a card: [{trait, by: TokenDocument, self}]. */
+export function openOptions(check, tokenDoc) {
+  if (!tokenDoc?.actor || !rollOptionsOn()) return [];
+  const ctx = checkContext(check, tokenDoc.actor);
+  const out = [];
+  const others = Array.from(tokenDoc.parent?.tokens ?? []).filter(t => t.id !== tokenDoc.id && t.actor && !t.hidden);
+  for (const by of [tokenDoc, ...others]) {
+    const self = by === tokenDoc;
+    const rel = {
+      self,
+      distance: self ? 0 : tokenDistance(by, tokenDoc),
+      reactionFree: !reactionUsed(by) && !cantReact(by)
+    };
+    for (const trait of optionsFor(ctx, holderOf(by.actor), rel)) {
+      // Portent: once per turn.
+      if (trait.kind === "portent" && activeCombat(tokenDoc.parent) && by.getFlag?.(MODULE_ID, "portent") === turnKey(activeCombat(tokenDoc.parent))) continue;
+      out.push({ trait, by, self });
+    }
+  }
+  return out;
+}
+
 /** The card parts for a check in its current state. */
-export function checkCard(check, name) {
+export function checkCard(check, name, options = []) {
   const lines = [`${name}: DC ${check.dc} ${rollLabel(check.roll)}.`];
   if (check.reason) lines.push(check.reason);
   if (check.mode) lines.push(`GM: ${check.mode === "advantage" ? "Advantage" : "Disadvantage"}.`);
   const r = check.result;
   if (r) {
     const outcome = r.success ? "Success" : "Failure";
-    lines.push(r.by === "gm" ? `GM: ${outcome}.` : `Rolled ${r.total}${r.by === "inspiration" ? " (Heroic Inspiration)" : ""}: ${outcome}.`);
+    lines.push(r.by === "gm" ? `GM: ${outcome}.` : `Total ${r.total}: ${outcome}.`);
   }
   lines.push(...(check.notes ?? []));
   const buttons = [];
@@ -34,39 +86,58 @@ export function checkCard(check, name) {
     buttons.push({ action: "fp-check-roll", label: "Roll", icon: "fa-solid fa-dice-d20" });
     buttons.push({ action: "fp-check-adv", label: "Advantage", icon: "fa-solid fa-angles-up", gm: true });
     buttons.push({ action: "fp-check-dis", label: "Disadvantage", icon: "fa-solid fa-angles-down", gm: true });
-  } else if (r.by === "roll") {
-    buttons.push({ action: "fp-check-inspire", label: "Use Heroic Inspiration: reroll", icon: "fa-solid fa-star", inspiration: true });
   }
-  buttons.push({ action: "fp-check-success", label: "Success", icon: "fa-solid fa-check", gm: true });
-  buttons.push({ action: "fp-check-failure", label: "Failure", icon: "fa-solid fa-xmark", gm: true });
+  for (const { trait, by, self } of options) {
+    buttons.push({
+      action: "fp-check-option", icon: "fa-solid fa-star",
+      label: self ? trait.label : `${trait.label} (${label(by)})`,
+      data: `${trait.id}|${by.uuid}`, owner: by.uuid
+    });
+  }
+  if (r && !check.resolved) {
+    buttons.push({ action: "fp-check-accept", label: "Accept", icon: "fa-solid fa-check-double", owner: check.tokenUuid });
+    buttons.push({ action: "fp-check-resolve", label: "Resolve", icon: "fa-solid fa-gavel", gm: true });
+  }
+  if (!check.resolved) {
+    buttons.push({ action: "fp-check-success", label: "Success", icon: "fa-solid fa-check", gm: true });
+    buttons.push({ action: "fp-check-failure", label: "Failure", icon: "fa-solid fa-xmark", gm: true });
+  }
   return { kind: "check", title: check.title, lines, buttons };
 }
 
 /** GM side: ask for a check or save. roll = { type: "ability"|"skill"|"save", key } */
 export async function postCheckCard(tokenDoc, { roll, dc, title, reason = "", purpose = "test" }) {
-  const check = { tokenUuid: tokenDoc.uuid, roll, dc, title, reason, purpose, mode: null, result: null, notes: [] };
+  const check = { tokenUuid: tokenDoc.uuid, roll, dc, title, reason, purpose, mode: null, result: null, resolved: false, used: [], notes: [] };
+  const options = openOptions(check, tokenDoc);
   return postCard({
-    ...checkCard(check, label(tokenDoc)),
-    whisper: whisperFor(tokenDoc),
+    ...checkCard(check, label(tokenDoc), options),
+    // Owners of a creature with an option see the card too.
+    whisper: [...new Set([tokenDoc, ...options.map(o => o.by)].flatMap(whisperFor))],
     flags: { tokenUuid: tokenDoc.uuid, check }
   });
 }
 
 const stateOf = message => foundry.utils.deepClone(message.getFlag(MODULE_ID, "check"));
 
-/** GM side: store a new state and redraw the card. */
+/** GM side: store a new state and redraw the card. Owners of creatures with an option are added to the card. */
 async function save(message, check) {
   const tokenDoc = await fromUuid(check.tokenUuid);
-  await message.update({
-    content: cardContent(checkCard(check, label(tokenDoc))),
+  const options = openOptions(check, tokenDoc);
+  const change = {
+    content: cardContent(checkCard(check, label(tokenDoc), options)),
     [`flags.${MODULE_ID}.check`]: check
-  });
+  };
+  if (message.whisper?.length) {
+    const add = options.flatMap(o => whisperFor(o.by));
+    change.whisper = [...new Set([...message.whisper.map(u => u.id ?? u), ...add])];
+  }
+  await message.update(change);
 }
 
-async function settle(message, check, result) {
-  check.result = result;
+async function resolveCheck(message, check) {
+  check.resolved = true;
   await save(message, check);
-  record("check.result", { token: check.tokenUuid, purpose: check.purpose, ...result, card: message.id });
+  record("check.result", { token: check.tokenUuid, purpose: check.purpose, ...check.result, card: message.id });
   await checkHandlers[check.purpose]?.(message, check);
 }
 
@@ -79,11 +150,13 @@ export async function setMode(message, mode) {
   record("override", { token: check.tokenUuid, who: game.user.name, what: check.mode ?? "advantage removed", card: message.id });
 }
 
-/** GM: decide without a roll, or overrule one. */
+/** GM: decide without a roll, or overrule one. Closes the card. */
 export async function decide(message, success) {
   const check = stateOf(message);
+  if (check.resolved) return;
   record("override", { token: check.tokenUuid, who: game.user.name, what: success ? "Success" : "Failure", card: message.id });
-  await settle(message, check, { success, by: "gm", total: check.result?.total ?? null });
+  check.result = { success, by: "gm", total: check.result?.total ?? null };
+  await resolveCheck(message, check);
 }
 
 /** The d20s of a roll: every face rolled and the one kept. */
@@ -102,64 +175,218 @@ export async function rollCheck(message, { event, dialog = {} } = {}) {
   const actor = tokenDoc?.actor;
   if (!actor?.isOwner) return ui.notifications.warn("Flight Plan: only the owner or the GM can roll this.");
   const { type, key } = check.roll;
-  // Only the GM's extra Advantage or Disadvantage is passed, so the rules' own still apply.
-  const config = { target: check.dc, ...(event ? { event } : {}), ...(check.mode ? { [check.mode]: true } : {}) };
+  // Only the extra Advantage or Disadvantage is passed, so the rules' own still apply. Both together cancel everything.
+  const mode = check.noMode ? { advantage: true, disadvantage: true }
+    : {
+      ...(check.mode ? { [check.mode]: true } : {}),
+      ...(rollOptionsOn() && autoAdvantage(checkContext(check, actor), holderOf(actor)) ? { advantage: true } : {})
+    };
+  const config = { target: check.dc, ...(event ? { event } : {}), ...mode };
   let rolls;
   if (type === "skill") rolls = await actor.rollSkill({ ...config, skill: key }, dialog);
   else if (type === "save") rolls = await actor.rollSavingThrow({ ...config, ability: key }, dialog);
   else rolls = await actor.rollAbilityCheck({ ...config, ability: key }, dialog);
   const roll = Array.isArray(rolls) ? rolls[0] : rolls;
   if (!roll) return;
-  const mode = roll.hasAdvantage ? "advantage" : roll.hasDisadvantage ? "disadvantage" : null;
-  const msg = { type: "checkResult", messageId: message.id, total: roll.total, d20: { ...d20Of(roll), mode }, by: "roll" };
-  if (game.user.isGM) return applyResult(msg);
-  if (sendToGM(msg) !== "sent") ui.notifications.warn("Flight Plan: no GM is online to record the roll.");
+  const rolled = roll.hasAdvantage ? "advantage" : roll.hasDisadvantage ? "disadvantage" : null;
+  const msg = { type: "checkResult", messageId: message.id, total: roll.total, d20: { ...d20Of(roll), mode: rolled } };
+  return toGM(msg, applyResult, "record the roll");
 }
 
-/** GM side: a roll made on a check card. */
+function toGM(msg, local, what) {
+  if (game.user.isGM) return local(msg);
+  if (sendToGM(msg) !== "sent") ui.notifications.warn(`Flight Plan: no GM is online to ${what}.`);
+}
+
+/** Is the sender allowed to act for this token? Messages from this browser carry no sender. */
+function mayAct(msg, tokenDoc) {
+  const user = game.users.get(msg.from);
+  return !user || user.isGM || !!tokenDoc?.testUserPermission(user, "OWNER");
+}
+
+/** GM side: the first roll on a check card. */
 export async function applyResult(msg) {
   const message = game.messages.get(msg.messageId);
   if (!message) return;
   const check = stateOf(message);
-  const user = game.users.get(msg.from);
-  if (user && !user.isGM) {
-    const tokenDoc = await fromUuid(check.tokenUuid);
-    if (!tokenDoc?.testUserPermission(user, "OWNER")) return;
+  const tokenDoc = await fromUuid(check.tokenUuid);
+  if (check.result || !mayAct(msg, tokenDoc)) return;
+  let { total, d20 } = msg;
+  const notes = [...(check.notes ?? [])];
+  if (check.portent !== undefined && check.portent !== null) {
+    total = total - d20.kept + check.portent;
+    d20 = { faces: [check.portent], kept: check.portent, mode: null };
+    notes.push(`Portent: the d20 is ${check.portent}.`);
   }
-  // A first roll needs an open check; a reroll needs a rolled one.
-  if (msg.by === "inspiration" ? check.result?.by !== "roll" : !!check.result) return;
-  await settle(message, check, { total: msg.total, success: msg.total >= check.dc, by: msg.by, d20: msg.d20 });
-}
-
-/**
- * Heroic Inspiration rerolls one die (PHB). With Advantage or Disadvantage the lower die is the one rerolled.
- * Returns the new total.
- */
-export function inspiredTotal(total, d20, fresh) {
-  let kept = fresh;
-  if (d20.mode && d20.faces.length > 1) {
-    const high = Math.max(...d20.faces);
-    kept = d20.mode === "advantage" ? Math.max(high, fresh) : Math.min(high, fresh);
+  if (check.pending) total += check.pending;
+  const floor = rollOptionsOn() ? floorFor(checkContext(check, tokenDoc?.actor), holderOf(tokenDoc?.actor)) : null;
+  if (floor && d20.kept < floor.min) {
+    total = total - d20.kept + floor.min;
+    d20 = { ...d20, kept: floor.min };
+    notes.push(`${floor.label}: the d20 counts as ${floor.min}.`);
   }
-  return total - d20.kept + kept;
+  const actor = tokenDoc?.actor;
+  for (const trait of rollOptionsOn() ? penaltiesFor(checkContext(check, actor), holderOf(actor)) : []) {
+    const value = await showRoll(trait.die, trait.label, actor);
+    total -= value;
+    notes.push(`${trait.label}: -${value}.`);
+    if (trait.consumeEffect) {
+      const effect = Array.from(actor.appliedEffects ?? actor.effects ?? []).find(e => trait.effects.includes(e.name));
+      await effect?.delete?.();
+    }
+  }
+  check.notes = notes;
+  check.result = { total, success: total >= check.dc, by: "roll", d20 };
+  record("check.roll", { token: check.tokenUuid, purpose: check.purpose, total, card: message.id });
+  await save(message, check);
 }
 
 export const hasInspiration = actor => actor?.type === "character" && !!actor.system?.attributes?.inspiration;
 
-/** Owner: spend Heroic Inspiration on the roll just made. */
-export async function useInspiration(message) {
+async function showRoll(formula, flavor, actor) {
+  const die = await new Roll(formula).evaluate();
+  await die.toMessage({ flavor, speaker: ChatMessage.getSpeaker({ actor }) });
+  return die.total;
+}
+
+const askNumber = async (title, labelText, min, max) => foundry.applications.api.DialogV2.prompt({
+  window: { title },
+  content: `<div class="fp-form"><label>${labelText} <input type="number" name="n" min="${min}" max="${max}"></label></div>`,
+  ok: { label: "Use", callback: (event, button) => Number(button.form.elements.n.value) || null },
+  rejectClose: false
+});
+
+/** The die an "add" or "subtract" option rolls. */
+async function dieFor(trait, actor) {
+  if (trait.die === "ask") {
+    const size = await askNumber(trait.label, "Die size (6, 8, 10 or 12)", 4, 12);
+    return size ? `1d${size}` : null;
+  }
+  if (trait.die !== "bardic" && trait.die !== "bardicOwn") return trait.die;
+  let bard = actor;
+  if (trait.die === "bardic") {
+    const effect = Array.from(actor.appliedEffects ?? actor.effects ?? []).find(e => trait.effects.includes(e.name));
+    bard = effect?.getSourceActor?.() ?? null;
+  }
+  const die = bard?.system?.scale?.bard?.inspiration?.die;
+  return die ? `1${String(die).replace(/^\d+/, "")}` : "1d6";
+}
+
+const bonusFor = (trait, actor) => {
+  if (trait.bonus === "fighterLevel") return Number(actor.classes?.fighter?.system?.levels) || 0;
+  if (trait.bonus === "rageDamage") return Number(actor.system?.scale?.barbarian?.["rage-damage"]?.value) || 0;
+  return 0;
+};
+
+async function spend(actor, itemId, delta) {
+  const item = actor.items.get?.(itemId) ?? Array.from(actor.items).find(i => i.id === itemId);
+  if (item) await item.update({ "system.uses.spent": Math.max(0, (Number(item.system.uses.spent) || 0) + delta) });
+}
+
+/** The owner of the creature using it: roll what is needed, pay for it, then tell the GM. */
+export async function useOption(message, traitId, byUuid) {
+  const check = stateOf(message);
+  const trait = traitById(traitId);
+  const tokenDoc = await fromUuid(check.tokenUuid);
+  const by = await fromUuid(byUuid ?? check.tokenUuid);
+  if (!trait || !by?.actor?.isOwner) return;
+  const open = openOptions(check, tokenDoc).some(o => o.trait.id === traitId && o.by.uuid === by.uuid);
+  if (!open) return ui.notifications.warn("Flight Plan: that option is not available any more.");
+  const actor = by.actor;
+  const change = {};
+  const roller = checkContext(check, tokenDoc.actor);
+  const pool = poolItem(trait, holderOf(actor));
+  if (!trait.inspiration && !pool && !trait.consumeEffect) {
+    const yes = await foundry.applications.api.DialogV2.confirm({
+      window: { title: trait.label }, content: `<p>Use ${trait.label}? Mark any cost on the sheet yourself.</p>`, rejectClose: false
+    });
+    if (!yes) return;
+  }
+  if (trait.kind === "portent") {
+    change.value = await askNumber("Portent", "Foretelling roll", 1, 20);
+    if (!change.value || change.value < 1 || change.value > 20) return;
+  } else if (trait.kind === "reroll") {
+    change.value = await showRoll(trait.advantage ? "2d20kh" : "1d20", trait.label, actor);
+    change.bonus = bonusFor(trait, tokenDoc.actor);
+    change.floor = floorFor(roller, holderOf(tokenDoc.actor))?.min;
+  } else if (["add", "subtract", "preAdd", "preSubtract"].includes(trait.kind)) {
+    const die = await dieFor(trait, actor);
+    if (!die) return;
+    change.value = await showRoll(die, trait.label, actor);
+  }
+  // "Not spent if it still fails" (Tactical Mind, Peerless Skill).
+  const wasted = trait.refund && check.result && check.result.total + change.value < check.dc;
+  if (trait.inspiration) await actor.update({ "system.attributes.inspiration": false });
+  if (pool && !wasted) await spend(actor, pool.id, 1);
+  if (trait.consumeEffect) {
+    const effect = Array.from(actor.appliedEffects ?? actor.effects ?? []).find(e => trait.effects.includes(e.name));
+    await effect?.delete?.();
+  }
+  const msg = { type: "checkOption", messageId: message.id, option: trait.id, by: by.uuid, change };
+  return toGM(msg, applyCheckOption, "record it");
+}
+
+/** GM side: an option used on a check card. */
+export async function applyCheckOption(msg) {
+  const message = game.messages.get(msg.messageId);
+  const trait = traitById(msg.option);
+  if (!message || !trait) return;
+  const check = stateOf(message);
+  const by = await fromUuid(msg.by);
+  const key = trait.group ?? trait.id;
+  if (check.resolved || check.used?.includes(key) || !mayAct(msg, by)) return;
+  const who = by.uuid === check.tokenUuid ? "" : ` (${label(by)})`;
+  check.used = [...(check.used ?? []), key];
+  if (trait.kind === "advantage") check.mode = "advantage";
+  else if (trait.kind === "noMode") { check.noMode = true; check.mode = null; }
+  else if (trait.kind === "portent") {
+    check.portent = msg.change.value;
+    const c = activeCombat(by.parent);
+    if (c) await by.setFlag(MODULE_ID, "portent", turnKey(c));
+  } else if (trait.kind === "preAdd") check.pending = (check.pending ?? 0) + msg.change.value;
+  else if (trait.kind === "preSubtract") check.pending = (check.pending ?? 0) - msg.change.value;
+  else {
+    if (!check.result || check.result.by === "gm") return;
+    check.result = applyOption(check.result, trait, msg.change, check.dc);
+  }
+  const rolled = ["add", "subtract", "reroll", "preAdd", "preSubtract"].includes(trait.kind);
+  check.notes = [...(check.notes ?? []), `${trait.label.split(":")[0]}${who}${rolled ? `: rolled ${msg.change.value}` : " used"}.`];
+  if (trait.reaction) await markReaction(by, trait.label.split(":")[0]);
+  record("rollOption", { token: check.tokenUuid, by: by.uuid, option: trait.id, change: msg.change, result: check.result, card: message.id });
+  await save(message, check);
+}
+
+/** The roller accepts. The card closes unless another creature still has an option; then the GM resolves it. */
+export async function accept(message) {
+  const msg = { type: "checkAccept", messageId: message.id };
+  return toGM(msg, applyAccept, "close the card");
+}
+
+export async function applyAccept(msg) {
+  const message = game.messages.get(msg.messageId);
+  if (!message) return;
   const check = stateOf(message);
   const tokenDoc = await fromUuid(check.tokenUuid);
-  const actor = tokenDoc?.actor;
-  if (check.result?.by !== "roll" || !actor?.isOwner || !hasInspiration(actor)) return;
-  await actor.update({ "system.attributes.inspiration": false });
-  const die = await new Roll("1d20").evaluate();
-  await die.toMessage({ flavor: "Heroic Inspiration reroll", speaker: ChatMessage.getSpeaker({ actor }) });
-  const total = inspiredTotal(check.result.total, check.result.d20, die.total);
-  const msg = { type: "checkResult", messageId: message.id, total, d20: { ...check.result.d20, kept: die.total }, by: "inspiration" };
-  if (game.user.isGM) return applyResult(msg);
-  if (sendToGM(msg) !== "sent") ui.notifications.warn("Flight Plan: no GM is online to record the reroll.");
+  if (check.resolved || !check.result || !mayAct(msg, tokenDoc)) return;
+  const waiting = openOptions(check, tokenDoc).filter(o => !o.self);
+  if (!waiting.length) return resolveCheck(message, check);
+  const note = "Accepted. Waiting for the GM to resolve.";
+  if (!check.notes?.includes(note)) check.notes = [...(check.notes ?? []), note];
+  await save(message, check);
 }
+
+/** GM: close the card with the result as it stands. */
+export async function resolveNow(message) {
+  const check = stateOf(message);
+  if (check.resolved || !check.result) return;
+  await resolveCheck(message, check);
+}
+
+/** Owner: spend Heroic Inspiration on the roll just made. */
+export const useInspiration = message => useOption(message, "inspiration");
+
+/** Kept for the Node tests: the total after Heroic Inspiration rerolls one die. */
+export const inspiredTotal = (total, d20, fresh) => total - d20.kept + replacedKept(d20, fresh);
 
 /** GM: award Heroic Inspiration from any Flight Plan card. */
 export async function giveInspiration(message, tokenUuid) {
@@ -179,3 +406,4 @@ export async function giveInspiration(message, tokenUuid) {
   const at = message.content.lastIndexOf("</div>");
   await message.update({ content: `${message.content.slice(0, at)}${line}${message.content.slice(at)}` });
 }
+

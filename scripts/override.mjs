@@ -10,7 +10,7 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { actionsOf, label, ledger, remainingFor, speedFor, turnKey, updateLedger, usedThisTurn } from "./tokens.mjs";
+import { actionsOf, label, ledger, remainingFor, tokenSpeed, turnKey, updateLedger, usedThisTurn } from "./tokens.mjs";
 import { getPlan } from "./plan.mjs";
 
 export const CHOICES = { allow: "Allow this plan", free: "Free move", noPause: "No pauses", terrain: "Ignore terrain" };
@@ -62,7 +62,7 @@ export async function setMovementLeft(tokenDoc, value) {
   if (!game.user.isGM || !Number.isFinite(value) || value < 0) return;
   const actions = actionsOf(getPlan(tokenDoc)?.legs.flatMap(l => l.waypoints) ?? []);
   const l = ledger(tokenDoc);
-  const now = speedFor(tokenDoc.actor, actions) + l.bonus - l.extra - usedThisTurn(tokenDoc);
+  const now = tokenSpeed(tokenDoc, actions) + l.bonus - l.extra - usedThisTurn(tokenDoc);
   await updateLedger(tokenDoc, { bonus: value - now, note: `GM set movement left to ${value} ft` });
   logOverride(tokenDoc, `Movement left set to ${value} ft`);
   return remainingFor(tokenDoc, actions);

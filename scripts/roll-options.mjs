@@ -1,0 +1,116 @@
+/**
+ * Which roll options apply, and what they do to a total. No Foundry globals, so it can be tested in Node.
+ * roller / holder: { items: [{name, uses: {max, value}, equippedOk}], effects: [names], flags: {}, inspiration }
+ */
+import { ROLL_TRAITS } from "./roll-traits.mjs";
+
+const norm = s => String(s ?? "").trim().toLowerCase();
+export const findItem = (who, names = []) => who.items?.find(i => names.some(n => norm(n) === norm(i.name))) ?? null;
+const hasEffect = (who, names = []) => names.some(n => (who.effects ?? []).some(e => norm(e) === norm(n)));
+
+/** The item whose uses pay for this option, or null when there is no counter. */
+export function poolItem(trait, holder) {
+  const item = findItem(holder, trait.pool ?? []);
+  return item?.uses?.max > 0 ? item : null;
+}
+
+/** Does this creature have the option at all (and something left to pay with)? */
+export function holds(trait, holder) {
+  if (trait.inspiration) return !!holder.inspiration;
+  if (trait.flag && holder.flags?.[trait.flag]) return false;
+  const item = trait.items ? findItem(holder, trait.items) : null;
+  if (!item && !(trait.effects && hasEffect(holder, trait.effects))) return false;
+  const pool = poolItem(trait, holder);
+  if (trait.needsUses && !pool) return false;
+  return !pool || pool.uses.value > 0;
+}
+
+function fits(trait, check) {
+  if (!trait.types?.includes(check.roll.type)) return false;
+  if (trait.abilities && !trait.abilities.includes(check.ability ?? check.roll.key)) return false;
+  if (trait.purposes && !trait.purposes.includes(check.purpose)) return false;
+  if (trait.proficient && !check.proficient) return false;
+  return true;
+}
+
+const BEFORE = ["advantage", "portent", "noMode", "preAdd", "preSubtract"];
+const AUTOMATIC = ["floor", "penalty", "autoAdvantage"];
+
+/**
+ * Options one creature may use on a check card now.
+ * @param {object} check   {roll, purpose, result, resolved, used: [ids], proficient}
+ * @param {object} holder  the creature that would use it
+ * @param {object} rel     {self: boolean, distance: feet, reactionFree: boolean}
+ */
+export function optionsFor(check, holder, rel, list = ROLL_TRAITS) {
+  if (check.resolved) return [];
+  const used = new Set(check.used ?? []);
+  const result = check.result;
+  return list.filter(t => {
+    if (AUTOMATIC.includes(t.kind)) return false;
+    if (BEFORE.includes(t.kind) ? !!result : result?.by === undefined || result.by === "gm") return false;
+    if (used.has(t.group ?? t.id)) return false;
+    if (rel.self ? (t.other && !t.self) : !t.other) return false;
+    if (!rel.self && t.range && !(rel.distance <= t.range)) return false;
+    if (t.reaction && !rel.reactionFree) return false;
+    if (!fits(t, check)) return false;
+    if (result) {
+      if (t.on === "fail" && result.success) return false;
+      if (t.on === "success" && !result.success) return false;
+      if (t.d20 !== undefined && result.d20?.kept !== t.d20) return false;
+    }
+    return holds(t, holder);
+  });
+}
+
+/** Minimum d20 face from floors the roller has. Returns {min, label} or null. */
+export function floorFor(check, roller, list = ROLL_TRAITS) {
+  let best = null;
+  for (const t of list) {
+    if (t.kind !== "floor" || !fits(t, check)) continue;
+    if (holds(t, roller) && (!best || t.min > best.min)) best = { min: t.min, label: t.label };
+  }
+  return best;
+}
+
+/** Penalty dice on the roller. An effect that has its own changes is already applied by dnd5e. */
+export function penaltiesFor(check, roller, list = ROLL_TRAITS) {
+  return list.filter(t => t.kind === "penalty" && fits(t, check) && hasEffect(roller, t.effects)
+    && !hasEffect({ effects: roller.numeric }, t.effects));
+}
+
+export const autoAdvantage = (check, roller, list = ROLL_TRAITS) =>
+  list.some(t => t.kind === "autoAdvantage" && fits(t, check) && holds(t, roller));
+
+/**
+ * The d20 that counts after one die is replaced. With Advantage or Disadvantage the lower die of the first roll
+ * is the one replaced (PHB: reroll only one die).
+ */
+export function replacedKept(d20, fresh) {
+  if (!d20.mode || d20.faces.length < 2) return fresh;
+  const high = Math.max(...d20.faces);
+  return d20.mode === "advantage" ? Math.max(high, fresh) : Math.min(high, fresh);
+}
+
+/**
+ * The result after one option.
+ * @param {object} result  {total, success, d20: {faces, kept, mode}}
+ * @param {object} change  {value: die total or new d20 face, bonus, floor}
+ */
+export function applyOption(result, trait, change, dc) {
+  let { total, d20 } = result;
+  let forced = false;
+  const swap = face => { total = total - d20.kept + face; d20 = { ...d20, kept: face }; };
+  if (trait.kind === "reroll") {
+    // Countercharm is a whole new roll with Advantage; every other reroll replaces one die.
+    swap(trait.advantage ? change.value : replacedKept(d20, change.value));
+    if (change.floor && d20.kept < change.floor) swap(change.floor);
+    total += change.bonus ?? 0;
+  } else if (trait.kind === "add") total += change.value;
+  else if (trait.kind === "subtract") total -= change.value;
+  else if (trait.kind === "set") {
+    if (trait.succeed) forced = true;
+    else swap(trait.d20Value);
+  }
+  return { ...result, total, d20, success: forced || total >= dc, by: trait.id };
+}

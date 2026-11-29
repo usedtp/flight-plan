@@ -23,6 +23,17 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Stand up** (your turn, Prone): costs half your Speed and removes Prone. Otherwise you crawl.
 - If nothing needs the GM, the move just happens. If it does (Opportunity Attack), the token pauses and the GM is notified.
 
+**Check cards**
+- Roll, then use any option that applies (Heroic Inspiration, Indomitable, Bardic Inspiration, Cutting Words and others), then **Accept**. If another creature can still change the roll, the GM presses **Resolve**.
+- Halfling Luck, Reliable Talent, Exhaustion and effect bonuses are applied by dnd5e when the sheet has them.
+- Mind Sliver and Synaptic Static dice come off the roll by themselves when an effect of that name is on the roller. Cosmic Omen is used before the roll.
+
+**Movement effects**
+- Shocking Grasp (on a hit), Addle, Staggering Blow, Slow, Confusion and Arms of Hadar block Opportunity Attacks or Reactions, by hit or by the effect on the creature.
+- **Effects** button (GM): block, Speed effect, Spirit Guardians area, or remove what Flight Plan set.
+- Spirit Guardians halves movement from where the path enters the area. Freedom of Movement stops magical slowing.
+- The planning preview does not show area slowing yet; the move itself does.
+
 **Automatic (by dnd5e and Foundry rules)**
 - Difficult terrain, creatures' spaces, crawling, and climbing or swimming without that speed cost extra movement.
 - Exhaustion and conditions that change Speed are applied.
@@ -57,7 +68,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
 
 ## Settings
 
@@ -66,7 +77,10 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | Enable Flight Plan | On | Turns plan capture on or off |
 | GM can propose paths | On | GM paths for player characters go to the player to accept |
 | Track Reactions | On | One Reaction per round |
-| Allow house rules (homebrew) | Off | No house rules yet. Shown in Table Rules instead when it is on |
+| Check card roll options | On | Rerolls, added dice and set results on check cards |
+| Movement effects | On | Blocks, Speed effects, Spirit Guardians, Freedom of Movement |
+| Halved Speed inside an area (house rule) | Halve | Or each foot inside costs 1 extra. Needs house rules allowed. Shown in Table Rules when it is on |
+| Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install
 
@@ -77,11 +91,12 @@ https://github.com/usedtp/flight-plan/releases/latest/download/module.json
 
 ## Requirements and limits
 
-- Foundry v14 (verified 14.370), dnd5e 6.0 or newer (verified 6.0.6), usedtp Logger 1.1.2 or newer.
+- Foundry v14 (verified 14.370), dnd5e 6.0 or newer (verified 6.1.2), usedtp Logger 1.1.2 or newer.
 - A GM must be online to run plans and answer requests.
 - A token that took Disengage provokes no Opportunity Attacks for the rest of its turn.
 - A Reaction taken without the sheet (said aloud) is not seen: the GM marks it with the Reaction button.
-- Heroic Inspiration rerolls one d20. Minimum-roll features (Reliable Talent) are not reapplied to the new die.
+- A reroll replaces one d20. Minimum-roll features (Reliable Talent) apply to the new die.
+- The character sheet still shows magically reduced Speed under Freedom of Movement; Flight Plan's moves ignore the reduction.
 - Recommends Table Rules.
 - Planned: height checks and falls, feats that change Opportunity Attacks (Sentinel, Polearm Master), jumping, mounts.
 

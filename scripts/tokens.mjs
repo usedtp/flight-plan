@@ -3,6 +3,8 @@
  */
 import { MODULE_ID } from "./movement-log.mjs";
 import { isHostile, movementLeft, NO_REACTION_STATUSES, spaceDistance } from "./geometry.mjs";
+import { reducesSpeed } from "./effects.mjs";
+import { FREEDOM } from "./block-traits.mjs";
 
 /** The combat running on this scene, if any. */
 export function activeCombat(scene = canvas?.scene) {
@@ -49,8 +51,32 @@ export async function updateLedger(tokenDoc, change) {
   return next;
 }
 
+/**
+ * The actor as it would be without certain effect changes, so dnd5e computes the Speeds itself.
+ * drop(effect, change) says which changes to leave out. Returns the actor unchanged when none match.
+ */
+export function without(actor, drop) {
+  const hit = e => (e.system?.changes ?? e.changes ?? []).some(c => drop(e, c));
+  if (!actor?.clone || !Array.from(actor.effects ?? []).some(hit)) return actor;
+  const effects = Array.from(actor.effects, e => {
+    const data = e.toObject();
+    if (hit(e)) data.system = { ...data.system, changes: (data.system?.changes ?? []).filter(c => !drop(e, c)) };
+    return data;
+  });
+  return actor.clone({ effects }, { keepId: true });
+}
+
+/** Freedom of Movement: magic can't reduce Speed (dnd5e does not apply this itself). */
+function freed(actor) {
+  try { if (game.settings.get(MODULE_ID, "movementEffects") === false) return actor; } catch { return actor; }
+  const names = FREEDOM.map(n => n.toLowerCase());
+  const has = Array.from(actor?.appliedEffects ?? actor?.effects ?? []).some(e => !e.disabled && names.includes(String(e.name).toLowerCase()));
+  return has ? without(actor, (e, c) => !!e.system?.magical && reducesSpeed(c)) : actor;
+}
+
 /** dnd5e speeds after conditions and Exhaustion. */
 export function speeds(actor) {
+  actor = freed(actor);
   const m = actor?.system?.attributes?.movement ?? {};
   return m.speeds ?? m;
 }
@@ -83,9 +109,16 @@ export function usedThisTurn(tokenDoc) {
   return sum;
 }
 
+/** Rules that change a token's Speed by where it is (areas). Each gets (tokenDoc, actions, speed). */
+export const speedAdjusters = [];
+
+export function tokenSpeed(tokenDoc, actions) {
+  return speedAdjusters.reduce((speed, fn) => fn(tokenDoc, actions, speed), speedFor(tokenDoc.actor, actions));
+}
+
 export function remainingFor(tokenDoc, actions) {
   const l = ledger(tokenDoc);
-  return movementLeft({ speed: speedFor(tokenDoc.actor, actions), used: usedThisTurn(tokenDoc), bonus: l.bonus, extra: l.extra });
+  return movementLeft({ speed: tokenSpeed(tokenDoc, actions), used: usedThisTurn(tokenDoc), bonus: l.bonus, extra: l.extra });
 }
 
 /** Melee reach in feet: longest melee weapon (equipped, or any for NPCs), default 5. */
@@ -149,6 +182,14 @@ export function reachTester(mover) {
     if (gridless) d -= ((hs.at.width + (step.width ?? mover.width)) / 2) * grid.distance; // edge to edge
     return d <= hs.reach + 1e-6;
   };
+}
+
+/** Feet between two tokens, edge squares to edge squares, counting height. posA and posB override positions. */
+export function tokenDistance(a, b, { posA = null, posB = null } = {}) {
+  const pa = posA ?? origin(a);
+  const pb = posB ?? origin(b);
+  const measure = (x, y) => canvas.grid.measurePath([x, y]).distance;
+  return spaceDistance(spaceCenters(a, pa), spaceCenters(b, pb), pa.elevation ?? a._source.elevation, pb.elevation ?? b._source.elevation, measure);
 }
 
 /** Position fields the movement API accepts. */
