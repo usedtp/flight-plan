@@ -162,7 +162,6 @@ function registerButtons() {
     if (t) await setDisengaged(t, true, "Nimble Escape");
     await markDone(m, "Disengage");
   });
-  handlers["fp-hide"] = gmOnly(m => markDone(m, "Hide"));
   handlers["fp-extra-yes"] = gmOnly(m => approveExtra(m));
   handlers["fp-extra-no"] = gmOnly(m => denyExtra(m));
   handlers["fp-back-yes"] = gmOnly(async m => {

@@ -15,9 +15,13 @@ import { recordLeg } from "./requests.mjs";
 import { isDisengaged } from "./disengage.mjs";
 import { awaiting, reactionUsed } from "./reaction.mjs";
 import { consumeOverride, countAs, getOverride } from "./override.mjs";
-import { applyAlacrity, cantOpportunityAttack, oaDisadvantage } from "./blocks.mjs";
+import { applyAlacrity, cantOpportunityAttack, effectsOn, oaDisadvantage } from "./blocks.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { draggedBy } from "./grapple.mjs";
+import { canSee } from "./sight.mjs";
+import { provokeExempt } from "./hide-core.mjs";
+import { hideOn, isHidden, postSpotCard, spotStops } from "./hide.mjs";
+import { postSkipCard, skipLine } from "./oa-skip.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
 export const running = new Map();
@@ -80,7 +84,15 @@ export async function executePlan(msg) {
     const along = new Set(draggedBy(tokenDoc).map(d => d.token.id));
     const hostiles = tokenDoc.hasPlayerOwner && !record.disengaged && !noPause ? hostilesOf(tokenDoc).filter(h => !along.has(h.id)) : [];
     const inReach = reachTester(tokenDoc);
-    const leaving = findOpportunityAttacks(steps, hostiles, inReach, end);
+    // Flyby and Agile: leaving reach that way provokes nothing.
+    const names = Array.from(tokenDoc.actor?.items ?? [], i => i.name);
+    const exempted = new Map();
+    const exempt = effectsOn() ? (h, next) => {
+      const why = provokeExempt(names, next.action);
+      if (why) exempted.set(h, why);
+      return why;
+    } : undefined;
+    const leaving = findOpportunityAttacks(steps, hostiles, inReach, end, exempt);
     // A creature that used its Reaction, or is blocked, can't attack. It is listed on the card, greyed.
     const whyNot = h => cantOpportunityAttack(h) ?? (reactionUsed(h) ? `Reaction used (${reactionUsed(h).what})` : null);
     const spent = leaving.flatMap(o => o.hostiles).filter(whyNot).map(h => `${label(h)}: ${whyNot(h)}`);
@@ -105,9 +117,14 @@ export async function executePlan(msg) {
       return;
     }
 
-    // Walk the path in pieces, pausing at each Opportunity Attack and wherever the creature drops or stands.
+    const skipped = [...exempted].filter(([h]) => !whyNot(h)).map(([hostile, why]) => ({ hostile, why }));
+    if (skipped.length) await postSkipCard(tokenDoc, skipped, planId);
+
+    // Walk the path in pieces, pausing at each Opportunity Attack, wherever a hidden creature comes into an
+    // enemy's sight, and wherever the creature drops or stands.
     const oaAt = new Map(oas.map(o => [o.index, o.hostiles]));
-    const stops = [...new Set([...oaAt.keys(), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
+    const spotAt = noPause ? new Map() : spotStops(tokenDoc, steps, end);
+    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
     const segs = segmentsFor(stops, end);
     const applied = new Set();
     const applyEvents = async at => {
@@ -138,12 +155,30 @@ export async function executePlan(msg) {
           break;
         }
       }
+      if (seg.to > seg.from && spotAt.has(seg.to) && isHidden(tokenDoc)) {
+        const spotters = spotAt.get(seg.to);
+        spotAt.delete(seg.to);
+        // At the end of the move there is nothing left to hold up.
+        if (seg.pause) await pauseForSpot(tokenDoc, spotters, planId);
+        else await postSpotCard(tokenDoc, spotters);
+      }
       // Checked again here: a Reaction may have been used since the path was measured.
-      const attackers = seg.pause && oaAt.has(seg.to) ? oaAt.get(seg.to).filter(h => !reactionUsed(h) && !cantOpportunityAttack(h)) : [];
+      let attackers = seg.pause && oaAt.has(seg.to) ? oaAt.get(seg.to).filter(h => !reactionUsed(h) && !cantOpportunityAttack(h)) : [];
+      // An Opportunity Attack needs sight of the creature (2024 PHB).
+      const unseen = hideOn() ? attackers.filter(h => canSee(h, tokenDoc, { to: strip(steps[seg.to]) }) === false) : [];
+      if (unseen.length) {
+        attackers = attackers.filter(h => !unseen.includes(h));
+        const lines = unseen.map(hostile => ({ hostile, why: "can't see them" }));
+        if (!attackers.length) {
+          oaAt.delete(seg.to);
+          await postSkipCard(tokenDoc, lines, planId);
+        }
+      }
       if (attackers.length) {
         oaAt.delete(seg.to);
         const wasProne = !!tokenDoc.actor?.statuses?.has("prone");
-        const decision = await pauseForOpportunityAttack(tokenDoc, attackers, record, spent);
+        const decision = await pauseForOpportunityAttack(tokenDoc, attackers, record,
+          [...spent, ...unseen.map(h => skipLine(h, "can't see them"))]);
         recordMove("plan.oaDecision", { planId, at: seg.to, decision });
         if (decision === "stop") { record.stoppedByGM = true; break; }
         // Knocked Prone on the way: stop, so the player chooses Stand up or Crawl.
@@ -184,6 +219,14 @@ export async function executePlan(msg) {
     running.delete(planId);
     awaiting.delete(planId);
   }
+}
+
+/** Wait for the GM to say whether a hidden creature stays hidden. */
+async function pauseForSpot(tokenDoc, enemies, planId) {
+  // Listen before the card exists, so a quick click is not lost.
+  const answered = new Promise(resolve => running.set(planId, resolve));
+  await postSpotCard(tokenDoc, enemies, planId);
+  await answered;
 }
 
 /** Stop before the token leaves reach, open the attacker's sheet, wait for the GM. */

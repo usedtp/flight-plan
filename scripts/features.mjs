@@ -16,10 +16,13 @@ import { clearReaction, markTracker, onAttackRoll, onReactionActivity, onReactio
 import { answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride } from "./override.mjs";
 import { accept, applyAccept, applyCheckOption, applyResult, decide, resolveNow, rollCheck, setMode, useOption } from "./checks.mjs";
 import { applyAlacrity, chooseDesignated, confirmHit, expireEffects, onAuraActivity, onAuraMessage, onHitMessage, onHitRoll, clearEffects } from "./blocks.mjs";
-import { executePlan, isBusy } from "./execute.mjs";
+import { executePlan, isBusy, resolvePause, running } from "./execute.mjs";
 import { getPlan } from "./plan.mjs";
 import { onMoveToken } from "./npc-oa.mjs";
 import { allowForced, answerPlate, onForcedMessage, onPlateMessage } from "./forced.mjs";
+import { allowHide, keepHidden, markFound, markNotFound, onHiddenMove, onHideAttack, onHideAttackRoll, onHideCast, onHideMessage, onHideNoise, onHideSearch, onHideSearchMessage, refuseHide, spotFound, spotStays } from "./hide.mjs";
+import { allowSkipped } from "./oa-skip.mjs";
+import { markDone } from "./requests.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
 export function registerFeatureSettings(rerender = () => {}) {
@@ -62,6 +65,12 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => rerender()
   });
+  add("hide", {
+    name: "Hide checks and hidden movement",
+    hint: "The Hide action, what ends it, finding, and moving into an enemy's sight. Also: Opportunity Attacks need sight of the creature (2024 PHB). Off: none of this.",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => rerender()
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -89,7 +98,8 @@ export function onFeatureMessage(msg) {
     reaction: onReactionMessage, allowRequest: onAllowRequest, checkResult: applyResult,
     checkOption: applyCheckOption, checkAccept: applyAccept, hit: onHitMessage, aura: onAuraMessage,
     forced: onForcedMessage, plate: onPlateMessage, escape: onEscapeMessage, slip: onSlipMessage, letGo: onLetGoMessage,
-    drag: onDragMessage, escapeArtist: onEscapeArtist
+    drag: onDragMessage, escapeArtist: onEscapeArtist,
+    hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
   }[msg.type];
   if (!fn) return false;
   return Promise.resolve(fn(msg)).then(() => true);
@@ -133,6 +143,13 @@ export async function onDropProne(msg) {
   record("dropProne", { token: t.uuid });
 }
 
+/** Answer an In sight card, and let a movement that waits for it go on. */
+export async function answerSpot(message, answer) {
+  await answer(message);
+  const planId = message.getFlag(MODULE_ID, "planId");
+  if (planId && running.has(planId)) resolvePause(planId, "continue");
+}
+
 export function registerFeatureButtons() {
   const gmOnly = fn => async (...args) => {
     if (!game.user.isGM) return ui.notifications.warn("Flight Plan: only the GM can use this button.");
@@ -168,6 +185,19 @@ export function registerFeatureButtons() {
   handlers["fp-forced-yes"] = gmOnly(m => allowForced(m));
   handlers["fp-plate"] = (m, button) => answerPlate(m, button);
   registerHoldButtons(handlers, gmOnly);
+  // The Nimble Escape card.
+  handlers["fp-hide"] = gmOnly(async m => {
+    await onHideMessage({ tokenUuid: m.getFlag(MODULE_ID, "tokenUuid") });
+    await markDone(m, "Hide");
+  });
+  handlers["fp-hide-ok"] = gmOnly(m => allowHide(m));
+  handlers["fp-hide-no"] = gmOnly(m => refuseHide(m));
+  handlers["fp-hide-keep"] = gmOnly(m => keepHidden(m));
+  handlers["fp-found"] = gmOnly(m => markFound(m));
+  handlers["fp-notfound"] = gmOnly(m => markNotFound(m));
+  handlers["fp-spot-stays"] = gmOnly(m => answerSpot(m, spotStays));
+  handlers["fp-spot-found"] = gmOnly(m => answerSpot(m, spotFound));
+  handlers["fp-oa-anyway"] = gmOnly((m, button) => allowSkipped(button.dataset.value));
 }
 
 export function registerFeatureHooks(rerender = () => {}) {
@@ -179,6 +209,9 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("dnd5e.postUseActivity", onCompelActivity);
   hook("dnd5e.rollSavingThrow", onSaveRoll);
   hook("dnd5e.postUseActivity", onHoldActivity);
+  hook("dnd5e.rollAttackV2", onHideAttackRoll);
+  hook("dnd5e.postUseActivity", onHideCast);
+  hook("dnd5e.rollSkillV2", onHideSearch);
   hook("createActiveEffect", async effect => {
     if (!game.user.isActiveGM) return;
     await onHoldEffect(effect);
@@ -192,6 +225,9 @@ export function registerFeatureHooks(rerender = () => {}) {
   });
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) await onEffectGone(effect); });
   hook("renderCombatTracker", markTracker);
+  // The bar shows Hidden.
+  hook("createActiveEffect", () => rerender());
+  hook("deleteActiveEffect", () => rerender());
   hook("updateCombatant", () => rerender());
   hook("combatTurnChange", async (combat, prior, current) => {
     if (!game.user.isActiveGM) return;
@@ -218,7 +254,10 @@ export function registerFeatureHooks(rerender = () => {}) {
     if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return onMoveToken(tokenDoc, movement, operation, user);
     // The NPC check reads the override before it is spent.
     const npc = onMoveToken(tokenDoc, movement, operation, user);
-    if (!isBusy(tokenDoc.id)) await onOtherMove(tokenDoc, movement);
+    if (!isBusy(tokenDoc.id)) {
+      await onHiddenMove(tokenDoc, movement);
+      await onOtherMove(tokenDoc, movement);
+    }
     await holds;
     return npc;
   });

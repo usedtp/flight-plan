@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.12.0
+
+Sight and Hide (2024 PHB and Monster Manual).
+
+- **Opportunity Attacks need sight.** An enemy that can't see the creature leaving its reach gets none. The GM is told and may allow it anyway.
+- **Flyby** (when flying out of reach) and **Agile** provoke no Opportunity Attacks. The GM may allow one anyway.
+- **Hide:** a bar button (and the Nimble Escape card). The GM sees who can see the creature and confirms cover, then a DC 15 Stealth check card. On a success the creature is Hiding and Invisible, and its total is the DC to find it. Skulker rolls with Advantage in combat.
+- Hiding ends on an attack roll (a Skulker's miss does not), a spell with a Verbal component, or the GM's **Made noise** or **Found**. The GM can **Keep hidden**.
+- A Perception check by an enemy asks the GM: Found or Not found.
+- **Hidden movement:** the planner marks points an enemy could see. A move into a new enemy's line of sight pauses: Stays hidden or Found.
+- New setting: Hide checks and hidden movement (on).
+
 ## 0.11.0
 
 - Forced movement (GM bar, Forced move): push, pull or move a creature in a direction, with presets from the 2024 PHB. Uses no movement, never provokes, stops at walls and creatures. dnd5e handles falling.

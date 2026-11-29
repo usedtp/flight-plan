@@ -189,6 +189,9 @@ export async function rollCheck(message, { event, dialog = {} } = {}) {
   // Powerful Build (Goliath): Advantage on checks to end Grappled.
   if (!check.noMode && check.purpose === "escape" && check.data?.grappled
     && Array.from(actor.items ?? []).some(i => i.name === "Powerful Build")) mode.advantage = true;
+  // Skulker (Fog of War): Advantage on the Stealth check to Hide in combat.
+  if (!check.noMode && check.purpose === "hide" && activeCombat(tokenDoc.parent)
+    && Array.from(actor.items ?? []).some(i => i.name === "Skulker")) mode.advantage = true;
   const config = { target: check.dc, ...(event ? { event } : {}), ...mode };
   let rolls;
   if (type === "skill") rolls = await actor.rollSkill({ ...config, skill: key }, dialog);

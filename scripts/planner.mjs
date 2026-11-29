@@ -11,6 +11,7 @@ import { floorAt, pricePlan } from "./pricing.mjs";
 import { getPlan, legStart, savePlan } from "./plan.mjs";
 import { getOverride } from "./override.mjs";
 import { getProposal, plansAsProposal, saveProposal } from "./proposals.mjs";
+import { watchersAt } from "./hide.mjs";
 
 /** The planning session, or null. */
 export let session = null;
@@ -299,11 +300,15 @@ function redraw() {
     for (let i = 1; i < pts.length; i++) drawSegment(pts[i - 1], pts[i], colorAt(i), width, li === session.current ? 1 : 0.6, m.steps[i].action === "crawl");
     // At each clicked point: running cost of this leg, then what this part costs.
     for (const mark of m.marks) {
-      const color = colorAt(mark.step);
       const s = m.steps[mark.step];
+      // Hidden: say where an enemy could see the creature.
+      const watchers = watchersAt(t, s).map(w => w.name);
+      const base = colorAt(mark.step);
+      const color = watchers.length && base === OK ? AMBER : base;
       gfx.beginFill(color, 1); gfx.drawCircle(pts[mark.step].x, pts[mark.step].y, 7); gfx.endFill();
       const height = s.elevation ? ` · ${s.elevation} ft up` : "";
-      note(`${Math.round(mark.cost)} ft${height}\n${mark.text}${mark.prone ? " · Prone" : ""}`, pts[mark.step], 0xffffff, 1.2);
+      const seen = watchers.length ? `\nin sight of ${watchers.join(", ")}` : "";
+      note(`${Math.round(mark.cost)} ft${height}\n${mark.text}${mark.prone ? " · Prone" : ""}${seen}`, pts[mark.step], watchers.length ? AMBER : 0xffffff, 1.2);
     }
     const end = pts.at(-1);
     const warnings = [
