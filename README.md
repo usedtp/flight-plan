@@ -44,6 +44,21 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - Halfling Luck, Reliable Talent, Exhaustion and effect bonuses are applied by dnd5e when the sheet has them.
 - Mind Sliver and Synaptic Static dice come off the roll by themselves when an effect of that name is on the roller. Cosmic Omen is used before the roll.
 
+**Forced movement** (GM bar)
+- **Forced move:** push, pull or move the selected creature. Pick a preset, or feet and a direction. "Farther than" pushes it out of an area (Bead of Force, Instant Fortress). Uses no movement, never provokes, stops at walls and creatures. dnd5e handles falling.
+- **Swap:** swap places with a creature within 5 ft. Bait and Switch costs 5 ft.
+- Dwarven Plate: the wearer is asked to reduce the move by 5 or 10 ft with its Reaction.
+- Other modules: `game.modules.get("flight-plan").api.forcedMove(token, { from, feet, direction })`.
+
+**Grappled, Restrained and dragging**
+- The bar shows who holds the creature and the escape DC. **Escape** posts a check card. The GM sets the DC if Flight Plan can't read it.
+- **Slip free (5 ft)** for Freedom of Movement or Wormlike Movement (nonmagical holds). **Escape Artist** for Boon of Speed.
+- **Let go** (no action). A grapple ends when the grappler is Incapacitated or out of range. The GM can **Keep the hold**.
+- **Drag:** the grappled creature follows. Each foot costs 1 extra, unless it is Tiny, two sizes smaller, or you have Grappler and it is your size or smaller.
+- GM: **Carry** takes an adjacent creature along at no extra cost. **Over capacity** limits Speed to 5 ft.
+- Net, Ensnaring Strike, Iron Bands: an adjacent creature gets a **Free** button.
+- Not enforced: one grapple per hand.
+
 **Movement effects**
 - Shocking Grasp (on a hit), Addle, Staggering Blow, Slow, Confusion and Arms of Hadar block Opportunity Attacks or Reactions, by hit or by the effect on the creature.
 - **Effects** button (GM): block, Speed effect, Spirit Guardians area, or remove what Flight Plan set.
@@ -97,6 +112,7 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | Movement effects | On | Blocks, Speed effects, Spirit Guardians, Freedom of Movement |
 | Halved Speed inside an area (house rule) | Halve | Or each foot inside costs 1 extra. Needs house rules allowed. Shown in Table Rules when it is on |
 | Moving around creatures (end in a space, Prone at turn end) | On | A move can't end in a space; Prone if a turn ends there |
+| Grapple escape and dragging | On | Escape checks, Let go, automatic end, dragging and carrying |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install

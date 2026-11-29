@@ -13,6 +13,8 @@ import { pricePlan } from "./pricing.mjs";
 import { compelledOf } from "./constraints.mjs";
 import { answerWhispers, onCommandMessage, onCompelSpell, setCompelled } from "./compel.mjs";
 import { onStandUp } from "./features.mjs";
+import { forcedMove, swapPlaces } from "./forced.mjs";
+import { holdsOn, keepHold, onDragMessage, onEscapeMessage } from "./grapple.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
@@ -21,6 +23,7 @@ import { onStandUp } from "./features.mjs";
  * A used Reaction stops the pause until the goblin's turn; the GM overrides and a check card with Heroic Inspiration work.
  * Roll options, blocked Reactions and Opportunity Attacks, Speed effects and Spirit Guardians work.
  * Movement types, speed switching, Prone, falls, creature spaces, Frightened and compelled movement work.
+ * Forced movement, swapping, grapple escape and automatic end, dragging and restraints work.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
@@ -477,6 +480,122 @@ export async function suite(t) {
     await t.waitFor(() => gt._source.x > 4 * SQ, { timeout: 10000, message: "goblin moved away" });
     t.ok(reactionUsed(gt), "Reaction used");
   });
+
+  // Forced movement, Grappled and Restrained, dragging (0.11.0).
+  const sits = (doc, x, y) => t.waitFor(() => doc._source.x === x * SQ && doc._source.y === y * SQ,
+    { timeout: 10000, message: `${doc.name} at column ${x} row ${y}` })
+    .catch(err => { throw new Error(`${err.message}; it is at ${doc._source.x},${doc._source.y}`); });
+  const grappled = (actor, by, dc = 10) => effectOn(actor, {
+    name: "Grappled", statuses: ["grappled"], description: `<p>escape DC ${dc}</p>`, system: { origin: { actor: by.uuid } }
+  });
+  const held = token => holdsOn(token).length;
+  const drop = async actor => {
+    const ids = Array.from(actor.effects).filter(e => ["grappled", "restrained"].some(s => e.statuses.has(s))).map(e => e.id);
+    if (ids.length) await actor.deleteEmbeddedDocuments("ActiveEffect", ids);
+  };
+  // The fighter at column 3, the goblin just west of it.
+  const side = async () => {
+    await drop(fighter);
+    await drop(goblin);
+    await clear();
+    await place(ft, 3, 5);
+    await place(gt, 2, 5);
+  };
+
+  await t.step("a push of 10 ft uses no movement and provokes nothing; a pull stops next to the source", async () => {
+    await side();
+    const before = oaCards();
+    await forcedMove(ft, { from: gt, feet: 10 });
+    await sits(ft, 5, 5);
+    t.equal(remainingFor(ft, ["walk"]), 30, "still 30 ft");
+    t.equal(oaCards(), before, "no Opportunity Attack card");
+    await forcedMove(ft, { from: gt, feet: 30, direction: "toward" });
+    await sits(ft, 3, 5);
+  });
+
+  await t.step("a push stops at a wall", async () => {
+    await side();
+    const [wall] = await ft.parent.createEmbeddedDocuments("Wall", [{ c: [6 * SQ, 4 * SQ, 6 * SQ, 7 * SQ] }]);
+    try {
+      const r = await forcedMove(ft, { from: gt, feet: 20 });
+      t.equal(r.stoppedBy, "wall", "stopped by the wall");
+      await sits(ft, 5, 5);
+    } finally { await wall.delete(); }
+  });
+
+  await t.step("swapping places costs the mover 5 ft", async () => {
+    await side();
+    await swapPlaces(ft, gt, { cost: true });
+    await sits(ft, 2, 5);
+    await sits(gt, 3, 5);
+    t.equal(remainingFor(ft, ["walk"]), 25, "25 ft left");
+  });
+
+  await t.step("Grappled: the holder and DC are read, and an Escape success ends it", async () => {
+    await side();
+    t.fixDice(0.53);
+    const effect = await grappled(fighter, goblin, 10);
+    await t.waitFor(() => holdsOn(ft)[0]?.source === gt.id && holdsOn(ft)[0]?.dc === 10, { message: "held by the goblin, DC 10" });
+    t.equal(speedFor(fighter, ["walk"]), 0, "Speed 0");
+    const msg = await onEscapeMessage({ tokenUuid: ft.uuid, effectId: effect.id, skill: "ath", from: game.user.id });
+    await rollCheck(msg, { dialog: { configure: false } });
+    await t.waitFor(() => msg.getFlag(MODULE_ID, "check").result, { timeout: 10000, message: "roll recorded" });
+    await accept(msg);
+    await t.waitFor(() => !held(ft), { timeout: 10000, message: "grapple ended" });
+  });
+
+  await t.step("a grapple ends when the grappler is out of range, and the GM can keep it", async () => {
+    await side();
+    await grappled(fighter, goblin);
+    await t.waitFor(() => holdsOn(ft)[0]?.range === 5 && fighter.effects.contents.some(e => e.getFlag(MODULE_ID, "hold")), { message: "hold stored, range 5 ft" });
+    await gt.update({ x: 8 * SQ }, { animate: false });
+    await t.waitFor(() => !held(ft), { timeout: 10000, message: "grapple ended" });
+    const msg = await t.waitFor(() => card("holdend"), { message: "ended card" });
+    await keepHold(msg);
+    await t.waitFor(() => held(ft), { message: "grapple kept" });
+    await drop(fighter);
+  });
+
+  await t.step("Drag: 10 ft costs 20, the grappled goblin follows, and Over capacity caps Speed at 5", async () => {
+    await side();
+    await grappled(goblin, fighter);
+    await t.waitFor(() => holdsOn(gt)[0]?.source === ft.id, { message: "held by the fighter" });
+    await onDragMessage({ tokenUuid: ft.uuid, targetId: gt.id, on: true, from: game.user.id });
+    t.equal(pricePlan(ft, [east(5)]).cost, 20, "cost");
+    await noPause([east(5)], 5, 5);
+    await sits(gt, 4, 5);
+    await t.waitFor(() => remainingFor(ft, ["walk"]) === 10, { timeout: 10000, message: `10 ft left, got ${remainingFor(ft, ["walk"])}` });
+    t.ok(held(gt), "still grappled");
+    await onDragMessage({ tokenUuid: ft.uuid, over: true, from: game.user.id });
+    t.equal(remainingFor(ft, ["walk"]), 0, "over capacity: nothing left of 5 ft");
+    await onDragMessage({ tokenUuid: ft.uuid, over: false, from: game.user.id });
+  });
+
+  await t.step("an Incapacitated grappler lets go", async () => {
+    await side();
+    await grappled(goblin, fighter);
+    await t.waitFor(() => held(gt), { message: "goblin grappled" });
+    try {
+      await fighter.toggleStatusEffect("incapacitated", { active: true });
+      await t.waitFor(() => !held(gt), { timeout: 10000, message: "grapple ended" });
+    } finally { await fighter.toggleStatusEffect("incapacitated", { active: false }); }
+  });
+
+  await t.step("a Net restraint is DC 10 Athletics and another creature may help", async () => {
+    await side();
+    const effect = await effectOn(fighter, { name: "Net", statuses: ["restrained"] });
+    try {
+      await t.waitFor(() => holdsOn(ft)[0]?.dc === 10, { message: "DC 10" });
+      const h = holdsOn(ft)[0];
+      t.ok(h.skills.includes("ath") && h.helper, "Athletics, with help");
+    } finally { await effect.delete(); }
+  });
+
+  if (!globalThis.flightPlanDryRun) {
+    await t.step("other modules can call api.forcedMove", async () => {
+      t.equal(typeof game.modules.get(MODULE_ID).api?.forcedMove, "function", "api");
+    });
+  }
 
   if (game.modules.get("table-rules")?.active) {
     await t.step("Flight Plan is listed in Table Rules", async () => {

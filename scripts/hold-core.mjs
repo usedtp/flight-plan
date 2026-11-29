@@ -1,0 +1,174 @@
+/**
+ * Rules for forced movement, grapples, restraints and "token follows token" (2024 PHB; DMG items by name).
+ * No Foundry globals, so it can be tested in Node. Footprints are in grid squares: {x, y, w, h}.
+ */
+
+const SIZES = ["tiny", "sm", "med", "lg", "huge", "grg"];
+const sizeIndex = s => { const i = SIZES.indexOf(s); return i < 0 ? 2 : i; };
+
+/* -------------------------------------------- */
+/*  Grapples and restraints                      */
+/* -------------------------------------------- */
+
+/** "escape DC 12" written out in a description. A DC given as a formula is not read. */
+export function parseEscapeDC(text) {
+  const m = /escape\s+DC\s*(\d{1,2})\b/i.exec(String(text ?? "").replace(/<[^>]+>/g, " "));
+  return m ? Number(m[1]) : null;
+}
+
+/** PHB Unarmed Strike: 8 + Strength modifier + Proficiency Bonus. A Monk may use Dexterity. */
+export function unarmedDC({ str = 0, dex = 0, prof = 0, monk = false }) {
+  return 8 + (monk ? Math.max(str, dex) : str) + prof;
+}
+
+/**
+ * How to escape a restraint, by effect or source name. dc "spell" is the caster's spell save DC.
+ * helper: another creature within reach may make the check. range: ends beyond this many feet.
+ */
+export const RESTRAINTS = [
+  { names: ["Net"], skills: ["ath"], dc: 10, helper: true },
+  { names: ["Rope"], skills: ["acr"], dc: 15 },
+  { names: ["Manacles"], skills: ["slt"], dc: 20 },
+  { names: ["Ensnaring Strike"], skills: ["ath"], dc: "spell", helper: true },
+  { names: ["Entangle"], skills: ["ath"], dc: "spell" },
+  { names: ["Evard's Black Tentacles", "Black Tentacles"], skills: ["ath"], dc: "spell" },
+  { names: ["Web"], skills: ["ath"], dc: "spell" },
+  { names: ["Rope of Entanglement"], skills: ["ath", "acr"], dc: 15 },
+  { names: ["Iron Bands of Bilarro", "Iron Bands"], skills: ["ath"], dc: 20, helper: true },
+  { names: ["Arrow of Restraint"], skills: ["ath"], dc: 20 },
+  { names: ["Tentacle Rod"], skills: [], dc: null, range: 15 }
+];
+
+export function restraintFor(names) {
+  const wanted = names.filter(Boolean).map(n => String(n).trim().toLowerCase());
+  return RESTRAINTS.find(r => r.names.some(n => wanted.includes(n.toLowerCase()))) ?? null;
+}
+
+/**
+ * Extra feet of movement per foot while dragging a grappled creature (PHB, Grappled: Movable).
+ * None if it is Tiny or two or more sizes smaller; Grappler feat: none if your size or smaller.
+ */
+export function dragExtra(grapplerSize, targetSize, { grapplerFeat = false } = {}) {
+  const diff = sizeIndex(grapplerSize) - sizeIndex(targetSize);
+  if (sizeIndex(targetSize) === 0 || diff >= 2) return 0;
+  if (grapplerFeat && diff >= 0) return 0;
+  return 1;
+}
+
+/** Cumulative costs with the drag surcharge added. */
+export function dragCosts(costs, distances, extra, free = () => false) {
+  let walked = 0;
+  return costs.map((c, i) => {
+    if (i && !free(i)) walked += distances[i] - distances[i - 1];
+    return c + walked * extra;
+  });
+}
+
+/* -------------------------------------------- */
+/*  Footprints                                   */
+/* -------------------------------------------- */
+
+export const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Next to each other, including diagonally. */
+export const adjacent = (a, b) => !overlaps(a, b)
+  && a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+
+/**
+ * Where a dragged or carried creature goes as its leader walks: it stays put while adjacent,
+ * otherwise steps toward where the leader was until it is adjacent again.
+ * @param {object[]} leader    the leader's footprint at every step, the start first
+ * @param {object} follower    its footprint at the start
+ * @returns {object[]}         its footprint at every step
+ */
+export function followPath(leader, follower) {
+  const out = [{ ...follower }];
+  for (let i = 1; i < leader.length; i++) {
+    const now = leader[i], was = leader[i - 1];
+    let at = { ...out[i - 1] };
+    for (let guard = 0; guard < 20 && !overlaps(at, now) && !adjacent(at, now); guard++) {
+      at = { ...at, x: at.x + Math.sign(was.x - at.x), y: at.y + Math.sign(was.y - at.y) };
+      if (at.x === was.x && at.y === was.y) break;
+    }
+    // The leader walked into it, or it can't reach: it takes the square the leader left.
+    if (overlaps(at, now) || !adjacent(at, now)) at = { ...at, x: was.x, y: was.y };
+    // A bigger follower may still overlap: back it off, away from the leader.
+    for (let guard = 0; guard < 8 && overlaps(at, now); guard++) {
+      at = { ...at, x: at.x + (Math.sign(was.x - now.x) || 0), y: at.y + (Math.sign(was.y - now.y) || 0) };
+    }
+    out.push(at);
+  }
+  return out;
+}
+
+/* -------------------------------------------- */
+/*  Forced movement                              */
+/* -------------------------------------------- */
+
+const COMPASS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
+
+/**
+ * The squares of a straight push or pull, one per 5 ft, the start first.
+ * @param {object} target             footprint
+ * @param {object} o
+ * @param {"away"|"toward"|string} o.mode  away from or toward `source`, or a compass key
+ * @param {object} [o.source]         footprint (a point is {x, y, w: 0, h: 0})
+ * @param {number} o.squares          how far
+ */
+export function forcedPath(target, { mode, source = null, squares }) {
+  let dx, dy;
+  if (COMPASS[mode]) [dx, dy] = COMPASS[mode];
+  else {
+    if (!source) return [{ ...target }];
+    const sign = mode === "toward" ? -1 : 1;
+    dx = sign * ((target.x + target.w / 2) - (source.x + source.w / 2));
+    dy = sign * ((target.y + target.h / 2) - (source.y + source.h / 2));
+  }
+  // The longer axis moves one square per 5 ft (the grid's diagonal rule).
+  const scale = Math.max(Math.abs(dx), Math.abs(dy));
+  const out = [{ ...target }];
+  if (!scale) return out;
+  for (let i = 1; i <= squares; i++) {
+    const next = { ...target, x: target.x + Math.round(dx * i / scale), y: target.y + Math.round(dy * i / scale) };
+    // A pull stops next to its source.
+    if (mode === "toward" && source?.w && overlaps(next, source)) break;
+    out.push(next);
+  }
+  return out;
+}
+
+/**
+ * Walk a forced path until something stops it.
+ * @param {object[]} path                      from forcedPath
+ * @param {(from, to) => string|null} blocked  why a step can't be taken: "wall", "creature" or null
+ */
+export function clipPath(path, blocked) {
+  const out = [path[0]];
+  for (let i = 1; i < path.length; i++) {
+    const why = blocked(path[i - 1], path[i]);
+    if (why) return { path: out, stoppedBy: why };
+    out.push(path[i]);
+  }
+  return { path: out, stoppedBy: null };
+}
+
+/** Forced movement presets (2024 PHB). */
+export const PRESETS = [
+  { id: "shove", label: "Shove: push 5 ft", mode: "away", feet: 5 },
+  { id: "push-mastery", label: "Push mastery: push 10 ft", mode: "away", feet: 10 },
+  { id: "thunderwave", label: "Thunderwave: push 10 ft", mode: "away", feet: 10 },
+  { id: "smite", label: "Thunderous Smite: push 10 ft and Prone", mode: "away", feet: 10, prone: true },
+  { id: "repelling", label: "Repelling Blast: push 10 ft", mode: "away", feet: 10 },
+  { id: "open-hand", label: "Open Hand Push: push 15 ft", mode: "away", feet: 15 },
+  { id: "pushing-attack", label: "Pushing Attack: push 15 ft", mode: "away", feet: 15 },
+  { id: "forceful-blow", label: "Forceful Blow: push 15 ft", mode: "away", feet: 15 },
+  { id: "gust", label: "Gust of Wind: 15 ft along the line (pick a direction)", mode: "n", feet: 15 },
+  { id: "shield-bash", label: "Shield Master: push 5 ft", mode: "away", feet: 5 },
+  { id: "charger", label: "Charger: push 10 ft", mode: "away", feet: 10 },
+  { id: "crusher", label: "Crusher: move 5 ft (pick a direction)", mode: "n", feet: 5 },
+  { id: "thorn-whip", label: "Thorn Whip: pull 10 ft", mode: "toward", feet: 10 },
+  { id: "vine", label: "Grasping Vine: pull 30 ft", mode: "toward", feet: 30 },
+  { id: "telekinesis", label: "Telekinesis: move 30 ft (pick a direction)", mode: "n", feet: 30 },
+  { id: "ram", label: "Ring of the Ram: push 5 ft per charge", mode: "away", feet: 5 },
+  { id: "cavalier", label: "Shield of the Cavalier: push 10 ft and Prone", mode: "away", feet: 10, prone: true }
+];

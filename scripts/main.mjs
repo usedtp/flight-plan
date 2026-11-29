@@ -19,6 +19,7 @@ import { onExtraRequest, approveExtra, denyExtra, onBack, undoLastLeg, markDone 
 import { registerDragSetting } from "./drag.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantOpportunityAttack } from "./blocks.mjs";
+import { forcedMove } from "./forced.mjs";
 import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 
 Hooks.once("init", () => {
@@ -52,7 +53,12 @@ Hooks.once("init", () => {
 });
 
 // Table Rules sets its api in "init", so house rules are registered in "setup".
-Hooks.once("setup", () => log().guard("setup", registerHouseRules));
+Hooks.once("setup", () => log().guard("setup", () => {
+  registerHouseRules();
+  // Public API: other modules move creatures with game.modules.get("flight-plan").api.forcedMove().
+  const mod = game.modules.get(MODULE_ID);
+  if (mod) mod.api = { forcedMove };
+}));
 
 Hooks.once("ready", () => log().guard("ready", () => {
   log().info("ready", { gm: game.user.isGM });

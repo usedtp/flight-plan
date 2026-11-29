@@ -10,6 +10,8 @@ import { areaReach } from "./effects.mjs";
 import { areaSlowMode, insideAreas, slowingAreas, unhalved } from "./blocks.mjs";
 import { checkPath, underUseNote } from "./constraints.mjs";
 import { creatureSpacesOn, occupantAt } from "./spaces.mjs";
+import { dragSurcharge, draggedBy } from "./grapple.mjs";
+import { dragCosts } from "./hold-core.mjs";
 
 const EPS = 1e-6;
 const isTeleport = a => !!CONFIG.Token?.movement?.actions?.[a]?.teleport || a === "fall";
@@ -89,8 +91,9 @@ function itemViolation(tokenDoc, steps) {
 }
 
 /** "10 ft climb (+10)" for the part of a path that leads to one clicked point. */
-function describe(action, distance, cost) {
+function describe(action, distance, cost, drag = 0) {
   const extra = round(cost - distance);
+  if (drag) return `${round(distance)} ft${action === "walk" ? "" : ` ${action}`} dragging (+${extra})`;
   if (action === "walk") return extra > 0 ? `${round(distance)} ft difficult (+${extra})` : `${round(distance)} ft`;
   return `${round(distance)} ft ${action}${extra > 0 ? ` (+${extra})` : ""}`;
 }
@@ -123,6 +126,9 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   }
   // "Ignore terrain": priced by distance.
   if (override?.terrain) costs = distances;
+  // Dragging a grappled creature: each foot costs 1 extra.
+  const drag = dragSurcharge(tokenDoc);
+  if (drag) costs = dragCosts(costs, distances, drag, i => isTeleport(steps[i].action));
 
   const segments = stepSegments(steps, points);
   const events = eventSteps(prone.events, segments);
@@ -188,10 +194,11 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   // A move can't willingly end in another creature's space.
   let occupied = null;
   if (willing && current && creatureSpacesOn() && steps.length > 1) {
-    const other = occupantAt(tokenDoc, steps.at(-1));
+    const along = draggedBy(tokenDoc).map(d => d.token.id);
+    const other = occupantAt(tokenDoc, steps.at(-1), along);
     if (other && end === steps.length - 1) occupied = other;
     // Running out of movement inside a space: stop at the last free step.
-    while (end > 0 && occupantAt(tokenDoc, steps[end])) end--;
+    while (end > 0 && occupantAt(tokenDoc, steps[end], along)) end--;
   }
 
   // Standing up needs the movement for it.
@@ -209,7 +216,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   points.forEach((w, k) => {
     const to = segments.lastIndexOf(k);
     if (to < 0) return;
-    marks.push({ step: to, cost: costs[to], prone: !!prone.points[k].fpProne, text: describe(w.action ?? "walk", distances[to] - distances[from], costs[to] - costs[from]) });
+    marks.push({ step: to, cost: costs[to], prone: !!prone.points[k].fpProne, text: describe(w.action ?? "walk", distances[to] - distances[from], costs[to] - costs[from], drag) });
     from = to;
   });
 
@@ -217,7 +224,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const falls = fallsFrom(tokenDoc, last, { prone: prone.endsProne, action: last.action });
   return {
     points, steps, costs, distances, speedAt, left, end, why, occupied, wall, falls, amber, marks,
-    events: eventsInReach, standCost, startProne, endsProne: prone.endsProne,
+    events: eventsInReach, drag, standCost, startProne, endsProne: prone.endsProne,
     turnEnds: willing && check.stopAt !== null && end >= check.stopAt,
     cost: costs.at(-1) ?? 0, distance: distances.at(-1) ?? 0,
     maxIndex: lastReachableIndex(costs, Infinity)

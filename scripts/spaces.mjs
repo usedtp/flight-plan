@@ -15,12 +15,12 @@ export function creatureSpacesOn() {
 }
 
 /** The creature whose space this position overlaps, or null. */
-export function occupantAt(mover, pos) {
+export function occupantAt(mover, pos, ignore = []) {
   const size = canvas.grid.size;
   const mine = spaceCenters(mover, pos);
   const elevation = pos.elevation ?? mover._source?.elevation ?? 0;
   return Array.from(mover.parent?.tokens ?? []).find(t => {
-    if (t.id === mover.id || !t.actor || t.hidden || t.actor.statuses?.has("dead")) return false;
+    if (t.id === mover.id || ignore.includes(t.id) || !t.actor || t.hidden || t.actor.statuses?.has("dead")) return false;
     const at = origin(t);
     if (Math.abs((at.elevation ?? 0) - elevation) >= canvas.grid.distance) return false;
     return spaceCenters(t, at).some(c => mine.some(m => Math.abs(m.x - c.x) < size / 2 && Math.abs(m.y - c.y) < size / 2));
