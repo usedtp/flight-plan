@@ -9,7 +9,7 @@ import { standUpCost } from "./geometry.mjs";
 import { activeCombat, inCombat, isTurnOf, label, ledger, remainingFor, speedFor, speeds, actionsOf, tokenSpeed, updateLedger, usedThisTurn } from "./tokens.mjs";
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, JUMPS, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
 import { constraintText } from "./constraints.mjs";
 import { openCompelMenu } from "./compel.mjs";
 import { postCheckCard } from "./checks.mjs";
@@ -23,6 +23,7 @@ import { cantOpportunityAttack, effectsOn, openEffectsMenu } from "./blocks.mjs"
 import { openForcedMenu, openSwapMenu } from "./forced.mjs";
 import { holdBar } from "./hold-bar.mjs";
 import { holdText } from "./grapple.mjs";
+import { cantJump, isAthlete, jumpingOn, limitText, openJumpMultiplier } from "./jump.mjs";
 import { isHalted } from "./strikes.mjs";
 import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
@@ -77,7 +78,7 @@ export const renderPanel = () => log().guard("panel", () => {
   const left = remainingFor(t, actionsOf(allWaypoints));
   const myTurn = isTurnOf(t);
   const prone = t.actor?.statuses?.has("prone");
-  const standCost = standUpCost(speedFor(t.actor, ["walk"]));
+  const standCost = standUpCost(speedFor(t.actor, ["walk"]), isAthlete(t.actor));
   const noSpeed = standCost === null;
   const constraint = constraintText(t);
   const planning = isPlanning(t);
@@ -131,6 +132,8 @@ export const renderPanel = () => log().guard("panel", () => {
     buttons += btn("compel", "fa-solid fa-hand-point-right", "Compel", "Make it move away, toward, in a direction or not at all, or switch that off.", constraint ? "fp-on" : "");
     buttons += btn("forced", "fa-solid fa-arrows-left-right", "Forced move", "Push, pull or move it. Uses no movement and provokes nothing.");
     buttons += btn("swap", "fa-solid fa-right-left", "Swap", "Swap places with a creature within 5 ft.");
+    if (jumpingOn()) buttons += btn("jumpx", "fa-solid fa-up-long", "Jump x", "Multiply their jump distance until the turn ends.", (ledger(t).jumpMultiplier ?? 1) !== 1 ? "fp-on" : "");
+    if (jumpingOn() && plan?.legs[0]?.waypoints.some(w => w.action === "jump")) buttons += btn("obstacle", "fa-solid fa-road-barrier", "Obstacle check", "DM option: DC 10 Strength (Athletics) to clear a low obstacle with a Long Jump.");
     if (climbs) buttons += btn("climb", "fa-solid fa-mountain", "Athletics check", "DM option: DC 15 Strength (Athletics) for a slippery climb or rough water.");
     if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
   } else if (planning) {
@@ -145,7 +148,14 @@ export const renderPanel = () => log().guard("panel", () => {
     if (fall) status = `Falls ${fall.falls} ft. ${status}`;
     const parts = s?.preview?.[s.current]?.marks?.join(", ");
     status = `Next point: ${nextElevation()} ft up (Shift+wheel or [ ]). ${parts ? `${parts}. ` : ""}${status}`;
-    const options = Object.entries(MOVE_ACTIONS).map(([k, v]) => `<option value="${k}"${session.action === k ? " selected" : ""}>${v}</option>`).join("");
+    const noJump = cantJump(t, plannedProne());
+    const choices = Object.entries(MOVE_ACTIONS).flatMap(([k, v]) => (k === "jump" && jumpingOn() ? Object.entries(JUMPS).map(([j, name]) => [`${j}jump`, name]) : [[k, v]]));
+    const chosen = session.jump ? `${session.jump}jump` : session.action;
+    const options = choices.map(([k, v]) => {
+      const off = noJump && k.endsWith("jump");
+      return `<option value="${k}"${chosen === k ? " selected" : ""}${off ? " disabled" : ""}>${v}${off ? ` (${noJump})` : ""}</option>`;
+    }).join("");
+    if (session.jump && jumpingOn()) status = `${limitText(t, session.jump)} ${status}`;
     buttons += `<select data-fp="action" title="How the next points are travelled"><option value="">Auto (walk or fly)</option>${options}</select>`;
     buttons += btn("lower", "fa-solid fa-arrow-down", "", "Next point 5 ft lower ( [ )");
     buttons += btn("raise", "fa-solid fa-arrow-up", "", "Next point 5 ft higher ( ] )");
@@ -185,7 +195,8 @@ export const renderPanel = () => log().guard("panel", () => {
     }
     if (plan && !override?.allow && !override?.free) {
       const nextCost = legCosts(t, plan.legs.slice(0, 1))[0];
-      if (nextCost > left) buttons += btn("ask", "fa-solid fa-hand", "Ask GM to allow", "Your path is longer than the movement left.");
+      const refused = next?.why && next.why !== "movement";
+      if (nextCost > left || refused) buttons += btn("ask", "fa-solid fa-hand", "Ask GM to allow", refused ? next.why : "Your path is longer than the movement left.");
     }
     if (choose) {
       status = `You are Prone. Stand up (${standCost ?? "-"} ft) or crawl? ${status}`;
@@ -275,6 +286,8 @@ export const renderPanel = () => log().guard("panel", () => {
   });
   on("choosecrawl", () => t.unsetFlag(MODULE_ID, "proneChoice"));
   on("compel", () => openCompelMenu(t));
+  on("jumpx", () => openJumpMultiplier(t));
+  on("obstacle", () => postCheckCard(t, { roll: { type: "skill", key: "ath" }, dc: 10, title: "Low obstacle", reason: "No taller than a quarter of the jump. On a failure the creature hits it (DM option).", purpose: "obstacle" }));
   on("climb", () => postCheckCard(t, { roll: { type: "skill", key: "ath" }, dc: 15, title: "Climb or swim", reason: "Slippery climb or rough water (DM option).", purpose: "climb" }));
   on("amberok", async () => {
     await t.setFlag(MODULE_ID, "compelled", { ...t.getFlag(MODULE_ID, "compelled"), kind: "note" });

@@ -27,6 +27,7 @@ export function holds(trait, holder) {
 
 function fits(trait, check) {
   if (!trait.types?.includes(check.roll.type)) return false;
+  if (trait.keys && !trait.keys.includes(check.roll.key)) return false;
   if (trait.abilities && !trait.abilities.includes(check.ability ?? check.roll.key)) return false;
   if (trait.purposes && !trait.purposes.includes(check.purpose)) return false;
   if (trait.proficient && !check.proficient) return false;

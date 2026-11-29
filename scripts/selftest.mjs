@@ -5,7 +5,7 @@ import { remainingFor, speedFor } from "./tokens.mjs";
 import { setDisengaged } from "./disengage.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { answerAllow, getOverride, onAllowRequest, setMovementLeft, setOverride } from "./override.mjs";
-import { accept, checkHandlers, hasInspiration, openOptions, postCheckCard, resolveNow, rollCheck, useInspiration, useOption } from "./checks.mjs";
+import { accept, checkHandlers, decide, hasInspiration, openOptions, postCheckCard, resolveNow, rollCheck, useInspiration, useOption } from "./checks.mjs";
 import { addSpeedEffect, cantOpportunityAttack, cantReact, clearEffects, setAura } from "./blocks.mjs";
 import { renderPanel, hideBar } from "./panel.mjs";
 import { ledger } from "./tokens.mjs";
@@ -19,6 +19,7 @@ import { allowHide, endHiding, hiddenState, isHidden, onHideMessage, setHidden, 
 import { canSee } from "./sight.mjs";
 import { guardButton, isHalted, liftHalt, polearmHolders } from "./strikes.mjs";
 import { polearmReach } from "./strike-core.mjs";
+import { cantJump, jumpingOn } from "./jump.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
@@ -30,6 +31,7 @@ import { polearmReach } from "./strike-core.mjs";
  * Forced movement, swapping, grapple escape and automatic end, dragging and restraints work.
  * Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile work.
  * Sentinel (Guardian, Halt) and Polearm Master (Reactive Strike) work.
+ * Long and High Jump limits, a High Jump with no ledge, Prone, Athlete, the Jump spell and a landing in Difficult Terrain work.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
@@ -819,6 +821,82 @@ export async function suite(t) {
       await savePlan(gt, []);
     }
   });
+
+  // Jumping (0.14.0). The fighter has Strength 16: Long Jump 16 ft, High Jump 6 ft; half when standing.
+  const leap = (col, kind = "long", elevation = 0) => ({ x: col * SQ, y: 5 * SQ, elevation, action: "jump", explicit: true, fpJump: kind });
+  if (jumpingOn()) {
+    await fighter.update({ "system.abilities.str.value": 16 });
+
+    await t.step("Long Jump: 15 ft running is fine, 20 ft is red, standing is 8 ft; a high jump reaches 6 ft", async () => {
+      await clear();
+      const ok = pricePlan(ft, [east(3), leap(6)]);
+      t.ok(ok.why === null && ok.jumps[0]?.running, `15 ft running allowed (${ok.why})`);
+      t.equal(ok.cost, 25, "each foot jumped costs a foot");
+      t.ok(/limit 16 ft/.test(pricePlan(ft, [east(3), leap(7)]).why ?? ""), "20 ft is red");
+      t.ok(/limit 8 ft/.test(pricePlan(ft, [leap(3)]).why ?? ""), "standing 10 ft is red");
+      t.ok(pricePlan(ft, [east(3), leap(3, "high", 6)]).why === null, "6 ft up running");
+      t.ok(/limit 3 ft/.test(pricePlan(ft, [leap(1, "high", 4)]).why ?? ""), "4 ft up standing is red");
+    });
+
+    await t.step("a High Jump with no ledge comes back down: no Falling, 16 of 30 ft used", async () => {
+      await clear();
+      const before = card("fall")?.id;
+      await run([east(3), leap(3, "high", 6)]);
+      await arrives(3, 5);
+      await t.waitFor(() => remainingFor(ft, ["walk"]) === 14, { timeout: 10000, message: `14 ft left, got ${remainingFor(ft, ["walk"])}` });
+      t.equal(ft._source.elevation, 0, "back on the ground");
+      await fighter._falling;
+      t.ok(!fighter.statuses.has("falling") && card("fall")?.id === before, "no fall");
+    });
+
+    await t.step("no jumping while Prone; Athlete stands up for 5 ft", async () => {
+      await clear();
+      const athlete = await feat(fighter, "Athlete");
+      try {
+        await fighter.toggleStatusEffect("prone", { active: true });
+        t.equal(cantJump(ft, true), "Prone", "picker disabled");
+        t.ok(/Prone/.test(pricePlan(ft, [leap(2)]).why ?? ""), "red while Prone");
+        t.equal(pricePlan(ft, [east(2, 5, { fpBefore: "stand" })]).standCost, 5, "Athlete");
+      } finally {
+        await upright();
+        await athlete.delete();
+      }
+    });
+
+    await t.step("the Jump spell: one jump of 30 ft for 10 ft", async () => {
+      await clear();
+      const spell = await effectOn(fighter, { name: "Jump" });
+      try {
+        const p = pricePlan(ft, [leap(7)]);
+        t.ok(p.why === null, `allowed (${p.why})`);
+        t.equal(p.cost, 10, "10 ft");
+      } finally { await spell.delete(); }
+    });
+
+    await t.step("a Long Jump into Difficult Terrain asks DC 10 Acrobatics; a failure is Prone", async () => {
+      await clear();
+      t.equal(pricePlan(ft, [leap(2)]).jumps[0]?.difficult, false, "clear ground is not difficult");
+      const [region] = await ft.parent.createEmbeddedDocuments("Region", [{
+        name: "FP test rubble", shapes: [{ type: "rectangle", x: 2 * SQ, y: 5 * SQ, width: SQ, height: SQ }],
+        behaviors: [{ type: "dnd5e.difficultTerrain", system: {} }]
+      }]);
+      try {
+        await t.waitFor(() => pricePlan(ft, [leap(2)]).jumps[0]?.difficult, { message: "landing seen as Difficult Terrain" });
+        t.equal(pricePlan(ft, [leap(2)]).cost, 5, "the ground under a jump is not priced");
+        await run([leap(2)]);
+        await arrives(2, 5);
+        const msg = await t.waitFor(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "check")?.purpose === "jumpLand"
+          && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid), { timeout: 10000, message: "landing check card" });
+        await decide(msg, false);
+        await t.waitFor(() => fighter.statuses.has("prone"), { timeout: 10000, message: "Prone" });
+      } finally {
+        await upright();
+        await region.delete();
+        await savePlan(ft, []);
+      }
+    });
+    await fighter.update({ "system.abilities.str.value": 10 });
+  }
 
   if (!globalThis.flightPlanDryRun) {
     await t.step("other modules can call api.forcedMove", async () => {

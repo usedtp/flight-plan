@@ -12,6 +12,7 @@ import { getPlan, legStart, savePlan } from "./plan.mjs";
 import { getOverride } from "./override.mjs";
 import { getProposal, plansAsProposal, saveProposal } from "./proposals.mjs";
 import { watchersAt } from "./hide.mjs";
+import { jumpingOn, limitFor } from "./jump.mjs";
 
 /** The planning session, or null. */
 export let session = null;
@@ -25,6 +26,7 @@ const OVER = 0xd9534f;   // beyond movement left, or blocked
 const AMBER = 0xf0ad4e;  // allowed, but against a suggestion or using too little
 
 export const MOVE_ACTIONS = { walk: "Walk", fly: "Fly", climb: "Climb", swim: "Swim", burrow: "Burrow", crawl: "Crawl", jump: "Jump" };
+export const JUMPS = { long: "Long Jump", high: "High Jump" };
 
 export function isPlanning(tokenDoc) {
   return !!session && (!tokenDoc || session.tokenDoc.id === tokenDoc.id);
@@ -43,6 +45,7 @@ export function startPlanning(tokenDoc, onChange) {
     current: saved ? saved.legs.length - 1 : 0,
     preview: null,
     action: null,      // null: walk, or fly when the point is in the air
+    jump: null,        // "long" or "high" while action is jump
     elevation: null,   // height of the next point; null: same as the last one
     pending: null      // Drop prone or Stand up before the leg's first point
   };
@@ -112,18 +115,39 @@ export function nextElevation() {
   const t = session.tokenDoc;
   const leg = session.legs[session.current];
   const prev = leg.waypoints.at(-1) ?? legStart(t, session.legs, session.current);
-  return session.elevation ?? prev.elevation ?? t._source?.elevation ?? 0;
+  const base = prev.elevation ?? t._source?.elevation ?? 0;
+  if (session.elevation !== null) return session.elevation;
+  return session.jump === "high" ? base + highJumpHeight(t, leg, prev) : base;
+}
+
+/** How high the next High Jump goes, with the running start the leg gives it so far. */
+function highJumpHeight(t, leg, prev) {
+  if (!jumpingOn()) return 0;
+  try {
+    const probe = { x: prev.x, y: prev.y, elevation: (prev.elevation ?? 0) + 1, action: "jump", fpJump: "high" };
+    const from = session.current === 0 ? t : startingAt(t, legStart(t, session.legs, session.current), session.legs, session.current);
+    const priced = pricePlan(from, [...leg.waypoints, probe], { current: session.current === 0 });
+    return Math.floor(priced.jumps.at(-1)?.limit ?? 0);
+  } catch (err) {
+    log().warn("planner: could not work out the jump height", { message: err.message });
+    return Math.floor(limitFor(t, "high", false));
+  }
 }
 
 export function changeElevation(feet) {
   if (!session) return;
-  session.elevation = nextElevation() + feet;
+  // A High Jump is set to the foot.
+  const step = session.jump === "high" ? Math.sign(feet) : feet;
+  session.elevation = nextElevation() + step;
   redraw(); session.onChange?.();
 }
 
 export function setAction(action) {
   if (!session) return;
-  session.action = MOVE_ACTIONS[action] ? action : null;
+  const jump = { longjump: "long", highjump: "high" }[action] ?? null;
+  session.jump = jump;
+  session.action = jump ? "jump" : MOVE_ACTIONS[action] ? action : null;
+  session.elevation = null;
   session.onChange?.();
 }
 
@@ -220,6 +244,7 @@ function onPointerUp(ev) {
   if (Math.round(prev.x) === Math.round(snapped.x) && Math.round(prev.y) === Math.round(snapped.y) && elevation === before) return;
   const point = { x: Math.round(snapped.x), y: Math.round(snapped.y), elevation, explicit: true };
   point.action = actionFor(t, point);
+  if (point.action === "jump" && session.jump) point.fpJump = session.jump;
   if (!leg.waypoints.length && session.pending) { point.fpBefore = session.pending; session.pending = null; }
   leg.waypoints.push(point);
   session.elevation = null;

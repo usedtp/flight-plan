@@ -137,7 +137,7 @@ export async function onAllowRequest(msg) {
     kind: "allow",
     whisper: gm(),
     title: "Ask to allow",
-    lines: [`${label(tokenDoc)} asks to run a path longer than their movement left.`, user ? `Sent by ${user.name}.` : ""].filter(Boolean),
+    lines: [`${label(tokenDoc)} asks to run a path past their movement or the rules.`, user ? `Sent by ${user.name}.` : ""].filter(Boolean),
     flags: { tokenUuid: tokenDoc.uuid },
     buttons: [
       { action: "fp-allow-yes", label: "Allow", icon: "fa-solid fa-check" },

@@ -104,8 +104,8 @@ export function movementLeft({ speed = 0, used = 0, bonus = 0, extra = 0 }) {
   return Math.max(0, speed + bonus - used - extra);
 }
 
-/** Cost of standing up: half Speed, rounded down. Not possible at Speed 0. */
-export function standUpCost(speed) {
+/** Cost of standing up: half Speed, rounded down; 5 ft with Athlete. Not possible at Speed 0. */
+export function standUpCost(speed, athlete = false) {
   if (!speed) return null;
-  return Math.floor(speed / 2);
+  return athlete ? Math.min(5, speed) : Math.floor(speed / 2);
 }

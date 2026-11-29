@@ -7,6 +7,7 @@ import { MODULE_ID } from "./movement-log.mjs";
 import { handlers, markAllowed } from "./cards.mjs";
 import { activeCombat, label, remainingFor, speedFor, updateLedger } from "./tokens.mjs";
 import { standUpCost } from "./geometry.mjs";
+import { isAthlete, onJumpActivity, onJumpBoost } from "./jump.mjs";
 import { record } from "./movement-log.mjs";
 import { answerCommand, answerWhispers, completeSuggestion, endEffect, onCommandMessage, onCompelActivity, onCompelSpell, onDirectionMessage, onEffectGone, onSaveRoll, onTurnChangeCompel, onTurnStartCompel, pickDirection, setSuggestion } from "./compel.mjs";
 import { descend, descendButton, dropNow, intoWater, onFallingEffect } from "./falls.mjs";
@@ -25,6 +26,9 @@ import { allowSkipped } from "./oa-skip.mjs";
 import { markDone } from "./requests.mjs";
 import { ensureHaltStatus, guardButton, guardSkipButton, haltBackButton, haltButton, liftHalt, onStrikeMessage, onStrikeMove, onStrikeRoll, strikeButton } from "./strikes.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
+
+const DESCENT_CHOICES = { notFall: "Not a fall (default)", fall: "A fall" };
+const RUNUP_CHOICES = { walk: "Walking only (default)", walkOrCrawl: "Walking or crawling" };
 
 const PAM_CHOICES = {
   raw: "Any entry into reach (default)",
@@ -93,6 +97,22 @@ export function registerFeatureSettings(rerender = () => {}) {
     hint: "The PHB: any entry into reach.",
     scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "raw", choices: PAM_CHOICES
   });
+  add("jumping", {
+    name: "Jump limits and landing checks",
+    hint: "Long and High Jump distances, running start, and the Acrobatics check on a landing in Difficult Terrain (2024 PHB).",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => rerender()
+  });
+  add("highJumpDescent", {
+    name: "Coming down from a High Jump with no ledge (house rule)",
+    hint: "The PHB does not say. Default: not a fall.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "notFall", choices: DESCENT_CHOICES
+  });
+  add("highJumpRunUp", {
+    name: "High Jump running start on foot (house rule)",
+    hint: "The PHB: 10 feet on foot. It does not say whether crawling counts.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "walk", choices: RUNUP_CHOICES
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -113,6 +133,12 @@ export function registerHouseRules() {
       key: "pamTrigger", type: "choice", label: "Polearm Master: what triggers Reactive Strike",
       hint: "Reactive Strike is not an Opportunity Attack.", phb: "PHB: a creature that enters your reach.",
       choices: PAM_CHOICES
+    }, {
+      key: "highJumpDescent", type: "choice", label: "Coming down from a High Jump with no ledge",
+      phb: "PHB: does not say. Flight Plan: not a fall.", choices: DESCENT_CHOICES
+    }, {
+      key: "highJumpRunUp", type: "choice", label: "High Jump running start on foot",
+      phb: "PHB: 10 feet on foot. Flight Plan: walking only.", choices: RUNUP_CHOICES
     }]
   });
 }
@@ -125,7 +151,7 @@ export function onFeatureMessage(msg) {
     checkOption: applyCheckOption, checkAccept: applyAccept, hit: onHitMessage, aura: onAuraMessage,
     forced: onForcedMessage, plate: onPlateMessage, escape: onEscapeMessage, slip: onSlipMessage, letGo: onLetGoMessage,
     drag: onDragMessage, escapeArtist: onEscapeArtist,
-    strike: onStrikeMessage,
+    strike: onStrikeMessage, jumpBoost: onJumpBoost,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
   }[msg.type];
   if (!fn) return false;
@@ -162,7 +188,7 @@ async function ownToken(msg) {
 export async function onStandUp(msg) {
   const t = await ownToken(msg);
   if (!t?.actor.statuses.has("prone")) return;
-  const cost = standUpCost(speedFor(t.actor, ["walk"]));
+  const cost = standUpCost(speedFor(t.actor, ["walk"]), isAthlete(t.actor));
   if (cost === null) return ui.notifications.warn(`Flight Plan: ${label(t)} has Speed 0 and can't stand up.`);
   if (remainingFor(t, ["walk"]) < cost) return ui.notifications.warn(`Flight Plan: ${label(t)} doesn't have ${cost} ft left to stand up.`);
   await updateLedger(t, { extra: cost, note: `Stand up (${cost} ft)` });
@@ -247,6 +273,7 @@ export function registerFeatureHooks(rerender = () => {}) {
   ensureHaltStatus();
   const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
   hook("dnd5e.postUseActivity", onReactionActivity);
+  hook("dnd5e.postUseActivity", onJumpActivity);
   hook("dnd5e.rollAttackV2", onAttackRoll);
   hook("dnd5e.rollAttackV2", onHitRoll);
   hook("dnd5e.rollAttackV2", onStrikeRoll);

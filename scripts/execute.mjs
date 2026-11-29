@@ -18,6 +18,10 @@ import { consumeOverride, countAs, getOverride } from "./override.mjs";
 import { applyAlacrity, cantOpportunityAttack, effectsOn, oaDisadvantage } from "./blocks.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { draggedBy } from "./grapple.mjs";
+import { midJump } from "./jump.mjs";
+import { SPRING } from "./jump-core.mjs";
+import { checkHandlers, postCheckCard } from "./checks.mjs";
+import { fallHeight, postFallCard } from "./falls.mjs";
 import { canSee } from "./sight.mjs";
 import { provokeExempt } from "./hide-core.mjs";
 import { hideOn, isHidden, postSpotCard, spotStops } from "./hide.mjs";
@@ -73,7 +77,7 @@ export async function executePlan(msg) {
     Object.assign(record, {
       prone, actions, remaining, distance, cost, why: plan.why, amber: plan.amber,
       speed: speedFor(tokenDoc.actor, actions), used: usedThisTurn(tokenDoc), ledger: ledger(tokenDoc),
-      stepCount: steps.length, end, costs
+      stepCount: steps.length, end, costs, jumps: plan.jumps
     });
 
     // Opportunity Attacks along the part of the path it can actually walk.
@@ -107,7 +111,7 @@ export async function executePlan(msg) {
 
     // Leftover path (beyond movement left, or not allowed) becomes the next plan.
     const over = end < steps.length - 1 && !plan.turnEnds;
-    const leftover = over ? steps.slice(end + 1).filter((s, i, arr) => !s.intermediate || i === arr.length - 1).map(strip) : null;
+    const leftover = over ? remainder(steps, end) : null;
 
     // Legs after this one (when it came from a saved plan). Kept for rollback.
     const saved = getPlan(tokenDoc);
@@ -128,7 +132,9 @@ export async function executePlan(msg) {
     // enemy's sight, and wherever the creature drops or stands.
     const oaAt = new Map(oas.map(o => [o.index, o.hostiles]));
     const spotAt = noPause ? new Map() : spotStops(tokenDoc, steps, end);
-    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
+    // A Long Jump that lands in Difficult Terrain: DC 10 Acrobatics or Prone.
+    const landings = new Map(plan.jumps.filter(j => j.difficult && j.to <= end && !override?.free).map(j => [j.to, j]));
+    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...landings.keys(), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
     const segs = segmentsFor(stops, end);
     const applied = new Set();
     const applyEvents = async at => {
@@ -142,6 +148,8 @@ export async function executePlan(msg) {
       }
     };
     await applyEvents(0);
+    if (plan.jumps.length && tokenDoc.actor) midJump.add(tokenDoc.actor.uuid);
+    let reached = 0;
     for (const seg of segs) {
       if (seg.to > seg.from) {
         const piece = steps.slice(seg.from + 1, seg.to + 1)
@@ -152,12 +160,13 @@ export async function executePlan(msg) {
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
         if (override?.free) await countAs(tokenDoc, id, 0);
         // Core records the price without the drag surcharge (or with terrain being ignored).
-        else if (override?.terrain || plan.drag) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
+        else if (override?.terrain || plan.drag || plan.jumps.length) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
         if (!done) {
           recordMove("plan.stopped", { planId, at: seg.to });
           log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
           break;
         }
+        reached = seg.to;
       }
       if (seg.to > seg.from && spotAt.has(seg.to) && isHidden(tokenDoc)) {
         const spotters = spotAt.get(seg.to);
@@ -167,6 +176,11 @@ export async function executePlan(msg) {
         else await postSpotCard(tokenDoc, spotters);
       }
       const wasProne = !!tokenDoc.actor?.statuses?.has("prone");
+      if (seg.to > seg.from && landings.has(seg.to)) {
+        landings.delete(seg.to);
+        await landingCheck(tokenDoc, planId, seg.pause);
+        if (interrupted(tokenDoc, record, steps, seg.to, "continue", wasProne)) break;
+      }
       // Reactive Strike comes first: the creature has just entered reach.
       const strikers = seg.to > 0 && strikeAt.has(seg.to) ? stillAble(strikeAt.get(seg.to)) : [];
       if (strikers.length) {
@@ -203,6 +217,8 @@ export async function executePlan(msg) {
     }
     if (plan.turnEnds && !record.stoppedByGM && !record.becameProne && !record.halted) await updateLedger(tokenDoc, { ended: true, note: "Turn ended by the spell" });
 
+    // The 10 ft jump (Boots, Jump spell) is once a turn.
+    if (plan.jumps.some(j => j.spring && j.to <= reached)) await updateLedger(tokenDoc, { set: { jumpSpring: true }, note: `Jump of up to ${SPRING.feet} ft used` });
     if (record.movementIds.length) await applyAlacrity(tokenDoc, steps.slice(0, end + 1));
 
     // Save what is left: the unreached part of this leg (if any), then the later legs.
@@ -212,6 +228,8 @@ export async function executePlan(msg) {
     // Falling clears the plan (the fall card does it); don't write it back. dnd5e sets the status just after a move.
     await tokenDoc.actor?._falling;
     const falling = !!tokenDoc.actor?.statuses?.has("falling");
+    // Left in the air at the end of a jump: now it is a fall.
+    if (midJump.delete(tokenDoc.actor?.uuid) && falling && fallHeight(tokenDoc) > 0) await postFallCard(tokenDoc);
     if (!falling) await savePlan(tokenDoc, rest?.length ? [{ waypoints: rest }, ...laterLegs] : laterLegs, { armed: false });
     if (record.becameProne) await tokenDoc.setFlag(MODULE_ID, "proneChoice", turnKey());
     if (ranOut) await postOverSpeed(tokenDoc, record, leftover);
@@ -226,6 +244,7 @@ export async function executePlan(msg) {
   } catch (err) {
     log().error("executePlan", err, record);
   } finally {
+    midJump.delete(tokenDoc.actor?.uuid);
     busyTokens.delete(tokenDoc.id);
     running.delete(planId);
     awaiting.delete(planId);
@@ -234,7 +253,7 @@ export async function executePlan(msg) {
 
 /** After a pause: should the move end here? Notes on the record what is left to run. */
 function interrupted(tokenDoc, record, steps, at, decision, wasProne) {
-  const rest = () => steps.slice(at + 1).filter((s, i, arr) => !s.intermediate || i === arr.length - 1).map(strip);
+  const rest = () => remainder(steps, at);
   // Sentinel Halt: the rest of the path becomes the next plan.
   if (isHalted(tokenDoc)) { record.halted = true; record.rest = rest(); return true; }
   if (decision === "stop") { record.stoppedByGM = true; return true; }
@@ -258,6 +277,35 @@ async function pauseForReactiveStrike(tokenDoc, holders, planId) {
   closeStrikes(holders);
   return decision;
 }
+
+/** The path after a step, as a plan: clicked points only, and no added way down from a High Jump. */
+function remainder(steps, at) {
+  return steps.slice(at + 1).filter((s, i, arr) => (!s.intermediate || i === arr.length - 1) && !s.fpDown).map(keep);
+}
+
+/** Landing in Difficult Terrain (PHB, Long Jump). Waits for the roll when there is more of the move to run. */
+async function landingCheck(tokenDoc, planId, wait) {
+  const answered = wait ? new Promise(resolve => running.set(planId, resolve)) : null;
+  await postCheckCard(tokenDoc, {
+    roll: { type: "skill", key: "acr" }, dc: 10, title: "Jump landing",
+    reason: "Landed in Difficult Terrain. On a failure: Prone.", purpose: "jumpLand", data: { planId: wait ? planId : null }
+  });
+  await answered;
+}
+
+checkHandlers.jumpLand = async (message, check) => {
+  const tokenDoc = await fromUuid(check.tokenUuid);
+  if (!tokenDoc?.actor) return;
+  if (!check.result?.success && !tokenDoc.actor.statuses.has("prone")) {
+    await tokenDoc.actor.toggleStatusEffect("prone", { active: true });
+    await postCard({
+      kind: "jumpprone", whisper: gmWhisper(), title: "Failed landing", lines: [`${label(tokenDoc)} is Prone.`],
+      flags: { tokenUuid: tokenDoc.uuid }, buttons: [{ action: "fp-unprone", label: "Undo Prone", icon: "fa-solid fa-rotate-left", gm: true }]
+    });
+  }
+  const planId = check.data?.planId;
+  if (planId && running.has(planId)) resolvePause(planId, "continue");
+};
 
 /** Wait for the GM to say whether a hidden creature stays hidden. */
 async function pauseForSpot(tokenDoc, enemies, planId) {
