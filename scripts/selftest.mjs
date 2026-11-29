@@ -613,7 +613,8 @@ export async function suite(t) {
       await t.waitFor(() => canSee(gt, ft) === false, { message: "the wall blocks sight" });
       const hidden = await onHideMessage({ tokenUuid: ft.uuid, from: game.user.id });
       t.ok(hidden.content.includes("Test Goblin can't see Test Fighter"), `behind the wall: ${hidden.content}`);
-      t.fixDice(0.78);
+      // The runner rolls d20 = ceil((1 - n) * 20): 0.22 is a 16, 0.12 an 18.
+      t.fixDice(0.22);
       const check = await allowHide(hidden);
       await rollCheck(check, { dialog: { configure: false } });
       await t.waitFor(() => state(check).result, { timeout: 10000, message: "Stealth rolled" });
@@ -657,7 +658,7 @@ export async function suite(t) {
     await clear();
     await setHidden(ft, 16);
     try {
-      t.fixDice(0.87);
+      t.fixDice(0.12);
       await goblin.rollSkill({ skill: "prc" }, { configure: false });
       const find = await t.waitFor(() => lastCard("find"), { timeout: 10000, message: "Search card" });
       t.ok(find.content.indexOf("fp-found") < find.content.indexOf("fp-notfound"), `Found first: ${find.content}`);
