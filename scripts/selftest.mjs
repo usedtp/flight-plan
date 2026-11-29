@@ -3,12 +3,16 @@ import { executePlan, resolvePause, rollback, running } from "./execute.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { remainingFor } from "./tokens.mjs";
 import { setDisengaged } from "./disengage.mjs";
+import { reactionUsed } from "./reaction.mjs";
+import { answerAllow, getOverride, onAllowRequest, setMovementLeft, setOverride } from "./override.mjs";
+import { hasInspiration, postCheckCard, rollCheck, useInspiration } from "./checks.mjs";
 import { renderPanel, hideBar } from "./panel.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
  * In a hidden combat: a test fighter (Speed 30) moves inside its speed, runs out of movement, is rolled back,
  * is paused before a test goblin's Opportunity Attack, then continues, and after Disengage is not paused. The movement log is written.
+ * A used Reaction stops the pause until the goblin's turn; the GM overrides and a check card with Heroic Inspiration work.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
@@ -99,7 +103,8 @@ export async function suite(t) {
   });
 
   await t.step("the bar can be hidden and comes back on the next NPC turn", async () => {
-    if (!game.settings.get(MODULE_ID, "enabled")) return; // no bar to test while Flight Plan is switched off
+    // No bar to test while Flight Plan is switched off. A pre-release dry run has the installed bar on screen too.
+    if (!game.settings.get(MODULE_ID, "enabled") || globalThis.flightPlanDryRun) return;
     const before = game.settings.get(MODULE_ID, "barHidden") ?? null;
     const bar = () => document.getElementById("flight-plan-panel");
     try {
@@ -117,6 +122,95 @@ export async function suite(t) {
       await renderPanel();
     }
   });
+
+  // Start a token's turn.
+  const turnOf = async token => {
+    for (let i = 0; i < 4 && combat.combatant?.tokenId !== token.id; i++) { await combat.nextTurn(); view(); }
+    await t.waitFor(() => game.combat?.combatant?.tokenId === token.id, { message: `${token.name}'s turn` });
+  };
+  const place = async (doc, x, y) => {
+    await doc.update({ x: x * SQ, y: y * SQ }, { animate: false });
+    await t.waitFor(() => doc._source.x === x * SQ && doc._source.y === y * SQ, { message: `${doc.name} placed` });
+  };
+  // Each step below starts on the fighter's turn in a new round, with the fighter at column 1 and the goblin diagonal to it.
+  const fresh = async () => {
+    // Place them on the goblin's turn: a move on the fighter's own turn would use its movement.
+    await turnOf(gt);
+    await place(ft, 1, 5);
+    await place(gt, 2, 6);
+    await savePlan(ft, []);
+    await turnOf(ft);
+    await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: "30 ft at the start of the turn" });
+  };
+  const oaCards = () => game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa").length;
+  const arrives = (x, y) => t.waitFor(() => ft._source.x === x * SQ && ft._source.y === y * SQ, { timeout: 15000, message: `fighter at column ${x}` });
+  // A run that waits for an Opportunity Attack card would hang the suite: stop it and fail instead.
+  const noPause = async (waypoints, x, y) => {
+    const before = oaCards();
+    const done = run(waypoints);
+    await arrives(x, y).catch(err => {
+      for (const planId of running.keys()) resolvePause(planId, "stop");
+      throw err;
+    });
+    await done;
+    t.equal(oaCards(), before, "no Opportunity Attack card");
+  };
+
+  await t.step("a used Reaction stops the Opportunity Attack pause until the creature's next turn", async () => {
+    if (!game.settings.get(MODULE_ID, "trackReactions")) return;
+    await fresh();
+    const [item] = await goblin.createEmbeddedDocuments("Item", [{
+      name: "Test Parry", type: "feat",
+      system: { activities: { fptestreaction01: { _id: "fptestreaction01", type: "utility", activation: { type: "reaction" } } } }
+    }]);
+    await item.system.activities.get("fptestreaction01").use({ subsequentActions: false, consume: false }, { configure: false });
+    await t.waitFor(() => reactionUsed(gt), { timeout: 10000, message: "goblin's Reaction marked used" });
+    await noPause([{ x: 4 * SQ, y: 5 * SQ }], 4, 5);
+    await turnOf(gt);
+    await t.waitFor(() => !reactionUsed(gt), { message: "Reaction back on the goblin's turn" });
+  });
+
+  await t.step("GM Free move: 60 ft at Speed 30, no movement used and no pause", async () => {
+    await fresh();
+    await setOverride(ft, { free: true });
+    await noPause([{ x: 13 * SQ, y: 5 * SQ }], 13, 5);
+    await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { message: "still 30 ft left" });
+    t.equal(getOverride(ft), null, "the override is spent after one move");
+  });
+
+  await t.step("Set movement left, Ask GM to allow, then Allow runs a red path", async () => {
+    await fresh();
+    await place(gt, 10, 8);
+    await setMovementLeft(ft, 5);
+    t.equal(remainingFor(ft, ["walk"]), 5, "movement left set to 5 ft");
+    const card1 = await onAllowRequest({ tokenUuid: ft.uuid, from: game.user.id });
+    t.ok(card1.content.includes("fp-allow-yes"), "request card has Allow");
+    await answerAllow(card1, true);
+    t.ok(getOverride(ft)?.allow, "Allow this plan is set");
+    t.ok(card1.content.includes("GM: allowed"), "card says GM: allowed");
+    await noPause([{ x: 4 * SQ, y: 5 * SQ }], 4, 5);
+    t.equal(remainingFor(ft, ["walk"]), 0, "movement still counts");
+  });
+
+  await t.step("a check card rolls, and Heroic Inspiration rerolls it and is spent", async () => {
+    t.fixDice(0.53);
+    await fighter.update({ "system.attributes.inspiration": true });
+    const msg = await postCheckCard(ft, { roll: { type: "ability", key: "str" }, dc: 10, title: "Test check" });
+    await rollCheck(msg, { dialog: { configure: false } });
+    await t.waitFor(() => msg.getFlag(MODULE_ID, "check").result?.by === "roll", { timeout: 10000, message: "roll recorded" });
+    t.ok(msg.content.includes("fp-check-inspire"), "reroll offered");
+    t.ok(hasInspiration(fighter), "fighter has Heroic Inspiration");
+    await useInspiration(msg);
+    await t.waitFor(() => msg.getFlag(MODULE_ID, "check").result?.by === "inspiration", { timeout: 10000, message: "reroll recorded" });
+    t.ok(!hasInspiration(fighter), "Heroic Inspiration spent");
+  });
+
+  if (game.modules.get("table-rules")?.active) {
+    await t.step("Flight Plan is listed in Table Rules", async () => {
+      const mine = game.modules.get("table-rules").api.rules().find(m => m.moduleId === MODULE_ID);
+      t.ok(mine, "registered with Table Rules");
+    });
+  }
 
   if (game.user.isActiveGM) {
     await t.step("the movement log is written to a .json file in today's folder", async () => {

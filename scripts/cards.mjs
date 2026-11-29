@@ -8,10 +8,11 @@ import { reportBar } from "./report.mjs";
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 
 /**
- * Post a module chat card.
- * @param {object} c  {kind, title, lines[], buttons[], reactions[], flags, whisper[]}
+ * The HTML of a module chat card.
+ * @param {object} c  {kind, title, lines[], muted[], buttons[], reactions[]}
+ *   A button with gm: true is shown to the GM only; inspiration: true only while the character has Heroic Inspiration.
  */
-export async function postCard(c) {
+export function cardContent(c) {
   const reactions = c.reactions?.length
     ? `<div class="fp-reaction">
          <label>Use a reaction for the mover:</label>
@@ -20,15 +21,21 @@ export async function postCard(c) {
        </div>`
     : "";
   const buttons = (c.buttons ?? []).map(b =>
-    `<button type="button" data-action="${b.action}" ${b.data ? `data-value="${esc(b.data)}"` : ""}><i class="${b.icon}"></i> ${esc(b.label)}</button>`
+    `<button type="button" data-action="${b.action}" ${b.data ? `data-value="${esc(b.data)}"` : ""}${b.gm ? ' data-fp-gm="1"' : ""}${b.inspiration ? ' data-fp-inspiration="1"' : ""}><i class="${b.icon}"></i> ${esc(b.label)}</button>`
   ).join("");
-  const content = `
+  return `
     <div class="flight-plan-card fp-${c.kind}">
       <h3><i class="fa-solid fa-route"></i> ${esc(c.title)}</h3>
       ${(c.lines ?? []).map(l => `<p class="fp-line">${esc(l)}</p>`).join("")}
+      ${(c.muted ?? []).map(l => `<p class="fp-line fp-muted">${esc(l)}</p>`).join("")}
       ${reactions}
       <div class="fp-buttons">${buttons}</div>
     </div>`;
+}
+
+/** Post a module chat card. Also takes {flags, whisper[]}. */
+export async function postCard(c) {
+  const content = cardContent(c);
   const msg = await ChatMessage.create({
     content,
     whisper: c.whisper ?? [],
@@ -39,7 +46,15 @@ export async function postCard(c) {
   return msg;
 }
 
-/** Button handlers, registered by main.mjs. Each gets (message, button, cardRoot). */
+/** Remove some of a card's buttons and say what the GM decided. */
+export async function markAllowed(message, actions, text) {
+  let html = message.content;
+  for (const action of actions) html = html.replace(new RegExp(`<button type="button" data-action="${action}"[\\s\\S]*?</button>`), "");
+  html = html.replace('<div class="fp-buttons">', `<p class="fp-line"><b>${esc(text)}</b></p><div class="fp-buttons">`);
+  await message.update({ content: html });
+}
+
+/** Button handlers, registered by main.mjs and features.mjs. Each gets (message, button, cardRoot, event). */
 export const handlers = {};
 
 export function registerCardHooks() {
@@ -48,13 +63,14 @@ export function registerCardHooks() {
     if (!data) return;
     const root = html.querySelector(".flight-plan-card");
     if (!root) return;
+    decorate(message, root, data);
     for (const button of root.querySelectorAll("button[data-action]")) {
       const fn = handlers[button.dataset.action];
       if (!fn) continue;
       button.addEventListener("click", ev => log().guard(`card.${button.dataset.action}`, async () => {
         ev.preventDefault();
         button.disabled = true;
-        try { await fn(message, button, root); } finally { button.disabled = false; }
+        try { await fn(message, button, root, ev); } finally { button.disabled = false; }
       }));
     }
     // Error / Unclear report buttons under every card.
@@ -66,6 +82,27 @@ export function registerCardHooks() {
       flags: data
     }));
   }));
+}
+
+/** Hide buttons this user may not use, and offer the GM "Give Heroic Inspiration" on a character's card. */
+function decorate(message, root, data) {
+  const token = data.tokenUuid ? fromUuidSync(data.tokenUuid) : null;
+  const actor = token?.actor;
+  for (const b of root.querySelectorAll("button[data-fp-gm]")) if (!game.user.isGM) b.remove();
+  for (const b of root.querySelectorAll("button[data-fp-inspiration]")) {
+    if (!(actor?.isOwner && actor.type === "character" && actor.system?.attributes?.inspiration)) b.remove();
+  }
+  if (!game.user.isGM || actor?.type !== "character") return;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "fp-give";
+  b.innerHTML = '<i class="fa-solid fa-star"></i> Give Heroic Inspiration';
+  b.addEventListener("click", ev => log().guard("card.give", async () => {
+    ev.preventDefault();
+    const { giveInspiration } = await import("./checks.mjs");
+    await giveInspiration(message, data.tokenUuid);
+  }));
+  root.append(b);
 }
 
 /** Tell a token's owners (players) something, optionally opening their sheet. */

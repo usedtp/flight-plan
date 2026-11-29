@@ -18,6 +18,8 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Edit plan** reopens the planner. **Clear** deletes the plan.
 - Dragging still works: on your turn it moves now, before your turn it becomes a one-leg plan.
 - **Disengage** (your turn): your movement this turn provokes no Opportunity Attacks. Also set automatically when you use Cunning Action: Disengage, the Disengage action or Step of the Wind.
+- **Ask GM to allow:** shown when your next leg is longer than your movement left.
+- **Reaction used** shows on the bar and the combat tracker until your next turn.
 - **Stand up** (your turn, Prone): costs half your Speed and removes Prone. Otherwise you crawl.
 - If nothing needs the GM, the move just happens. If it does (Opportunity Attack), the token pauses and the GM is notified.
 
@@ -36,6 +38,9 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Flight Plan bar (GM only):** shows the combatant token you have selected, or whoever's turn it is.
   - **Plan path**, **Next** and **Back** work for NPCs the same way as for players, with no approvals. NPC moves never pause; if an NPC leaves a character's reach you get the hidden **Grant** card.
   - **Disengage** (toggle for this turn), **Dash** (adds their Speed), **+5 ft**, **-5 ft**. Players never see Dash or +/-5.
+- **Reactions:** one per round. A creature that used its Reaction is not offered an Opportunity Attack and is listed greyed on the card. **Reaction** on the bar marks or clears it.
+- **Override** (bar): Allow this plan, Free move, No pauses, Ignore terrain, Set movement left. One move, or until end of turn. **Movement ran out** also has **Allow anyway**.
+- **Heroic Inspiration:** cards about a player character have **Give Heroic Inspiration**.
 - **Nimble Escape:** when a creature uses it, you get a card: Disengage or Hide.
 - **Suggest a path to a player** (setting "GM can propose paths", on by default): select a player character and press **Suggest path**, plan it, then **Send to player**. The player sees it in white on the map and chooses **Accept** (it becomes their plan), **Edit** (opens it in their planner) or **Decline** (keeps their own plan). You get a notice with their answer. Nothing moves until they run it. With the setting off, your planning for a player character replaces their plan directly.
 
@@ -52,7 +57,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
 
 ## Settings
 
@@ -60,6 +65,8 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 |---|---|---|
 | Enable Flight Plan | On | Turns plan capture on or off |
 | GM can propose paths | On | GM paths for player characters go to the player to accept |
+| Track Reactions | On | One Reaction per round |
+| Allow house rules (homebrew) | Off | No house rules yet. Shown in Table Rules instead when it is on |
 
 ## Install
 
@@ -73,7 +80,9 @@ https://github.com/usedtp/flight-plan/releases/latest/download/module.json
 - Foundry v14 (verified 14.370), dnd5e 6.0 or newer (verified 6.0.6), usedtp Logger 1.1.2 or newer.
 - A GM must be online to run plans and answer requests.
 - A token that took Disengage provokes no Opportunity Attacks for the rest of its turn.
-- Opportunity Attacks are flagged for every hostile that can react. The module does not track whether a hostile already used its Reaction this round.
+- A Reaction taken without the sheet (said aloud) is not seen: the GM marks it with the Reaction button.
+- Heroic Inspiration rerolls one d20. Minimum-roll features (Reliable Talent) are not reapplied to the new die.
+- Recommends Table Rules.
 - Planned: height checks and falls, feats that change Opportunity Attacks (Sentinel, Polearm Master), jumping, mounts.
 
 ## Releases

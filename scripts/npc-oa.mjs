@@ -7,6 +7,8 @@ import { findOpportunityAttacks, isHostile } from "./geometry.mjs";
 import { activeCombat, canReact, label, reachTester, strip } from "./tokens.mjs";
 import { postCard } from "./cards.mjs";
 import { isDisengaged } from "./disengage.mjs";
+import { reactionUsed } from "./reaction.mjs";
+import { getOverride } from "./override.mjs";
 
 export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return;
@@ -16,8 +18,11 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (!passed.length) return;
   if (isDisengaged(tokenDoc)) return record("npc.disengaged", { npc: tokenDoc.uuid, movement: movement.id });
 
+  const override = getOverride(tokenDoc);
+  if (override?.noPause || override?.free) return record("npc.override", { npc: tokenDoc.uuid, movement: movement.id });
+
   // Player characters hostile to this NPC, able to react.
-  const pcs = tokenDoc.parent.tokens.filter(t => t.hasPlayerOwner && t.actor && isHostile(t.disposition, tokenDoc.disposition) && canReact(t));
+  const pcs = tokenDoc.parent.tokens.filter(t => t.hasPlayerOwner && t.actor && isHostile(t.disposition, tokenDoc.disposition) && canReact(t) && !reactionUsed(t));
   if (!pcs.length) return;
 
   const start = movement.origin ?? passed[0];

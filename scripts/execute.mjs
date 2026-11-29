@@ -13,10 +13,13 @@ import { postCard } from "./cards.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { recordLeg } from "./requests.mjs";
 import { isDisengaged } from "./disengage.mjs";
+import { awaiting, reactionUsed } from "./reaction.mjs";
+import { consumeOverride, countAs, getOverride } from "./override.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
 export const running = new Map();
 const busyTokens = new Set();
+export const isBusy = tokenId => busyTokens.has(tokenId);
 
 function gmWhisper() {
   return ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -51,8 +54,14 @@ export async function executePlan(msg) {
 
     const actions = actionsOf(waypoints);
     const remaining = remainingFor(tokenDoc, actions);
-    const { steps, costs, distance, cost } = measurePlan(tokenDoc, waypoints);
-    const end = lastReachableIndex(costs, remaining);
+    const measured = measurePlan(tokenDoc, waypoints);
+    const { steps, distances, distance } = measured;
+    // GM override: price as normal ground, ignore the movement limit, or skip pauses.
+    const override = getOverride(tokenDoc);
+    const costs = override?.terrain ? distances : measured.costs;
+    const cost = override?.terrain ? distance : measured.cost;
+    const end = lastReachableIndex(costs, override?.allow || override?.free ? Infinity : remaining);
+    record.override = override ?? undefined;
     Object.assign(record, {
       prone, actions, remaining, distance, cost,
       speed: speedFor(tokenDoc.actor, actions), used: usedThisTurn(tokenDoc), ledger: ledger(tokenDoc),
@@ -63,9 +72,15 @@ export async function executePlan(msg) {
     // NPC moves never pause: player characters' Opportunity Attacks go to the GM's hidden Grant card.
     // Disengage: no Opportunity Attacks for the rest of the turn (PHB, Actions).
     record.disengaged = isDisengaged(tokenDoc);
-    const hostiles = tokenDoc.hasPlayerOwner && !record.disengaged ? hostilesOf(tokenDoc) : [];
+    const noPause = !!(override?.noPause || override?.free);
+    const hostiles = tokenDoc.hasPlayerOwner && !record.disengaged && !noPause ? hostilesOf(tokenDoc) : [];
     const inReach = reachTester(tokenDoc);
-    const oas = findOpportunityAttacks(steps, hostiles, inReach, end);
+    const leaving = findOpportunityAttacks(steps, hostiles, inReach, end);
+    // A creature that already used its Reaction can't attack. It is listed on the card, greyed.
+    const spent = leaving.flatMap(o => o.hostiles).filter(reactionUsed)
+      .map(h => `${label(h)}: Reaction used (${reactionUsed(h).what})`);
+    const oas = leaving.map(o => ({ ...o, hostiles: o.hostiles.filter(h => !reactionUsed(h)) })).filter(o => o.hostiles.length);
+    record.reactionSpent = spent;
     record.opportunityAttacks = oas.map(o => ({ index: o.index, hostiles: o.hostiles.map(h => ({ uuid: h.uuid, name: h.name, reach: reachOf(h.actor) })) }));
     recordMove("plan.measured", record);
 
@@ -94,20 +109,25 @@ export async function executePlan(msg) {
         const done = await tokenDoc.move(piece, { autoRotate: true, showRuler: true });
         const id = tokenDoc.movement?.id;
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
+        if (override?.free) await countAs(tokenDoc, id, 0);
+        else if (override?.terrain) await countAs(tokenDoc, id, distances[seg.to] - distances[seg.from]);
         if (!done) {
           recordMove("plan.stopped", { planId, at: seg.to });
           log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
           break;
         }
       }
-      if (seg.pause) {
-        const decision = await pauseForOpportunityAttack(tokenDoc, oaAt.get(seg.to), record);
+      // Checked again here: a Reaction may have been used since the path was measured.
+      const attackers = seg.pause ? oaAt.get(seg.to).filter(h => !reactionUsed(h)) : [];
+      if (attackers.length) {
+        const decision = await pauseForOpportunityAttack(tokenDoc, attackers, record, spent);
         recordMove("plan.oaDecision", { planId, at: seg.to, decision });
         if (decision === "stop") { record.stoppedByGM = true; break; }
       }
     }
 
     // Save what is left: the unreached part of this leg (if any), then the later legs.
+    if (record.movementIds.length) await consumeOverride(tokenDoc);
     const next = (over && !record.stoppedByGM) ? [{ waypoints: leftover }, ...laterLegs] : laterLegs;
     await savePlan(tokenDoc, next, { armed: false });
     if (over && !record.stoppedByGM) await postOverSpeed(tokenDoc, record, leftover);
@@ -124,11 +144,12 @@ export async function executePlan(msg) {
   } finally {
     busyTokens.delete(tokenDoc.id);
     running.delete(planId);
+    awaiting.delete(planId);
   }
 }
 
 /** Stop before the token leaves reach, open the attacker's sheet, wait for the GM. */
-async function pauseForOpportunityAttack(tokenDoc, hostiles, record) {
+async function pauseForOpportunityAttack(tokenDoc, hostiles, record, spent = []) {
   const reactions = reactionOptions(tokenDoc.actor);
   const names = hostiles.map(h => label(h)).join(", ");
   await postCard({
@@ -139,6 +160,7 @@ async function pauseForOpportunityAttack(tokenDoc, hostiles, record) {
       `${label(tokenDoc)} is about to leave the reach of ${names}.`,
       "Roll the attack from the sheet that just opened, apply any damage, then continue."
     ],
+    muted: spent,
     flags: { planId: record.planId, tokenUuid: tokenDoc.uuid, hostiles: hostiles.map(h => h.uuid) },
     reactions,
     buttons: [
@@ -149,7 +171,8 @@ async function pauseForOpportunityAttack(tokenDoc, hostiles, record) {
   for (const h of hostiles) {
     try { h.actor?.sheet?.render(true); } catch (err) { log().error("openSheet", err, h.uuid); }
   }
-  return new Promise(resolve => running.set(record.planId, resolve));
+  awaiting.set(record.planId, hostiles);
+  return new Promise(resolve => running.set(record.planId, decision => { awaiting.delete(record.planId); resolve(decision); }));
 }
 
 /** Reactions on the mover's sheet the GM can use on the player's behalf. */
@@ -176,7 +199,10 @@ async function postOverSpeed(tokenDoc, record, leftover) {
       "Add movement (Dash) from the Flight Plan panel, or roll back and talk it through."
     ],
     flags: { planId: record.planId, tokenUuid: tokenDoc.uuid, movementIds: record.movementIds, original: record.waypoints, laterLegs: record.laterLegs ?? [] },
-    buttons: record.movementIds.length ? [{ action: "fp-rollback", label: "Roll back this move", icon: "fa-solid fa-rotate-left" }] : []
+    buttons: [
+      ...(record.movementIds.length ? [{ action: "fp-rollback", label: "Roll back this move", icon: "fa-solid fa-rotate-left" }] : []),
+      ...(leftover ? [{ action: "fp-allow", label: "Allow anyway", icon: "fa-solid fa-unlock-keyhole", gm: true }] : [])
+    ]
   });
   recordMove("plan.overSpeed", { planId: record.planId, planned: record.cost, remaining: record.remaining, leftover });
 }

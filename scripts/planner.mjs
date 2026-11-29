@@ -8,6 +8,7 @@ import { MODULE_ID, record } from "./movement-log.mjs";
 import { lastReachableIndex } from "./geometry.mjs";
 import { actionsOf, remainingFor, strip } from "./tokens.mjs";
 import { getPlan, legStart, savePlan } from "./plan.mjs";
+import { getOverride } from "./override.mjs";
 import { getProposal, plansAsProposal, saveProposal } from "./proposals.mjs";
 
 /** The planning session, or null. */
@@ -153,7 +154,9 @@ function measureLeg(t, start, waypoints) {
     const [constrained, wasConstrained] = t.object.constrainMovementPath(steps, { preview: true });
     if (wasConstrained) { blockedAt = constrained.length - 1; steps = constrained; }
   } catch { /* no constraint info: show the raw path */ }
-  const costs = (t.object ?? t).measureMovementPath(steps).waypoints.map(w => w.cost);
+  // "Ignore terrain" override: the path is priced by distance.
+  const terrain = getOverride(t)?.terrain;
+  const costs = (t.object ?? t).measureMovementPath(steps).waypoints.map(w => (terrain ? w.distance ?? w.cost : w.cost));
   return { steps, costs, blockedAt };
 }
 
@@ -176,7 +179,8 @@ function redraw() {
     let m;
     try { m = measureLeg(t, start, leg.waypoints); } catch (err) { log().warn("planner: could not measure a leg", { message: err.message }); return; }
     // Only the first leg is priced against movement left this turn; later legs are shown at full length.
-    const budget = li === 0 ? remaining : Infinity;
+    const override = getOverride(t);
+    const budget = li === 0 && !override?.allow && !override?.free ? remaining : Infinity;
     const reach = lastReachableIndex(m.costs, budget);
     const pts = m.steps.map(center);
     const width = li === session.current ? 4 : 3;

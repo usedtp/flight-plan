@@ -30,3 +30,6 @@
 #flight-plan-panel.fp-dragging, #flight-plan-panel.fp-dragging .fp-grip { cursor: grabbing; }
 #flight-plan-panel button.fp-dismiss { padding: 0 6px; }
 #flight-plan-panel button.fp-dismiss i { margin: 0; }
+.flight-plan-card .fp-muted { opacity: 0.55; }
+.flight-plan-card button.fp-give { margin-top: 4px; font-size: 11px; }
+.fp-reaction-used { margin-left: 4px; opacity: 0.8; }

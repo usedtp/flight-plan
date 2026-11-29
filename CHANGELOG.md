@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0
+
+- Reactions are tracked (2024 PHB: one per round, back at the start of your turn). A creature that used its Reaction is not offered an Opportunity Attack; the card lists it greyed. Marked by using a Reaction on the sheet, by an attack roll while its Opportunity Attack card is open, by Grant, or by the GM's Reaction button. The combat tracker shows a marker. New setting "Track Reactions".
+- GM Override button on the bar: Allow this plan, Free move, No pauses, Ignore terrain, Set movement left. One move, or until end of turn.
+- Players: "Ask GM to allow" when a path is longer than the movement left.
+- "Movement ran out" card: Allow anyway runs the rest of the path.
+- GM can give Heroic Inspiration from any Flight Plan card about a player character.
+- Groundwork for later releases: check cards (Advantage, Disadvantage, Success, Failure, Heroic Inspiration reroll) and a list of movement features by name. Nothing posts a check card yet.
+- House rules switch "Allow house rules (homebrew)", listed in Table Rules when it is on. No rules yet.
+- Every override is written to the movement log.
+
 ## 0.7.1
 
 - Fix: the Opportunity Attack check measured a hostile from where it was drawn, not where it ends up. On Foundry v14 a token's position follows its move animation for a moment. If the GM ended an NPC's turn while it was still sliding and the next plan ran at once (Run on my turn), the pause could be missed or wrong. Hostiles are now measured from their saved position and elevation, as the mover already was.

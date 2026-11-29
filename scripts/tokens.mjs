@@ -71,7 +71,16 @@ export function speedFor(actor, actions = ["walk"]) {
 
 /** Movement spent this turn. Core records history during combat and clears it at turn start. */
 export function usedThisTurn(tokenDoc) {
-  return (tokenDoc.movementHistory ?? []).reduce((sum, w) => sum + (Number.isFinite(w.cost) ? w.cost : 0), 0);
+  // A GM override can make a recorded movement count as something else (ledger.counted: movement id to feet).
+  const counted = ledger(tokenDoc).counted ?? {};
+  const replaced = new Set();
+  let sum = 0;
+  for (const w of tokenDoc.movementHistory ?? []) {
+    if (w.movementId && w.movementId in counted) replaced.add(w.movementId);
+    else if (Number.isFinite(w.cost)) sum += w.cost;
+  }
+  for (const id of replaced) sum += counted[id];
+  return sum;
 }
 
 export function remainingFor(tokenDoc, actions) {
@@ -170,9 +179,10 @@ export function measurePlan(tokenDoc, waypoints) {
   const measurer = tokenDoc.object ?? tokenDoc;
   const result = measurer.measureMovementPath(steps);
   const costs = result.waypoints.map(w => w.cost);
+  const distances = result.waypoints.map(w => w.distance ?? w.cost);
   const actions = CONFIG.Token?.movement?.actions ?? {};
   for (const s of steps) s.teleport = !!actions[s.action]?.teleport;
-  return { steps, costs, distance: result.distance, cost: result.cost };
+  return { steps, costs, distances, distance: result.distance, cost: result.cost };
 }
 
 /** Movement actions used by a path (for picking the speed). */
