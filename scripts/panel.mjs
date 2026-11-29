@@ -23,6 +23,7 @@ import { cantOpportunityAttack, effectsOn, openEffectsMenu } from "./blocks.mjs"
 import { openForcedMenu, openSwapMenu } from "./forced.mjs";
 import { holdBar } from "./hold-bar.mjs";
 import { holdText } from "./grapple.mjs";
+import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -88,6 +89,9 @@ export const renderPanel = () => log().guard("panel", () => {
   const reaction = reactionUsed(t);
   const override = getOverride(t);
   const blocked = cantOpportunityAttack(t);
+  const hiding = hideOn() && isHidden(t);
+  const hideDc = hiding ? hiddenState(t)?.dc : null;
+  const cost = hideOn() ? costOfHide(t.actor) : "";
 
   let status = "";
   let buttons = "";
@@ -108,6 +112,11 @@ export const renderPanel = () => log().guard("panel", () => {
     if (moved) buttons += btn("gmback", "fa-solid fa-backward-step", "Back", "Undo this token's last leg this turn.");
     if (plan) buttons += btn("go", "fa-solid fa-forward-step", "Next", "Move along the next leg now.", "fp-primary");
     buttons += btn("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "This turn their movement provokes no Opportunity Attacks. Click again to remove.", disengaged ? "fp-on" : "");
+    if (hideOn() && !hiding) buttons += btn("hide", "fa-solid fa-eye-slash", "Hide", `Hide (${cost}): check who can see them, then a Stealth card.`);
+    if (hiding) {
+      buttons += btn("found", "fa-solid fa-eye", "Found", "Hiding ends: an enemy found them.");
+      buttons += btn("noise", "fa-solid fa-volume-high", "Made noise", "Hiding ends: a sound louder than a whisper.");
+    }
     if (trackingOn()) {
       buttons += btn("reaction", "fa-solid fa-reply", "Reaction", reaction ? `Used (${reaction.what}). Click to give it back.` : "Mark their Reaction as used.", reaction ? "fp-on" : "");
     }
@@ -184,6 +193,7 @@ export const renderPanel = () => log().guard("panel", () => {
     }
     if (myTurn && !prone && !noSpeed) buttons += btn("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
     if (myTurn && !disengaged) buttons += btn("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "Take the Disengage action: your movement this turn provokes no Opportunity Attacks.");
+    if (myTurn && hideOn() && !hiding) buttons += btn("hide", "fa-solid fa-eye-slash", `Hide (${cost})`, "Ask the GM to Hide: DC 15 Stealth.");
     buttons += btn("extra", "fa-solid fa-person-running", "Extra movement", "Ask the GM for extra movement: amount, reason and how long.");
     if (myTurn && prone && !choose && standCost !== null && left >= standCost) {
       buttons += btn("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half your Speed and removes Prone.");
@@ -211,7 +221,7 @@ export const renderPanel = () => log().guard("panel", () => {
   el.innerHTML = `
     <div class="fp-main">
       <span class="fp-name">${esc(label(t))}</span>
-      <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${disengaged ? " · Disengaged" : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
+      <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
       <span class="fp-buttons">${buttons}</span>
     </div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
@@ -240,6 +250,9 @@ export const renderPanel = () => log().guard("panel", () => {
   on("extra", () => requestExtraMovement(t));
   on("disengage", () => requestDisengage(t));
   on("reaction", () => toggleReaction(t));
+  on("hide", () => requestHide(t));
+  on("found", () => endHiding(t, "found"));
+  on("noise", () => endHiding(t, "made a noise"));
   on("forced", () => openForcedMenu(t));
   on("swap", () => openSwapMenu(t));
   for (const h of holds) on(h.fp, h.run);

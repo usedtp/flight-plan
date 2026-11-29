@@ -12,9 +12,11 @@ import { ledger } from "./tokens.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { compelledOf } from "./constraints.mjs";
 import { answerWhispers, onCommandMessage, onCompelSpell, setCompelled } from "./compel.mjs";
-import { onStandUp } from "./features.mjs";
+import { answerSpot, onStandUp } from "./features.mjs";
 import { forcedMove, swapPlaces } from "./forced.mjs";
 import { holdsOn, keepHold, onDragMessage, onEscapeMessage } from "./grapple.mjs";
+import { allowHide, endHiding, hiddenState, isHidden, onHideMessage, setHidden, spotStays } from "./hide.mjs";
+import { canSee } from "./sight.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
@@ -24,12 +26,14 @@ import { holdsOn, keepHold, onDragMessage, onEscapeMessage } from "./grapple.mjs
  * Roll options, blocked Reactions and Opportunity Attacks, Speed effects and Spirit Guardians work.
  * Movement types, speed switching, Prone, falls, creature spaces, Frightened and compelled movement work.
  * Forced movement, swapping, grapple escape and automatic end, dragging and restraints work.
+ * Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile work.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
 
 export async function suite(t) {
-  await t.scene({ width: 1400, height: 1000, grid: { size: SQ } });
+  // Lit everywhere, so sight depends only on walls and conditions.
+  await t.scene({ width: 1400, height: 1000, grid: { size: SQ }, environment: { globalLight: { enabled: true } } });
   const fighter = await t.actor({
     name: "Test Fighter", type: "character",
     system: { attributes: { movement: { walk: 30 }, hp: { value: 12, max: 12 } } },
@@ -593,6 +597,106 @@ export async function suite(t) {
       const h = holdsOn(ft)[0];
       t.ok(h.skills.includes("ath") && h.helper, "Athletics, with help");
     } finally { await effect.delete(); }
+  });
+
+  // Sight and Hide (0.12.0).
+  const lastCard = kind => card(kind) ?? null;
+  const wallAt = (x1, y1, x2, y2) => ft.parent.createEmbeddedDocuments("Wall", [{ c: [x1 * SQ, y1 * SQ, x2 * SQ, y2 * SQ] }]).then(([w]) => w);
+  const unhide = () => endHiding(ft, "self-test");
+
+  await t.step("Hide: the card says who can see the fighter, and behind a wall nobody can", async () => {
+    await clear();
+    const open = await onHideMessage({ tokenUuid: ft.uuid, from: game.user.id });
+    t.ok(open.content.includes("Test Goblin can see Test Fighter"), `in sight: ${open.content}`);
+    const wall = await wallAt(6, 0, 6, 10);
+    try {
+      await t.waitFor(() => canSee(gt, ft) === false, { message: "the wall blocks sight" });
+      const hidden = await onHideMessage({ tokenUuid: ft.uuid, from: game.user.id });
+      t.ok(hidden.content.includes("Test Goblin can't see Test Fighter"), `behind the wall: ${hidden.content}`);
+      t.fixDice(0.78);
+      const check = await allowHide(hidden);
+      await rollCheck(check, { dialog: { configure: false } });
+      await t.waitFor(() => state(check).result, { timeout: 10000, message: "Stealth rolled" });
+      t.ok(state(check).result.success, `Stealth succeeds, total ${state(check).result.total}`);
+      await accept(check);
+      await t.waitFor(() => isHidden(ft), { timeout: 10000, message: "Hiding" });
+      t.ok(fighter.statuses.has("invisible"), "Invisible");
+      t.equal(hiddenState(ft).dc, state(check).result.total, "the total is the DC to find it");
+    } finally {
+      await wall.delete();
+      await unhide();
+    }
+  });
+
+  await t.step("Hidden movement: coming into the goblin's sight pauses; Stays hidden walks on", async () => {
+    await turnOf(gt);
+    await place(ft, 2, 2);
+    await place(gt, 8, 2);
+    await savePlan(ft, []);
+    await turnOf(ft);
+    const wall = await wallAt(5, 0, 5, 5);
+    try {
+      await t.waitFor(() => canSee(gt, ft, { unhidden: true }) === false, { message: "the wall blocks sight" });
+      await setHidden(ft, 16);
+      const done = run([{ x: 2 * SQ, y: 8 * SQ }]);
+      const msg = await t.waitFor(() => lastCard("spot"), { timeout: 10000, message: "In sight card" });
+      t.ok(ft._source.y < 8 * SQ, "waiting on the way");
+      await answerSpot(msg, spotStays);
+      await done;
+      await t.waitFor(() => ft._source.y === 8 * SQ, { timeout: 15000, message: "walks on" });
+      t.ok(isHidden(ft) && hiddenState(ft).seen.includes(gt.id), "still hidden, goblin remembered");
+    } finally {
+      for (const planId of running.keys()) resolvePause(planId, "stop");
+      await wall.delete();
+      await unhide();
+      await savePlan(ft, []);
+    }
+  });
+
+  await t.step("a goblin's Perception 18 offers Found first, and an attack roll ends hiding", async () => {
+    await clear();
+    await setHidden(ft, 16);
+    try {
+      t.fixDice(0.87);
+      await goblin.rollSkill({ skill: "prc" }, { configure: false });
+      const find = await t.waitFor(() => lastCard("find"), { timeout: 10000, message: "Search card" });
+      t.ok(find.content.indexOf("fp-found") < find.content.indexOf("fp-notfound"), `Found first: ${find.content}`);
+      t.fixDice(0.53);
+      const spell = fighter.items.find(i => i.name === "Shocking Grasp") ?? (await t.items(fighter, "dnd5e.spells24", ["Shocking Grasp"]))[0];
+      t.target(gt);
+      await spell.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
+      await t.waitFor(() => !isHidden(ft), { timeout: 10000, message: "no longer hidden" });
+      await t.waitFor(() => lastCard("hideend"), { message: "Keep hidden card" });
+    } finally {
+      await unhide();
+      await clearEffects(gt);
+    }
+  });
+
+  await t.step("no Opportunity Attack on a hidden fighter, or from a Blinded goblin", async () => {
+    await fresh();
+    await setHidden(ft, 16);
+    try {
+      await noPause([east(4)], 4, 5);
+      await t.waitFor(() => lastCard("oaskip")?.content.includes("see them"), { message: "GM note" });
+    } finally { await unhide(); }
+    await fresh();
+    try {
+      await goblin.toggleStatusEffect("blinded", { active: true });
+      await noPause([east(4)], 4, 5);
+    } finally { await goblin.toggleStatusEffect("blinded", { active: false }); }
+  });
+
+  await t.step("Flyby when flying, and Agile, provoke nothing", async () => {
+    await fresh();
+    await speeds(fighter, { fly: 30 });
+    const flyby = await feat(fighter, "Flyby");
+    try { await noPause([east(4, 5, { action: "fly" })], 4, 5); }
+    finally { await flyby.delete(); await speeds(fighter, { fly: 0 }); }
+    await fresh();
+    const agile = await feat(fighter, "Agile");
+    try { await noPause([east(4)], 4, 5); }
+    finally { await agile.delete(); }
   });
 
   if (!globalThis.flightPlanDryRun) {

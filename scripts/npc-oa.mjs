@@ -9,8 +9,12 @@ import { postCard } from "./cards.mjs";
 import { isDisengaged } from "./disengage.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { getOverride } from "./override.mjs";
-import { cantOpportunityAttack, oaDisadvantage } from "./blocks.mjs";
+import { cantOpportunityAttack, effectsOn, oaDisadvantage } from "./blocks.mjs";
 import { draggedBy } from "./grapple.mjs";
+import { canSee } from "./sight.mjs";
+import { provokeExempt } from "./hide-core.mjs";
+import { hideOn } from "./hide.mjs";
+import { skipLine } from "./oa-skip.mjs";
 
 export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return;
@@ -36,21 +40,41 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   // Reach of each PC, tested against the NPC's position at each step.
   const tests = new Map(pcs.map(pc => [pc.id, reachTester(tokenDoc)]));
   const inReach = (step, pc) => tests.get(pc.id)(step, pc);
-  const oas = findOpportunityAttacks(steps, pcs, inReach);
-  if (!oas.length) return;
+  // Flyby and Agile: leaving reach that way provokes nothing.
+  const names = Array.from(tokenDoc.actor?.items ?? [], i => i.name);
+  const skipped = new Map();
+  const exempt = effectsOn() ? (pc, next) => {
+    const why = provokeExempt(names, next.action);
+    if (why) skipped.set(pc, why);
+    return why;
+  } : undefined;
+  const oas = findOpportunityAttacks(steps, pcs, inReach, steps.length - 1, exempt);
 
-  const leavers = oas.flatMap(o => o.hostiles);
-  record("npc.leftReach", { npc: tokenDoc.uuid, pcs: leavers.map(p => p.uuid), movement: movement.id });
+  // An Opportunity Attack needs sight of the creature, where it was just before it left reach (2024 PHB).
+  const leavers = [];
+  for (const o of oas) {
+    for (const pc of o.hostiles) {
+      if (hideOn() && canSee(pc, tokenDoc, { to: strip(steps[o.index]) }) === false) skipped.set(pc, "can't see them");
+      else leavers.push(pc);
+    }
+  }
+  const left = [...leavers, ...skipped.keys()];
+  if (!left.length) return;
+  record("npc.leftReach", { npc: tokenDoc.uuid, pcs: leavers.map(p => p.uuid), skipped: [...skipped].map(([p, why]) => `${p.uuid}: ${why}`), movement: movement.id });
   await postCard({
     kind: "npcoa",
     whisper: ChatMessage.getWhisperRecipients("GM").map(u => u.id),
-    title: "Possible Opportunity Attack",
+    title: leavers.length ? "Possible Opportunity Attack" : "No Opportunity Attack",
     lines: [
-      `${label(tokenDoc)} left the reach of ${leavers.map(label).join(", ")}.`,
-      "Players were not told. Grant it if a player calls it out.",
-      ...(oaDisadvantage(tokenDoc) ? [`The attack has Disadvantage (${oaDisadvantage(tokenDoc)}).`] : [])
+      `${label(tokenDoc)} left the reach of ${left.map(label).join(", ")}.`,
+      ...(leavers.length ? ["Players were not told. Grant it if a player calls it out."] : []),
+      ...(leavers.length && oaDisadvantage(tokenDoc) ? [`The attack has Disadvantage (${oaDisadvantage(tokenDoc)}).`] : [])
     ],
-    flags: { npc: tokenDoc.uuid, pcs: leavers.map(p => p.uuid) },
-    buttons: leavers.map(p => ({ action: "fp-grant", label: `Grant to ${label(p)}`, icon: "fa-solid fa-hand-fist", data: p.uuid }))
+    muted: [...skipped].map(([p, why]) => skipLine(p, why)),
+    flags: { npc: tokenDoc.uuid, pcs: left.map(p => p.uuid) },
+    buttons: [
+      ...leavers.map(p => ({ action: "fp-grant", label: `Grant to ${label(p)}`, icon: "fa-solid fa-hand-fist", data: p.uuid })),
+      ...[...skipped.keys()].map(p => ({ action: "fp-grant", label: `Allow anyway: grant to ${label(p)}`, icon: "fa-solid fa-unlock-keyhole", data: p.uuid }))
+    ]
   });
 }

@@ -38,9 +38,10 @@ export function lastReachableIndex(cumulativeCosts, remaining) {
  * @param {object[]} hostiles     hostile creatures (any shape; passed to inReach)
  * @param {(step, hostile) => boolean} inReach
  * @param {number} [lastIndex]    stop checking after this step
+ * @param {(hostile, nextStep, index) => any} [exempt]  truthy: leaving reach here provokes nothing from this hostile
  * @returns {{index:number, hostiles:object[]}[]}  index = the step the mover is on right before leaving reach
  */
-export function findOpportunityAttacks(steps, hostiles, inReach, lastIndex = steps.length - 1) {
+export function findOpportunityAttacks(steps, hostiles, inReach, lastIndex = steps.length - 1, exempt = () => null) {
   const out = [];
   const used = new Set(); // one Opportunity Attack per hostile per move (one Reaction per round)
   for (let i = 0; i < Math.min(lastIndex, steps.length - 1); i++) {
@@ -49,7 +50,9 @@ export function findOpportunityAttacks(steps, hostiles, inReach, lastIndex = ste
     const leaving = [];
     for (const h of hostiles) {
       if (used.has(h)) continue;
-      if (inReach(steps[i], h) && !inReach(next, h)) { leaving.push(h); used.add(h); }
+      if (!inReach(steps[i], h) || inReach(next, h) || exempt(h, next, i)) continue;
+      leaving.push(h);
+      used.add(h);
     }
     if (leaving.length) out.push({ index: i, hostiles: leaving });
   }

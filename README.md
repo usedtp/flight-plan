@@ -18,6 +18,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Edit plan** reopens the planner. **Clear** deletes the plan.
 - Dragging still works: on your turn it moves now, before your turn it becomes a one-leg plan.
 - **Disengage** (your turn): your movement this turn provokes no Opportunity Attacks. Also set automatically when you use Cunning Action: Disengage, the Disengage action or Step of the Wind.
+- **Hide** (your turn): asks the GM. If allowed, a DC 15 Stealth check card. The button says what it costs (Action, or Bonus Action with Cunning Action or Nimble Escape).
 - **Ask GM to allow:** shown when your next leg is longer than your movement left.
 - **Reaction used** shows on the bar and the combat tracker until your next turn.
 - **Drop prone** (free) and **Stand up** (half your Speed) on your turn. While Prone you crawl.
@@ -50,6 +51,16 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - Dwarven Plate: the wearer is asked to reduce the move by 5 or 10 ft with its Reaction.
 - Other modules: `game.modules.get("flight-plan").api.forcedMove(token, { from, feet, direction })`.
 
+**Sight and Hide**
+- Sight is Foundry's own test from that creature: walls, light, Darkvision, Blindsight, Truesight, Blinded and Invisible. Tremorsense is not sight. On a scene without token vision, light is ignored.
+- **Opportunity Attacks need sight** of the creature leaving reach. Skipped ones go to a GM card with **Allow the attack anyway**.
+- **Flyby** (flying out of reach) and **Agile** (any movement) provoke none, by item name. Speedy's Agile Movement gives Disadvantage instead.
+- **Hide:** the GM card lists who can see the creature. The GM judges cover (Heavily Obscured, Three-Quarters or Total Cover), then a DC 15 Stealth card. Success: Hiding and Invisible, and the total is the DC to find it. A GM Success without a roll uses DC 15.
+- Hiding ends on an attack roll, a spell with a Verbal component, **Made noise** or **Found** (GM bar). The GM can **Keep hidden** (Supreme Sneak, Subtle Spell).
+- An enemy's Perception check asks the GM: **Found** or **Not found**.
+- **Moving while hidden:** the planner says "in sight of" at points an enemy could see (players: only enemies they can see). A move into a new enemy's line of sight pauses: **Stays hidden** (not asked again for that enemy) or **Found**. A GM drag asks after the move.
+- Not checked: cover and obscurement, Naturally Stealthy. The GM judges them.
+
 **Grappled, Restrained and dragging**
 - The bar shows who holds the creature and the escape DC. **Escape** posts a check card. The GM sets the DC if Flight Plan can't read it.
 - **Slip free (5 ft)** for Freedom of Movement or Wormlike Movement (nonmagical holds). **Escape Artist** for Boon of Speed.
@@ -74,11 +85,11 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Opportunity Attacks:** the token stops on the last square inside a hostile's reach. The attacker's sheet opens and a card appears with:
   - a reaction picker to use a reaction from the mover's sheet (Shield, Uncanny Dodge, a feat)
   - **Continue movement** or **Stop here**
-- Reach is 5 ft, or the longest melee weapon's reach. Teleporting never provokes. Unconscious, incapacitated and allied creatures never attack.
+- Reach is 5 ft, or the longest melee weapon's reach. Teleporting never provokes. Unconscious, incapacitated and allied creatures never attack, nor does one that can't see the mover.
 - **Movement ran out:** a card with **Roll back this move**, which undoes the move and restores the full plan.
 - **NPC leaves a character's reach:** a GM-only card with **Grant** buttons. Players see nothing unless you click; the player then gets a notice and their sheet opens.
 - **Flight Plan bar (GM only):** shows the combatant token you have selected, or whoever's turn it is.
-  - **Plan path**, **Next** and **Back** work for NPCs the same way as for players, with no approvals. NPC moves never pause; if an NPC leaves a character's reach you get the hidden **Grant** card.
+  - **Plan path**, **Next** and **Back** work for NPCs the same way as for players, with no approvals. NPC moves never pause for Opportunity Attacks; if an NPC leaves a character's reach you get the hidden **Grant** card.
   - **Disengage** (toggle for this turn), **Dash** (adds their Speed), **+5 ft**, **-5 ft**. Players never see Dash or +/-5.
 - **Reactions:** one per round. A creature that used its Reaction is not offered an Opportunity Attack and is listed greyed on the card. **Reaction** on the bar marks or clears it.
 - **Override** (bar): Allow this plan, Free move, No pauses, Ignore terrain, Set movement left. One move, or until end of turn. **Movement ran out** also has **Allow anyway**.
@@ -99,7 +110,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
 
 ## Settings
 
@@ -113,6 +124,7 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | Halved Speed inside an area (house rule) | Halve | Or each foot inside costs 1 extra. Needs house rules allowed. Shown in Table Rules when it is on |
 | Moving around creatures (end in a space, Prone at turn end) | On | A move can't end in a space; Prone if a turn ends there |
 | Grapple escape and dragging | On | Escape checks, Let go, automatic end, dragging and carrying |
+| Hide checks and hidden movement | On | Hide, finding, hidden movement, and Opportunity Attacks needing sight |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install
