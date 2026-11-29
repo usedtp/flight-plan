@@ -493,13 +493,16 @@ export async function suite(t) {
     const ids = Array.from(actor.effects).filter(e => ["grappled", "restrained"].some(s => e.statuses.has(s))).map(e => e.id);
     if (ids.length) await actor.deleteEmbeddedDocuments("ActiveEffect", ids);
   };
-  // The fighter at column 3, the goblin just west of it.
+  // The fighter at column 3, the goblin just west of it. Placed on the goblin's turn, so no movement is used.
   const side = async () => {
     await drop(fighter);
     await drop(goblin);
-    await clear();
+    await turnOf(gt);
     await place(ft, 3, 5);
     await place(gt, 2, 5);
+    await savePlan(ft, []);
+    await turnOf(ft);
+    await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: "30 ft at the start of the turn" });
   };
 
   await t.step("a push of 10 ft uses no movement and provokes nothing; a pull stops next to the source", async () => {
@@ -569,6 +572,7 @@ export async function suite(t) {
     await onDragMessage({ tokenUuid: ft.uuid, over: true, from: game.user.id });
     t.equal(remainingFor(ft, ["walk"]), 0, "over capacity: nothing left of 5 ft");
     await onDragMessage({ tokenUuid: ft.uuid, over: false, from: game.user.id });
+    await onDragMessage({ tokenUuid: ft.uuid, targetId: gt.id, on: false, from: game.user.id });
   });
 
   await t.step("an Incapacitated grappler lets go", async () => {
