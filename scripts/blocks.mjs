@@ -281,7 +281,7 @@ export async function openEffectsMenu(tokenDoc) {
     ${now.length ? `<p>${now.map(esc).join(". ")}.</p>` : ""}
     <label>Do <select name="what">
       <option value="oa">No Opportunity Attacks</option><option value="reactions">No Reactions</option>
-      <option value="speed">Speed effect</option><option value="aura">Spirit Guardians area (this creature is the caster)</option>
+      <option value="speed">Speed effect</option><option value="noteleport">No teleport (Dimensional Shackles)</option><option value="aura">Spirit Guardians area (this creature is the caster)</option>
       <option value="clear">Remove everything Flight Plan set</option></select></label>
     <label>Speed preset <select name="preset"><option value="">Custom</option>${opts(presets)}</select></label>
     <label>Custom Speed <select name="kind">${opts(SPEED_KINDS)}</select></label>
@@ -304,7 +304,16 @@ export async function openEffectsMenu(tokenDoc) {
   });
   if (!r) return;
   const source = tokenDoc.parent.tokens.get?.(r.source) ?? null;
-  if (r.what === "clear") return clearEffects(tokenDoc);
+  if (r.what === "noteleport") {
+    return tokenDoc.actor.createEmbeddedDocuments("ActiveEffect", [{
+      name: "Dimensional Shackles", img: "icons/svg/net.svg", flags: { [MODULE_ID]: { noTeleport: true } }
+    }]);
+  }
+  if (r.what === "clear") {
+    const ids = Array.from(tokenDoc.actor.effects ?? []).filter(e => e.getFlag?.(MODULE_ID, "noTeleport")).map(e => e.id);
+    if (ids.length) await tokenDoc.actor.deleteEmbeddedDocuments("ActiveEffect", ids);
+    return clearEffects(tokenDoc);
+  }
   if (r.what === "aura") return chooseDesignated(tokenDoc);
   if (r.what !== "speed") return addBlock(tokenDoc, r.what, "GM", timing(tokenDoc, r.until, { source, rounds: r.rounds }));
   const preset = SPEED_PRESETS.find(p => p.id === r.preset);

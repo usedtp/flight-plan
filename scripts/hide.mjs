@@ -4,6 +4,7 @@
  * a noise, or being found. A hidden creature that moves into an enemy's line of sight is put to the GM.
  * The GM can overrule every step.
  */
+import { castSource } from "./teleport.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { markAllowed, notifyOwners, postCard } from "./cards.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
@@ -161,9 +162,13 @@ export function onHideAttackRoll(rolls, data) {
 }
 
 /** dnd5e.postUseActivity: a spell with a Verbal component. */
+const PHYSICAL = new Set(["weapon", "equipment", "consumable", "tool", "loot", "container"]);
+
 export function onHideCast(activity) {
   const item = activity?.item;
   if (!hideOn() || item?.type !== "spell" || !has(item.system?.properties, "vocal")) return;
+  // A spell cast from an item needs no components (2024 DMG).
+  if (PHYSICAL.has(castSource(activity)?.type)) return;
   const t = tokenOfActor(activity.actor);
   if (!t || !isHidden(t)) return;
   sendToGM({ type: "hideNoise", tokenUuid: t.uuid, why: `cast ${item.name} (Verbal)` });

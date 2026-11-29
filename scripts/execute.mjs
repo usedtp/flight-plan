@@ -24,8 +24,9 @@ import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { fallHeight, postFallCard } from "./falls.mjs";
 import { canSee } from "./sight.mjs";
 import { provokeExempt } from "./hide-core.mjs";
-import { hideOn, isHidden, postSpotCard, spotStops } from "./hide.mjs";
+import { hideOn, isHidden, onHideNoise, postSpotCard, spotStops } from "./hide.mjs";
 import { postSkipCard, skipLine } from "./oa-skip.mjs";
+import { onTeleported, teleportsOf } from "./teleport.mjs";
 import { closeStrikes, isHalted, openStrike, postStrikeCard, stillAble, strikeStops } from "./strikes.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
@@ -62,7 +63,7 @@ export async function executePlan(msg) {
     const plan = pricePlan(tokenDoc, msg.waypoints.map(keep), { override });
     const { steps, costs, distances, distance, events } = plan;
     const waypoints = plan.points;
-    const actions = actionsOf(waypoints);
+    const actions = actionsOf(waypoints).filter(a => a !== "blink");
     const cost = plan.cost;
     let end = plan.end;
     const unlimited = !!(override?.allow || override?.free);
@@ -134,7 +135,9 @@ export async function executePlan(msg) {
     const spotAt = noPause ? new Map() : spotStops(tokenDoc, steps, end);
     // A Long Jump that lands in Difficult Terrain: DC 10 Acrobatics or Prone.
     const landings = new Map(plan.jumps.filter(j => j.difficult && j.to <= end && !override?.free).map(j => [j.to, j]));
-    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...landings.keys(), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
+    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...landings.keys(),
+      // A teleport is moved on its own.
+      ...plan.teleports.flatMap(t => [t.from, t.to]), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
     const segs = segmentsFor(stops, end);
     const applied = new Set();
     const applyEvents = async at => {
@@ -155,18 +158,20 @@ export async function executePlan(msg) {
         const piece = steps.slice(seg.from + 1, seg.to + 1)
           .filter((s, i, arr) => !s.intermediate || i === arr.length - 1)
           .map(strip);
-        const done = await tokenDoc.move(piece, { autoRotate: true, showRuler: true });
+        const jumpTo = plan.teleports.find(t => t.to === seg.to && t.from === seg.from);
+        const done = await tokenDoc.move(piece, jumpTo ? { autoRotate: false, constrainOptions: { ignoreWalls: true } } : { autoRotate: true, showRuler: true });
         const id = tokenDoc.movement?.id;
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
         if (override?.free) await countAs(tokenDoc, id, 0);
         // Core records the price without the drag surcharge (or with terrain being ignored).
-        else if (override?.terrain || plan.drag || plan.jumps.length) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
+        else if (override?.terrain || plan.drag || plan.jumps.length || plan.teleports.length) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
         if (!done) {
           recordMove("plan.stopped", { planId, at: seg.to });
           log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
           break;
         }
         reached = seg.to;
+        if (jumpTo) await afterTeleport(tokenDoc, jumpTo, steps);
       }
       if (seg.to > seg.from && spotAt.has(seg.to) && isHidden(tokenDoc)) {
         const spotters = spotAt.get(seg.to);
@@ -249,6 +254,20 @@ export async function executePlan(msg) {
     running.delete(planId);
     awaiting.delete(planId);
   }
+}
+
+/** A planned teleport has happened: bring passengers, end hiding if it was spoken, say what to spend. */
+async function afterTeleport(tokenDoc, tp, steps) {
+  const trait = teleportsOf(tokenDoc).find(x => x.id === tp.id);
+  if (!trait) return;
+  const to = steps[tp.to];
+  await onTeleported({
+    tokenUuid: tokenDoc.uuid, traitId: trait.id, start: strip(steps[tp.from]), to: { x: to.x, y: to.y, elevation: to.elevation },
+    // Planned: only the creatures picked while planning.
+    bring: tp.passengers ?? []
+  });
+  if (trait.verbal && isHidden(tokenDoc)) await onHideNoise({ tokenUuid: tokenDoc.uuid, why: `cast ${trait.name} (Verbal)` });
+  ui.notifications.info(`Flight Plan: ${label(tokenDoc)} teleported with ${trait.name}. Spend it on the sheet; don't press its Teleport button.`);
 }
 
 /** After a pause: should the move end here? Notes on the record what is left to run. */

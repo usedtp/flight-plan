@@ -13,6 +13,7 @@ import { getOverride } from "./override.mjs";
 import { getProposal, plansAsProposal, saveProposal } from "./proposals.mjs";
 import { watchersAt } from "./hide.mjs";
 import { jumpingOn, limitFor } from "./jump.mjs";
+import { eligible, freeSpot, landingOk, teleportOn, teleportsOf } from "./teleport.mjs";
 
 /** The planning session, or null. */
 export let session = null;
@@ -46,6 +47,8 @@ export function startPlanning(tokenDoc, onChange) {
     preview: null,
     action: null,      // null: walk, or fly when the point is in the air
     jump: null,        // "long" or "high" while action is jump
+    teleport: null,    // {id, range} while the next point is a teleport
+    picking: null,     // passengers still to place: {point, queue:[id]}
     elevation: null,   // height of the next point; null: same as the last one
     pending: null      // Drop prone or Stand up before the leg's first point
   };
@@ -103,6 +106,7 @@ export async function stopPlanning(save = true) {
 
 export function undoPoint() {
   if (!session) return;
+  session.picking = null;
   const leg = session.legs[session.current];
   if (leg.waypoints.length) leg.waypoints.pop();
   else if (session.legs.length > 1) { session.legs.pop(); session.current = session.legs.length - 1; }
@@ -146,7 +150,9 @@ export function setAction(action) {
   if (!session) return;
   const jump = { longjump: "long", highjump: "high" }[action] ?? null;
   session.jump = jump;
-  session.action = jump ? "jump" : MOVE_ACTIONS[action] ? action : null;
+  const trait = String(action).startsWith("tp:") ? teleportsOf(session.tokenDoc).find(t => t.id === action.slice(3)) : null;
+  session.teleport = trait ? { id: trait.id, range: trait.range } : null;
+  session.action = trait ? "blink" : jump ? "jump" : MOVE_ACTIONS[action] ? action : null;
   session.elevation = null;
   session.onChange?.();
 }
@@ -156,6 +162,64 @@ function actionFor(t, position) {
   if (session.action) return session.action;
   const airborne = position.elevation > floorAt(t, { ...t._source, ...position });
   return airborne && Number(speeds(t.actor).fly) > 0 ? "fly" : "walk";
+}
+
+/** The teleport picker: one entry per teleport the creature has. */
+export function teleportChoices(t) {
+  return teleportOn() ? teleportsOf(t).map(x => [`tp:${x.id}`, `Teleport: ${x.name} (${x.range} ft)`]) : [];
+}
+
+/** The last point of the current leg, when it is a teleport that can bring someone. */
+export function bringable() {
+  if (!session) return null;
+  const leg = session.legs[session.current];
+  const point = leg?.waypoints.at(-1);
+  if (!point?.fpTeleport) return null;
+  const trait = teleportsOf(session.tokenDoc).find(t => t.id === point.fpTeleport.id);
+  if (!trait?.passengers) return null;
+  const from = leg.waypoints.at(-2) ?? legStart(session.tokenDoc, session.legs, session.current);
+  const who = eligible(session.tokenDoc, trait, from);
+  return who.length ? { trait, point, who } : null;
+}
+
+/** Choose passengers, then click a landing space for each. */
+export async function openBringMenu() {
+  const b = bringable();
+  if (!b) return;
+  const content = `<div class="fp-form"><p>Willing creatures only, up to ${b.trait.passengers.max}.</p>${b.who.map(t =>
+    `<label class="fp-report-row"><input type="checkbox" name="who" value="${t.id}"> ${foundry.utils.escapeHTML(t.name)}</label>`).join("")}</div>`;
+  const ids = await foundry.applications.api.DialogV2.prompt({
+    window: { title: b.trait.name }, content,
+    ok: { label: "Bring", callback: (event, button) => [...button.form.querySelectorAll("input[name=who]:checked")].map(i => i.value) },
+    rejectClose: false
+  });
+  if (!ids || !session) return;
+  const chosen = ids.slice(0, b.trait.passengers.max);
+  b.point.fpTeleport.passengers = chosen.map(id => ({ id }));
+  session.picking = chosen.length ? { point: b.point, trait: b.trait, queue: [...chosen] } : null;
+  redraw(); session.onChange?.();
+}
+
+/** Who the next click places, or null. */
+export function placing() {
+  const id = session?.picking?.queue[0];
+  return id ? Array.from(session.tokenDoc.parent.tokens).find(t => t.id === id)?.name ?? null : null;
+}
+
+/** A click that places a passenger. */
+function placePassenger(snapped) {
+  const { point, trait, queue } = session.picking;
+  const t = session.tokenDoc;
+  const passenger = Array.from(t.parent.tokens).find(x => x.id === queue[0]);
+  const spot = { x: Math.round(snapped.x), y: Math.round(snapped.y), elevation: point.elevation };
+  if (passenger && !landingOk(t, passenger, spot, point, trait.passengers.land)) {
+    return ui.notifications.warn(`Flight Plan: pick a free space within ${trait.passengers.land} ft of your destination.`);
+  }
+  const entry = point.fpTeleport.passengers.find(p => p.id === queue[0]);
+  if (entry) Object.assign(entry, spot);
+  queue.shift();
+  if (!queue.length) session.picking = null;
+  redraw(); session.onChange?.();
 }
 
 /** Will the creature be Prone where the next point starts? */
@@ -191,6 +255,7 @@ export function newLeg() {
 
 export function clearAll() {
   if (!session) return;
+  session.picking = null;
   session.legs = [{ waypoints: [] }];
   session.current = 0;
   redraw(); session.onChange?.();
@@ -234,6 +299,11 @@ function onPointerUp(ev) {
   const t = session.tokenDoc;
   const p = canvas.canvasCoordinatesFromClient({ x: ev.clientX, y: ev.clientY });
   const size = canvas.grid.size;
+  if (session.picking) {
+    const passenger = Array.from(t.parent.tokens).find(x => x.id === session.picking.queue[0]) ?? t;
+    const corner = { x: p.x - (passenger.width * size) / 2, y: p.y - (passenger.height * size) / 2 };
+    return placePassenger(passenger.object?.getSnappedPosition?.(corner) ?? corner);
+  }
   const topLeft = { x: p.x - (t.width * size) / 2, y: p.y - (t.height * size) / 2 };
   const snapped = t.object?.getSnappedPosition?.(topLeft) ?? topLeft;
   const leg = session.legs[session.current];
@@ -245,6 +315,12 @@ function onPointerUp(ev) {
   const point = { x: Math.round(snapped.x), y: Math.round(snapped.y), elevation, explicit: true };
   point.action = actionFor(t, point);
   if (point.action === "jump" && session.jump) point.fpJump = session.jump;
+  if (session.teleport) {
+    point.fpTeleport = { ...session.teleport };
+    // The next point is ordinary movement again.
+    session.teleport = null;
+    session.action = null;
+  }
   if (!leg.waypoints.length && session.pending) { point.fpBefore = session.pending; session.pending = null; }
   leg.waypoints.push(point);
   session.elevation = null;
@@ -314,6 +390,13 @@ function redraw() {
     labels.addChild(txt);
   };
 
+  // The range of the teleport being placed.
+  if (session.teleport && canvas.grid.distance) {
+    const leg = session.legs[session.current];
+    const c = center(leg.waypoints.at(-1) ?? legStart(t, session.legs, session.current));
+    gfx.lineStyle({ width: 3, color: AMBER, alpha: 0.8 });
+    gfx.drawCircle(c.x, c.y, (session.teleport.range / canvas.grid.distance) * size + size / 2);
+  }
   session.preview = [];
   session.legs.forEach((leg, li) => {
     if (!leg.waypoints.length) { session.preview.push({ cost: 0, over: false, blocked: false }); return; }
@@ -322,7 +405,7 @@ function redraw() {
     const pts = m.steps.map(center);
     const width = li === session.current ? 4 : 3;
     const colorAt = i => (i > m.end || (m.occupied && i === m.steps.length - 1) ? OVER : m.amber.length ? AMBER : OK);
-    for (let i = 1; i < pts.length; i++) drawSegment(pts[i - 1], pts[i], colorAt(i), width, li === session.current ? 1 : 0.6, m.steps[i].action === "crawl");
+    for (let i = 1; i < pts.length; i++) drawSegment(pts[i - 1], pts[i], colorAt(i), width, li === session.current ? 1 : 0.6, ["crawl", "blink"].includes(m.steps[i].action));
     // At each clicked point: running cost of this leg, then what this part costs.
     for (const mark of m.marks) {
       const s = m.steps[mark.step];

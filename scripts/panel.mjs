@@ -9,7 +9,8 @@ import { standUpCost } from "./geometry.mjs";
 import { activeCombat, inCombat, isTurnOf, label, ledger, remainingFor, speedFor, speeds, actionsOf, tokenSpeed, updateLedger, usedThisTurn } from "./tokens.mjs";
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, JUMPS, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, JUMPS, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint , bringable, openBringMenu, placing, teleportChoices } from "./planner.mjs";
+import { openTeleportMenu } from "./teleport.mjs";
 import { constraintText } from "./constraints.mjs";
 import { openCompelMenu } from "./compel.mjs";
 import { postCheckCard } from "./checks.mjs";
@@ -132,6 +133,7 @@ export const renderPanel = () => log().guard("panel", () => {
     buttons += btn("compel", "fa-solid fa-hand-point-right", "Compel", "Make it move away, toward, in a direction or not at all, or switch that off.", constraint ? "fp-on" : "");
     buttons += btn("forced", "fa-solid fa-arrows-left-right", "Forced move", "Push, pull or move it. Uses no movement and provokes nothing.");
     buttons += btn("swap", "fa-solid fa-right-left", "Swap", "Swap places with a creature within 5 ft.");
+    buttons += btn("teleport", "fa-solid fa-person-from-portal", "Teleport", "Click where it appears. Uses no movement and provokes nothing.");
     if (jumpingOn()) buttons += btn("jumpx", "fa-solid fa-up-long", "Jump x", "Multiply their jump distance until the turn ends.", (ledger(t).jumpMultiplier ?? 1) !== 1 ? "fp-on" : "");
     if (jumpingOn() && plan?.legs[0]?.waypoints.some(w => w.action === "jump")) buttons += btn("obstacle", "fa-solid fa-road-barrier", "Obstacle check", "DM option: DC 10 Strength (Athletics) to clear a low obstacle with a Long Jump.");
     if (climbs) buttons += btn("climb", "fa-solid fa-mountain", "Athletics check", "DM option: DC 15 Strength (Athletics) for a slippery climb or rough water.");
@@ -149,8 +151,8 @@ export const renderPanel = () => log().guard("panel", () => {
     const parts = s?.preview?.[s.current]?.marks?.join(", ");
     status = `Next point: ${nextElevation()} ft up (Shift+wheel or [ ]). ${parts ? `${parts}. ` : ""}${status}`;
     const noJump = cantJump(t, plannedProne());
-    const choices = Object.entries(MOVE_ACTIONS).flatMap(([k, v]) => (k === "jump" && jumpingOn() ? Object.entries(JUMPS).map(([j, name]) => [`${j}jump`, name]) : [[k, v]]));
-    const chosen = session.jump ? `${session.jump}jump` : session.action;
+    const choices = [...Object.entries(MOVE_ACTIONS).flatMap(([k, v]) => (k === "jump" && jumpingOn() ? Object.entries(JUMPS).map(([j, name]) => [`${j}jump`, name]) : [[k, v]])), ...teleportChoices(t)];
+    const chosen = session.jump ? `${session.jump}jump` : session.teleport ? `tp:${session.teleport.id}` : session.action;
     const options = choices.map(([k, v]) => {
       const off = noJump && k.endsWith("jump");
       return `<option value="${k}"${chosen === k ? " selected" : ""}${off ? " disabled" : ""}>${v}${off ? ` (${noJump})` : ""}</option>`;
@@ -164,6 +166,8 @@ export const renderPanel = () => log().guard("panel", () => {
         ? btn("standhere", "fa-solid fa-person-arrow-up-from-line", "Stand up here", `Costs ${standCost} ft.`)
         : btn("drophere", "fa-solid fa-person-falling", "Drop prone here", "Free. The path is a crawl from here.");
     }
+    if (bringable()) buttons += btn("bring", "fa-solid fa-people-arrows", "Bring", "Take willing creatures along.");
+    if (placing()) status = `Click where ${placing()} lands (within the allowed distance). ${status}`;
     buttons += btn("undo", "fa-solid fa-rotate-left", "Undo", "Remove the last point (or right-click, or Backspace).");
     buttons += btn("leg", "fa-solid fa-code-branch", "New leg", "Start the next move, for after your action (move, act, move).");
     buttons += btn("wipe", "fa-solid fa-eraser", "Start over");
@@ -267,6 +271,8 @@ export const renderPanel = () => log().guard("panel", () => {
   on("noise", () => endHiding(t, "made a noise"));
   on("forced", () => openForcedMenu(t));
   on("swap", () => openSwapMenu(t));
+  on("teleport", () => openTeleportMenu(t));
+  on("bring", () => openBringMenu());
   for (const h of holds) on(h.fp, h.run);
   on("override", () => openOverrideMenu(t));
   on("effects", () => openEffectsMenu(t));
