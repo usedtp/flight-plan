@@ -11,8 +11,7 @@ import { executePlan, resolvePause, rollback } from "./execute.mjs";
 import { handlers, registerCardHooks } from "./cards.mjs";
 import { renderPanel, onToggleKey, showBar } from "./panel.mjs";
 import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
-import { label, speedFor, updateLedger, remainingFor } from "./tokens.mjs";
-import { standUpCost } from "./geometry.mjs";
+import { label } from "./tokens.mjs";
 import { onProposalReply } from "./proposals.mjs";
 import { suite } from "./selftest.mjs";
 import { onActivityUsed, onDisengage, setDisengaged } from "./disengage.mjs";
@@ -125,27 +124,12 @@ async function onSocket(msg) {
   if (await onFeatureMessage(msg)) return;
   switch (msg.type) {
     case "submit": return executePlan(msg);
-    case "standUp": return standUp(msg);
     case "extraRequest": return onExtraRequest(msg);
     case "back": return onBack(msg);
     case "proposalReply": return onProposalReply(msg);
     case "disengage": return onDisengage(msg);
     case "log": return receiveLog(msg.entry);
   }
-}
-
-/** Stand up: costs half Speed and removes Prone (PHB, Prone condition). GM side. */
-async function standUp(msg) {
-  const t = await fromUuid(msg.tokenUuid);
-  const user = game.users.get(msg.from);
-  if (!t?.actor || (user && !t.testUserPermission(user, "OWNER"))) return;
-  if (!t.actor.statuses.has("prone")) return;
-  const cost = standUpCost(speedFor(t.actor, ["walk"]));
-  if (cost === null) return ui.notifications.warn(`Flight Plan: ${label(t)} has Speed 0 and can't stand up.`);
-  if (remainingFor(t, ["walk"]) < cost) return ui.notifications.warn(`Flight Plan: ${label(t)} doesn't have ${cost} ft left to stand up.`);
-  await updateLedger(t, { extra: cost, note: `Stand up (${cost} ft)` });
-  await t.actor.toggleStatusEffect("prone", { active: false });
-  record("standUp", { token: t.uuid, cost });
 }
 
 /* -------------------------------------------- */

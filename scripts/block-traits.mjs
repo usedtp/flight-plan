@@ -14,6 +14,7 @@ export const NO_REACTIONS = [
 /** Effects on a creature that stop its Opportunity Attacks. */
 export const NO_OA = [
   { effect: "Shocked", why: "Shocking Grasp" },
+  { effect: "Frightened", from: "Mace of Terror", why: "Mace of Terror" },
   { effect: "Addled", why: "Addle" },
   { effect: "Staggered", why: "Staggering Blow" },
   { effect: "Stony Lethargy", why: "Stony Lethargy" }

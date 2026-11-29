@@ -13,6 +13,7 @@ import { traitById } from "./roll-traits.mjs";
 import { applyOption, autoAdvantage, floorFor, optionsFor, penaltiesFor, poolItem, replacedKept } from "./roll-options.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
+import { fearInSight } from "./fear.mjs";
 
 export const checkHandlers = {};
 
@@ -181,6 +182,10 @@ export async function rollCheck(message, { event, dialog = {} } = {}) {
       ...(check.mode ? { [check.mode]: true } : {}),
       ...(rollOptionsOn() && autoAdvantage(checkContext(check, actor), holderOf(actor)) ? { advantage: true } : {})
     };
+  // Frightened: Disadvantage on ability checks while the source is in line of sight.
+  if (!check.noMode && type !== "save" && fearInSight(tokenDoc)) mode.disadvantage = true;
+  const climber = Array.from(actor.appliedEffects ?? actor.effects ?? []).some(e => !e.disabled && e.name === "Climber");
+  if (!check.noMode && check.purpose === "climb" && climber) mode.advantage = true;
   const config = { target: check.dc, ...(event ? { event } : {}), ...mode };
   let rolls;
   if (type === "skill") rolls = await actor.rollSkill({ ...config, skill: key }, dialog);

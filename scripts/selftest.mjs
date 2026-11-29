@@ -8,6 +8,11 @@ import { answerAllow, getOverride, onAllowRequest, setMovementLeft, setOverride 
 import { accept, checkHandlers, hasInspiration, openOptions, postCheckCard, resolveNow, rollCheck, useInspiration, useOption } from "./checks.mjs";
 import { addSpeedEffect, cantOpportunityAttack, cantReact, clearEffects, setAura } from "./blocks.mjs";
 import { renderPanel, hideBar } from "./panel.mjs";
+import { ledger } from "./tokens.mjs";
+import { pricePlan } from "./pricing.mjs";
+import { compelledOf } from "./constraints.mjs";
+import { answerWhispers, onCommandMessage, onCompelSpell, setCompelled } from "./compel.mjs";
+import { onStandUp } from "./features.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
@@ -15,6 +20,7 @@ import { renderPanel, hideBar } from "./panel.mjs";
  * is paused before a test goblin's Opportunity Attack, then continues, and after Disengage is not paused. The movement log is written.
  * A used Reaction stops the pause until the goblin's turn; the GM overrides and a check card with Heroic Inspiration work.
  * Roll options, blocked Reactions and Opportunity Attacks, Speed effects and Spirit Guardians work.
+ * Movement types, speed switching, Prone, falls, creature spaces, Frightened and compelled movement work.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
@@ -306,6 +312,151 @@ export async function suite(t) {
       await clearEffects(gt);
       await savePlan(ft, []);
     }
+  });
+
+  // Movement core (0.10.0).
+  const east = (col, row = 5, extra = {}) => ({ x: col * SQ, y: row * SQ, action: "walk", explicit: true, ...extra });
+  // The fighter's turn again, with the goblin far off and no leftovers.
+  const clear = async () => {
+    await fresh();
+    await place(gt, 12, 8);
+  };
+  const effectOn = (actor, data) => actor.createEmbeddedDocuments("ActiveEffect", [data]).then(([e]) => e);
+  const speeds = (actor, change) => actor.update(Object.fromEntries(Object.entries(change).map(([k, v]) => [`system.attributes.movement.${k}`, v])));
+  const upright = async () => { if (fighter.statuses.has("prone")) await fighter.toggleStatusEffect("prone", { active: false }); };
+
+  await t.step("climbing 10 ft without a Climb Speed costs 20, and height counts as distance", async () => {
+    await clear();
+    t.equal(pricePlan(ft, [east(3, 5, { action: "climb" })]).cost, 20, "climb");
+    await speeds(fighter, { fly: 30 });
+    try { t.equal(pricePlan(ft, [east(1, 5, { action: "fly", elevation: 20 })]).cost, 20, "straight up 20 ft"); }
+    finally { await speeds(fighter, { fly: 0 }); }
+  });
+
+  await t.step("speed switching: after walking 10 ft, a Fly Speed of 30 has 20 ft left", async () => {
+    await clear();
+    await speeds(fighter, { fly: 30 });
+    try {
+      await noPause([east(3)], 3, 5);
+      const p = pricePlan(ft, [east(9, 5, { action: "fly" })]);
+      t.equal(p.costs[p.end], 20, "flies 20 ft");
+    } finally { await speeds(fighter, { fly: 0 }); }
+  });
+
+  await t.step("5 ft of Difficult Terrain costs 10", async () => {
+    await clear();
+    const [region] = await ft.parent.createEmbeddedDocuments("Region", [{
+      name: "FP test mud", shapes: [{ type: "rectangle", x: 2 * SQ, y: 5 * SQ, width: SQ, height: SQ }],
+      behaviors: [{ type: "dnd5e.difficultTerrain", system: {} }]
+    }]);
+    try { await t.waitFor(() => pricePlan(ft, [east(2)]).cost === 10, { message: `cost 10, got ${pricePlan(ft, [east(2)]).cost}` }); }
+    finally { await region.delete(); }
+  });
+
+  await t.step("Stand up costs 15 of 30; Drop prone and a 10 ft crawl costs 20 and ends Prone", async () => {
+    await clear();
+    try {
+      await fighter.toggleStatusEffect("prone", { active: true });
+      await onStandUp({ tokenUuid: ft.uuid, from: game.user.id });
+      await t.waitFor(() => !fighter.statuses.has("prone") && remainingFor(ft, ["walk"]) === 15, { message: "stood up, 15 ft left" });
+      await clear();
+      const points = [east(3, 5, { fpBefore: "drop" })];
+      t.equal(pricePlan(ft, points).cost, 20, "crawl cost");
+      await run(points);
+      await arrives(3, 5);
+      await t.waitFor(() => fighter.statuses.has("prone"), { message: "Prone" });
+    } finally { await upright(); }
+  });
+
+  await t.step("a move 20 ft up with no Fly Speed warns, sets Falling and posts the fall card", async () => {
+    await clear();
+    if (game.settings.get("dnd5e", "disableFalling")) return;
+    const points = [east(2, 5, { elevation: 20 })];
+    t.equal(pricePlan(ft, points).falls, 20, "Falls 20 ft");
+    try {
+      await run(points);
+      await t.waitFor(() => fighter.statuses.has("falling"), { timeout: 10000, message: "Falling" });
+      await t.waitFor(() => card("fall"), { timeout: 10000, message: "fall card" });
+    } finally {
+      await ft.update({ elevation: 0 }, { animate: false });
+      if (fighter.statuses.has("falling")) await fighter.toggleStatusEffect("falling", { active: false });
+    }
+  });
+
+  await t.step("a move can't end in another creature's space", async () => {
+    await clear();
+    await place(gt, 3, 5);
+    await run([east(3)]);
+    t.ok(ft._source.x === SQ, "refused");
+    await savePlan(ft, []);
+  });
+
+  await t.step("Frightened: a step closer is not allowed; immunity lifts it", async () => {
+    await clear();
+    await place(gt, 6, 7);
+    const effect = await effectOn(fighter, { name: "FP test fear", statuses: ["frightened"], origin: goblin.uuid });
+    try {
+      t.equal(pricePlan(ft, [east(5)]).end, 0, "closer is red");
+      t.equal(pricePlan(ft, [east(0)]).end, 1, "away is fine");
+      await fighter.update({ "system.traits.ci.value": ["frightened"] });
+      t.equal(pricePlan(ft, [east(5)]).end, 4, "immune");
+    } finally {
+      await fighter.update({ "system.traits.ci.value": [] });
+      await effect.delete();
+    }
+  });
+
+  await t.step("Command: Approach stops within 5 ft and ends the turn; gone the turn after", async () => {
+    await clear();
+    await place(gt, 6, 5);
+    await turnOf(gt);
+    await onCompelSpell({ what: "command", targets: [ft.uuid], source: goblin.uuid, spell: "Command", dc: 10 });
+    const msg = await t.waitFor(() => card("command"), { message: "Command card" });
+    await onCommandMessage({ messageId: msg.id, word: "approach" });
+    await turnOf(ft);
+    await run([east(9)]);
+    await arrives(5, 5);
+    await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { message: "turn ended" });
+    await turnOf(gt);
+    await t.waitFor(() => !compelledOf(ft), { timeout: 10000, message: "constraint gone" });
+    await savePlan(ft, []);
+  });
+
+  await t.step("Halt forbids moving; a Suggestion is only a warning", async () => {
+    await clear();
+    await setCompelled(ft, { kind: "stay" });
+    t.equal(pricePlan(ft, [east(3)]).end, 0, "Halt");
+    await setCompelled(ft, { kind: "toward", amber: true, point: { x: 12 * SQ, y: 5 * SQ } });
+    const p = pricePlan(ft, [east(0)]);
+    t.ok(p.end === 1 && p.amber.length, "amber and allowed");
+    await setCompelled(ft, null);
+  });
+
+  await t.step("Fear adds the Dash, suggests a path away and forbids a step closer", async () => {
+    await clear();
+    await place(ft, 5, 5);
+    await place(gt, 8, 5);
+    await turnOf(gt);
+    const effect = await effectOn(fighter, { name: "Fear", statuses: ["frightened"], origin: goblin.uuid });
+    try {
+      await turnOf(ft);
+      await t.waitFor(() => ledger(ft).bonus === 30, { timeout: 10000, message: "Dash added" });
+      await t.waitFor(() => getPlan(ft)?.legs[0].waypoints[0].x < 5 * SQ, { timeout: 10000, message: "path suggested away" });
+      t.equal(pricePlan(ft, [east(6)]).end, 0, "closer is red");
+    } finally {
+      await effect.delete();
+      await savePlan(ft, []);
+    }
+  });
+
+  await t.step("Dissonant Whispers moves the goblin on the fighter's turn and uses its Reaction", async () => {
+    await clear();
+    await place(gt, 4, 5);
+    await onCompelSpell({ what: "whispers", targets: [gt.uuid], source: fighter.uuid, spell: "Dissonant Whispers" });
+    const msg = await t.waitFor(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "whispers"), { message: "card" });
+    await answerWhispers(msg, { dataset: { value: "failed" } });
+    await t.waitFor(() => gt._source.x > 4 * SQ, { timeout: 10000, message: "goblin moved away" });
+    t.ok(reactionUsed(gt), "Reaction used");
   });
 
   if (game.modules.get("table-rules")?.active) {

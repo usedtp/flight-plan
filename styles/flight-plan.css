@@ -33,3 +33,5 @@
 .flight-plan-card .fp-muted { opacity: 0.55; }
 .flight-plan-card button.fp-give { margin-top: 4px; font-size: 11px; }
 .fp-reaction-used { margin-left: 4px; opacity: 0.8; }
+#flight-plan-panel .fp-buttons { flex-wrap: wrap; align-items: center; }
+#flight-plan-panel select { width: auto; height: 26px; font-size: 12px; }

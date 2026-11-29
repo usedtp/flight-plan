@@ -1,0 +1,225 @@
+/**
+ * Price one leg of a plan: what each step costs, which Speed applies there, and where the move stops.
+ * Used by the planner (preview) and by the GM when running it, so both agree.
+ */
+import { MODULE_ID } from "./movement-log.mjs";
+import { lastReachableIndex, standUpCost } from "./geometry.mjs";
+import { ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
+import { applyProne, eventSteps, FREE_ACTIONS, standCosts, stepSegments } from "./movement-core.mjs";
+import { areaReach } from "./effects.mjs";
+import { areaSlowMode, insideAreas, slowingAreas, unhalved } from "./blocks.mjs";
+import { checkPath, underUseNote } from "./constraints.mjs";
+import { creatureSpacesOn, occupantAt } from "./spaces.mjs";
+
+const EPS = 1e-6;
+const isTeleport = a => !!CONFIG.Token?.movement?.actions?.[a]?.teleport || a === "fall";
+const round = n => Math.round(n * 10) / 10;
+const hasItem = (actor, name) => Array.from(actor?.items ?? []).some(i => String(i.name).toLowerCase() === name.toLowerCase());
+
+/** Does Foundry's own movement measure count height? If not, Flight Plan adds it. */
+export function coreCountsElevation(tokenDoc) {
+  const o = origin(tokenDoc);
+  const measurer = tokenDoc.object ?? tokenDoc;
+  try {
+    const up = { ...o, elevation: (o.elevation ?? 0) + 10, action: "fly" };
+    const distance = measurer.measureMovementPath([{ ...o, action: "fly" }, up]).waypoints[1].distance;
+    return !Number.isFinite(distance) || distance >= 10 - EPS;
+  } catch { return true; }
+}
+
+/** Extra feet of height not counted by the core measure, cumulative per step (scene diagonal rule). */
+function heightExtra(steps) {
+  let sum = 0;
+  return steps.map((s, i) => {
+    if (i) {
+      const a = steps[i - 1];
+      const flat = canvas.grid.measurePath([{ x: a.x, y: a.y }, { x: s.x, y: s.y }]).distance;
+      const full = canvas.grid.measurePath([{ x: a.x, y: a.y, elevation: a.elevation }, { x: s.x, y: s.y, elevation: s.elevation }]).distance;
+      sum += Math.max(0, full - flat, Math.abs((s.elevation ?? 0) - (a.elevation ?? 0)) - flat);
+    }
+    return sum;
+  });
+}
+
+/** The floor under a position, in feet. */
+export function floorAt(tokenDoc, position) {
+  return tokenDoc._findSupportingSurface?.({ position })?.elevation ?? 0;
+}
+
+/** Feet the creature would fall from a position, or 0. */
+export function fallsFrom(tokenDoc, position, { prone = false, action = "walk" } = {}) {
+  if (action === "climb" || !tokenDoc._isFalling) return 0;
+  try { if (game.settings.get("dnd5e", "disableFalling")) return 0; } catch { /* not set */ }
+  const full = { ...tokenDoc._source, ...position };
+  const height = (full.elevation ?? 0) - floorAt(tokenDoc, full);
+  if (height <= 0) return 0;
+  // A flier that will be Prone at the end falls too.
+  const flying = (Number(speeds(tokenDoc.actor).fly) || 0) > 0;
+  if (prone && flying && !tokenDoc.actor?.system?.attributes?.movement?.hover) return height;
+  return tokenDoc._isFalling({ position: full }) ? height : 0;
+}
+
+const regionHas = (tokenDoc, pos, word) => {
+  const point = spaceCenters(tokenDoc, pos)[0];
+  return Array.from(tokenDoc.parent?.regions ?? []).some(r =>
+    String(r.name).toLowerCase().includes(word) && !!r.polygonTree?.testPoint(point));
+};
+
+/** Is a position in Bright Light? Global light, or inside a light source's bright radius (walls ignored). */
+export function brightAt(point) {
+  if (canvas.environment?.globalLightSource?.active) return true;
+  for (const s of canvas.effects?.lightSources ?? []) {
+    const bright = s.data?.bright ?? 0;
+    if (s.active !== false && bright > 0 && Math.hypot(point.x - s.data.x, point.y - s.data.y) <= bright) return true;
+  }
+  return false;
+}
+
+/** Item rules that forbid a step. Returns {index, why} or null. */
+function itemViolation(tokenDoc, steps) {
+  const actor = tokenDoc.actor;
+  const slippers = hasItem(actor, "Slippers of Spider Climbing");
+  const bat = hasItem(actor, "Cloak of the Bat");
+  if (!slippers && !bat) return null;
+  for (let i = 1; i < steps.length; i++) {
+    if (slippers && steps[i].action === "climb" && regionHas(tokenDoc, steps[i], "slippery")) return { index: i, why: "Slippers don't work on slippery surfaces" };
+    if (bat && steps[i].action === "fly" && brightAt(spaceCenters(tokenDoc, steps[i])[0])) return { index: i, why: "Cloak of the Bat: no flight in Bright Light" };
+  }
+  return null;
+}
+
+/** "10 ft climb (+10)" for the part of a path that leads to one clicked point. */
+function describe(action, distance, cost) {
+  const extra = round(cost - distance);
+  if (action === "walk") return extra > 0 ? `${round(distance)} ft difficult (+${extra})` : `${round(distance)} ft`;
+  return `${round(distance)} ft ${action}${extra > 0 ? ` (+${extra})` : ""}`;
+}
+
+/**
+ * @param {TokenDocument} tokenDoc
+ * @param {object[]} waypoints      the leg's points
+ * @param {object} [p]
+ * @param {object|null} p.override  the GM override
+ * @param {boolean} p.current       false for later legs: priced at full length, no limits
+ * @param {function} p.constrain    steps => [steps, wasConstrained] (walls, planner preview)
+ */
+export function pricePlan(tokenDoc, waypoints, { override = null, current = true, constrain = null } = {}) {
+  const actor = tokenDoc.actor;
+  const startProne = !!actor?.statuses?.has("prone");
+  const prone = applyProne(waypoints.map(w => ({ ...w })), startProne, isTeleport);
+  const points = prone.points.map(strip);
+
+  let measured = measurePlan(tokenDoc, points);
+  let { steps, costs, distances } = measured;
+  let wall = false;
+  if (constrain) {
+    const [kept, constrained] = constrain(steps);
+    if (constrained) { wall = true; steps = kept; costs = costs.slice(0, kept.length); distances = distances.slice(0, kept.length); }
+  }
+  if (!coreCountsElevation(tokenDoc)) {
+    const extra = heightExtra(steps);
+    costs = costs.map((c, i) => c + extra[i]);
+    distances = distances.map((d, i) => d + extra[i]);
+  }
+  // "Ignore terrain": priced by distance.
+  if (override?.terrain) costs = distances;
+
+  const segments = stepSegments(steps, points);
+  const events = eventSteps(prone.events, segments);
+  const standCost = standUpCost(speedFor(actor, ["walk"]));
+  const { extraAt, blockedStep } = standCosts(steps.length, events, standCost);
+
+  // The Speed at each step. After standing up, the creature's Speeds are no longer Prone's.
+  let stood = false;
+  const standing = new Set(events.filter(e => e.type === "stand").map(e => e.step));
+  const up = standing.size ? upright(actor) : actor;
+  const speedAt = steps.map((s, i) => {
+    if (i && standing.has(i - 1)) stood = true;
+    const action = s.action ?? "walk";
+    if (FREE_ACTIONS.has(action) || isTeleport(action)) return Infinity;
+    return stood ? speedFor(up, [action]) : tokenSpeed(tokenDoc, [action]);
+  });
+  if (standing.has(0)) for (let i = 1; i < steps.length; i++) speedAt[i] = Number.isFinite(speedAt[i]) ? speedFor(up, [steps[i].action ?? "walk"]) : Infinity;
+
+  const l = ledger(tokenDoc);
+  const used = current ? usedThisTurn(tokenDoc) : 0;
+  const bonus = current ? l.bonus : 0;
+  const extra = current ? l.extra : 0;
+  const left = speedAt.map((s, i) => l.ended && current ? 0 : s + bonus - used - extra - extraAt[i]);
+
+  const unlimited = !current || !!(override?.allow || override?.free);
+  let end = steps.length - 1;
+  let why = null;
+  const stopAt = (index, reason) => { if (index < end) { end = Math.max(0, index); why = reason; } };
+
+  const areas = current ? slowingAreas(tokenDoc) : [];
+  if (areas.length) {
+    // dnd5e's own area effect is taken off first, so the halving is applied once, step by step.
+    const full = unhalved(actor);
+    const reach = areaReach(costs, insideAreas(tokenDoc, steps, areas), {
+      speeds: steps.map(s => speedFor(full, [s.action ?? "walk"])), bonus, extra, used, mode: areaSlowMode(), extraAt
+    });
+    costs = reach.costs;
+    if (!unlimited) stopAt(reach.end, "movement");
+  } else if (!unlimited) {
+    let last = 0;
+    for (let i = 1; i < steps.length; i++) {
+      const free = costs[i] - costs[i - 1] <= EPS;
+      if (!Number.isFinite(costs[i]) || (!free && costs[i] > left[i] + EPS)) break;
+      last = i;
+    }
+    stopAt(last, "movement");
+  }
+  if (l.ended && !unlimited) stopAt(0, "The turn has ended");
+
+  // Rules that forbid a step. The GM override runs them as drawn.
+  const willing = !unlimited;
+  const check = current ? checkPath(tokenDoc, steps) : { stopBefore: null, stopAt: null, amber: [] };
+  const item = current ? itemViolation(tokenDoc, steps) : null;
+  let forbidden = null;
+  if (willing) {
+    if (check.stopBefore !== null) forbidden = { index: check.stopBefore, why: check.why };
+    if (item && (!forbidden || item.index < forbidden.index)) forbidden = item;
+    if (blockedStep !== null && (!forbidden || blockedStep + 1 < forbidden.index)) forbidden = { index: blockedStep + 1, why: "Speed 0: can't stand up" };
+    if (forbidden) stopAt(forbidden.index - 1, forbidden.why);
+    if (check.stopAt !== null) stopAt(check.stopAt, "turn ends");
+  }
+
+  // A move can't willingly end in another creature's space.
+  let occupied = null;
+  if (willing && current && creatureSpacesOn() && steps.length > 1) {
+    const other = occupantAt(tokenDoc, steps.at(-1));
+    if (other && end === steps.length - 1) occupied = other;
+    // Running out of movement inside a space: stop at the last free step.
+    while (end > 0 && occupantAt(tokenDoc, steps[end])) end--;
+  }
+
+  // Standing up needs the movement for it.
+  const short = willing && standCost !== null && events.find(e => e.type === "stand" && e.step <= end && left[e.step] - costs[e.step] < standCost - EPS);
+  if (short) stopAt(short.step, "movement");
+  const eventsInReach = events.filter(e => e.step <= end && e !== short);
+  const amber = [...check.amber];
+  const spent = costs[end] ?? 0;
+  const under = current && !wall ? underUseNote(tokenDoc, { spent, available: left[end] ?? 0, end, steps }) : null;
+  if (under) amber.push(under);
+
+  // Labels at each clicked point.
+  const marks = [];
+  let from = 0;
+  points.forEach((w, k) => {
+    const to = segments.lastIndexOf(k);
+    if (to < 0) return;
+    marks.push({ step: to, cost: costs[to], prone: !!prone.points[k].fpProne, text: describe(w.action ?? "walk", distances[to] - distances[from], costs[to] - costs[from]) });
+    from = to;
+  });
+
+  const last = steps.at(-1);
+  const falls = fallsFrom(tokenDoc, last, { prone: prone.endsProne, action: last.action });
+  return {
+    points, steps, costs, distances, speedAt, left, end, why, occupied, wall, falls, amber, marks,
+    events: eventsInReach, standCost, startProne, endsProne: prone.endsProne,
+    turnEnds: willing && check.stopAt !== null && end >= check.stopAt,
+    cost: costs.at(-1) ?? 0, distance: distances.at(-1) ?? 0,
+    maxIndex: lastReachableIndex(costs, Infinity)
+  };
+}

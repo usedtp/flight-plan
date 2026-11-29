@@ -7,7 +7,7 @@
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID, CHANNEL, record } from "./movement-log.mjs";
-import { inCombat, isTurnOf, origin, strip } from "./tokens.mjs";
+import { inCombat, isTurnOf, keep, origin, strip } from "./tokens.mjs";
 
 function enabled() {
   try { return game.settings.get(MODULE_ID, "enabled"); } catch { return false; }
@@ -23,7 +23,7 @@ export function getPlan(tokenDoc) {
 }
 
 export async function savePlan(tokenDoc, legs, extra = {}) {
-  const clean = (legs ?? []).filter(l => l?.waypoints?.length).map(l => ({ waypoints: l.waypoints.map(strip) }));
+  const clean = (legs ?? []).filter(l => l?.waypoints?.length).map(l => ({ waypoints: l.waypoints.map(keep) }));
   if (!clean.length) return tokenDoc.unsetFlag(MODULE_ID, "plan");
   const prev = getPlan(tokenDoc);
   // Replace the whole object so stale legs never linger.

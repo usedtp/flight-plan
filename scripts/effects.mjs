@@ -60,18 +60,21 @@ export function reducesSpeed(change) {
  *   doubleCost  each foot inside costs 1 extra foot.
  * @param {number[]} costs    cumulative cost to each step
  * @param {boolean[]} inside  is each step inside the area
- * @param {object} p          {speed, bonus, used, extra, mode}
+ * @param {object} p          {speed, bonus, used, extra, mode, speeds, extraAt}
+ *   speeds: the Speed that applies at each step (speed switching); extraAt: movement spent before each step (Stand up).
  * @returns {{end:number, costs:number[]}}
  */
-export function areaReach(costs, inside, { speed, bonus = 0, used = 0, extra = 0, mode = "halve" }) {
+export function areaReach(costs, inside, { speed, bonus = 0, used = 0, extra = 0, mode = "halve", speeds = null, extraAt = null }) {
   const out = [costs[0] ?? 0];
   let end = 0;
   let open = true;
   for (let i = 1; i < costs.length; i++) {
     const delta = costs[i] - costs[i - 1];
     out.push(out[i - 1] + delta * (mode === "doubleCost" && inside[i] ? 2 : 1));
-    const limit = (mode === "halve" && inside[i] ? Math.floor(speed / 2) : speed) + bonus - used - extra;
-    if (open && Number.isFinite(out[i]) && out[i] <= limit + 1e-6) end = i;
+    const here = speeds ? speeds[i] : speed;
+    const limit = (mode === "halve" && inside[i] ? Math.floor(here / 2) : here) + bonus - used - extra - (extraAt?.[i] ?? 0);
+    // A step that costs nothing (teleport) is always reachable.
+    if (open && Number.isFinite(out[i]) && (out[i] <= limit + 1e-6 || delta === 0)) end = i;
     else open = false;
   }
   return { end, costs: out };

@@ -5,7 +5,13 @@
 import { log } from "./diag.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { handlers, markAllowed } from "./cards.mjs";
-import { activeCombat } from "./tokens.mjs";
+import { activeCombat, label, remainingFor, speedFor, updateLedger } from "./tokens.mjs";
+import { standUpCost } from "./geometry.mjs";
+import { record } from "./movement-log.mjs";
+import { answerCommand, answerWhispers, completeSuggestion, endEffect, onCommandMessage, onCompelActivity, onCompelSpell, onDirectionMessage, onEffectGone, onSaveRoll, onTurnChangeCompel, onTurnStartCompel, pickDirection, setSuggestion } from "./compel.mjs";
+import { descend, descendButton, dropNow, intoWater, onFallingEffect } from "./falls.mjs";
+import { askFearSource, pickFearSource } from "./fear.mjs";
+import { onTurnEndSpaces, undoProne } from "./spaces.mjs";
 import { clearReaction, markTracker, onAttackRoll, onReactionActivity, onReactionMessage } from "./reaction.mjs";
 import { answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride } from "./override.mjs";
 import { accept, applyAccept, applyCheckOption, applyResult, decide, resolveNow, rollCheck, setMode, useOption } from "./checks.mjs";
@@ -42,6 +48,12 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "halve",
     choices: { halve: "Halve (default)", doubleCost: "Each foot costs 1 extra" }
   });
+  add("creatureSpaces", {
+    name: "Moving around creatures (end in a space, Prone at turn end)",
+    hint: "A move can't end in another creature's space. Ending a turn there makes the creature Prone (2024 PHB).",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => rerender()
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -65,6 +77,7 @@ export function registerHouseRules() {
 /** Module messages handled here. Called on the active GM only. Returns true when handled. */
 export function onFeatureMessage(msg) {
   const fn = {
+    standUp: onStandUp, dropProne: onDropProne, compelSpell: onCompelSpell, command: onCommandMessage, direction: onDirectionMessage,
     reaction: onReactionMessage, allowRequest: onAllowRequest, checkResult: applyResult,
     checkOption: applyCheckOption, checkAccept: applyAccept, hit: onHitMessage, aura: onAuraMessage
   }[msg.type];
@@ -80,6 +93,34 @@ async function allowOverSpeed(message) {
   await setOverride(tokenDoc, { allow: true }, { card: message.id });
   await markAllowed(message, ["fp-allow"], "GM: allowed");
   await executePlan({ type: "submit", tokenUuid: tokenDoc.uuid, waypoints: plan.legs[0].waypoints, fromPlan: true, planId: foundry.utils.randomID(), from: game.user.id });
+}
+
+/** May this sender act for the token? Messages from this browser carry no sender. */
+async function ownToken(msg) {
+  const t = await fromUuid(msg.tokenUuid);
+  const user = game.users.get(msg.from);
+  return !t?.actor || (user && !user.isGM && !t.testUserPermission(user, "OWNER")) ? null : t;
+}
+
+/** Stand up: costs half Speed and removes Prone (PHB, Prone condition). GM side. */
+export async function onStandUp(msg) {
+  const t = await ownToken(msg);
+  if (!t?.actor.statuses.has("prone")) return;
+  const cost = standUpCost(speedFor(t.actor, ["walk"]));
+  if (cost === null) return ui.notifications.warn(`Flight Plan: ${label(t)} has Speed 0 and can't stand up.`);
+  if (remainingFor(t, ["walk"]) < cost) return ui.notifications.warn(`Flight Plan: ${label(t)} doesn't have ${cost} ft left to stand up.`);
+  await updateLedger(t, { extra: cost, note: `Stand up (${cost} ft)` });
+  await t.actor.toggleStatusEffect("prone", { active: false });
+  record("standUp", { token: t.uuid, cost });
+}
+
+/** Drop prone: free, not at Speed 0. GM side. */
+export async function onDropProne(msg) {
+  const t = await ownToken(msg);
+  if (!t || t.actor.statuses.has("prone")) return;
+  if (!speedFor(t.actor, ["walk"])) return ui.notifications.warn(`Flight Plan: ${label(t)} has Speed 0 and can't drop Prone.`);
+  await t.actor.toggleStatusEffect("prone", { active: true });
+  record("dropProne", { token: t.uuid });
 }
 
 export function registerFeatureButtons() {
@@ -103,6 +144,17 @@ export function registerFeatureButtons() {
   handlers["fp-check-dis"] = gmOnly(m => setMode(m, "disadvantage"));
   handlers["fp-check-success"] = gmOnly(m => decide(m, true));
   handlers["fp-check-failure"] = gmOnly(m => decide(m, false));
+  handlers["fp-unprone"] = gmOnly(m => undoProne(m));
+  handlers["fp-fearsource"] = gmOnly((m, button) => pickFearSource(m, button));
+  handlers["fp-direction"] = (m, button) => pickDirection(m, button);
+  handlers["fp-command"] = (m, button) => answerCommand(m, button);
+  handlers["fp-whispers"] = gmOnly((m, button) => answerWhispers(m, button));
+  handlers["fp-suggest"] = gmOnly(m => setSuggestion(m));
+  handlers["fp-suggest-done"] = gmOnly(m => completeSuggestion(m));
+  handlers["fp-end-effect"] = gmOnly(m => endEffect(m));
+  handlers["fp-drop"] = gmOnly(m => dropNow(m));
+  handlers["fp-water"] = gmOnly((m, button) => intoWater(m, button));
+  handlers["fp-descend"] = gmOnly(m => descendButton(m));
 }
 
 export function registerFeatureHooks(rerender = () => {}) {
@@ -111,6 +163,14 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("dnd5e.rollAttackV2", onAttackRoll);
   hook("dnd5e.rollAttackV2", onHitRoll);
   hook("dnd5e.postUseActivity", onAuraActivity);
+  hook("dnd5e.postUseActivity", onCompelActivity);
+  hook("dnd5e.rollSavingThrow", onSaveRoll);
+  hook("createActiveEffect", async effect => {
+    if (!game.user.isActiveGM) return;
+    await onFallingEffect(effect);
+    await askFearSource(effect);
+  });
+  hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) await onEffectGone(effect); });
   hook("renderCombatTracker", markTracker);
   hook("updateCombatant", () => rerender());
   hook("combatTurnChange", async (combat, prior, current) => {
@@ -118,8 +178,17 @@ export function registerFeatureHooks(rerender = () => {}) {
     // A renumbered turn is not a new turn.
     if (prior && current && prior.round === current.round && prior.combatantId === current.combatantId) return;
     await clearReaction(combat.combatant);
-    if (prior?.combatantId && current?.combatantId) await expireEffects(combat, prior, current);
-    if (combat.combatant?.token) await applyAlacrity(combat.combatant.token);
+    if (prior?.combatantId && current?.combatantId) {
+      await expireEffects(combat, prior, current);
+      const ended = Array.from(combat.combatants).find(c => c.id === prior.combatantId)?.token;
+      if (ended) await onTurnEndSpaces(ended);
+      await onTurnChangeCompel(combat, prior, current);
+    }
+    const t = combat.combatant?.token;
+    if (!t) return;
+    await applyAlacrity(t);
+    await descend(t);
+    await onTurnStartCompel(t);
   });
   hook("moveToken", async (tokenDoc, movement, operation, user) => {
     if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return onMoveToken(tokenDoc, movement, operation, user);
@@ -134,6 +203,9 @@ export function registerFeatureHooks(rerender = () => {}) {
       if (!cb.token) continue;
       await clearOverride(cb.token);
       await clearEffects(cb.token);
+      for (const flag of ["compelled", "proneChoice", "slowFall"]) {
+        if (cb.token.getFlag(MODULE_ID, flag)) await cb.token.unsetFlag(MODULE_ID, flag);
+      }
     }
   });
 }

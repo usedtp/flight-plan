@@ -6,10 +6,13 @@
 import { log } from "./diag.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { standUpCost } from "./geometry.mjs";
-import { activeCombat, inCombat, isTurnOf, label, remainingFor, speedFor, actionsOf, updateLedger } from "./tokens.mjs";
+import { activeCombat, inCombat, isTurnOf, label, ledger, remainingFor, speedFor, speeds, actionsOf, tokenSpeed, updateLedger, usedThisTurn } from "./tokens.mjs";
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
-import { clearPlan, getPlan, setArmed, submit } from "./plan.mjs";
-import { clearAll, isPlanning, legCosts, newLeg, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
+import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
+import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
+import { constraintText } from "./constraints.mjs";
+import { openCompelMenu } from "./compel.mjs";
+import { postCheckCard } from "./checks.mjs";
 import { reportBar } from "./report.mjs";
 import { addGrip, applyPos } from "./drag.mjs";
 import { isDisengaged, requestDisengage } from "./disengage.mjs";
@@ -24,6 +27,15 @@ let el = null;
 
 function enabled() {
   try { return game.settings.get(MODULE_ID, "enabled"); } catch { return false; }
+}
+
+/** "Walk 10 / Fly 30": what is left for each Speed the creature has. */
+function speedsLeft(t) {
+  const l = ledger(t);
+  const used = usedThisTurn(t);
+  const own = Object.keys(MOVE_ACTIONS).filter(a => !["crawl", "jump"].includes(a) && (a === "walk" || Number(speeds(t.actor)[a]) > 0));
+  if (own.length < 2) return "";
+  return own.map(a => `${MOVE_ACTIONS[a]} ${l.ended ? 0 : Math.max(0, tokenSpeed(t, [a]) + l.bonus - l.extra - used)}`).join(" / ");
 }
 
 /** Which token the bar is about. */
@@ -61,6 +73,13 @@ export const renderPanel = () => log().guard("panel", () => {
   const myTurn = isTurnOf(t);
   const prone = t.actor?.statuses?.has("prone");
   const standCost = standUpCost(speedFor(t.actor, ["walk"]));
+  const noSpeed = standCost === null;
+  const constraint = constraintText(t);
+  const next = plan && !planning ? nextLeg(t, plan.legs) : null;
+  const choose = myTurn && prone && !!plan && !!t.getFlag(MODULE_ID, "proneChoice");
+  // Spider Climb needs no check to climb.
+  const spider = Array.from(t.actor?.items ?? []).some(i => ["spider climb", "slippers of spider climbing", "cloak of arachnida"].includes(i.name.toLowerCase()));
+  const climbs = plan?.legs[0]?.waypoints.some(w => w.action === "swim" || (w.action === "climb" && !spider));
   const planning = isPlanning(t);
   const disengaged = isDisengaged(t);
   const reaction = reactionUsed(t);
@@ -94,13 +113,32 @@ export const renderPanel = () => log().guard("panel", () => {
     buttons += btn("dash", "fa-solid fa-person-running", "Dash", "Add movement equal to their Speed (Dash, Cunning Action and similar).");
     buttons += btn("plus", "fa-solid fa-plus", "5 ft", "Add 5 ft of movement.");
     buttons += btn("minus", "fa-solid fa-minus", "5 ft", "Remove 5 ft of movement.");
+    if (!prone && !noSpeed) buttons += btn("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
+    if (prone && !noSpeed) buttons += btn("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half its Speed and removes Prone.");
+    buttons += btn("compel", "fa-solid fa-hand-point-right", "Compel", "Make it move away, toward, in a direction or not at all, or switch that off.", constraint ? "fp-on" : "");
+    if (climbs) buttons += btn("climb", "fa-solid fa-mountain", "Athletics check", "DM option: DC 15 Strength (Athletics) for a slippery climb or rough water.");
     if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
   } else if (planning) {
     const s = summary();
     const first = s?.preview?.[0];
     status = "Click or tap the map to add points. To remove the last one: right-click, two-finger tap, Ctrl+click (Mac) or Backspace. Enter saves.";
     if (first?.over) status = `Leg 1 is longer than the ${left} ft left. The red part won't be reached this turn.`;
+    if (first?.why && first.why !== "movement") status = `${first.why}. The red part won't be walked.`;
     if (s?.preview?.some(p => p?.blocked)) status = "A wall blocks the path. The token will stop at the wall.";
+    if (first?.occupied) status = `Can't end in ${first.occupied}'s space.`;
+    const fall = s?.preview?.find(p => p?.falls);
+    if (fall) status = `Falls ${fall.falls} ft. ${status}`;
+    const parts = s?.preview?.[s.current]?.marks?.join(", ");
+    status = `Next point: ${nextElevation()} ft up (Shift+wheel or [ ]). ${parts ? `${parts}. ` : ""}${status}`;
+    const options = Object.entries(MOVE_ACTIONS).map(([k, v]) => `<option value="${k}"${session.action === k ? " selected" : ""}>${v}</option>`).join("");
+    buttons += `<select data-fp="action" title="How the next points are travelled"><option value="">Auto (walk or fly)</option>${options}</select>`;
+    buttons += btn("lower", "fa-solid fa-arrow-down", "", "Next point 5 ft lower ( [ )");
+    buttons += btn("raise", "fa-solid fa-arrow-up", "", "Next point 5 ft higher ( ] )");
+    if (!noSpeed) {
+      buttons += plannedProne()
+        ? btn("standhere", "fa-solid fa-person-arrow-up-from-line", "Stand up here", `Costs ${standCost} ft.`)
+        : btn("drophere", "fa-solid fa-person-falling", "Drop prone here", "Free. The path is a crawl from here.");
+    }
     buttons += btn("undo", "fa-solid fa-rotate-left", "Undo", "Remove the last point (or right-click, or Backspace).");
     buttons += btn("leg", "fa-solid fa-code-branch", "New leg", "Start the next move, for after your action (move, act, move).");
     buttons += btn("wipe", "fa-solid fa-eraser", "Start over");
@@ -134,20 +172,37 @@ export const renderPanel = () => log().guard("panel", () => {
       const nextCost = legCosts(t, plan.legs.slice(0, 1))[0];
       if (nextCost > left) buttons += btn("ask", "fa-solid fa-hand", "Ask GM to allow", "Your path is longer than the movement left.");
     }
+    if (choose) {
+      status = `You are Prone. Stand up (${standCost ?? "-"} ft) or crawl? ${status}`;
+      if (!noSpeed) buttons += btn("choosestand", "fa-solid fa-person-arrow-up-from-line", "Stand up, then move", "", "fp-primary");
+      buttons += btn("choosecrawl", "fa-solid fa-person-praying", "Crawl");
+    }
+    if (myTurn && !prone && !noSpeed) buttons += btn("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
     if (myTurn && !disengaged) buttons += btn("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "Take the Disengage action: your movement this turn provokes no Opportunity Attacks.");
     buttons += btn("extra", "fa-solid fa-person-running", "Extra movement", "Ask the GM for extra movement: amount, reason and how long.");
-    if (myTurn && prone && standCost !== null && left >= standCost) {
+    if (myTurn && prone && !choose && standCost !== null && left >= standCost) {
       buttons += btn("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half your Speed and removes Prone.");
     }
     if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
   }
+
+  if (!planning) {
+    const notes = [constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
+      next?.falls ? `Falls ${next.falls} ft` : "", next?.occupied ? `Can't end in ${next.occupied.name}'s space` : "",
+      next?.why && next.why !== "movement" ? next.why : "", ...(next?.amber ?? [])].filter(Boolean);
+    if (notes.length) status = `${notes.join(". ")}. ${status}`;
+    if (next?.amber?.length && game.user.isGM && t.getFlag(MODULE_ID, "compelled")?.amber) {
+      buttons += btn("amberok", "fa-solid fa-check", "Accept, don't warn again");
+    }
+  }
+  const bySpeed = speedsLeft(t);
 
   buttons += btn("dismiss", "fa-solid fa-xmark", "", "Hide this bar.", "fp-dismiss");
 
   el.innerHTML = `
     <div class="fp-main">
       <span class="fp-name">${esc(label(t))}</span>
-      <span class="fp-left"><b>${left}</b> ft left${disengaged ? " · Disengaged" : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
+      <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${disengaged ? " · Disengaged" : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
       <span class="fp-buttons">${buttons}</span>
     </div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
@@ -155,6 +210,7 @@ export const renderPanel = () => log().guard("panel", () => {
   applyPos(el);
   el.append(reportBar({ source: "panel", kind: "panel", text: [`${label(t)}: ${left} ft left`, status], flags: { token: t.uuid, lastMove: t.getFlag(MODULE_ID, "lastMove"), plan } }));
 
+  el.querySelector("select[data-fp=action]")?.addEventListener("change", ev => log().guard("panel.action", () => setAction(ev.target.value)));
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));
   on("dismiss", () => hideBar());
   on("plan", () => startPlanning(t, () => renderPanel()));
@@ -178,7 +234,26 @@ export const renderPanel = () => log().guard("panel", () => {
   on("override", () => openOverrideMenu(t));
   on("effects", () => openEffectsMenu(t));
   on("ask", () => askAllow(t));
-  on("stand", () => { if (sendToGM({ type: "standUp", tokenUuid: t.uuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online to apply Stand up."); });
+  const ask = (type, what, extra = {}) => { if (sendToGM({ type, tokenUuid: t.uuid, ...extra }) !== "sent") ui.notifications.warn(`Flight Plan: no GM is online to apply ${what}.`); };
+  on("stand", () => ask("standUp", "Stand up"));
+  on("drop", () => ask("dropProne", "Drop prone"));
+  on("lower", () => changeElevation(-canvas.grid.distance));
+  on("raise", () => changeElevation(canvas.grid.distance));
+  on("drophere", () => setProne("drop"));
+  on("standhere", () => setProne("stand"));
+  on("choosestand", async () => {
+    const legs = foundry.utils.deepClone(plan.legs);
+    legs[0].waypoints[0].fpBefore = "stand";
+    await savePlan(t, legs);
+    await t.unsetFlag(MODULE_ID, "proneChoice");
+  });
+  on("choosecrawl", () => t.unsetFlag(MODULE_ID, "proneChoice"));
+  on("compel", () => openCompelMenu(t));
+  on("climb", () => postCheckCard(t, { roll: { type: "skill", key: "ath" }, dc: 15, title: "Climb or swim", reason: "Slippery climb or rough water (DM option).", purpose: "climb" }));
+  on("amberok", async () => {
+    await t.setFlag(MODULE_ID, "compelled", { ...t.getFlag(MODULE_ID, "compelled"), kind: "note" });
+    record("override", { token: t.uuid, who: game.user.name, what: "Suggestion warnings off" });
+  });
   on("dash", () => adjust(t, speedFor(t.actor, actionsOf(allWaypoints)), "Dash"));
   on("plus", () => adjust(t, 5, "+5 ft"));
   on("minus", () => adjust(t, -5, "-5 ft"));

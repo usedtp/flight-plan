@@ -5,9 +5,9 @@
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID, record as recordMove } from "./movement-log.mjs";
-import { findOpportunityAttacks, lastReachableIndex, segmentsFor } from "./geometry.mjs";
+import { findOpportunityAttacks, segmentsFor } from "./geometry.mjs";
 import {
-  actionsOf, hostilesOf, label, measurePlan, reachOf, reachTester, remainingFor, speedFor, strip, usedThisTurn, ledger
+  actionsOf, hostilesOf, keep, label, reachOf, reachTester, remainingFor, speedFor, strip, turnKey, updateLedger, usedThisTurn, ledger
 } from "./tokens.mjs";
 import { postCard } from "./cards.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
@@ -15,8 +15,8 @@ import { recordLeg } from "./requests.mjs";
 import { isDisengaged } from "./disengage.mjs";
 import { awaiting, reactionUsed } from "./reaction.mjs";
 import { consumeOverride, countAs, getOverride } from "./override.mjs";
-import { applyAlacrity, areaSlowMode, cantOpportunityAttack, insideAreas, oaDisadvantage, slowingAreas, unhalved } from "./blocks.mjs";
-import { areaReach } from "./effects.mjs";
+import { applyAlacrity, cantOpportunityAttack, oaDisadvantage } from "./blocks.mjs";
+import { pricePlan } from "./pricing.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
 export const running = new Map();
@@ -46,42 +46,26 @@ export async function executePlan(msg) {
   const planId = msg.planId ?? foundry.utils.randomID();
   const record = { planId, token: tokenDoc.uuid, by: user?.name, waypoints: msg.waypoints, movementIds: [] };
   try {
-    let waypoints = msg.waypoints.map(strip);
-
-    // A Prone creature can only crawl (PHB, Prone condition).
-    const prone = tokenDoc.actor?.statuses?.has("prone");
-    if (prone && CONFIG.Token.movement.actions.crawl) {
-      waypoints = waypoints.map(w => ({ ...w, action: CONFIG.Token.movement.actions[w.action]?.teleport ? w.action : "crawl" }));
-    }
-
-    const actions = actionsOf(waypoints);
-    const remaining = remainingFor(tokenDoc, actions);
-    const measured = measurePlan(tokenDoc, waypoints);
-    const { steps, distances, distance } = measured;
-    // GM override: price as normal ground, ignore the movement limit, or skip pauses.
+    const prone = !!tokenDoc.actor?.statuses?.has("prone");
+    // GM override: price as normal ground, ignore the movement limit and the rules, or skip pauses.
     const override = getOverride(tokenDoc);
-    let costs = override?.terrain ? distances : measured.costs;
-    let cost = override?.terrain ? distance : measured.cost;
+    const plan = pricePlan(tokenDoc, msg.waypoints.map(keep), { override });
+    const { steps, costs, distances, distance, events } = plan;
+    const waypoints = plan.points;
+    const actions = actionsOf(waypoints);
+    const cost = plan.cost;
+    let end = plan.end;
     const unlimited = !!(override?.allow || override?.free);
-    let end = lastReachableIndex(costs, unlimited ? Infinity : remaining);
-    // An area that halves Speed (Spirit Guardians) changes the limit partway along the path.
-    const areas = slowingAreas(tokenDoc);
-    if (areas.length) {
-      const mode = areaSlowMode();
-      // dnd5e's own area effect is taken off first, so the halving is applied once, step by step.
-      const full = unhalved(tokenDoc.actor);
-      const l = ledger(tokenDoc);
-      const reach = areaReach(costs, insideAreas(tokenDoc, steps, areas), {
-        speed: speedFor(full, actions), bonus: l.bonus, extra: l.extra, used: usedThisTurn(tokenDoc), mode
-      });
-      costs = reach.costs;
-      cost = costs.at(-1);
-      if (!unlimited) end = reach.end;
-      record.areas = areas.map(a => a.id);
+    if (!unlimited && plan.occupied) {
+      ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} can't end its move in ${label(plan.occupied)}'s space.`);
+      recordMove("plan.occupied", { planId, token: tokenDoc.uuid, other: plan.occupied.uuid });
+      if (!msg.fromPlan) await savePlan(tokenDoc, [{ waypoints: msg.waypoints.map(keep) }]);
+      return;
     }
+    const remaining = remainingFor(tokenDoc, actions);
     record.override = override ?? undefined;
     Object.assign(record, {
-      prone, actions, remaining, distance, cost,
+      prone, actions, remaining, distance, cost, why: plan.why, amber: plan.amber,
       speed: speedFor(tokenDoc.actor, actions), used: usedThisTurn(tokenDoc), ledger: ledger(tokenDoc),
       stepCount: steps.length, end, costs
     });
@@ -102,8 +86,8 @@ export async function executePlan(msg) {
     record.opportunityAttacks = oas.map(o => ({ index: o.index, hostiles: o.hostiles.map(h => ({ uuid: h.uuid, name: h.name, reach: reachOf(h.actor) })) }));
     recordMove("plan.measured", record);
 
-    // Leftover path (beyond movement left) becomes the next plan.
-    const over = end < steps.length - 1;
+    // Leftover path (beyond movement left, or not allowed) becomes the next plan.
+    const over = end < steps.length - 1 && !plan.turnEnds;
     const leftover = over ? steps.slice(end + 1).filter((s, i, arr) => !s.intermediate || i === arr.length - 1).map(strip) : null;
 
     // Legs after this one (when it came from a saved plan). Kept for rollback.
@@ -111,15 +95,30 @@ export async function executePlan(msg) {
     const laterLegs = msg.fromPlan ? (saved?.legs.slice(1) ?? []) : (saved?.legs ?? []);
     record.laterLegs = laterLegs;
 
-    if (end === 0 && !oas.some(o => o.index === 0)) {
+    if (end === 0 && !events.length && !oas.some(o => o.index === 0)) {
+      if (!over) return;
       await postOverSpeed(tokenDoc, record, leftover ?? waypoints);
       if (!msg.fromPlan) await savePlan(tokenDoc, [{ waypoints: leftover ?? waypoints }, ...laterLegs]);
       return;
     }
 
-    // Walk the path in pieces, pausing at each Opportunity Attack.
+    // Walk the path in pieces, pausing at each Opportunity Attack and wherever the creature drops or stands.
     const oaAt = new Map(oas.map(o => [o.index, o.hostiles]));
-    for (const seg of segmentsFor([...oaAt.keys()], end)) {
+    const stops = [...new Set([...oaAt.keys(), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
+    const segs = segmentsFor(stops, end);
+    const applied = new Set();
+    const applyEvents = async at => {
+      for (const e of events.filter(x => x.step === at && !applied.has(x))) {
+        applied.add(e);
+        if (e.type === "stand") {
+          await updateLedger(tokenDoc, { extra: plan.standCost, note: `Stand up (${plan.standCost} ft)` });
+          await tokenDoc.actor.toggleStatusEffect("prone", { active: false });
+        } else await tokenDoc.actor.toggleStatusEffect("prone", { active: true });
+        recordMove(`plan.${e.type}`, { planId, at });
+      }
+    };
+    await applyEvents(0);
+    for (const seg of segs) {
       if (seg.to > seg.from) {
         const piece = steps.slice(seg.from + 1, seg.to + 1)
           .filter((s, i, arr) => !s.intermediate || i === arr.length - 1)
@@ -136,24 +135,39 @@ export async function executePlan(msg) {
         }
       }
       // Checked again here: a Reaction may have been used since the path was measured.
-      const attackers = seg.pause ? oaAt.get(seg.to).filter(h => !reactionUsed(h) && !cantOpportunityAttack(h)) : [];
+      const attackers = seg.pause && oaAt.has(seg.to) ? oaAt.get(seg.to).filter(h => !reactionUsed(h) && !cantOpportunityAttack(h)) : [];
       if (attackers.length) {
+        oaAt.delete(seg.to);
+        const wasProne = !!tokenDoc.actor?.statuses?.has("prone");
         const decision = await pauseForOpportunityAttack(tokenDoc, attackers, record, spent);
         recordMove("plan.oaDecision", { planId, at: seg.to, decision });
         if (decision === "stop") { record.stoppedByGM = true; break; }
+        // Knocked Prone on the way: stop, so the player chooses Stand up or Crawl.
+        if (!wasProne && tokenDoc.actor?.statuses?.has("prone")) {
+          record.becameProne = true;
+          record.rest = steps.slice(seg.to + 1).filter((s, i, arr) => !s.intermediate || i === arr.length - 1).map(strip);
+          break;
+        }
       }
+      await applyEvents(seg.to);
     }
+    if (plan.turnEnds && !record.stoppedByGM && !record.becameProne) await updateLedger(tokenDoc, { ended: true, note: "Turn ended by the spell" });
 
     if (record.movementIds.length) await applyAlacrity(tokenDoc, steps.slice(0, end + 1));
 
     // Save what is left: the unreached part of this leg (if any), then the later legs.
     if (record.movementIds.length) await consumeOverride(tokenDoc);
-    const next = (over && !record.stoppedByGM) ? [{ waypoints: leftover }, ...laterLegs] : laterLegs;
-    await savePlan(tokenDoc, next, { armed: false });
-    if (over && !record.stoppedByGM) await postOverSpeed(tokenDoc, record, leftover);
+    const ranOut = over && !record.stoppedByGM && !record.becameProne;
+    const rest = record.becameProne ? record.rest : ranOut ? leftover : null;
+    // Falling clears the plan (the fall card does it); don't write it back. dnd5e sets the status just after a move.
+    await tokenDoc.actor?._falling;
+    const falling = !!tokenDoc.actor?.statuses?.has("falling");
+    if (!falling) await savePlan(tokenDoc, rest?.length ? [{ waypoints: rest }, ...laterLegs] : laterLegs, { armed: false });
+    if (record.becameProne) await tokenDoc.setFlag(MODULE_ID, "proneChoice", turnKey());
+    if (ranOut) await postOverSpeed(tokenDoc, record, leftover);
     if (record.movementIds.length) {
       const gmEvent = oas.length ? "an Opportunity Attack" : (over ? "movement ran out" : null);
-      await recordLeg(tokenDoc, { waypoints: msg.waypoints.map(strip), movementIds: record.movementIds, gmEvent, leftover: over && !record.stoppedByGM });
+      await recordLeg(tokenDoc, { waypoints: msg.waypoints.map(keep), movementIds: record.movementIds, gmEvent, leftover: ranOut });
     }
     await tokenDoc.setFlag(MODULE_ID, "lastMove", {
       planId, waypoints: msg.waypoints, movementIds: record.movementIds, cost: costs[end], t: Date.now()
@@ -213,8 +227,9 @@ async function postOverSpeed(tokenDoc, record, leftover) {
   await postCard({
     kind: "overspeed",
     whisper: gmWhisper(),
-    title: "Movement ran out",
+    title: record.why && record.why !== "movement" ? "Movement stopped" : "Movement ran out",
     lines: [
+      ...(record.why && record.why !== "movement" ? [`${record.why}.`] : []),
       `${label(tokenDoc)} planned ${round(record.cost)} ft but had ${round(record.remaining)} ft left.`,
       record.end > 0 ? `Moved ${round(record.costs[record.end])} ft. The rest of the path is saved as their next plan.` : "No movement left. The whole path is saved as their next plan.",
       "Add movement (Dash) from the Flight Plan panel, or roll back and talk it through."

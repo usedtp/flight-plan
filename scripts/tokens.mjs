@@ -4,6 +4,7 @@
 import { MODULE_ID } from "./movement-log.mjs";
 import { isHostile, movementLeft, NO_REACTION_STATUSES, spaceDistance } from "./geometry.mjs";
 import { reducesSpeed } from "./effects.mjs";
+import { speedOfAction } from "./movement-core.mjs";
 import { FREEDOM } from "./block-traits.mjs";
 
 /** The combat running on this scene, if any. */
@@ -45,7 +46,8 @@ export async function updateLedger(tokenDoc, change) {
     bonus: l.bonus + (change.bonus ?? 0),
     extra: l.extra + (change.extra ?? 0),
     notes: change.note ? [...l.notes, change.note] : l.notes,
-    disengaged: change.disengaged ?? !!l.disengaged
+    disengaged: change.disengaged ?? !!l.disengaged,
+    ended: change.ended ?? !!l.ended
   };
   await tokenDoc.setFlag(MODULE_ID, "ledger", next);
   return next;
@@ -81,18 +83,26 @@ export function speeds(actor) {
   return m.speeds ?? m;
 }
 
-/** The speed that applies to a path, given the movement actions it uses. */
+/**
+ * The speed that applies to a path, given the movement actions it uses: the best of them.
+ * A climb or swim speed replaces walking; without one, the walking Speed is used (at extra cost).
+ */
 export function speedFor(actor, actions = ["walk"]) {
   const s = speeds(actor);
-  const types = CONFIG.DND5E?.movementTypes ?? {};
-  const walk = Number(s.walk) || 0;
   let best = 0;
   for (const a of new Set(actions.length ? actions : ["walk"])) {
-    let v = Number(s[a]) || 0;
-    if (!types[a] || types[a].walkFallback || a === "crawl") v = Math.max(v, walk);
-    best = Math.max(best, v);
+    const v = speedOfAction(s, a);
+    if (Number.isFinite(v)) best = Math.max(best, v);
   }
   return best;
+}
+
+/** The actor without Prone, for pricing what comes after "Stand up here" (Prone zeroes special speeds). */
+export function upright(actor) {
+  const prone = e => Array.from(e.statuses ?? []).includes("prone");
+  if (!actor?.clone || !actor.statuses?.has("prone")) return actor;
+  const effects = Array.from(actor.effects ?? []).filter(e => !prone(e)).map(e => e.toObject());
+  return actor.clone({ effects }, { keepId: true });
 }
 
 /** Movement spent this turn. Core records history during combat and clears it at turn start. */
@@ -118,6 +128,7 @@ export function tokenSpeed(tokenDoc, actions) {
 
 export function remainingFor(tokenDoc, actions) {
   const l = ledger(tokenDoc);
+  if (l.ended) return 0;
   return movementLeft({ speed: tokenSpeed(tokenDoc, actions), used: usedThisTurn(tokenDoc), bonus: l.bonus, extra: l.extra });
 }
 
@@ -195,9 +206,16 @@ export function tokenDistance(a, b, { posA = null, posB = null } = {}) {
 /** Position fields the movement API accepts. */
 export function strip(w) {
   const out = { x: w.x, y: w.y };
-  for (const k of ["elevation", "width", "height", "shape", "action", "snapped", "explicit", "checkpoint"]) {
+  for (const k of ["elevation", "width", "height", "depth", "shape", "level", "action", "snapped", "explicit", "checkpoint"]) {
     if (w[k] !== undefined && w[k] !== null) out[k] = w[k];
   }
+  return out;
+}
+
+/** A plan point as saved: the movement fields plus Flight Plan's Prone markers. */
+export function keep(w) {
+  const out = strip(w);
+  for (const k of ["fpBefore", "fpAfter"]) if (w[k]) out[k] = w[k];
   return out;
 }
 
@@ -222,7 +240,8 @@ export function measurePlan(tokenDoc, waypoints) {
   const costs = result.waypoints.map(w => w.cost);
   const distances = result.waypoints.map(w => w.distance ?? w.cost);
   const actions = CONFIG.Token?.movement?.actions ?? {};
-  for (const s of steps) s.teleport = !!actions[s.action]?.teleport;
+  // Teleporting and falling never provoke.
+  for (const s of steps) s.teleport = !!actions[s.action]?.teleport || s.action === "fall";
   return { steps, costs, distances, distance: result.distance, cost: result.cost };
 }
 

@@ -2,11 +2,12 @@
  * Point-and-click planner.
  * Click the map to add a point, right-click to remove the last one, New leg to start the next move.
  * Shows the running cost at every point against the movement left, and where a wall stops the path.
+ * Shift+wheel or [ and ] set the height of the next point. The bar picks how the creature moves.
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID, record } from "./movement-log.mjs";
-import { lastReachableIndex } from "./geometry.mjs";
-import { actionsOf, remainingFor, strip } from "./tokens.mjs";
+import { keep, speeds } from "./tokens.mjs";
+import { floorAt, pricePlan } from "./pricing.mjs";
 import { getPlan, legStart, savePlan } from "./plan.mjs";
 import { getOverride } from "./override.mjs";
 import { getProposal, plansAsProposal, saveProposal } from "./proposals.mjs";
@@ -20,6 +21,9 @@ const listeners = [];
 
 const OK = 0x3fbf5f;     // within movement left
 const OVER = 0xd9534f;   // beyond movement left, or blocked
+const AMBER = 0xf0ad4e;  // allowed, but against a suggestion or using too little
+
+export const MOVE_ACTIONS = { walk: "Walk", fly: "Fly", climb: "Climb", swim: "Swim", burrow: "Burrow", crawl: "Crawl", jump: "Jump" };
 
 export function isPlanning(tokenDoc) {
   return !!session && (!tokenDoc || session.tokenDoc.id === tokenDoc.id);
@@ -36,7 +40,10 @@ export function startPlanning(tokenDoc, onChange) {
     onChange,
     legs: saved ? foundry.utils.deepClone(saved.legs) : [],
     current: saved ? saved.legs.length - 1 : 0,
-    preview: null
+    preview: null,
+    action: null,      // null: walk, or fly when the point is in the air
+    elevation: null,   // height of the next point; null: same as the last one
+    pending: null      // Drop prone or Stand up before the leg's first point
   };
   if (!session.legs.length) session.legs.push({ waypoints: [] });
   session.current = session.legs.length - 1;
@@ -52,6 +59,19 @@ export function startPlanning(tokenDoc, onChange) {
   }));
   on("pointerup", ev => log().guard("planner.up", () => onPointerUp(ev)));
   on("contextmenu", ev => { ev.preventDefault(); ev.stopPropagation(); });
+  // Shift + wheel: height. Taken before Foundry rotates the token with it. A Mac sends it sideways.
+  let turned = 0;
+  const wheel = ev => {
+    if (!session || !ev.shiftKey || ev.target !== view) return;
+    ev.preventDefault(); ev.stopPropagation();
+    turned += ev.deltaY || ev.deltaX;
+    if (Math.abs(turned) < 40) return;
+    const step = turned < 0 ? 1 : -1;
+    turned = 0;
+    try { changeElevation(step * canvas.grid.distance); } catch (err) { log().error("planner.wheel", err); }
+  };
+  window.addEventListener("wheel", wheel, { capture: true, passive: false });
+  listeners.push(["wheel", wheel]);
   document.addEventListener("keydown", onKey, true);
   canvas.app.view.style.cursor = "crosshair";
   record("planner.start", { token: tokenDoc.uuid, legs: session.legs.length });
@@ -85,6 +105,57 @@ export function undoPoint() {
   redraw(); session.onChange?.();
 }
 
+/** The height the next point will have. */
+export function nextElevation() {
+  if (!session) return 0;
+  const t = session.tokenDoc;
+  const leg = session.legs[session.current];
+  const prev = leg.waypoints.at(-1) ?? legStart(t, session.legs, session.current);
+  return session.elevation ?? prev.elevation ?? t._source?.elevation ?? 0;
+}
+
+export function changeElevation(feet) {
+  if (!session) return;
+  session.elevation = nextElevation() + feet;
+  redraw(); session.onChange?.();
+}
+
+export function setAction(action) {
+  if (!session) return;
+  session.action = MOVE_ACTIONS[action] ? action : null;
+  session.onChange?.();
+}
+
+/** Walk, or fly when the point is above the floor and the creature has a Fly Speed. */
+function actionFor(t, position) {
+  if (session.action) return session.action;
+  const airborne = position.elevation > floorAt(t, { ...t._source, ...position });
+  return airborne && Number(speeds(t.actor).fly) > 0 ? "fly" : "walk";
+}
+
+/** Will the creature be Prone where the next point starts? */
+export function plannedProne() {
+  if (!session) return false;
+  let prone = !!session.tokenDoc.actor?.statuses?.has("prone");
+  const apply = e => { if (e === "drop") prone = true; if (e === "stand") prone = false; };
+  session.legs.forEach((leg, i) => {
+    if (i > session.current) return;
+    for (const w of leg.waypoints) { apply(w.fpBefore); apply(w.fpAfter); }
+  });
+  apply(session.pending);
+  return prone;
+}
+
+/** "Drop prone here" or "Stand up here", at the last point (or before the first one). */
+export function setProne(type) {
+  if (!session) return;
+  const last = session.legs[session.current].waypoints.at(-1);
+  if (!last) session.pending = session.pending === type ? null : type;
+  else if (last.fpAfter) delete last.fpAfter;
+  else last.fpAfter = type;
+  redraw(); session.onChange?.();
+}
+
 export function newLeg() {
   if (!session) return;
   if (!session.legs[session.current].waypoints.length) return ui.notifications.info("Flight Plan: add at least one point to this leg first.");
@@ -112,7 +183,10 @@ function isMac() {
 
 function onKey(ev) {
   if (!session) return;
-  if (ev.key === "Escape") { ev.stopPropagation(); ev.preventDefault(); stopPlanning(true); }
+  if (ev.key === "[" || ev.key === "]") {
+    if (ev.target?.closest?.("input, textarea, [contenteditable]")) return;
+    ev.stopPropagation(); ev.preventDefault(); changeElevation((ev.key === "]" ? 1 : -1) * canvas.grid.distance);
+  } else if (ev.key === "Escape") { ev.stopPropagation(); ev.preventDefault(); stopPlanning(true); }
   else if (ev.key === "Enter") { ev.stopPropagation(); ev.preventDefault(); stopPlanning(true); }
   else if (ev.key === "Backspace" || ev.key === "Delete" || (ev.key === "z" && (ev.metaKey || ev.ctrlKey))) {
     if (ev.target?.closest?.("input, textarea, [contenteditable]")) return; // typing in chat
@@ -139,25 +213,63 @@ function onPointerUp(ev) {
   const snapped = t.object?.getSnappedPosition?.(topLeft) ?? topLeft;
   const leg = session.legs[session.current];
   const prev = leg.waypoints.at(-1) ?? legStart(t, session.legs, session.current);
-  if (Math.round(prev.x) === Math.round(snapped.x) && Math.round(prev.y) === Math.round(snapped.y)) return;
-  leg.waypoints.push({ x: Math.round(snapped.x), y: Math.round(snapped.y), elevation: prev.elevation ?? t._source?.elevation ?? t.elevation, action: t.movementAction ?? "walk", explicit: true });
+  const elevation = nextElevation();
+  const before = prev.elevation ?? t._source?.elevation ?? t.elevation;
+  // The same square is a point only when it goes up or down.
+  if (Math.round(prev.x) === Math.round(snapped.x) && Math.round(prev.y) === Math.round(snapped.y) && elevation === before) return;
+  const point = { x: Math.round(snapped.x), y: Math.round(snapped.y), elevation, explicit: true };
+  point.action = actionFor(t, point);
+  if (!leg.waypoints.length && session.pending) { point.fpBefore = session.pending; session.pending = null; }
+  leg.waypoints.push(point);
+  session.elevation = null;
   redraw(); session.onChange?.();
 }
 
-/** Measure a leg: steps, cumulative cost, and where walls stop it. */
-function measureLeg(t, start, waypoints) {
-  const path = [strip(start), ...waypoints.map(strip)];
-  let steps = t.getCompleteMovementPath(path);
-  if (!steps.length || steps[0].x !== path[0].x || steps[0].y !== path[0].y) steps.unshift({ ...path[0] });
-  let blockedAt = null;
-  try {
-    const [constrained, wasConstrained] = t.object.constrainMovementPath(steps, { preview: true });
-    if (wasConstrained) { blockedAt = constrained.length - 1; steps = constrained; }
-  } catch { /* no constraint info: show the raw path */ }
-  // "Ignore terrain" override: the path is priced by distance.
-  const terrain = getOverride(t)?.terrain;
-  const costs = (t.object ?? t).measureMovementPath(steps).waypoints.map(w => (terrain ? w.distance ?? w.cost : w.cost));
-  return { steps, costs, blockedAt };
+/** Price a leg: steps, cost, where it stops and why. Only the first leg has this turn's limits. */
+function measureLeg(t, legs, index) {
+  const leg = legs[index];
+  // A later leg is priced from where the earlier one ends.
+  const from = index === 0 ? t : startingAt(t, legStart(t, legs, index), legs, index);
+  const constrain = steps => {
+    try { return t.object.constrainMovementPath(steps, { preview: true }); }
+    catch { return [steps, false]; /* no constraint info: show the raw path */ }
+  };
+  return pricePlan(from, leg.waypoints, { override: getOverride(t), current: index === 0, constrain });
+}
+
+/** The token as if it stood at a later leg's start. */
+function startingAt(t, start, legs, index) {
+  let prone = !!t.actor?.statuses?.has("prone");
+  for (const leg of legs.slice(0, index)) {
+    for (const w of leg.waypoints) for (const e of [w.fpBefore, w.fpAfter]) { if (e === "drop") prone = true; if (e === "stand") prone = false; }
+  }
+  const statuses = new Set(t.actor?.statuses ?? []);
+  if (prone) statuses.add("prone"); else statuses.delete("prone");
+  const actor = t.actor ? new Proxy(t.actor, { get: (a, k) => {
+    if (k === "statuses") return statuses;
+    const v = Reflect.get(a, k);
+    return typeof v === "function" && k !== "constructor" ? v.bind(a) : v;
+  } }) : t.actor;
+  const source = { ...t._source, ...keep(start) };
+  return new Proxy(t, { get: (doc, k) => {
+    if (k === "_source") return source;
+    if (k === "actor") return actor;
+    const v = Reflect.get(doc, k);
+    return typeof v === "function" ? v.bind(doc) : v;
+  } });
+}
+
+function drawSegment(a, b, color, width, alpha, dashed) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const parts = dashed && length ? Math.max(1, Math.round(length / 16)) : 1;
+  for (let k = 0; k < parts; k++) {
+    const p = f => ({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+    const from = p(k / parts), to = p((k + (dashed ? 0.55 : 1)) / parts);
+    gfx.lineStyle({ width: width + 3, color: 0x000000, alpha: 0.45 });
+    gfx.moveTo(from.x, from.y); gfx.lineTo(to.x, to.y);
+    gfx.lineStyle({ width, color, alpha });
+    gfx.moveTo(from.x, from.y); gfx.lineTo(to.x, to.y);
+  }
 }
 
 function redraw() {
@@ -168,48 +280,44 @@ function redraw() {
   const t = session.tokenDoc;
   const size = canvas.grid.size;
   const center = w => ({ x: w.x + ((w.width ?? t.width) * size) / 2, y: w.y + ((w.height ?? t.height) * size) / 2 });
-  const all = session.legs.flatMap(l => l.waypoints);
-  const remaining = remainingFor(t, actionsOf(all));
-  const style = new PIXI.TextStyle({ fontSize: Math.max(14, size / 4), fill: 0xffffff, stroke: 0x000000, strokeThickness: 4, fontWeight: "bold" });
+  const style = new PIXI.TextStyle({ fontSize: Math.max(14, size / 4), fill: 0xffffff, stroke: 0x000000, strokeThickness: 4, fontWeight: "bold", align: "center" });
+  const note = (text, at, color, anchorY) => {
+    const s = style.clone(); s.fill = color;
+    const txt = new PIXI.Text(text, s);
+    txt.anchor.set(0.5, anchorY); txt.position.set(at.x, at.y);
+    labels.addChild(txt);
+  };
 
   session.preview = [];
   session.legs.forEach((leg, li) => {
     if (!leg.waypoints.length) { session.preview.push({ cost: 0, over: false, blocked: false }); return; }
-    const start = legStart(t, session.legs, li);
     let m;
-    try { m = measureLeg(t, start, leg.waypoints); } catch (err) { log().warn("planner: could not measure a leg", { message: err.message }); return; }
-    // Only the first leg is priced against movement left this turn; later legs are shown at full length.
-    const override = getOverride(t);
-    const budget = li === 0 && !override?.allow && !override?.free ? remaining : Infinity;
-    const reach = lastReachableIndex(m.costs, budget);
+    try { m = measureLeg(t, session.legs, li); } catch (err) { log().warn("planner: could not measure a leg", { message: err.message }); return; }
     const pts = m.steps.map(center);
     const width = li === session.current ? 4 : 3;
-    for (let i = 1; i < pts.length; i++) {
-      const over = i > reach;
-      gfx.lineStyle({ width: width + 3, color: 0x000000, alpha: 0.45 });
-      gfx.moveTo(pts[i - 1].x, pts[i - 1].y); gfx.lineTo(pts[i].x, pts[i].y);
-      gfx.lineStyle({ width, color: over ? OVER : OK, alpha: li === session.current ? 1 : 0.6 });
-      gfx.moveTo(pts[i - 1].x, pts[i - 1].y); gfx.lineTo(pts[i].x, pts[i].y);
+    const colorAt = i => (i > m.end || (m.occupied && i === m.steps.length - 1) ? OVER : m.amber.length ? AMBER : OK);
+    for (let i = 1; i < pts.length; i++) drawSegment(pts[i - 1], pts[i], colorAt(i), width, li === session.current ? 1 : 0.6, m.steps[i].action === "crawl");
+    // At each clicked point: running cost of this leg, then what this part costs.
+    for (const mark of m.marks) {
+      const color = colorAt(mark.step);
+      const s = m.steps[mark.step];
+      gfx.beginFill(color, 1); gfx.drawCircle(pts[mark.step].x, pts[mark.step].y, 7); gfx.endFill();
+      const height = s.elevation ? ` · ${s.elevation} ft up` : "";
+      note(`${Math.round(mark.cost)} ft${height}\n${mark.text}${mark.prone ? " · Prone" : ""}`, pts[mark.step], 0xffffff, 1.2);
     }
-    // Labels at each clicked point: running cost of this leg.
-    for (let i = 1; i < m.steps.length; i++) {
-      const s = m.steps[i];
-      const last = i === m.steps.length - 1;
-      if (s.intermediate && !last) continue;
-      const over = i > reach;
-      gfx.beginFill(over ? OVER : OK, 1); gfx.drawCircle(pts[i].x, pts[i].y, 7); gfx.endFill();
-      const txt = new PIXI.Text(`${Math.round(m.costs[i])} ft`, style);
-      txt.anchor.set(0.5, 1.4); txt.position.set(pts[i].x, pts[i].y);
-      labels.addChild(txt);
-    }
-    if (m.blockedAt !== null) {
-      const b = pts.at(-1);
-      const wallStyle = style.clone(); wallStyle.fill = OVER;
-      const txt = new PIXI.Text("Wall", wallStyle);
-      txt.anchor.set(0.5, -0.4); txt.position.set(b.x, b.y);
-      labels.addChild(txt);
-    }
-    session.preview.push({ cost: m.costs.at(-1), over: li === 0 && reach < m.steps.length - 1, blocked: m.blockedAt !== null, remaining: li === 0 ? remaining : null });
+    const end = pts.at(-1);
+    const warnings = [
+      m.wall ? "Wall" : null,
+      m.occupied ? "Occupied" : null,
+      m.falls ? `Falls ${m.falls} ft` : null,
+      m.why && m.why !== "movement" ? m.why : null,
+      ...m.amber
+    ].filter(Boolean);
+    if (warnings.length) note(warnings.join("\n"), end, m.wall || m.occupied || m.falls || (m.why && m.why !== "movement") ? OVER : AMBER, -0.4);
+    session.preview.push({
+      cost: m.cost, over: li === 0 && m.end < m.steps.length - 1, blocked: m.wall, remaining: li === 0 ? m.left[m.end] : null,
+      falls: m.falls, occupied: m.occupied?.name ?? null, why: m.why, amber: m.amber, marks: m.marks.map(x => x.text)
+    });
   });
 }
 
@@ -221,7 +329,13 @@ export function refreshPlanner() {
 /** Cost of each saved leg, for the bar. */
 export function legCosts(tokenDoc, legs) {
   return legs.map((leg, i) => {
-    try { return Math.round(measureLeg(tokenDoc, legStart(tokenDoc, legs, i), leg.waypoints).costs.at(-1)); }
+    try { return Math.round(measureLeg(tokenDoc, legs, i).cost); }
     catch { return null; }
   });
+}
+
+/** What the bar needs about the next saved leg: where it stops and why. */
+export function nextLeg(tokenDoc, legs) {
+  try { return legs?.length ? measureLeg(tokenDoc, legs, 0) : null; }
+  catch (err) { log().warn("planner: could not measure the next leg", { message: err.message }); return null; }
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0
+
+- Movement types per point (walk, fly, climb, swim, burrow, crawl, jump) and height (Shift+wheel or [ ]). Distance includes height.
+- Speed switching: each Speed has its total minus the feet already moved. The bar shows each.
+- Each point shows its cost, for example "10 ft climb (+10)".
+- Falls: a warning while planning; a GM card with Drop now and Into water; Winged Boots descend slowly.
+- Prone: Drop prone here and Stand up here in a plan, crawl drawn dashed, Stand up or Crawl when knocked Prone mid-move.
+- A move can't end in another creature's space; ending a turn there makes the creature Prone. New setting "Moving around creatures".
+- Frightened: no step may move closer to the source. Immunity and Aura of Courage lift it. Disadvantage on check cards while the source is in sight.
+- Compelled movement: Command, Fear, Eyebite, Antipathy and Sympathy, Turn Undead, Mace of Terror, Compulsion, Confusion, Dissonant Whispers, Suggestion, Irresistible Dance, and a GM Compel button.
+- Climb and swim check button for the GM. Potion of Climbing gives it Advantage.
+
 ## 0.9.0
 
 - Check cards: roll options (Lucky, Portent, Restore Balance, rerolls, added and subtracted dice, set results). A card closes on Accept, or on the GM's Resolve when another creature has an option.
