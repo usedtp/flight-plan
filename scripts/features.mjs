@@ -25,6 +25,7 @@ import { allowHide, keepHidden, markFound, markNotFound, onHiddenMove, onHideAtt
 import { allowSkipped } from "./oa-skip.mjs";
 import { markDone } from "./requests.mjs";
 import { ensureHaltStatus, guardButton, guardSkipButton, haltBackButton, haltButton, liftHalt, onStrikeMessage, onStrikeMove, onStrikeRoll, strikeButton } from "./strikes.mjs";
+import { allowTeleport, bringButton, bringDoneButton, onBringMessage, onDnd5ePostTeleport, onDnd5eTeleport, onRefused, onTeleportCost, onTeleported } from "./teleport.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
 const DESCENT_CHOICES = { notFall: "Not a fall (default)", fall: "A fall" };
@@ -113,6 +114,12 @@ export function registerFeatureSettings(rerender = () => {}) {
     hint: "The PHB: 10 feet on foot. It does not say whether crawling counts.",
     scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "walk", choices: RUNUP_CHOICES
   });
+  add("teleport", {
+    name: "Teleport range, sight and passengers",
+    hint: "Checks range, sight and the landing space, and brings willing creatures (2024 PHB). Teleporting never uses movement, whether this is on or off.",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => rerender()
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -152,6 +159,7 @@ export function onFeatureMessage(msg) {
     forced: onForcedMessage, plate: onPlateMessage, escape: onEscapeMessage, slip: onSlipMessage, letGo: onLetGoMessage,
     drag: onDragMessage, escapeArtist: onEscapeArtist,
     strike: onStrikeMessage, jumpBoost: onJumpBoost,
+    teleported: onTeleported, teleportBring: onBringMessage, teleportRefused: onRefused, teleportCost: onTeleportCost,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
   }[msg.type];
   if (!fn) return false;
@@ -260,6 +268,9 @@ export function registerFeatureButtons() {
   handlers["fp-spot-stays"] = gmOnly(m => answerSpot(m, spotStays));
   handlers["fp-spot-found"] = gmOnly(m => answerSpot(m, spotFound));
   handlers["fp-oa-anyway"] = gmOnly((m, button) => allowSkipped(button.dataset.value, m));
+  handlers["fp-bring"] = (m, button) => bringButton(m, button);
+  handlers["fp-bring-done"] = m => bringDoneButton(m);
+  handlers["fp-tp-allow"] = gmOnly(m => allowTeleport(m));
   // Sentinel and Polearm Master.
   handlers["fp-guard"] = gmOnly(m => guardButton(m));
   handlers["fp-guard-skip"] = gmOnly(m => guardSkipButton(m));
@@ -284,6 +295,9 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("dnd5e.rollAttackV2", onHideAttackRoll);
   hook("dnd5e.postUseActivity", onHideCast);
   hook("dnd5e.rollSkillV2", onHideSearch);
+  // dnd5e.teleport can cancel the move, so it must answer at once and can't use the async guard.
+  Hooks.on("dnd5e.teleport", (activity, plans) => onDnd5eTeleport(activity, plans));
+  hook("dnd5e.postTeleport", onDnd5ePostTeleport);
   hook("createActiveEffect", async effect => {
     if (!game.user.isActiveGM) return;
     await onHoldEffect(effect);

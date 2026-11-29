@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.0
+
+- Teleporting (2024 rules). Plan one from the movement picker: **Teleport: (name)**. A circle shows the range. It uses no movement and provokes nothing.
+- Checks: range, sight where the effect needs it, an occupied space, regions named "No teleport" or "No teleport in", and Dimensional Shackles.
+- Dimension Door into an occupied space fails (4d6 Force each; the GM applies it).
+- dnd5e's **Teleport** button is checked in combat. The GM can **Allow anyway**.
+- Passengers (Dimension Door, Misty Wanderer, Shared Moonlight, Travel along the Tree, a grappling stat block teleport): **Bring** while planning, or from the card after.
+- GM bar: **Teleport** moves any creature. Effects menu: **No teleport**.
+- Spells cast from a magic item no longer end hiding: they need no components.
+- New setting: Teleport range, sight and passengers (on).
+
 ## 0.14.0
 
 Jumping (2024 PHB and DMG). Athlete and Peerless Athlete.

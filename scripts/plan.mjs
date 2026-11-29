@@ -5,6 +5,7 @@
  * Each leg is one move (move, act, move again). Execute runs the first leg.
  * "armed" means: run the first leg automatically when this token's turn starts.
  */
+import { dnd5eTeleporting } from "./teleport.mjs";
 import { log } from "./diag.mjs";
 import { MODULE_ID, CHANNEL, record } from "./movement-log.mjs";
 import { inCombat, isTurnOf, keep, origin, strip } from "./tokens.mjs";
@@ -62,7 +63,8 @@ export function onPreMoveToken(tokenDoc, movement) {
   if (!inCombat(tokenDoc) || !tokenDoc.isOwner) return;
   if (!["dragging", "keyboard"].includes(movement.method)) return;
   const waypoints = pathOf(tokenDoc, movement);
-  if (!waypoints.length) return;
+  // dnd5e's Teleport button is not a drag.
+  if (!waypoints.length || dnd5eTeleporting(tokenDoc)) return;
   record("plan.drawn", { token: tokenDoc.uuid, method: movement.method, count: waypoints.length, turn: isTurnOf(tokenDoc) });
   if (isTurnOf(tokenDoc)) sendMove(tokenDoc, waypoints, false);
   else savePlan(tokenDoc, [{ waypoints }]);

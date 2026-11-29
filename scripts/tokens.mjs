@@ -217,7 +217,7 @@ export function strip(w) {
 /** A plan point as saved: the movement fields plus Flight Plan's Prone markers. */
 export function keep(w) {
   const out = strip(w);
-  for (const k of ["fpBefore", "fpAfter", "fpJump"]) if (w[k]) out[k] = w[k];
+  for (const k of ["fpBefore", "fpAfter", "fpJump", "fpTeleport"]) if (w[k]) out[k] = w[k];
   return out;
 }
 
@@ -233,7 +233,8 @@ export function origin(tokenDoc) {
  */
 export function measurePlan(tokenDoc, waypoints, { preview = false } = {}) {
   const path = [origin(tokenDoc), ...waypoints.map(strip)];
-  const steps = tokenDoc.getCompleteMovementPath(path);
+  // A teleport has no squares in between.
+  const steps = tokenDoc.getCompleteMovementPath(path).filter(s => !(s.intermediate && s.action === "blink"));
   // Make sure steps[0] is the start, so costs line up with steps.
   const s0 = steps[0];
   if (!s0 || s0.x !== path[0].x || s0.y !== path[0].y) steps.unshift({ ...path[0], intermediate: false });

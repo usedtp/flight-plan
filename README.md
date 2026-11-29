@@ -80,6 +80,16 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Moving while hidden:** the planner says "in sight of" at points an enemy could see (players: only enemies they can see). A move into a new enemy's line of sight pauses: **Stays hidden** (not asked again for that enemy) or **Found**. A GM drag asks after the move.
 - Not checked: cover and obscurement, Naturally Stealthy. The GM judges them.
 
+**Teleporting**
+- In the movement picker choose **Teleport: (name)**, then click the destination. The circle shows the range. A dotted line marks it. No movement is used.
+- Red: out of range, can't see the space (where the effect says "you can see"), occupied space, a region named **No teleport** (no way in or out) or **No teleport in** (no way in), or **Dimensional Shackles**. The GM override allows it.
+- Dimension Door into an occupied space fails: 4d6 Force to each creature teleporting. The GM applies it.
+- **Bring:** choose willing creatures, then click where each lands. A taken or too distant space uses the nearest free one.
+- Spend the use on the sheet. Don't also press the card's Teleport button.
+- Pressing dnd5e's **Teleport** button instead: Flight Plan checks it in combat. If refused, the GM gets **Allow anyway**; press Teleport again. A card then offers passengers.
+- GM: **Teleport** on the bar moves any creature (Arrow of Transport, wild magic). **Effects > No teleport** marks a shackled creature.
+- Not checked: walls or objects filling the destination, Antimagic Field and wards without a named region, creature type limits (Hallow).
+
 **Grappled, Restrained and dragging**
 - The bar shows who holds the creature and the escape DC. **Escape** posts a check card. The GM sets the DC if Flight Plan can't read it.
 - **Slip free (5 ft)** for Freedom of Movement or Wormlike Movement (nonmagical holds). **Escape Artist** for Boon of Speed.
@@ -129,7 +139,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
 
 ## Settings
 
@@ -149,6 +159,7 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | Polearm Master trigger (house rule) | Any entry into reach | Or own movement only, or never teleport. Needs house rules allowed. Shown in Table Rules when it is on |
 | Jump limits and landing checks | On | Long and High Jump limits, running start, landing checks |
 | High Jump with no ledge (house rule) | Not a fall | Or a fall. Needs house rules allowed. Shown in Table Rules when it is on |
+| Teleport range, sight and passengers | On | Teleport checks and passengers. Teleporting uses no movement either way |
 | High Jump running start on foot (house rule) | Walking only | Or walking or crawling. Needs house rules allowed. Shown in Table Rules when it is on |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
@@ -169,7 +180,7 @@ https://github.com/usedtp/flight-plan/releases/latest/download/module.json
 - The character sheet still shows magically reduced Speed under Freedom of Movement; Flight Plan's moves ignore the reduction.
 - Recommends Table Rules.
 - Cloak of the Bat bright light ignores walls.
-- Planned: teleporting, mounts.
+- Planned: mounts.
 
 ## Releases
 

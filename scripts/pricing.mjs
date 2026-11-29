@@ -13,6 +13,8 @@ import { creatureSpacesOn, occupantAt } from "./spaces.mjs";
 import { dragSurcharge, draggedBy } from "./grapple.mjs";
 import { dragCosts } from "./hold-core.mjs";
 import { addDescents, isAthlete, jumpText, priceJumps } from "./jump.mjs";
+import { freeTeleports } from "./teleport-core.mjs";
+import { teleportViolation } from "./teleport.mjs";
 
 const EPS = 1e-6;
 const isTeleport = a => !!CONFIG.Token?.movement?.actions?.[a]?.teleport || a === "fall";
@@ -93,6 +95,7 @@ function itemViolation(tokenDoc, steps) {
 
 /** "10 ft climb (+10)" for the part of a path that leads to one clicked point. */
 function describe(action, distance, cost, drag = 0) {
+  if (action === "blink") return `${round(distance)} ft teleport`;
   const extra = round(cost - distance);
   if (drag) return `${round(distance)} ft${action === "walk" ? "" : ` ${action}`} dragging (+${extra})`;
   if (action === "walk") return extra > 0 ? `${round(distance)} ft difficult (+${extra})` : `${round(distance)} ft`;
@@ -123,7 +126,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const startProne = !!actor?.statuses?.has("prone");
   const prone = applyProne(waypoints.map(w => ({ ...w })), startProne, isTeleport);
   // The way back down from a High Jump is added to the path.
-  const marked = prone.points.map((w, i) => ({ ...strip(w), fpProne: w.fpProne, fpJump: waypoints[i].fpJump, fpAfter: waypoints[i].fpAfter, fpBefore: waypoints[i].fpBefore }));
+  const marked = prone.points.map((w, i) => ({ ...strip(w), fpProne: w.fpProne, fpJump: waypoints[i].fpJump, fpTeleport: waypoints[i].fpTeleport, fpAfter: waypoints[i].fpAfter, fpBefore: waypoints[i].fpBefore }));
   const expanded = addDescents(tokenDoc, marked, floorAt);
   const points = expanded.map(strip);
   // Prone events are counted by point: move them past the added ones.
@@ -154,6 +157,11 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   // Dragging a grappled creature: each foot costs 1 extra.
   const drag = dragSurcharge(tokenDoc);
   if (drag) costs = dragCosts(costs, distances, drag, i => isTeleport(steps[i].action));
+
+  // Planned teleports expend no movement (2024 PHB).
+  const planned = steps.map((s, i) => (i && s.action === "blink" ? expanded[segments[i]]?.fpTeleport ?? null : null));
+  costs = freeTeleports(costs, i => !!planned[i]);
+  const teleports = planned.map((p, i) => (p ? { from: i - 1, to: i, ...p } : null)).filter(Boolean);
 
   const standCost = standUpCost(speedFor(actor, ["walk"]), isAthlete(actor));
   const { extraAt, blockedStep } = standCosts(steps.length, events, standCost);
@@ -203,7 +211,11 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     stopAt(last, "movement");
   }
   if (l.ended && !unlimited) stopAt(0, "The turn has ended");
-  if (halted && !unlimited) stopAt(0, "Halted (Sentinel)");
+  // Halted stops movement, not a teleport.
+  if (halted && !unlimited) {
+    const walk = steps.findIndex((s, i) => i && !planned[i]);
+    if (walk > 0) stopAt(walk - 1, "Halted (Sentinel)");
+  }
 
   // Rules that forbid a step. The GM override runs them as drawn.
   const willing = !unlimited;
@@ -215,6 +227,8 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     if (item && (!forbidden || item.index < forbidden.index)) forbidden = item;
     if (blockedStep !== null && (!forbidden || blockedStep + 1 < forbidden.index)) forbidden = { index: blockedStep + 1, why: "Speed 0: can't stand up" };
     if (jumpBad && (!forbidden || jumpBad.from + 1 < forbidden.index)) forbidden = { index: jumpBad.from + 1, why: jumpBad.why };
+    const tp = teleports.length ? teleportViolation(tokenDoc, steps, planned) : null;
+    if (tp && (!forbidden || tp.index < forbidden.index)) forbidden = tp;
     if (forbidden) stopAt(forbidden.index - 1, forbidden.why);
     if (check.stopAt !== null) stopAt(check.stopAt, "turn ends");
   }
@@ -258,7 +272,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const falls = fallsFrom(tokenDoc, last, { prone: prone.endsProne, action: last.action });
   return {
     points, steps, costs, distances, speedAt, left, end, why, occupied, wall, falls, amber, marks,
-    events: eventsInReach, jumps, drag, standCost, startProne, endsProne: prone.endsProne,
+    events: eventsInReach, jumps, teleports, drag, standCost, startProne, endsProne: prone.endsProne,
     turnEnds: willing && check.stopAt !== null && end >= check.stopAt,
     cost: costs.at(-1) ?? 0, distance: distances.at(-1) ?? 0,
     maxIndex: lastReachableIndex(costs, Infinity)

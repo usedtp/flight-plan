@@ -292,7 +292,7 @@ export async function onStrikeMove(tokenDoc, movement, operation, { override = n
   const passed = movement?.passed?.waypoints ?? [];
   const start = movement?.origin;
   if (!start || !passed.length || !polearmHolders(tokenDoc).length) return;
-  const steps = tokenDoc.getCompleteMovementPath([strip(start), ...passed.map(strip)]);
-  const holders = [...strikeStops(tokenDoc, steps, steps.length - 1, { forced: !!operation?.[MODULE_ID]?.displaced }).values()].flat();
+  const steps = tokenDoc.getCompleteMovementPath([strip(start), ...passed.map(strip)]).filter(s => !(s.intermediate && s.action === "blink"));
+  const holders = [...strikeStops(tokenDoc, steps, steps.length - 1, { forced: !!operation?.[MODULE_ID]?.displaced && !operation?.[MODULE_ID]?.teleported }).values()].flat();
   if (holders.length) await postStrikeCard(tokenDoc, holders);
 }
