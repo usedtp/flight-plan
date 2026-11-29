@@ -17,7 +17,8 @@ import { forcedMove, swapPlaces } from "./forced.mjs";
 import { holdsOn, keepHold, onDragMessage, onEscapeMessage } from "./grapple.mjs";
 import { allowHide, endHiding, hiddenState, isHidden, onHideMessage, setHidden, spotStays } from "./hide.mjs";
 import { canSee } from "./sight.mjs";
-import { guardButton, isHalted, liftHalt } from "./strikes.mjs";
+import { guardButton, isHalted, liftHalt, polearmHolders } from "./strikes.mjs";
+import { polearmReach } from "./strike-core.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
@@ -792,9 +793,24 @@ export async function suite(t) {
       // A push into reach can't be paused: the GM is told it is available.
       await fresh();
       await place(gt, 4, 5);
+      view();
+      await t.waitFor(() => !reactionUsed(ft), { timeout: 10000, message: "fighter's Reaction free again" });
       const before = cardAbout("pam", gt)?.id;
-      await forcedMove(gt, { feet: 10, direction: "w", noAsk: true });
-      const after = await t.waitFor(() => (cardAbout("pam", gt)?.id !== before ? cardAbout("pam", gt) : null), { timeout: 10000, message: "Reactive Strike available card" });
+      // What the move hook saw, so a failure names its cause.
+      const seen = [];
+      const watch = Hooks.on("moveToken", (doc, movement, operation) => {
+        if (doc.id !== gt.id) return;
+        const pos = w => `${(w?.x ?? NaN) / SQ},${(w?.y ?? NaN) / SQ}`;
+        seen.push(`from ${pos(movement.origin)} via ${(movement.passed?.waypoints ?? []).map(pos).join(" ")} displaced=${!!operation?.[MODULE_ID]?.displaced} method=${movement.method}`);
+      });
+      let after;
+      try {
+        const moved = await forcedMove(gt, { feet: 10, direction: "w", noAsk: true });
+        after = await t.waitFor(() => (cardAbout("pam", gt)?.id !== before ? cardAbout("pam", gt) : null), { timeout: 10000, message: "Reactive Strike available card" })
+          .catch(err => {
+            throw new Error(`${err.message}; moved=${JSON.stringify(moved)} goblin=${gt._source.x / SQ},${gt._source.y / SQ} hooks=[${seen.join(" | ")}] testCombat=${game.combat?.id === combat.id} used=${JSON.stringify(reactionUsed(ft))} holders=${polearmHolders(gt).length} reach=${polearmReach(fighter)}`);
+          });
+      } finally { Hooks.off("moveToken", watch); }
       t.ok(!after.content.includes('data-action="fp-continue"'), "nothing waits");
     } finally {
       for (const planId of running.keys()) resolvePause(planId, "stop");
