@@ -260,8 +260,8 @@ export async function applyAlacrity(tokenDoc, positions = [null]) {
     if (!AURAS.alacrity.feature.some(n => hasItem(p.actor, n))) continue;
     const radius = (Number(p.actor.classes?.paladin?.system?.levels) || 0) >= 18 ? 30 : 10;
     if (!positions.some(pos => tokenDistance(p, tokenDoc, pos ? { posB: pos } : {}) <= radius)) continue;
-    if (Array.from(tokenDoc.actor.effects).some(e => e.getFlag?.(MODULE_ID, "speed")?.id === "alacrity")) return;
-    return addSpeedEffect(tokenDoc, { kind: "plus", feet: AURAS.alacrity.plus, until: "targetEnd", source: p, magical: false, name: "Aura of Alacrity (+10 ft)", id: "alacrity" });
+    // Entering again later renews it, so it still ends after the ally's next turn.
+    return addSpeedEffect(tokenDoc, { kind: "plus", feet: AURAS.alacrity.plus, until: "targetEnd", source: p, magical: false, name: "Aura of Alacrity (+10 ft)", id: "alacrity", replace: true });
   }
 }
 

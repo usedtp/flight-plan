@@ -1,7 +1,8 @@
 /**
  * Roll options for check cards (2024 PHB and DMG), matched by name. Data only; roll-options.mjs reads it.
  *
- * kind     advantage | portent | noMode (before the roll); reroll | add | subtract | set | floor (after it)
+ * kind     advantage | portent | noMode | preAdd | preSubtract (before the roll)
+ *          reroll | add | subtract | set (after it); floor | penalty | autoAdvantage (applied automatically)
  * items    item names that grant it.  effects: effect names on the actor that grant it.
  * types    check types it works on: "ability", "skill", "save"
  * on       "fail" | "success" | "any"
@@ -27,7 +28,8 @@ export const ROLL_TRAITS = [
   // Floors apply by themselves.
   { id: "reliable-talent", label: "Reliable Talent", kind: "floor", items: ["Reliable Talent"], types: ["skill"], min: 10, proficient: true, flag: "reliableTalent" },
   { id: "trance-of-order", label: "Trance of Order", kind: "floor", effects: ["Trance of Order"], types: ALL, min: 10 },
-  { id: "starry-dragon", label: "Starry Form: Dragon", kind: "floor", effects: ["Starry Form: Dragon", "Starry Form (Dragon)"], types: ALL, abilities: ["int", "wis", "con"], min: 10 },
+  { id: "starry-dragon", label: "Starry Form: Dragon", kind: "floor", effects: ["Starry Form: Dragon", "Starry Form (Dragon)"], types: CHECKS, abilities: ["int", "wis"], min: 10 },
+  { id: "starry-dragon-concentration", label: "Starry Form: Dragon", kind: "floor", effects: ["Starry Form: Dragon", "Starry Form (Dragon)"], types: SAVES, abilities: ["con"], purposes: ["concentration"], min: 10 },
 
   // Rerolls: use the new roll.
   { id: "inspiration", label: "Use Heroic Inspiration: reroll", kind: "reroll", inspiration: true, types: ALL, on: "any" },
@@ -44,21 +46,26 @@ export const ROLL_TRAITS = [
   { id: "tactical-mind", label: "Tactical Mind: add 1d10", kind: "add", items: ["Tactical Mind"], pool: ["Second Wind"], die: "1d10", types: CHECKS, on: "fail", refund: true },
   { id: "peerless-skill", label: "Peerless Skill: add Bardic die", kind: "add", items: ["Peerless Skill"], pool: ["Bardic Inspiration"], die: "bardicOwn", types: CHECKS, on: "fail", refund: true },
   { id: "dark-ones-luck", label: "Dark One's Own Luck: add 1d10", kind: "add", items: ["Dark One's Own Luck"], pool: ["Dark One's Own Luck"], die: "1d10", types: ALL, on: "any" },
-  { id: "psi-knack", label: "Psi-Bolstered Knack: add a Psionic Energy die", kind: "add", items: ["Psi-Bolstered Knack"], die: "ask", types: CHECKS, on: "fail" },
-  { id: "cosmic-omen-add", group: "cosmic-omen", label: "Cosmic Omen: add 1d6", kind: "add", items: ["Cosmic Omen"], pool: ["Cosmic Omen"], die: "1d6", types: ALL, on: "any", other: true, self: true, range: 30, reaction: true },
-  { id: "bend-luck-add", group: "bend-luck", label: "Bend Luck: add 1d4", kind: "add", items: ["Bend Luck"], die: "1d4", types: ALL, on: "any", other: true, range: 60, reaction: true },
+  { id: "psi-knack", label: "Psi-Bolstered Knack: add a Psionic Energy die", kind: "add", items: ["Psi-Bolstered Knack"], die: "ask", types: ["skill"], proficient: true, on: "fail" },
+  { id: "bend-luck-add", group: "bend-luck", label: "Bend Luck: add 1d4 (1 Sorcery Point)", kind: "add", items: ["Bend Luck"], pool: ["Font of Magic"], die: "1d4", types: ALL, on: "any", other: true, reaction: true },
 
   // Subtract a die.
   { id: "cutting-words", label: "Cutting Words: subtract", kind: "subtract", items: ["Cutting Words"], pool: ["Bardic Inspiration"], die: "bardicOwn", types: CHECKS, on: "success", other: true, range: 60, reaction: true },
-  { id: "cosmic-omen-sub", group: "cosmic-omen", label: "Cosmic Omen: subtract 1d6", kind: "subtract", items: ["Cosmic Omen"], pool: ["Cosmic Omen"], die: "1d6", types: ALL, on: "any", other: true, self: true, range: 30, reaction: true },
-  { id: "bend-luck-sub", group: "bend-luck", label: "Bend Luck: subtract 1d4", kind: "subtract", items: ["Bend Luck"], die: "1d4", types: ALL, on: "any", other: true, range: 60, reaction: true },
-  { id: "mind-sliver", label: "Mind Sliver: subtract 1d4", kind: "subtract", effects: ["Mind Sliver"], die: "1d4", types: SAVES, on: "any" },
-  { id: "synaptic-static", label: "Synaptic Static: subtract 1d6", kind: "subtract", effects: ["Synaptic Static"], die: "1d6", types: CHECKS, on: "any" },
+  { id: "bend-luck-sub", group: "bend-luck", label: "Bend Luck: subtract 1d4 (1 Sorcery Point)", kind: "subtract", items: ["Bend Luck"], pool: ["Font of Magic"], die: "1d4", types: ALL, on: "any", other: true, reaction: true },
+
+  // Cosmic Omen is declared before the roll.
+  { id: "cosmic-omen-add", group: "cosmic-omen", label: "Cosmic Omen (Weal): add 1d6", kind: "preAdd", items: ["Cosmic Omen"], pool: ["Cosmic Omen"], die: "1d6", types: ALL, other: true, self: true, range: 30, reaction: true },
+  { id: "cosmic-omen-sub", group: "cosmic-omen", label: "Cosmic Omen (Woe): subtract 1d6", kind: "preSubtract", items: ["Cosmic Omen"], pool: ["Cosmic Omen"], die: "1d6", types: ALL, other: true, self: true, range: 30, reaction: true },
+
+  // Penalties on the roller apply by themselves.
+  { id: "mind-sliver", label: "Mind Sliver", kind: "penalty", effects: ["Mind Sliver"], die: "1d4", types: SAVES, consumeEffect: true },
+  { id: "synaptic-static", label: "Synaptic Static", kind: "penalty", effects: ["Synaptic Static"], die: "1d6", types: CHECKS },
+  { id: "synaptic-static-concentration", label: "Synaptic Static", kind: "penalty", effects: ["Synaptic Static"], die: "1d6", types: SAVES, abilities: ["con"], purposes: ["concentration"] },
 
   // Set the result.
   { id: "stroke-of-luck", label: "Stroke of Luck: make it a 20", kind: "set", items: ["Stroke of Luck"], pool: ["Stroke of Luck"], types: ALL, on: "fail", d20Value: 20 },
   { id: "glibness", label: "Glibness: make it a 15", kind: "set", effects: ["Glib", "Glibness"], types: CHECKS, abilities: ["cha"], on: "any", d20Value: 15 },
-  { id: "guarded-mind", label: "Guarded Mind: succeed", kind: "set", items: ["Guarded Mind"], pool: ["Guarded Mind"], types: SAVES, abilities: ["int", "wis", "cha"], on: "fail", succeed: true },
+  { id: "guarded-mind", label: "Mage Slayer (Guarded Mind): succeed", kind: "set", items: ["Mage Slayer"], pool: ["Mage Slayer"], types: SAVES, abilities: ["int", "wis", "cha"], on: "fail", succeed: true },
   { id: "scarab", label: "Scarab of Protection: succeed (Necromancy or Undead)", kind: "set", items: ["Scarab of Protection"], pool: ["Scarab of Protection"], types: SAVES, on: "fail", succeed: true, reaction: true }
 ];
 

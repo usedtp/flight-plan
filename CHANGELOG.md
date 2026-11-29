@@ -8,7 +8,7 @@
 - Spirit Guardians halves movement partway along a path. House rule: each foot inside costs 1 extra.
 - Aura of Alacrity. Freedom of Movement stops magical slowing.
 - New settings: Check card roll options, Movement effects, Halved Speed inside an area (house rule).
-- Verified on dnd5e 6.1.2.
+- Verified on dnd5e 6.1.2. Roll options and effects checked against the 2024 PHB.
 
 ## 0.8.0
 

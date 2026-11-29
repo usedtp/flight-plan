@@ -8,9 +8,9 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { cardContent, postCard } from "./cards.mjs";
-import { label, tokenDistance } from "./tokens.mjs";
+import { activeCombat, label, tokenDistance, turnKey } from "./tokens.mjs";
 import { traitById } from "./roll-traits.mjs";
-import { applyOption, autoAdvantage, floorFor, optionsFor, poolItem, replacedKept } from "./roll-options.mjs";
+import { applyOption, autoAdvantage, floorFor, optionsFor, penaltiesFor, poolItem, replacedKept } from "./roll-options.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
 
@@ -34,8 +34,10 @@ export function holderOf(actor) {
     const max = Number(i.system?.uses?.max) || 0;
     return { id: i.id, name: i.name, uses: { max, value: max ? Number(i.system.uses.value ?? max - (i.system.uses.spent ?? 0)) : 0 } };
   });
-  const effects = Array.from(actor?.appliedEffects ?? actor?.effects ?? []).filter(e => !e.disabled).map(e => e.name);
-  return { items, effects, flags: actor?.flags?.dnd5e ?? {}, inspiration: hasInspiration(actor) };
+  const active = Array.from(actor?.appliedEffects ?? actor?.effects ?? []).filter(e => !e.disabled);
+  const effects = active.map(e => e.name);
+  const numeric = active.filter(e => (e.system?.changes ?? e.changes ?? []).length).map(e => e.name);
+  return { items, effects, numeric, flags: actor?.flags?.dnd5e ?? {}, inspiration: hasInspiration(actor) };
 }
 
 function checkContext(check, actor) {
@@ -59,7 +61,11 @@ export function openOptions(check, tokenDoc) {
       distance: self ? 0 : tokenDistance(by, tokenDoc),
       reactionFree: !reactionUsed(by) && !cantReact(by)
     };
-    for (const trait of optionsFor(ctx, holderOf(by.actor), rel)) out.push({ trait, by, self });
+    for (const trait of optionsFor(ctx, holderOf(by.actor), rel)) {
+      // Portent: once per turn.
+      if (trait.kind === "portent" && activeCombat(tokenDoc.parent) && by.getFlag?.(MODULE_ID, "portent") === turnKey(activeCombat(tokenDoc.parent))) continue;
+      out.push({ trait, by, self });
+    }
   }
   return out;
 }
@@ -212,11 +218,22 @@ export async function applyResult(msg) {
     d20 = { faces: [check.portent], kept: check.portent, mode: null };
     notes.push(`Portent: the d20 is ${check.portent}.`);
   }
+  if (check.pending) total += check.pending;
   const floor = rollOptionsOn() ? floorFor(checkContext(check, tokenDoc?.actor), holderOf(tokenDoc?.actor)) : null;
   if (floor && d20.kept < floor.min) {
     total = total - d20.kept + floor.min;
     d20 = { ...d20, kept: floor.min };
     notes.push(`${floor.label}: the d20 counts as ${floor.min}.`);
+  }
+  const actor = tokenDoc?.actor;
+  for (const trait of rollOptionsOn() ? penaltiesFor(checkContext(check, actor), holderOf(actor)) : []) {
+    const value = await showRoll(trait.die, trait.label, actor);
+    total -= value;
+    notes.push(`${trait.label}: -${value}.`);
+    if (trait.consumeEffect) {
+      const effect = Array.from(actor.appliedEffects ?? actor.effects ?? []).find(e => trait.effects.includes(e.name));
+      await effect?.delete?.();
+    }
   }
   check.notes = notes;
   check.result = { total, success: total >= check.dc, by: "roll", d20 };
@@ -292,7 +309,7 @@ export async function useOption(message, traitId, byUuid) {
     change.value = await showRoll(trait.advantage ? "2d20kh" : "1d20", trait.label, actor);
     change.bonus = bonusFor(trait, tokenDoc.actor);
     change.floor = floorFor(roller, holderOf(tokenDoc.actor))?.min;
-  } else if (trait.kind === "add" || trait.kind === "subtract") {
+  } else if (["add", "subtract", "preAdd", "preSubtract"].includes(trait.kind)) {
     const die = await dieFor(trait, actor);
     if (!die) return;
     change.value = await showRoll(die, trait.label, actor);
@@ -322,12 +339,17 @@ export async function applyCheckOption(msg) {
   check.used = [...(check.used ?? []), key];
   if (trait.kind === "advantage") check.mode = "advantage";
   else if (trait.kind === "noMode") { check.noMode = true; check.mode = null; }
-  else if (trait.kind === "portent") check.portent = msg.change.value;
+  else if (trait.kind === "portent") {
+    check.portent = msg.change.value;
+    const c = activeCombat(by.parent);
+    if (c) await by.setFlag(MODULE_ID, "portent", turnKey(c));
+  } else if (trait.kind === "preAdd") check.pending = (check.pending ?? 0) + msg.change.value;
+  else if (trait.kind === "preSubtract") check.pending = (check.pending ?? 0) - msg.change.value;
   else {
     if (!check.result || check.result.by === "gm") return;
     check.result = applyOption(check.result, trait, msg.change, check.dc);
   }
-  const rolled = trait.kind === "add" || trait.kind === "subtract" || trait.kind === "reroll";
+  const rolled = ["add", "subtract", "reroll", "preAdd", "preSubtract"].includes(trait.kind);
   check.notes = [...(check.notes ?? []), `${trait.label.split(":")[0]}${who}${rolled ? `: rolled ${msg.change.value}` : " used"}.`];
   if (trait.reaction) await markReaction(by, trait.label.split(":")[0]);
   record("rollOption", { token: check.tokenUuid, by: by.uuid, option: trait.id, change: msg.change, result: check.result, card: message.id });

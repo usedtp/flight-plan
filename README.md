@@ -26,6 +26,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 **Check cards**
 - Roll, then use any option that applies (Heroic Inspiration, Indomitable, Bardic Inspiration, Cutting Words and others), then **Accept**. If another creature can still change the roll, the GM presses **Resolve**.
 - Halfling Luck, Reliable Talent, Exhaustion and effect bonuses are applied by dnd5e when the sheet has them.
+- Mind Sliver and Synaptic Static dice come off the roll by themselves when an effect of that name is on the roller. Cosmic Omen is used before the roll.
 
 **Movement effects**
 - Shocking Grasp (on a hit), Addle, Staggering Blow, Slow, Confusion and Arms of Hadar block Opportunity Attacks or Reactions, by hit or by the effect on the creature.

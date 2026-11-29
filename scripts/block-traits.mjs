@@ -42,7 +42,7 @@ export const SPEED_PRESETS = [
   { id: "hamstring", label: "Hamstring (-10 ft)", kind: "minus", feet: 10, until: "sourceStart", magical: false },
   { id: "frost-chill", label: "Frost's Chill (-10 ft)", kind: "minus", feet: 10, until: "sourceStart", magical: false },
   { id: "stunning-strike", label: "Stunning Strike, saved (halved)", kind: "half", until: "sourceStart", magical: false },
-  { id: "stony-lethargy", label: "Stony Lethargy (halved)", kind: "half", until: "targetEnd", magical: true }
+  { id: "stony-lethargy", label: "Stony Lethargy (halved)", kind: "half", until: "targetStart", magical: true }
 ];
 
 /** Effects that give Freedom of Movement (spell, Ring of Free Action, Oil of Slipperiness). */

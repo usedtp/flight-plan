@@ -412,5 +412,31 @@ await test("Spirit Guardians stops the mover, spares a designated creature", asy
   assert.equal(B.slowingAreas(pc).length, 0);
 });
 
+await test("PHB: Mage Slayer grants the save success, the Psi Warrior's Guarded Mind does not", () => {
+  const check = rolled("save", false, 5, "wis");
+  assert.deepEqual(ids(RO.optionsFor(check, who({ items: [item("Mage Slayer", 1)] }), SELF)), ["guarded-mind"]);
+  assert.deepEqual(ids(RO.optionsFor(check, who({ items: [item("Guarded Mind")] }), SELF)), []);
+});
+await test("PHB: Cosmic Omen before the roll only; Bend Luck at any range; Knack needs proficiency", () => {
+  const druid = who({ items: [item("Cosmic Omen", 3)] });
+  const before = { roll: { type: "save", key: "str" }, used: [], result: null };
+  assert.deepEqual(ids(RO.optionsFor(before, druid, OTHER)), ["cosmic-omen-add", "cosmic-omen-sub"]);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", false), druid, OTHER)), []);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", true), who({ items: [item("Bend Luck")] }), { ...OTHER, distance: 200 })), ["bend-luck-add", "bend-luck-sub"]);
+  const rogue = who({ items: [item("Psi-Bolstered Knack")] });
+  assert.deepEqual(ids(RO.optionsFor({ ...rolled("skill", false, 5, "ste"), proficient: true }, rogue, SELF)), ["psi-knack"]);
+  assert.deepEqual(ids(RO.optionsFor(rolled("skill", false, 5, "ste"), rogue, SELF)), []);
+});
+await test("PHB: penalties apply by themselves, Starry Dragon covers Int and Wis checks only", () => {
+  const target = who({ effects: ["Mind Sliver"] });
+  const save = { roll: { type: "save", key: "wis" } };
+  assert.deepEqual(ids(RO.penaltiesFor(save, target)), ["mind-sliver"]);
+  assert.deepEqual(ids(RO.penaltiesFor(save, { ...target, numeric: ["Mind Sliver"] })), []);
+  assert.deepEqual(ids(RO.optionsFor(rolled("save", false), target, SELF)), []);
+  const dragon = who({ effects: ["Starry Form: Dragon"] });
+  assert.equal(RO.floorFor({ roll: { type: "ability", key: "wis" } }, dragon).min, 10);
+  assert.equal(RO.floorFor({ roll: { type: "save", key: "wis" } }, dragon), null);
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

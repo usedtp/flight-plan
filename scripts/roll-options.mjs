@@ -29,10 +29,12 @@ function fits(trait, check) {
   if (!trait.types?.includes(check.roll.type)) return false;
   if (trait.abilities && !trait.abilities.includes(check.ability ?? check.roll.key)) return false;
   if (trait.purposes && !trait.purposes.includes(check.purpose)) return false;
+  if (trait.proficient && !check.proficient) return false;
   return true;
 }
 
-const BEFORE = ["advantage", "portent", "noMode"];
+const BEFORE = ["advantage", "portent", "noMode", "preAdd", "preSubtract"];
+const AUTOMATIC = ["floor", "penalty", "autoAdvantage"];
 
 /**
  * Options one creature may use on a check card now.
@@ -45,7 +47,7 @@ export function optionsFor(check, holder, rel, list = ROLL_TRAITS) {
   const used = new Set(check.used ?? []);
   const result = check.result;
   return list.filter(t => {
-    if (t.kind === "floor" || t.kind === "autoAdvantage") return false;
+    if (AUTOMATIC.includes(t.kind)) return false;
     if (BEFORE.includes(t.kind) ? !!result : result?.by === undefined || result.by === "gm") return false;
     if (used.has(t.group ?? t.id)) return false;
     if (rel.self ? (t.other && !t.self) : !t.other) return false;
@@ -66,10 +68,15 @@ export function floorFor(check, roller, list = ROLL_TRAITS) {
   let best = null;
   for (const t of list) {
     if (t.kind !== "floor" || !fits(t, check)) continue;
-    if (t.proficient && !check.proficient) continue;
     if (holds(t, roller) && (!best || t.min > best.min)) best = { min: t.min, label: t.label };
   }
   return best;
+}
+
+/** Penalty dice on the roller. An effect that has its own changes is already applied by dnd5e. */
+export function penaltiesFor(check, roller, list = ROLL_TRAITS) {
+  return list.filter(t => t.kind === "penalty" && fits(t, check) && hasEffect(roller, t.effects)
+    && !hasEffect({ effects: roller.numeric }, t.effects));
 }
 
 export const autoAdvantage = (check, roller, list = ROLL_TRAITS) =>
