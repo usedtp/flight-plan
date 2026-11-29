@@ -325,6 +325,23 @@ export async function suite(t) {
   const speeds = (actor, change) => actor.update(Object.fromEntries(Object.entries(change).map(([k, v]) => [`system.attributes.movement.${k}`, v])));
   const upright = async () => { if (fighter.statuses.has("prone")) await fighter.toggleStatusEffect("prone", { active: false }); };
 
+  await t.step("the bar draws for a token with a saved plan", async () => {
+    if (!game.settings.get(MODULE_ID, "enabled")) return;
+    await clear();
+    const before = game.settings.get(MODULE_ID, "barHidden") ?? null;
+    try {
+      await game.settings.set(MODULE_ID, "barHidden", null);
+      await savePlan(ft, [{ waypoints: [east(2)] }]);
+      view();
+      await renderPanel();
+      await t.waitFor(() => document.querySelector("#flight-plan-panel [data-fp=go]"), { message: "Next button on the bar" });
+    } finally {
+      await savePlan(ft, []);
+      await game.settings.set(MODULE_ID, "barHidden", before);
+      await renderPanel();
+    }
+  });
+
   await t.step("climbing 10 ft without a Climb Speed costs 20, and height counts as distance", async () => {
     await clear();
     t.equal(pricePlan(ft, [east(3, 5, { action: "climb" })]).cost, 20, "climb");

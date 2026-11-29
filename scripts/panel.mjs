@@ -75,12 +75,12 @@ export const renderPanel = () => log().guard("panel", () => {
   const standCost = standUpCost(speedFor(t.actor, ["walk"]));
   const noSpeed = standCost === null;
   const constraint = constraintText(t);
+  const planning = isPlanning(t);
   const next = plan && !planning ? nextLeg(t, plan.legs) : null;
   const choose = myTurn && prone && !!plan && !!t.getFlag(MODULE_ID, "proneChoice");
   // Spider Climb needs no check to climb.
   const spider = Array.from(t.actor?.items ?? []).some(i => ["spider climb", "slippers of spider climbing", "cloak of arachnida"].includes(i.name.toLowerCase()));
   const climbs = plan?.legs[0]?.waypoints.some(w => w.action === "swim" || (w.action === "climb" && !spider));
-  const planning = isPlanning(t);
   const disengaged = isDisengaged(t);
   const reaction = reactionUsed(t);
   const override = getOverride(t);
