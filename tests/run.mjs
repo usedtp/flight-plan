@@ -395,6 +395,76 @@ await test("a refused movement-log upload goes to the logger and keeps the entri
   Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse }); lg.error = saved.error;
 });
 
+// ---------- dismissing the bar ----------
+const D = await import("../scripts/dismiss.mjs");
+const store = {};
+const settings = { get: game.settings.get, set: game.settings.set, register: game.settings.register };
+const gmUser = game.user;
+const asPlayer = () => { game.user = { id: "player", isGM: false }; };
+game.settings.get = (m, k) => (k === "barHidden" ? store[k] ?? null : settings.get(m, k));
+game.settings.set = async (m, k, v) => { store[k] = v; };
+const turnOf = (token, id = "c1") => ({ id, combatant: { token } });
+const was = { round: 1, combatantId: "a" }, now = { round: 1, combatantId: "b" };
+
+await test("dismiss: hidden in this combat only; the key's restore brings it back", async () => {
+  store.barHidden = null;
+  assert.equal(D.isDismissed(combat), false);
+  await D.dismiss(combat);
+  assert.equal(D.isDismissed(combat), true);
+  assert.equal(D.isDismissed({ id: "c2" }), false, "a different combat shows the bar");
+  await D.restore();
+  assert.equal(D.isDismissed(combat), false);
+});
+await test("dismiss: a player's bar returns on their own turn only", async () => {
+  asPlayer();
+  await D.dismiss(combat);
+  assert.equal(D.turnRestores(turnOf({ isOwner: true, hasPlayerOwner: true }), was, now), true);
+  assert.equal(D.turnRestores(turnOf({ isOwner: false, hasPlayerOwner: false }), was, now), false);
+  assert.equal(D.turnRestores(turnOf({ isOwner: true }), now, now), false, "turns renumbered, same turn");
+  assert.equal(D.turnRestores(turnOf({ isOwner: true }, "c2"), was, now), false, "another combat's turn");
+  game.user = gmUser;
+});
+await test("dismiss: the GM's bar returns on an NPC turn only", async () => {
+  await D.dismiss(combat);
+  assert.equal(D.turnRestores(turnOf({ isOwner: true, hasPlayerOwner: false }), was, now), true);
+  assert.equal(D.turnRestores(turnOf({ isOwner: true, hasPlayerOwner: true }), was, now), false);
+});
+await test("dismiss: a new GM suggestion shows a player's bar again, one already seen does not", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const pc = add(makeToken({ id: "pcD", x: 0, y: 0 }));
+  pc.isOwner = true;
+  canvas.scene.tokens = scene.tokens;
+  asPlayer();
+  await pc.setFlag("flight-plan", "proposal", { status: "sent", t: 1 });
+  await D.dismiss(combat);
+  assert.equal(D.isDismissed(combat), true, "suggestion already on screen when hidden");
+  await pc.setFlag("flight-plan", "proposal", { status: "draft", t: 2 });
+  assert.equal(D.isDismissed(combat), true, "a draft is not shown to the player");
+  await pc.setFlag("flight-plan", "proposal", { status: "sent", t: 3 });
+  assert.equal(D.isDismissed(combat), false);
+  game.user = gmUser;
+  assert.equal(D.isDismissed(combat), true, "suggestions do not affect the GM");
+  delete canvas.scene.tokens;
+});
+await test("dismiss: a failing hide from the key reaches the logger", async () => {
+  const P = await import("../scripts/panel.mjs");
+  const { log } = await import("../scripts/diag.mjs");
+  const lg = log();
+  const guard = lg.guard;
+  const errors = [];
+  lg.guard = async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } };
+  store.barHidden = { combatId: "c1", seen: [] };
+  game.settings.set = async () => { throw new Error("disk full"); };
+  assert.equal(P.onToggleKey(), true, "key consumed");
+  await new Promise(r => setTimeout(r, 10));
+  assert.deepEqual(errors[0], ["bar show", "disk full"]);
+  combat.started = false;
+  assert.equal(P.onToggleKey(), false, "no combat: key left alone");
+  combat.started = true;
+  lg.guard = guard;
+});
+Object.assign(game.settings, settings); game.user = gmUser;
+
 await test("live self-test suite is a function usedtp Logger can register", async () => {
   const { suite } = await import("../scripts/selftest.mjs");
   assert.equal(typeof suite, "function");
