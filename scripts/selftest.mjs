@@ -772,12 +772,16 @@ export async function suite(t) {
     try {
       await turnOf(gt);
       await t.waitFor(() => !reactionUsed(ft), { message: "fighter's Reaction free" });
+      // The goblin was just moved to set up. Its whole Speed has to be back before it plans.
+      await gt.clearMovementHistory();
+      await t.waitFor(() => remainingFor(gt, ["walk"]) === 30, { timeout: 10000, message: "goblin has 30 ft" });
       view();
       const done = executePlan({ type: "submit", tokenUuid: gt.uuid, waypoints: [east(2), east(2, 3)], planId: foundry.utils.randomID(), from: game.user.id });
       const msg = await t.waitFor(() => cardAbout("pam", gt), { timeout: 15000, message: "Reactive Strike card" });
       t.equal(gt._source.x, 2 * SQ, "stopped just inside reach");
       t.equal(gt._source.y, 5 * SQ, "stopped just inside reach");
-      t.ok(msg.content.includes("fp-continue") && msg.content.includes("fp-strike"), "Continue and Grant");
+      t.ok(msg.content.includes("fp-continue"), `Continue on the card: ${msg.content}`);
+      t.ok(msg.content.includes("fp-strike"), `Grant on the card: ${msg.content}`);
       await stab(spear, gt);
       await t.waitFor(() => reactionUsed(ft)?.what === "Reactive Strike", { timeout: 10000, message: "Reaction used" });
       resolvePause(msg.getFlag(MODULE_ID, "planId"), "continue");
