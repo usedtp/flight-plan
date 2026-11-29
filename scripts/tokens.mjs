@@ -111,9 +111,10 @@ export function hostilesOf(tokenDoc) {
 /** Centers of the grid spaces a token covers at a position. */
 export function spaceCenters(tokenDoc, pos) {
   const grid = canvas.grid;
+  const saved = tokenDoc._source ?? tokenDoc;
   const data = {
-    x: pos.x, y: pos.y, elevation: pos.elevation ?? tokenDoc.elevation,
-    width: pos.width ?? tokenDoc.width, height: pos.height ?? tokenDoc.height, shape: pos.shape ?? tokenDoc.shape
+    x: pos.x, y: pos.y, elevation: pos.elevation ?? saved.elevation,
+    width: pos.width ?? saved.width, height: pos.height ?? saved.height, shape: pos.shape ?? saved.shape
   };
   let offsets = [];
   try { offsets = tokenDoc.getOccupiedGridSpaceOffsets(data); } catch { offsets = []; }
@@ -128,14 +129,15 @@ export function reachTester(mover) {
   const measure = (a, b) => grid.measurePath([a, b]).distance;
   const cache = new Map();
   const hostileSpaces = h => {
-    if (!cache.has(h.id)) cache.set(h.id, { spaces: spaceCenters(h, h), reach: reachOf(h.actor) });
+    // Where the hostile ends up: on Foundry v14 x, y and elevation follow the move animation for a moment.
+    if (!cache.has(h.id)) { const at = origin(h); cache.set(h.id, { at, spaces: spaceCenters(h, at), reach: reachOf(h.actor) }); }
     return cache.get(h.id);
   };
   const gridless = grid.type === CONST.GRID_TYPES.GRIDLESS;
   return (step, h) => {
     const hs = hostileSpaces(h);
-    let d = spaceDistance(spaceCenters(mover, step), hs.spaces, step.elevation, h.elevation, measure);
-    if (gridless) d -= ((h.width + (step.width ?? mover.width)) / 2) * grid.distance; // edge to edge
+    let d = spaceDistance(spaceCenters(mover, step), hs.spaces, step.elevation, hs.at.elevation, measure);
+    if (gridless) d -= ((hs.at.width + (step.width ?? mover.width)) / 2) * grid.distance; // edge to edge
     return d <= hs.reach + 1e-6;
   };
 }
