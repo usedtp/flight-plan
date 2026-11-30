@@ -183,6 +183,12 @@ await test("drop: a fall card for N ft, the rest of the plan cleared, damage for
   await FA.dropNow(card);
   assert.deepEqual(posted, [[1, 20]]);
 });
+await test("a flier does not fall at a drop", () => {
+  const pc = setup([wall("w", across(2), { ground: answer("drop", 20) })]);
+  pc.actor.system.attributes.movement.speeds.fly = 30;
+  const p = P.pricePlan(pc, [{ ...at(4), elevation: 0, action: "fly" }]);
+  assert.deepEqual([p.walls.fall, p.steps.length], [null, 5]);
+});
 await test("errors reach the logger", async () => {
   const pc = setup([wall("w", across(2))]);
   Object.defineProperty(scene, "walls", { configurable: true, get() { throw new Error("walls broke"); } });

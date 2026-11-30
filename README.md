@@ -148,6 +148,7 @@ A wall on the map may be a wall, a cliff or a water's edge. When a path reaches 
 - Change or forget answers: GM bar **Override...**, then **Wall answers**.
 - A climb costs its full price at the wall. If it is more than the movement left, use Dash or **Allow anyway**.
 - Water and Difficult Terrain do not carry into a path drawn later.
+- A flier pays nothing for water or terrain, pays N for a climb and does not fall at a drop.
 - Jumps stop at a Real wall and pass any other answer. Teleports, forced movement and mounts are unchanged. Free move is stopped by walls.
 
 ## Spells, items and features

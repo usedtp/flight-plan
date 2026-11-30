@@ -123,9 +123,10 @@ export function crossingsOf(centers, { walls, answer, skip = () => false, oneWay
  * @param {number} count             steps in the path
  * @param {Map} crossings            from crossingsOf
  * @param {function} isJump          (stepIndex) => the step is a jump
+ * @param {function} flies           (stepIndex) => the step is flown: a Drop is no fall
  * @param {string|null} start        ground the path starts in
  */
-export function walkWalls(count, crossings, { isJump = () => false, start = null } = {}) {
+export function walkWalls(count, crossings, { isJump = () => false, flies = () => false, start = null } = {}) {
   const ground = new Array(count).fill(null);
   const climbs = new Array(count).fill(0);
   const passes = [];
@@ -146,7 +147,7 @@ export function walkWalls(count, crossings, { isJump = () => false, start = null
         if (!isJump(i)) {
           now = type === "difficult" || type === "swim" ? type : null;
           if (type === "climb") climbs[i] += x.answer.feet;
-          if (type === "drop") drops.push({ step: i, feet: x.answer.feet });
+          if (type === "drop" && !flies(i)) drops.push({ step: i, feet: x.answer.feet });
         } else now = null;
         passes.push({ step: i, wallId: x.wall.id, side: x.side, type, feet: x.answer.feet, jump: isJump(i) });
       }

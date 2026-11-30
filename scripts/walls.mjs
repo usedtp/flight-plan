@@ -78,7 +78,7 @@ export function analyzeWalls(tokenDoc, steps, { override = null, start = null } 
     oneWay: (w, a, b) => stops(a, b)
   });
   if (!crossings.size && !start) return null;
-  return walkWalls(steps.length, crossings, { isJump, start });
+  return walkWalls(steps.length, crossings, { isJump, flies: i => steps[i].action === "fly", start });
 }
 
 /* -------------------------------------------- */
