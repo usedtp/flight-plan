@@ -7,7 +7,7 @@ import { log } from "./diag.mjs";
 import { MODULE_ID, record as recordMove } from "./movement-log.mjs";
 import { findOpportunityAttacks, segmentsFor } from "./geometry.mjs";
 import {
-  actionsOf, hostilesOf, keep, label, reachOf, reachTester, remainingFor, speedFor, strip, turnKey, updateLedger, usedThisTurn, ledger
+  actionsOf, extraMoveOf, hostilesOf, keep, label, reachOf, reachTester, remainingFor, speedFor, strip, turnKey, updateLedger, usedThisTurn, ledger
 } from "./tokens.mjs";
 import { postCard } from "./cards.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
@@ -27,6 +27,8 @@ import { provokeExempt } from "./hide-core.mjs";
 import { hideOn, isHidden, onHideNoise, postSpotCard, spotStops } from "./hide.mjs";
 import { postSkipCard, skipLine } from "./oa-skip.mjs";
 import { onTeleported, teleportsOf } from "./teleport.mjs";
+import { finishExtra } from "./extra.mjs";
+import { fallsFreely, noteStraight } from "./spells.mjs";
 import { closeStrikes, isHalted, openStrike, postStrikeCard, stillAble, strikeStops } from "./strikes.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
@@ -61,6 +63,9 @@ export async function executePlan(msg) {
     // GM override: price as normal ground, ignore the movement limit and the rules, or skip pauses.
     const override = getOverride(tokenDoc);
     const plan = pricePlan(tokenDoc, msg.waypoints.map(keep), { override });
+    // An extra move: its own feet, no movement used, and it may provoke nothing.
+    const x = plan.extraMove;
+    record.extraMove = x?.id;
     const { steps, costs, distances, distance, events } = plan;
     const waypoints = plan.points;
     const actions = actionsOf(waypoints).filter(a => a !== "blink");
@@ -88,7 +93,8 @@ export async function executePlan(msg) {
     const noPause = !!(override?.noPause || override?.free);
     // A dragged creature moves along, so the mover never leaves its reach.
     const along = new Set(draggedBy(tokenDoc).map(d => d.token.id));
-    const hostiles = tokenDoc.hasPlayerOwner && !record.disengaged && !noPause ? hostilesOf(tokenDoc).filter(h => !along.has(h.id)) : [];
+    const hostiles = tokenDoc.hasPlayerOwner && !record.disengaged && !noPause && x?.provokes !== "never"
+      ? hostilesOf(tokenDoc).filter(h => !along.has(h.id) && h.uuid !== x?.from) : [];
     const inReach = reachTester(tokenDoc);
     // Flyby and Agile: leaving reach that way provokes nothing.
     const names = Array.from(tokenDoc.actor?.items ?? [], i => i.name);
@@ -121,6 +127,10 @@ export async function executePlan(msg) {
 
     if (end === 0 && !events.length && !strikeAt.size && !oas.some(o => o.index === 0)) {
       if (!over) return;
+      if (x) {
+        ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} can't make that move (${plan.why === "movement" ? "too far" : plan.why}).`);
+        return;
+      }
       await postOverSpeed(tokenDoc, record, leftover ?? waypoints);
       if (!msg.fromPlan) await savePlan(tokenDoc, [{ waypoints: leftover ?? waypoints }, ...laterLegs]);
       return;
@@ -151,7 +161,8 @@ export async function executePlan(msg) {
       }
     };
     await applyEvents(0);
-    if (plan.jumps.length && tokenDoc.actor) midJump.add(tokenDoc.actor.uuid);
+    // Acrobatic Movement: no fall while still moving.
+    if ((plan.jumps.length || fallsFreely(tokenDoc.actor)) && tokenDoc.actor) midJump.add(tokenDoc.actor.uuid);
     let reached = 0;
     for (const seg of segs) {
       if (seg.to > seg.from) {
@@ -162,9 +173,9 @@ export async function executePlan(msg) {
         const done = await tokenDoc.move(piece, jumpTo ? { autoRotate: false, constrainOptions: { ignoreWalls: true } } : { autoRotate: true, showRuler: true });
         const id = tokenDoc.movement?.id;
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
-        if (override?.free) await countAs(tokenDoc, id, 0);
+        if (override?.free || x) await countAs(tokenDoc, id, 0);
         // Core records the price without the drag surcharge (or with terrain being ignored).
-        else if (override?.terrain || plan.drag || plan.jumps.length || plan.teleports.length) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
+        else if (override?.terrain || plan.drag || plan.gust || plan.jumps.length || plan.teleports.length) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
         if (!done) {
           recordMove("plan.stopped", { planId, at: seg.to });
           log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
@@ -235,6 +246,12 @@ export async function executePlan(msg) {
     const falling = !!tokenDoc.actor?.statuses?.has("falling");
     // Left in the air at the end of a jump: now it is a fall.
     if (midJump.delete(tokenDoc.actor?.uuid) && falling && fallHeight(tokenDoc) > 0) await postFallCard(tokenDoc);
+    // An extra move is used up by the first move: the plan set aside for it comes back.
+    if (x) {
+      if (record.movementIds.length) await finishExtra(tokenDoc, { used: true, falling });
+      return recordMove("plan.done", { planId, extraMove: x.id, movementIds: record.movementIds });
+    }
+    if (record.movementIds.length) await noteStraight(tokenDoc, steps.slice(0, reached + 1));
     if (!falling) await savePlan(tokenDoc, rest?.length ? [{ waypoints: rest }, ...laterLegs] : laterLegs, { armed: false });
     if (record.becameProne) await tokenDoc.setFlag(MODULE_ID, "proneChoice", turnKey());
     if (ranOut) await postOverSpeed(tokenDoc, record, leftover);

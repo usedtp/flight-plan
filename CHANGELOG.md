@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.0
+
+Spells, items and features (2024 PHB and DMG). New setting: Extra moves and movement traits from features (on).
+
+- **Extra moves** (no movement used): Tactical Shift, Withdraw, Remarkable Athlete, Instinctive Pounce, Forceful Blow, Relentless Avenger, Inspiring Movement, Mantle of Inspiration, Maneuvering Attack. A card offers **Plan the move** or **Skip**. The GM bar has **Extra move** to give any of them by hand.
+- **Ready move:** plan a path, name the trigger, then **Readied move now** runs it as a Reaction.
+- **Feather Fall** on the fall card; **Ring of Feather Falling** slows a fall.
+- **Dash:** pick which Speed. **Charger** adds 10 ft and posts a Charge Attack reminder. **Speedy** ignores Difficult Terrain after Dash on your turn. **Expeditious Retreat** puts Dash (Bonus Action) on the player bar.
+- **Step of the Wind:** the Heightened version can take a creature along. **Destructive Stride** and **Psi-Powered Leap** add their Speed.
+- **Water Walk**, **Levitate**, **Gust of Wind** (name a region "Gust of Wind"), **Acrobatic Movement**, **Spider Climb** (no climb check button).
+- Haste: Speed is dnd5e's. When Haste ends, press **Apply Lethargy** on the spell.
+
 ## 0.15.0
 
 - Teleporting (2024 rules). Plan one from the movement picker: **Teleport: (name)**. A circle shows the range. It uses no movement and provokes nothing.

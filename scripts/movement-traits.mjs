@@ -57,3 +57,47 @@ export const FEAR_SUPPRESSORS = [{ id: "courage", feature: "Aura of Courage", ra
 
 /** Slow falls: descend this far each round instead of dropping, no damage. */
 export const SLOW_FALL = [{ item: "Winged Boots", feet: 30 }];
+
+/** Slow falls that need no cast, only the item worn (DMG). */
+export const WORN_SLOW_FALL = [{ item: "Ring of Feather Falling", feet: 60 }];
+
+/** Feather Fall (PHB): Reaction, a falling creature within 60 ft descends 60 ft per round, no damage. */
+export const FEATHER_FALL = { spell: "Feather Fall", range: 60, feet: 60 };
+
+/** Water Walk (PHB): these Difficult Terrain types are walked on as solid ground. */
+export const WATER_WALK = { effect: "Water Walking", ignores: ["liquid", "mud", "snow"] };
+
+/** Levitate (PHB): climb-type movement only, altitude changes up to 20 ft a turn. */
+export const LEVITATE = { effect: "Levitating", rise: 20 };
+
+/** Gust of Wind (PHB): each foot moved closer to the caster costs 2. The GM marks the Line as a region. */
+export const GUST = { spell: "Gust of Wind", region: "gust of wind" };
+
+/**
+ * Extra moves from features (2024 PHB): a move outside the normal movement.
+ *   amount: half | full Speed. provokes: never | normal | notTarget (not from the creature attacked).
+ *   reaction: uses the Reaction. toward: straight toward the target. who: self | targets | choose.
+ *   names: activity or item names that offer it. needs: the actor must also have this feature.
+ */
+export const EXTRA_MOVES = [
+  { id: "tactical-shift", label: "Tactical Shift", names: ["Second Wind"], needs: "Tactical Shift", amount: "half", provokes: "never" },
+  { id: "withdraw", label: "Withdraw", names: ["Withdraw"], amount: "half", provokes: "never" },
+  { id: "remarkable-athlete", label: "Remarkable Athlete", names: [], needs: "Remarkable Athlete", amount: "half", provokes: "never" },
+  { id: "instinctive-pounce", label: "Instinctive Pounce", names: ["Rage"], needs: "Instinctive Pounce", amount: "half", provokes: "normal" },
+  { id: "forceful-blow", label: "Forceful Blow", names: ["Forceful Blow"], amount: "half", provokes: "never", toward: true,
+    note: "Push the target 15 ft first (Forced move)." },
+  { id: "relentless-avenger", label: "Relentless Avenger", names: [], needs: "Relentless Avenger", amount: "half", provokes: "never",
+    note: "Part of the same Reaction. The target's Speed 0 is a preset under Effects." },
+  { id: "inspiring-movement", label: "Inspiring Movement", names: ["Inspiring Movement"], amount: "half", provokes: "never", reaction: true, ally: true },
+  { id: "inspiring-ally", label: "Inspiring Movement (ally)", names: [], amount: "half", provokes: "never", reaction: true },
+  { id: "mantle", label: "Mantle of Inspiration", names: ["Mantle of Inspiration"], amount: "full", provokes: "never", reaction: true, who: "targets" },
+  { id: "maneuvering-attack", label: "Maneuvering Attack", names: ["Maneuvering Attack", "Maneuver: Maneuvering Attack"], amount: "half", provokes: "notTarget", reaction: true, who: "choose" }
+];
+
+/** Step of the Wind extras (2024 PHB). */
+export const STEP_CARRY = { activity: /step of the wind.*heightened/i, sizes: ["tiny", "sm", "med", "lg"] };
+export const DESTRUCTIVE_STRIDE = { needs: "Destructive Stride", activity: /step of the wind/i, feet: 20 };
+export const PSI_LEAP = { names: ["Psi-Powered Leap"] };
+
+/** Spider Climb and the like: no check to climb. */
+export const NO_CLIMB_CHECK = { items: ["Spider Climb", "Slippers of Spider Climbing", "Cloak of Arachnida"], effects: ["Spider Climb"] };

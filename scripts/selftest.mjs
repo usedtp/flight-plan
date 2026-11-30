@@ -21,6 +21,10 @@ import { guardButton, isHalted, liftHalt, polearmHolders } from "./strikes.mjs";
 import { polearmReach } from "./strike-core.mjs";
 import { cantJump, jumpingOn } from "./jump.mjs";
 import { teleportOn } from "./teleport.mjs";
+import { offerExtra, onReadiedMessage, onReadyMessage, readyOf } from "./extra.mjs";
+import { featureMovesOn, onFeatherMessage } from "./spells.mjs";
+import { descend } from "./falls.mjs";
+import { extraMoveOf } from "./tokens.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
@@ -34,6 +38,7 @@ import { teleportOn } from "./teleport.mjs";
  * Sentinel (Guardian, Halt) and Polearm Master (Reactive Strike) work.
  * Long and High Jump limits, a High Jump with no ledge, Prone, Athlete, the Jump spell and a landing in Difficult Terrain work.
  * Planned teleports (range, sight, no movement used, no pause) and a Dimension Door passenger work.
+ * Haste doubles Speed, Withdraw, a readied move and Feather Fall work.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
@@ -937,6 +942,66 @@ export async function suite(t) {
         await door.delete();
         await savePlan(ft, []);
         await place(gt, 12, 8);
+      }
+    });
+  }
+
+  // Spells and features (0.16.0).
+  if (featureMovesOn()) {
+    await t.step("a Haste effect doubles Speed", async () => {
+      await clear();
+      const haste = await effectOn(fighter, { name: "Hasted", system: { changes: [{ key: "system.attributes.movement.multiplier", type: "multiply", value: 2 }] } });
+      try { await t.waitFor(() => remainingFor(ft, ["walk"]) === 60, { message: `60 ft, got ${remainingFor(ft, ["walk"])}` }); }
+      finally { await haste.delete(); }
+    });
+
+    await t.step("Withdraw: 15 ft away from an enemy, no Opportunity Attack, no movement used", async () => {
+      await fresh();
+      await offerExtra(ft, "withdraw");
+      t.equal(remainingFor(ft, ["walk"]), 15, "half Speed");
+      await noPause([east(4)], 4, 5);
+      await t.waitFor(() => !extraMoveOf(ft) && remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: `30 ft still left, got ${remainingFor(ft, ["walk"])}` });
+    });
+
+    await t.step("Ready: the held path runs on the goblin's turn and uses the Reaction", async () => {
+      await clear();
+      try {
+        await savePlan(ft, [{ waypoints: [east(3)] }]);
+        await onReadyMessage({ tokenUuid: ft.uuid, from: game.user.id, trigger: "self-test", waypoints: [east(3)] });
+        t.ok(readyOf(ft), "held");
+        await turnOf(gt);
+        await onReadiedMessage({ tokenUuid: ft.uuid, from: game.user.id });
+        await arrives(3, 5);
+        await t.waitFor(() => reactionUsed(ft), { timeout: 10000, message: "Reaction used" });
+        t.ok(!readyOf(ft), "readied move spent");
+      } finally { await savePlan(ft, []); }
+    });
+
+    await t.step("Feather Fall: the fall card offers it; the faller lands with no damage and not Prone", async () => {
+      await clear();
+      if (game.settings.get("dnd5e", "disableFalling")) return;
+      const [spell] = await goblin.createEmbeddedDocuments("Item", [{ name: "Feather Fall", type: "spell" }]);
+      const hp = fighter.system.attributes.hp.value;
+      try {
+        await run([east(2, 5, { elevation: 20 })]);
+        const msg = await t.waitFor(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "fall"
+          && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid && m.content.includes("fp-feather")), { timeout: 10000, message: "fall card with Feather Fall" });
+        await onFeatherMessage({ tokenUuid: ft.uuid, caster: gt.uuid, messageId: msg.id, from: game.user.id });
+        t.equal(ft.getFlag(MODULE_ID, "slowFall"), 60, "slow fall");
+        t.ok(reactionUsed(gt), "caster's Reaction used");
+        await descend(ft);
+        await t.waitFor(() => ft._source.elevation === 0, { timeout: 10000, message: "landed" });
+        await fighter._falling;
+        await t.waitFor(() => !fighter.statuses.has("falling"), { timeout: 5000, message: "Falling removed" });
+        t.equal(fighter.system.attributes.hp.value, hp, "no damage");
+        t.ok(!fighter.statuses.has("prone"), "not Prone");
+      } finally {
+        if (ft._source.elevation) await ft.update({ elevation: 0 }, { animate: false });
+        await fighter._falling;
+        await upright();
+        await spell.delete();
+        await ft.unsetFlag(MODULE_ID, "slowFall");
+        await savePlan(ft, []);
       }
     });
   }

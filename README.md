@@ -130,6 +130,17 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 **Moving the bar (everyone):** drag the grip at the bar's left edge to put it anywhere on screen. Each user's position is saved. Double-click the grip to put it back at the bottom.
 
+## Spells, items and features
+
+- **Extra moves** use no movement. A card appears when the feature is used (or the GM presses **Extra move** on the bar). Press **Plan the move**, click the path, then **Next**. It lasts until the turn changes.
+- Offered: Tactical Shift (on Second Wind), Withdraw, Remarkable Athlete (on a Critical Hit), Instinctive Pounce (on Rage), Forceful Blow, Relentless Avenger (on an attack off your turn), Inspiring Movement, Mantle of Inspiration (target the creatures first), Maneuvering Attack. Features are found by name.
+- **Ready move:** on your turn, plan the path and press **Ready move**. When the trigger happens, press **Readied move now**.
+- **Feather Fall:** the fall card shows a button for each caster within 60 ft. Then the GM presses **Descend 60 ft** once; later turns descend on their own.
+- **Dash:** the GM's Dash button asks which Speed when there is more than one. Charger and Speedy apply.
+- **Gust of Wind:** draw a region over the Line with "Gust of Wind" in its name.
+- **Haste:** dnd5e does not apply the end of Haste by itself. Press **Apply Lethargy** on the spell.
+- Limits: an extra move can't be undone with Undo last move. Features that dnd5e has no activity for are offered only if the item's activity or name matches.
+
 ## Logging and reports
 
 - **Requires [usedtp Logger](https://github.com/usedtp/usedtp-logger).** Foundry installs it with Flight Plan.
@@ -139,7 +150,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, Haste, Withdraw, a readied move, Feather Fall, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
 
 ## Settings
 
@@ -161,6 +172,7 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | High Jump with no ledge (house rule) | Not a fall | Or a fall. Needs house rules allowed. Shown in Table Rules when it is on |
 | Teleport range, sight and passengers | On | Teleport checks and passengers. Teleporting uses no movement either way |
 | High Jump running start on foot (house rule) | Walking only | Or walking or crawling. Needs house rules allowed. Shown in Table Rules when it is on |
+| Extra moves and movement traits from features | On | Extra moves, Ready move, Dash traits, Feather Fall, Water Walk, Levitate, Gust of Wind |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install
