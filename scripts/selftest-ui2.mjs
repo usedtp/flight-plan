@@ -667,7 +667,7 @@ export async function moreUiSteps(t, h) {
       await until(() => extraMoveOf(ft)?.toward === gt.id, () => JSON.stringify(extraMoveOf(ft)));
       await pause(500);
       t.equal(pricePlan(ft, [east(3)]).why, null, "toward is allowed");
-      t.ok(pricePlan(ft, [east(0)]).why, "away is red");
+      t.ok(/straight toward/.test(pricePlan(ft, [east(0)]).why ?? ""), `away is red: ${pricePlan(ft, [east(0)]).why}`);
     } finally {
       if (ft.getFlag(MODULE_ID, "extraMove")) await ft.unsetFlag(MODULE_ID, "extraMove");
       await item.delete();
@@ -760,7 +760,9 @@ export async function moreUiSteps(t, h) {
     const float = await effectOn(fighter, { name: "Levitating" });
     try {
       const before = ids();
-      await ft.move([{ ...origin(ft), elevation: 10, action: "climb" }]);
+      await ft.move([{ ...origin(ft), elevation: 10, action: "walk" }], { constrainOptions: { ignoreWalls: true, ignoreCost: true } });
+      // dnd5e sets Falling (so a card would follow); levitating holds it back.
+      if (!game.settings.get("dnd5e", "disableFalling")) await until(() => fighter.statuses.has("falling"), () => `Falling set: ${where(ft)}`);
       await pause(800);
       t.ok(!messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "fall"), "no fall card while levitating");
       await float.delete();
