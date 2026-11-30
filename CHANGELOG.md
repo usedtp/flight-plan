@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.1
+
+- Self-test: the GM Teleport step waits for the teleport to be counted as no movement. No change in play.
+
 ## 0.21.0
 
 Self-test coverage for the 0.14.0 to 0.19.0 features, and one fix.
