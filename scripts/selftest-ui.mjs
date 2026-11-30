@@ -400,13 +400,13 @@ async function rollSteps(t, h, { dialog, cardButton, state, until }) {
   await bonusStep("Reliable Talent counts a 1 as 10", { type: "skill", key: "ath", die: 0.99, delta: 9, add: feature("dnd5e.classes24", "Reliable Talent") });
   await fighter.update({ "system.skills.ath.value": proficient });
 
-  const speedStep = (name, add, expected, detail = () => "") => t.step(`Speed: ${name}`, async () => {
+  const speedStep = (name, add, expected) => t.step(`Speed: ${name}`, async () => {
     await fresh();
     let undo = null;
     try {
       undo = await add();
       await until(() => Number(speeds(fighter).walk) === expected, `dnd5e walk ${expected}`)
-        .catch(() => { throw new Error(`dnd5e walk ${expected}, got ${speeds(fighter).walk}. ${detail()}`); });
+        .catch(() => { throw new Error(`dnd5e walk ${expected}, got ${speeds(fighter).walk}`); });
       await until(() => remainingFor(ft, ["walk"]) === expected, `Flight Plan ${expected} ft left, got ${remainingFor(ft, ["walk"])}`);
     } finally { await undo?.(); }
   });
@@ -414,23 +414,15 @@ async function rollSteps(t, h, { dialog, cardButton, state, until }) {
   await speedStep("Longstrider makes it 40", fromSpell("Longstrider", "Longstrider"), 40);
   await speedStep("Ray of Frost makes it 20", fromSpell("Ray of Frost", "Reduced Movement"), 20);
   await speedStep("Hypnotic Pattern makes it 0", fromSpell("Hypnotic Pattern", "Hypnotized"), 0);
-  let boots = null;
-  const bootsState = () => JSON.stringify({
-    equipped: boots?.system.equipped, attuned: boots?.system.attuned, identified: boots?.system.identified,
-    effects: Array.from(boots?.effects ?? [], e => ({
-      name: e.name, disabled: e.disabled, suppressed: e.isSuppressed, active: e.active, transfer: e.transfer,
-      expired: e.duration?.expired, changes: e.system?.changes?.map(c => `${c.key} ${c.type} ${c.value}`).slice(0, 1)
-    })),
-    onActor: Array.from(fighter.appliedEffects ?? [], e => e.name)
-  });
+  // The boots' effect does not transfer: their Click Heels activity puts it on the wearer.
   await speedStep("Boots of Speed make it 60", async () => {
-    [boots] = await t.items(fighter, "dnd5e.equipment24", ["Boots of Speed"]);
+    const [boots] = await t.items(fighter, "dnd5e.equipment24", ["Boots of Speed"]);
     await boots.update({ "system.equipped": true, "system.attuned": true });
-    const effect = boots.effects.contents[0];
-    t.ok(effect, "Boots of Speed have an effect");
-    await effect.update({ disabled: false });
-    return () => boots.delete();
-  }, 60, bootsState);
+    const found = boots.effects.contents[0];
+    t.ok(found, "Boots of Speed have an effect");
+    const [made] = await fighter.createEmbeddedDocuments("ActiveEffect", [{ ...found.toObject(), disabled: false, transfer: false }]);
+    return async () => { await made.delete(); await boots.delete(); };
+  }, 60);
 }
 
 /* -------------------------------------------- */
