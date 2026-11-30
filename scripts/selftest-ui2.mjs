@@ -49,6 +49,13 @@ export async function moreUiSteps(t, h) {
     const found = Array.from(actor.effects).filter(test).map(e => e.id);
     if (found.length) await actor.deleteEmbeddedDocuments("ActiveEffect", found).catch(() => { /* already gone */ });
   };
+  /** Use an activity of one of several items made at once. Found by name: the order returned varied between runs. */
+  const useActivity = (made, name, id) => {
+    const activity = fighter.items.find(i => i.name === name && i.system.activities?.get(id))?.system.activities.get(id);
+    t.ok(activity, `no activity ${id} on "${name}"; made: ${made.map(i => `${i?.name} [${Array.from(i?.system?.activities ?? [], x => x.id).join(" ")}]`).join(", ")}`);
+    return activity.use({ subsequentActions: false, consume: false }, { configure: false });
+  };
+
   const untarget = () => { for (const o of Array.from(game.user.targets)) o.setTarget(false, { releaseOthers: false }); };
   const unplan = async () => { for (const planId of running.keys()) resolvePause(planId, "stop"); };
 
@@ -472,11 +479,7 @@ export async function moreUiSteps(t, h) {
       name: "Peerless Athlete", type: "feat",
       system: { activities: { fptestpeerless01: { _id: "fptestpeerless01", type: "utility", activation: { type: "bonus" } } } }
     }]);
-    const use = (name, id) => {
-      const activity = fighter.items.find(i => i.name === name && i.system.activities?.get(id))?.system.activities.get(id);
-      t.ok(activity, `no activity ${id} on "${name}"; made: ${made.map(i => `${i?.name} [${Array.from(i?.system?.activities ?? [], x => x.id).join(" ")}]`).join(", ")}`);
-      return activity.use({ subsequentActions: false, consume: false }, { configure: false });
-    };
+    const use = (name, id) => useActivity(made, name, id);
     try {
       t.equal(limitFor(ft, "long", true), 16, "16 ft before");
       await use("Test Focus", "fptestwind000001");
@@ -726,10 +729,10 @@ export async function moreUiSteps(t, h) {
       name: "Psi-Powered Leap", type: "feat",
       system: { activities: { fptestpsileap001: { _id: "fptestpsileap001", type: "utility", activation: { type: "bonus" } } } }
     }]);
-    const use = (item, id) => item.system.activities.get(id).use({ subsequentActions: false, consume: false }, { configure: false });
+    const use = (name, id) => useActivity(made, name, id);
     try {
       const before = ids();
-      await use(made[0], "fptestheighten01");
+      await use("Test Focus", "fptestheighten01");
       const card = await newCard(before, "carrystep");
       const strides = () => fighter.effects.filter(e => e.getFlag(MODULE_ID, "speed")?.id === "stride").length;
       const copies = globalThis.flightPlanDryRun ? 2 : 1;
@@ -738,7 +741,7 @@ export async function moreUiSteps(t, h) {
       await cardButton(t, card, "fp-carry");
       await dialog(t, { title: "Step of the Wind", fields: { who: gt.uuid } });
       await until(() => ft.getFlag(MODULE_ID, "drag")?.carry?.includes(gt.id), () => JSON.stringify(ft.getFlag(MODULE_ID, "drag")));
-      await use(made[2], "fptestpsileap001");
+      await use("Psi-Powered Leap", "fptestpsileap001");
       await until(() => Number(speeds(fighter).fly) >= 60, () => `fly ${speeds(fighter).fly}`);
     } finally {
       await setDisengaged(ft, false, "self-test");
