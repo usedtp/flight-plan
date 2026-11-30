@@ -580,7 +580,7 @@ export async function moreUiSteps(t, h) {
       await pause(300);
       await clickMap(4, 5);
       await until(() => ft._source.x === 4 * SQ, () => where(ft));
-      t.equal(remainingFor(ft, ["walk"]), 30, "no movement used");
+      await until(() => remainingFor(ft, ["walk"]) === 30, () => `no movement used: ${where(ft)}; counted ${JSON.stringify(ledger(ft).counted ?? null)}; moves ${JSON.stringify((ft.movementHistory ?? []).map(w => [w.movementId, w.action, w.cost]))}`);
       await select(ft);
       await press(t, "effects");
       await dialog(t, { title: "Effects", fields: { what: "noteleport" } });
