@@ -190,6 +190,27 @@ await test("Disengage names: Disengage and Step of the Wind count, Nimble Escape
   assert.equal(disengageKind(["Nimble Escape", "Nimble Escape"]), "ask");
   assert.equal(disengageKind(["Dash", "Cunning Action"]), null);
 });
+await test("Escape Artist is Disengage when grappling is off; with it on, grapple handles it", async () => {
+  const D = await import("../scripts/disengage.mjs");
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const pc = add(makeToken({ id: "pc8", x: 0, y: 0 }));
+  const saved = { get: game.settings.get, user: game.user, socket: game.socket };
+  const sent = [];
+  game.user = { id: "p1", name: "Player", isGM: false, isActiveGM: false };
+  game.socket = { emit: (c, m) => sent.push(m), on() {} };
+  const use = grapple => {
+    game.settings.get = (m, k) => (k === "grapple" ? grapple : saved.get(m, k));
+    D.onActivityUsed({ name: "Escape Artist", item: { name: "Boon of Speed" }, actor: pc.actor });
+  };
+  try {
+    use(true);
+    assert.equal(sent.length, 0, "grappling on: nothing from Disengage detection");
+    use(false);
+    assert.equal(sent.length, 1, "grappling off: Disengage sent");
+    assert.equal(sent[0].type, "disengage");
+    assert.equal(sent[0].tokenUuid, pc.uuid);
+  } finally { Object.assign(game, { user: saved.user, socket: saved.socket }); game.settings.get = saved.get; }
+});
 await test("free Step of the Wind (Dash only) is not Disengage; Focus Point versions are", async () => {
   const { isFreeStepOfTheWind } = await import("../scripts/disengage.mjs");
   const itemUses = [{ type: "itemUses", value: "1" }];

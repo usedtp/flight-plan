@@ -22,6 +22,7 @@ import { canSee } from "./sight.mjs";
 import { guardButton, isHalted, liftHalt, polearmHolders } from "./strikes.mjs";
 import { polearmReach } from "./strike-core.mjs";
 import { cantJump, jumpingOn } from "./jump.mjs";
+import { uiSteps } from "./selftest-ui.mjs";
 import { teleportOn } from "./teleport.mjs";
 import { offerExtra, onReadiedMessage, onReadyMessage, readyOf } from "./extra.mjs";
 import { featureMovesOn, onFeatherMessage } from "./spells.mjs";
@@ -47,6 +48,7 @@ import { askToStayOn, controlOf, doDismount, doMount, influenceCheck, influenceW
  * A familiar can't attack; a beast companion moves on its owner's turn and its own entry is passed over.
  * Mount here and Dismount here cost half Speed, the rider follows (also in the air), a controlled mount's turn is
  * passed over, mounting is refused Prone or short of movement, falling off, and Influence.
+ * Bar buttons, card buttons and windows, dnd5e roll bonuses and Speed effects, and sight in a dark scene work.
  * Crossing walls: swim, Normal ground, climb, Real wall, unanswered, drop, Free move, teleport and the setting off.
  */
 
@@ -354,7 +356,8 @@ export async function suite(t) {
   const upright = async () => { if (fighter.statuses.has("prone")) await fighter.toggleStatusEffect("prone", { active: false }); };
 
   await t.step("the bar draws for a token with a saved plan", async () => {
-    if (!game.settings.get(MODULE_ID, "enabled")) return;
+    // A dry run must leave only the installed bar on screen: the button steps click it.
+    if (!game.settings.get(MODULE_ID, "enabled") || globalThis.flightPlanDryRun) return;
     await clear();
     const before = game.settings.get(MODULE_ID, "barHidden") ?? null;
     try {
@@ -837,6 +840,9 @@ export async function suite(t) {
       await savePlan(gt, []);
     }
   });
+
+  // The same features through their buttons and windows, dnd5e's numbers and a dark scene (0.20.0).
+  await uiSteps(t, { ft, gt, fighter, goblin, fresh, view, feat, noPause, east, SQ });
 
   // Jumping (0.14.0). The fighter has Strength 16: Long Jump 16 ft, High Jump 6 ft; half when standing.
   const leap = (col, kind = "long", elevation = 0) => ({ x: col * SQ, y: 5 * SQ, elevation, action: "jump", explicit: true, fpJump: kind });

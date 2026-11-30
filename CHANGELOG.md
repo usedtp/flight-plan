@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.0
+
+Self-test coverage for the 0.8.0 to 0.13.0 features, and one Disengage fix.
+
+- The live self-test now clicks the bar buttons, card buttons and windows, rolls with dnd5e's roll window (Bless, Bane, Guidance, Exhaustion, Jack of All Trades, Halfling Luck, Reliable Talent), checks Speed effects (Slow, Longstrider, Ray of Frost, Hypnotic Pattern, Boots of Speed) and sight in a dark scene (Darkvision, Blindsight, Truesight).
+- **Escape Artist** (Boon of Speed) now sets Disengaged when the Grappling setting is off. With it on, it already did.
+- Haste and Expeditious Retreat are unchanged: dnd5e gives no Disengage activity to detect for Haste (use the Disengage button), and Expeditious Retreat grants Dash only.
+
 ## 0.19.1
 
 Fix: the free Step of the Wind no longer sets Disengaged.
