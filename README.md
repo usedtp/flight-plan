@@ -141,6 +141,19 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Haste:** dnd5e does not apply the end of Haste by itself. Press **Apply Lethargy** on the spell.
 - Limits: an extra move can't be undone with Undo last move. Features that dnd5e has no activity for are offered only if the item's activity or name matches.
 
+## Companions
+
+Select the creature, press **Companion of...** on the GM bar, pick the type and owner. The owner's player needs Owner permission on it. It must be in the combat.
+
+| Type | Turn |
+|---|---|
+| Familiar | Its own. Can't attack |
+| Steed, Beast companion, Other: owner's turn | Moves on the owner's turn; its entry is passed over. Owner Incapacitated: its own entry, run by the GM |
+| Summoned or created creature | Its own, right after the owner |
+| Other: own turn | Its own |
+
+Riding a steed is not handled yet.
+
 ## Logging and reports
 
 - **Requires [usedtp Logger](https://github.com/usedtp/usedtp-logger).** Foundry installs it with Flight Plan.
@@ -173,6 +186,7 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | Teleport range, sight and passengers | On | Teleport checks and passengers. Teleporting uses no movement either way |
 | High Jump running start on foot (house rule) | Walking only | Or walking or crawling. Needs house rules allowed. Shown in Table Rules when it is on |
 | Extra moves and movement traits from features | On | Extra moves, Ready move, Dash traits, Feather Fall, Water Walk, Levitate, Gust of Wind |
+| Companions (familiars, steeds, beasts) | On | Companion turns, Initiative and the familiar attack limit |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install

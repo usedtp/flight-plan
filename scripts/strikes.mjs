@@ -11,6 +11,7 @@ import { isHostile } from "./geometry.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantOpportunityAttack, cantReact, hitResult, timing } from "./blocks.mjs";
 import { displace, footprint, NOT_ITS_MOVE } from "./forced.mjs";
+import { cantAttack } from "./companion-core.mjs";
 import { findEntries, hasFeat, HALTED, judgeHit, pamAllows, polearmReach, POLEARM, SENTINEL, stepKind } from "./strike-core.mjs";
 
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -158,7 +159,7 @@ export async function haltBackButton(message, button) {
 /*  Guardian                                    */
 /* -------------------------------------------- */
 
-const canGuard = (holder, creature) => holder.id !== creature.id && !holder.hidden && hasFeat(holder.actor, SENTINEL)
+const canGuard = (holder, creature) => holder.id !== creature.id && !holder.hidden && !cantAttack(holder) && hasFeat(holder.actor, SENTINEL)
   && isHostile(holder.disposition, creature.disposition) && canReact(holder) && !reactionUsed(holder)
   && !cantOpportunityAttack(holder) && tokenDistance(holder, creature) <= 5;
 
@@ -237,7 +238,7 @@ export const guardSkipButton = message => markAllowed(message, ["fp-guard", "fp-
 /** Creatures that could make a Reactive Strike against this one. Not an Opportunity Attack: sight and Disengage don't matter. */
 export function polearmHolders(mover) {
   if (!polearmOn() || !activeCombat(mover?.parent)) return [];
-  return tokens(mover.parent).filter(h => h.id !== mover.id && h.actor && !h.hidden && isHostile(mover.disposition, h.disposition)
+  return tokens(mover.parent).filter(h => h.id !== mover.id && h.actor && !h.hidden && !cantAttack(h) && isHostile(mover.disposition, h.disposition)
     && canReact(h) && !cantReact(h) && !reactionUsed(h) && hasFeat(h.actor, POLEARM) && polearmReach(h.actor) !== null);
 }
 

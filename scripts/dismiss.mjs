@@ -7,6 +7,7 @@
  *  - for a player, when the GM sends them a new suggested path.
  */
 import { MODULE_ID } from "./movement-log.mjs";
+import { movesWith } from "./companion-core.mjs";
 
 const KEY = "barHidden";
 
@@ -46,6 +47,7 @@ export function turnRestores(combat, prior, current) {
   // Adding or removing a combatant can renumber turns without starting a new one.
   if (prior && current && prior.round === current.round && prior.combatantId === current.combatantId) return false;
   const t = combat.combatant?.token;
-  if (!t) return false;
+  // A companion's own entry is passed over; its owner's turn is the one that counts.
+  if (!t || movesWith(combat, t)) return false;
   return game.user.isGM ? !t.hasPlayerOwner : !!t.isOwner;
 }

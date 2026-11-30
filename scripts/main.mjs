@@ -21,6 +21,7 @@ import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantOpportunityAttack } from "./blocks.mjs";
 import { forcedMove } from "./forced.mjs";
 import { ensureHaltStatus, openStrike } from "./strikes.mjs";
+import { registerCompanionHooks, turnGroup } from "./companions.mjs";
 import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 
 Hooks.once("init", () => {
@@ -85,6 +86,7 @@ Hooks.on("preMoveToken", (doc, movement) => {
 const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
 
 registerFeatureHooks(() => renderPanel());
+registerCompanionHooks();
 hook("dnd5e.postUseActivity", onActivityUsed);
 hook("canvasReady", () => { drawPlans(); renderPanel(); });
 hook("updateToken", (doc, change) => {
@@ -98,17 +100,21 @@ hook("updateCombat", () => { renderPanel(); drawPlans(); });
 hook("deleteCombat", () => renderPanel());
 hook("combatTurnChange", async (combat, prior, current) => {
   if (turnRestores(combat, prior, current)) await showBar();
-  const t = combat.combatant?.token;
-  const plan = t ? getPlan(t) : null;
-  if (!plan) return;
-  // "Run on my turn": the GM's browser starts the first leg as the turn begins.
-  if (plan.armed && game.user.isActiveGM) {
-    record("plan.autoRun", { token: t.uuid });
-    await executePlan({ type: "submit", tokenUuid: t.uuid, waypoints: plan.legs[0].waypoints, fromPlan: true, planId: foundry.utils.randomID(), from: plan.by });
-    return;
-  }
-  if (!plan.armed && t.isOwner && !game.user.isGM) {
-    ui.notifications.info("Your turn. Your plan is ready: press Next on the Flight Plan bar.");
+  // A renumbered turn is not a new turn.
+  if (prior && current && prior.round === current.round && prior.combatantId === current.combatantId) return;
+  // The creature whose turn it is, then the companions that move on it.
+  for (const t of turnGroup(combat, combat.combatant)) {
+    const plan = getPlan(t);
+    if (!plan) continue;
+    // "Run on my turn": the GM's browser starts the first leg as the turn begins.
+    if (plan.armed && game.user.isActiveGM) {
+      record("plan.autoRun", { token: t.uuid });
+      await executePlan({ type: "submit", tokenUuid: t.uuid, waypoints: plan.legs[0].waypoints, fromPlan: true, planId: foundry.utils.randomID(), from: plan.by });
+      continue;
+    }
+    if (!plan.armed && t.isOwner && !game.user.isGM) {
+      ui.notifications.info(`${label(t)}'s turn. The plan is ready: press Next on the Flight Plan bar.`);
+    }
   }
 });
 hook("updateActor", () => renderPanel());

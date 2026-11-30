@@ -6,6 +6,7 @@ import { isHostile, movementLeft, NO_REACTION_STATUSES, spaceDistance } from "./
 import { reducesSpeed } from "./effects.mjs";
 import { alignSteps, speedOfAction } from "./movement-core.mjs";
 import { FREEDOM } from "./block-traits.mjs";
+import { movesWith } from "./companion-core.mjs";
 
 /** The combat running on this scene, if any. */
 export function activeCombat(scene = canvas?.scene) {
@@ -21,10 +22,12 @@ export function inCombat(tokenDoc) {
   return !!c?.combatants.find(cb => cb.tokenId === tokenDoc.id);
 }
 
-/** Is it this token's turn? */
+/** Is it this token's turn? A companion that moves on its owner's turn has the owner's. */
 export function isTurnOf(tokenDoc) {
   const c = activeCombat(tokenDoc?.parent);
-  return !!c && c.combatant?.tokenId === tokenDoc.id;
+  if (!c) return false;
+  const owner = movesWith(c, tokenDoc);
+  return owner ? c.combatant?.id === owner.id : c.combatant?.tokenId === tokenDoc.id;
 }
 
 /** A key that changes every turn, so per-turn data resets itself. */

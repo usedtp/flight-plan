@@ -3,6 +3,7 @@
  * Kept in one place so main.mjs and a pre-release dry run connect the same things.
  */
 import { log } from "./diag.mjs";
+import { isSkipped, skipEntry, turnGroup } from "./companions.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { handlers, markAllowed } from "./cards.mjs";
 import { activeCombat, label, remainingFor, speedFor, updateLedger } from "./tokens.mjs";
@@ -125,6 +126,12 @@ export function registerFeatureSettings(rerender = () => {}) {
   add("featureMoves", {
     name: "Extra moves and movement traits from features",
     hint: "Extra moves (Withdraw, Tactical Shift and the like), Ready move, Dash traits, Feather Fall, Water Walk, Levitate, Gust of Wind (2024 PHB).",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => rerender()
+  });
+  add("companions", {
+    name: "Companions (familiars, steeds, beasts)",
+    hint: "Familiars, steeds, beast companions and summoned creatures take their turns as the 2024 PHB says.",
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => rerender()
   });
@@ -347,21 +354,29 @@ export function registerFeatureHooks(rerender = () => {}) {
     if (!game.user.isActiveGM) return;
     // A renumbered turn is not a new turn.
     if (prior && current && prior.round === current.round && prior.combatantId === current.combatantId) return;
-    await clearReaction(combat.combatant);
+    // A companion that moves on its owner's turn has no turn of its own: its entry starts and ends nothing.
+    const skipped = isSkipped(combat, combat.combatant);
+    const group = turnGroup(combat, combat.combatant);
     if (prior?.combatantId && current?.combatantId) {
       await expireEffects(combat, prior, current);
-      const ended = Array.from(combat.combatants).find(c => c.id === prior.combatantId)?.token;
-      if (ended) await onTurnEndSpaces(ended);
+      const before = Array.from(combat.combatants).find(c => c.id === prior.combatantId);
+      for (const ended of turnGroup(combat, before)) await onTurnEndSpaces(ended);
       await onTurnChangeCompel(combat, prior, current);
     }
     await clearStale(combat);
     await clearCarries(combat);
-    const t = combat.combatant?.token;
-    if (!t) return;
-    await onTurnStartReady(t);
-    await applyAlacrity(t);
-    await descend(t);
-    await onTurnStartCompel(t);
+    for (const t of group) {
+      const cb = Array.from(combat.combatants).find(c => c.token?.id === t.id) ?? combat.combatant;
+      await clearReaction(cb);
+      // Core clears movement history only at a creature's own entry.
+      if (cb.id !== combat.combatant.id) await cb.clearMovementHistory();
+      await onTurnStartReady(t);
+      await applyAlacrity(t);
+      await descend(t);
+      await onTurnStartCompel(t);
+    }
+    if (!skipped && !combat.combatant?.token) await clearReaction(combat.combatant);
+    if (skipped) await skipEntry(combat, prior, current);
   });
   hook("moveToken", async (tokenDoc, movement, operation, user) => {
     // Drag followers and end grapples the move broke. Not the work of the player's browser.

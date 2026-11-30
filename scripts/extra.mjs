@@ -7,7 +7,7 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { actionsOf, activeCombat, extraMoveOf, keep, label, speedFor, tokenDistance, turnKey } from "./tokens.mjs";
+import { actionsOf, activeCombat, extraMoveOf, isTurnOf, keep, label, speedFor, tokenDistance, turnKey } from "./tokens.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact, hitResult } from "./blocks.mjs";
@@ -130,7 +130,7 @@ export async function onExtraMessage(msg) {
   for (const uuid of msg.targets ?? []) { const d = await fromUuid(uuid); if (d) targets.push(d); }
   if (spec.id === "relentless-avenger") {
     // Off its own turn, an attack by this creature is an Opportunity Attack or another Reaction.
-    if (activeCombat(t.parent)?.combatant?.tokenId === t.id) return;
+    if (isTurnOf(t)) return;
     return offerExtra(t, spec.id, { force: true });
   }
   if (spec.who === "targets" && targets.length) {
