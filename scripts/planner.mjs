@@ -156,6 +156,8 @@ export function setAction(action) {
   session.teleport = trait ? { id: trait.id, range: trait.range } : null;
   session.action = trait ? "blink" : jump ? "jump" : MOVE_ACTIONS[action] ? action : null;
   session.elevation = null;
+  // The teleport range circle is drawn from the picker, before any point is clicked.
+  redraw();
   session.onChange?.();
 }
 

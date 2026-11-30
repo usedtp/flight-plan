@@ -196,7 +196,11 @@ Riding a steed is not handled yet.
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, Haste, Withdraw, a readied move, Feather Fall, crossing walls, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, Haste, Withdraw, a readied move, Feather Fall, crossing walls, the Table Rules listing, the movement log file, and that every Test Bench scenario builds. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+
+## Test Bench scenarios
+
+With usedtp Test Bench active, the GM can walk 11 Flight Plan scenarios (about 20 steps) for the things only eyes can judge. Each makes its own test scene and removes it at the end. Press Done or Esc before ending a scenario if the planner is still open. Fail and Note go to usedtp Logger.
 
 ## Settings
 

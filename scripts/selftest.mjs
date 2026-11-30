@@ -23,6 +23,8 @@ import { guardButton, isHalted, liftHalt, polearmHolders } from "./strikes.mjs";
 import { polearmReach } from "./strike-core.mjs";
 import { cantJump, jumpingOn } from "./jump.mjs";
 import { uiSteps } from "./selftest-ui.mjs";
+import { scenarios } from "./scenarios.mjs";
+import { stopPlanning } from "./planner.mjs";
 import { moreUiSteps } from "./selftest-ui2.mjs";
 import { teleportOn } from "./teleport.mjs";
 import { offerExtra, onReadiedMessage, onReadyMessage, readyOf } from "./extra.mjs";
@@ -1374,6 +1376,38 @@ export async function suite(t) {
       const FP = foundry.applications.apps.FilePicker.implementation;
       const res = await FP.browse("data", `modules/${MODULE_ID}/storage/logs/${day}`);
       t.ok(res.files.some(f => f.endsWith(".json")), "a .json batch file exists");
+    });
+  }
+
+  // Test Bench scenarios (0.22.0): every setup and step preparation builds, and no check passes before the GM acts.
+  // Last, because each one makes and shows its own scene.
+  const helpers = { t, control: token => token.object?.control({ releaseOthers: true }) };
+  for (const scenario of scenarios) {
+    await t.step(`Scenario builds: ${scenario.title}`, async () => {
+      const before = [];
+      let at = "settings";
+      try {
+        for (const s of scenario.settings ?? []) {
+          before.push([s.key, game.settings.get(MODULE_ID, s.key)]);
+          await game.settings.set(MODULE_ID, s.key, s.value);
+        }
+        at = "setup";
+        const data = await scenario.setup(t);
+        for (const step of scenario.steps) {
+          at = `${step.id} prepare`;
+          await step.prepare?.(data, helpers);
+          if (!step.check) continue;
+          at = `${step.id} check`;
+          const r = await step.check(data, helpers);
+          t.ok(r && r.ok === false, `${step.id}: check should fail before the GM acts: ${JSON.stringify(r)}`);
+        }
+      } catch (err) {
+        throw new Error(`${at}: ${err.message}`);
+      } finally {
+        await stopPlanning(false);
+        for (const planId of running.keys()) resolvePause(planId, "stop");
+        for (const [key, value] of before.reverse()) await game.settings.set(MODULE_ID, key, value);
+      }
     });
   }
 }
