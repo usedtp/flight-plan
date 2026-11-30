@@ -1019,9 +1019,9 @@ export async function suite(t) {
   if (wallCrossingOn()) {
     const made = [];
     // A north-south wall on the line between two columns, covering one row each piece.
-    const fence = async (line, rows = [5], ground = null) => {
+    const fence = async (line, rows = [5], data = {}) => {
       const docs = await ft.parent.createEmbeddedDocuments("Wall", rows.map(row => ({
-        c: [line * SQ, row * SQ, line * SQ, (row + 1) * SQ], ...(ground ? { flags: { [MODULE_ID]: { ground } } } : {})
+        c: [line * SQ, row * SQ, line * SQ, (row + 1) * SQ], ...data
       })));
       made.push(...docs.map(w => w.id));
       return docs;
@@ -1032,7 +1032,6 @@ export async function suite(t) {
     };
     // The side a creature west of the line comes from.
     const west = wall => sideOf(Array.from(wall.c), { x: wall.c[0] - SQ / 2, y: (wall.c[1] + wall.c[3]) / 2 });
-    const both = (type, feet = 0) => ({ left: { type, feet }, right: { type, feet } });
     const where = () => `at ${ft._source.x / SQ},${ft._source.y / SQ}, ${remainingFor(ft, ["walk"])} ft left, plan ${JSON.stringify(getPlan(ft)?.legs[0]?.waypoints.map(w => [w.x / SQ, w.y / SQ, w.action]))}`;
     const wallStep = (name, fn) => t.step(name, async () => {
       await unfence();
@@ -1135,13 +1134,16 @@ export async function suite(t) {
 
     if (teleportOn()) {
       await wallStep("Misty Step passes a Real wall with no question", async () => {
-        const [wall] = await fence(3);
+        // Blocks movement only: Misty Step still needs to see the destination.
+        const [wall] = await fence(3, [5], { sight: 0, light: 0 });
         await setAnswer(ft.parent, wall.id, west(wall), { type: "real" });
+        t.ok(pricePlan(ft, [east(5)]).wall, "walking is stopped");
         const spell = await fighter.createEmbeddedDocuments("Item", [{ name: "Misty Step", type: "spell" }]).then(([i]) => i);
         try {
           const jump = { x: 5 * SQ, y: 5 * SQ, elevation: 0, action: "blink", explicit: true, fpTeleport: { id: "misty-step" } };
           const plan = pricePlan(ft, [jump]);
           t.equal(plan.wallAsk, null, "no question");
+          t.equal(plan.why, null, `teleport allowed, got ${plan.why}`);
           await run([jump]);
           await sits(ft, 5, 5);
         } finally { await spell.delete(); }
