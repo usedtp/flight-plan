@@ -26,6 +26,8 @@ import { allowSkipped } from "./oa-skip.mjs";
 import { markDone } from "./requests.mjs";
 import { ensureHaltStatus, guardButton, guardSkipButton, haltBackButton, haltButton, liftHalt, onStrikeMessage, onStrikeMove, onStrikeRoll, strikeButton } from "./strikes.mjs";
 import { allowTeleport, bringButton, bringDoneButton, onBringMessage, onDnd5ePostTeleport, onDnd5eTeleport, onRefused, onTeleportCost, onTeleported } from "./teleport.mjs";
+import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMessage, onReadiedMessage, onSkipMessage, planExtra, requestReadied, skipButton, allowExtraButton, allyButton, onTurnStartReady } from "./extra.mjs";
+import { featherButton, onChargeAttack, onChargeMessage, onDashActivity, onDashMessage, onFeatherMessage, onLevitateEnd, onStepActivity, onStepMessage, onWaterWalk, carryButton, clearCarries } from "./spells.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
 const DESCENT_CHOICES = { notFall: "Not a fall (default)", fall: "A fall" };
@@ -120,6 +122,12 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => rerender()
   });
+  add("featureMoves", {
+    name: "Extra moves and movement traits from features",
+    hint: "Extra moves (Withdraw, Tactical Shift and the like), Ready move, Dash traits, Feather Fall, Water Walk, Levitate, Gust of Wind (2024 PHB).",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => rerender()
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -160,6 +168,8 @@ export function onFeatureMessage(msg) {
     drag: onDragMessage, escapeArtist: onEscapeArtist,
     strike: onStrikeMessage, jumpBoost: onJumpBoost,
     teleported: onTeleported, teleportBring: onBringMessage, teleportRefused: onRefused, teleportCost: onTeleportCost,
+    extraOffer: onExtraMessage, extraSkip: onSkipMessage, ready: onReadyMessage, readied: onReadiedMessage,
+    dash: onDashMessage, feather: onFeatherMessage, charge: onChargeMessage, stepWind: onStepMessage,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
   }[msg.type];
   if (!fn) return false;
@@ -271,6 +281,17 @@ export function registerFeatureButtons() {
   handlers["fp-bring"] = (m, button) => bringButton(m, button);
   handlers["fp-bring-done"] = m => bringDoneButton(m);
   handlers["fp-tp-allow"] = gmOnly(m => allowTeleport(m));
+  // Extra moves and spells.
+  handlers["fp-x-plan"] = m => planExtra(m);
+  handlers["fp-x-skip"] = m => skipButton(m);
+  handlers["fp-x-allow"] = gmOnly(m => allowExtraButton(m));
+  handlers["fp-x-ally"] = m => allyButton(m);
+  handlers["fp-readied"] = async m => {
+    const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
+    if (t) requestReadied(t);
+  };
+  handlers["fp-feather"] = (m, button) => featherButton(m, button);
+  handlers["fp-carry"] = (m, button) => carryButton(m, button);
   // Sentinel and Polearm Master.
   handlers["fp-guard"] = gmOnly(m => guardButton(m));
   handlers["fp-guard-skip"] = gmOnly(m => guardSkipButton(m));
@@ -295,6 +316,11 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("dnd5e.rollAttackV2", onHideAttackRoll);
   hook("dnd5e.postUseActivity", onHideCast);
   hook("dnd5e.rollSkillV2", onHideSearch);
+  hook("dnd5e.postUseActivity", onExtraActivity);
+  hook("dnd5e.postUseActivity", onDashActivity);
+  hook("dnd5e.postUseActivity", onStepActivity);
+  hook("dnd5e.rollAttackV2", onExtraAttack);
+  hook("dnd5e.rollAttackV2", onChargeAttack);
   // dnd5e.teleport can cancel the move, so it must answer at once and can't use the async guard.
   Hooks.on("dnd5e.teleport", (activity, plans) => onDnd5eTeleport(activity, plans));
   hook("dnd5e.postTeleport", onDnd5ePostTeleport);
@@ -310,6 +336,8 @@ export function registerFeatureHooks(rerender = () => {}) {
     await askFearSource(effect);
   });
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) await onEffectGone(effect); });
+  hook("createActiveEffect", async effect => { if (game.user.isActiveGM) await onWaterWalk(effect); });
+  hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); } });
   hook("renderCombatTracker", markTracker);
   // The bar shows Hidden.
   hook("createActiveEffect", () => rerender());
@@ -326,8 +354,11 @@ export function registerFeatureHooks(rerender = () => {}) {
       if (ended) await onTurnEndSpaces(ended);
       await onTurnChangeCompel(combat, prior, current);
     }
+    await clearStale(combat);
+    await clearCarries(combat);
     const t = combat.combatant?.token;
     if (!t) return;
+    await onTurnStartReady(t);
     await applyAlacrity(t);
     await descend(t);
     await onTurnStartCompel(t);
@@ -357,7 +388,7 @@ export function registerFeatureHooks(rerender = () => {}) {
       if (!cb.token) continue;
       await clearOverride(cb.token);
       await clearEffects(cb.token);
-      for (const flag of ["compelled", "proneChoice", "slowFall", "drag"]) {
+      for (const flag of ["compelled", "proneChoice", "slowFall", "drag", "extraMove", "ready", "straight", "stepCarry"]) {
         if (cb.token.getFlag(MODULE_ID, flag)) await cb.token.unsetFlag(MODULE_ID, flag);
       }
     }

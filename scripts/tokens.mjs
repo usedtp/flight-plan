@@ -127,8 +127,16 @@ export function tokenSpeed(tokenDoc, actions) {
   return speedAdjusters.reduce((speed, fn) => fn(tokenDoc, actions, speed), speedFor(tokenDoc.actor, actions));
 }
 
+/** An extra move waiting this turn (Withdraw, Ready and the like), or null. */
+export function extraMoveOf(tokenDoc) {
+  const x = tokenDoc?.getFlag?.(MODULE_ID, "extraMove");
+  return x && x.turn === turnKey() ? x : null;
+}
+
 export function remainingFor(tokenDoc, actions) {
   const l = ledger(tokenDoc);
+  const x = extraMoveOf(tokenDoc);
+  if (x) return tokenDoc.actor?.statuses?.has("fphalted") ? 0 : x.feet;
   // Halted (Sentinel): Speed 0, whatever was added this turn.
   if (l.ended || tokenDoc.actor?.statuses?.has("fphalted")) return 0;
   return movementLeft({ speed: tokenSpeed(tokenDoc, actions), used: usedThisTurn(tokenDoc), bonus: l.bonus, extra: l.extra });

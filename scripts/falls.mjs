@@ -9,13 +9,18 @@ import { clearPlan } from "./plan.mjs";
 import { floorAt } from "./pricing.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
-import { SLOW_FALL } from "./movement-traits.mjs";
+import { FEATHER_FALL, SLOW_FALL, WORN_SLOW_FALL } from "./movement-traits.mjs";
+import { featherCasters, levitating } from "./spells.mjs";
 import { midJump } from "./jump.mjs";
 
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
 const norm = s => String(s ?? "").trim().toLowerCase();
 
-const slowFallOf = actor => SLOW_FALL.find(s => Array.from(actor?.items ?? []).some(i => norm(i.name) === norm(s.item)));
+const slowFallOf = actor => {
+  const items = Array.from(actor?.items ?? []);
+  return SLOW_FALL.find(s => items.some(i => norm(i.name) === norm(s.item)))
+    ?? WORN_SLOW_FALL.find(s => items.some(i => norm(i.name) === norm(s.item) && i.system?.equipped !== false));
+};
 
 export const fallHeight = tokenDoc => Math.max(0, (tokenDoc._source.elevation ?? 0) - floorAt(tokenDoc, tokenDoc._source));
 
@@ -32,22 +37,27 @@ export async function onFallingEffect(effect) {
 }
 
 export async function postFallCard(tokenDoc) {
+  // A levitating creature stays aloft.
+  if (levitating(tokenDoc)) return;
   const feet = fallHeight(tokenDoc);
   await clearPlan(tokenDoc);
   const slow = slowFallOf(tokenDoc.actor);
   if (slow) await tokenDoc.setFlag(MODULE_ID, "slowFall", slow.feet);
+  const casters = slow ? [] : featherCasters(tokenDoc);
+  const owners = casters.flatMap(c => game.users?.filter?.(u => c.testUserPermission?.(u, "OWNER")).map(u => u.id) ?? []);
   await postCard({
-    kind: "fall", whisper: gmIds(), title: `Falls ${feet} ft`,
+    kind: "fall", whisper: [...new Set([...gmIds(), ...owners])], title: `Falls ${feet} ft`,
     lines: [
       `${label(tokenDoc)} is falling. The rest of its plan is cleared.`,
-      ...(slow ? [`${slow.item}: descends ${slow.feet} ft at the start of each of its turns, no damage. Drop now ignores the boots.`] : [])
+      ...(slow ? [`${slow.item}: descends ${slow.feet} ft at the start of each of its turns, no damage. Drop now ignores it.`] : [])
     ],
     flags: { tokenUuid: tokenDoc.uuid },
     buttons: [
       { action: "fp-drop", label: "Drop now", icon: "fa-solid fa-arrow-down", gm: true },
       { action: "fp-water", label: "Into water: Athletics", icon: "fa-solid fa-water", data: "ath", gm: true },
       { action: "fp-water", label: "Into water: Acrobatics", icon: "fa-solid fa-water", data: "acr", gm: true },
-      ...(slow ? [{ action: "fp-descend", label: `Descend ${slow.feet} ft`, icon: "fa-solid fa-feather", gm: true }] : [])
+      ...(slow ? [{ action: "fp-descend", label: `Descend ${slow.feet} ft`, icon: "fa-solid fa-feather", gm: true }] : []),
+      ...casters.map(c => ({ action: "fp-feather", label: `${FEATHER_FALL.spell}: ${label(c)}`, icon: "fa-solid fa-feather-pointed", data: c.uuid, owner: c.uuid }))
     ]
   });
 }

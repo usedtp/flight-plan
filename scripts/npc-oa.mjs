@@ -4,7 +4,7 @@
  */
 import { MODULE_ID, record } from "./movement-log.mjs";
 import { findOpportunityAttacks, isHostile } from "./geometry.mjs";
-import { activeCombat, canReact, label, reachTester, strip } from "./tokens.mjs";
+import { activeCombat, canReact, extraMoveOf, label, reachTester, strip } from "./tokens.mjs";
 import { postCard } from "./cards.mjs";
 import { isDisengaged } from "./disengage.mjs";
 import { reactionUsed } from "./reaction.mjs";
@@ -27,9 +27,13 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   const override = getOverride(tokenDoc);
   if (override?.noPause || override?.free) return record("npc.override", { npc: tokenDoc.uuid, movement: movement.id });
 
+  // An extra move that provokes nothing, or not from one creature.
+  const x = extraMoveOf(tokenDoc);
+  if (x?.provokes === "never") return record("npc.extraMove", { npc: tokenDoc.uuid, what: x.id, movement: movement.id });
+
   // Player characters hostile to this NPC, able to react.
   const along = new Set(draggedBy(tokenDoc).map(d => d.token.id));
-  const pcs = tokenDoc.parent.tokens.filter(t => !along.has(t.id) && t.hasPlayerOwner && t.actor && isHostile(t.disposition, tokenDoc.disposition) && canReact(t) && !reactionUsed(t) && !cantOpportunityAttack(t));
+  const pcs = tokenDoc.parent.tokens.filter(t => !along.has(t.id) && t.uuid !== x?.from && t.hasPlayerOwner && t.actor && isHostile(t.disposition, tokenDoc.disposition) && canReact(t) && !reactionUsed(t) && !cantOpportunityAttack(t));
   if (!pcs.length) return;
 
   const start = movement.origin ?? passed[0];

@@ -4,7 +4,7 @@
  */
 import { MODULE_ID } from "./movement-log.mjs";
 import { lastReachableIndex, standUpCost } from "./geometry.mjs";
-import { ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
+import { extraMoveOf, ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
 import { applyProne, eventSteps, FREE_ACTIONS, standCosts, stepSegments } from "./movement-core.mjs";
 import { areaReach } from "./effects.mjs";
 import { areaSlowMode, insideAreas, slowingAreas, unhalved } from "./blocks.mjs";
@@ -15,6 +15,10 @@ import { dragCosts } from "./hold-core.mjs";
 import { addDescents, isAthlete, jumpText, priceJumps } from "./jump.mjs";
 import { freeTeleports } from "./teleport-core.mjs";
 import { teleportViolation } from "./teleport.mjs";
+import { gustExtra, levitating } from "./spells.mjs";
+import { levitateViolation } from "./spell-core.mjs";
+import { compelViolation } from "./movement-core.mjs";
+import { distancesTo } from "./constraints.mjs";
 
 const EPS = 1e-6;
 const isTeleport = a => !!CONFIG.Token?.movement?.actions?.[a]?.teleport || a === "fall";
@@ -158,6 +162,11 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const drag = dragSurcharge(tokenDoc);
   if (drag) costs = dragCosts(costs, distances, drag, i => isTeleport(steps[i].action));
 
+  // Gust of Wind: moving toward the caster inside the Line.
+  const beforeGust = costs.at(-1) ?? 0;
+  if (!override?.terrain) costs = gustExtra(tokenDoc, steps, costs, distances);
+  const gust = (costs.at(-1) ?? 0) > beforeGust + EPS;
+
   // Planned teleports expend no movement (2024 PHB).
   const planned = steps.map((s, i) => (i && s.action === "blink" ? expanded[segments[i]]?.fpTeleport ?? null : null));
   costs = freeTeleports(costs, i => !!planned[i]);
@@ -179,12 +188,15 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   if (standing.has(0)) for (let i = 1; i < steps.length; i++) speedAt[i] = Number.isFinite(speedAt[i]) ? speedFor(up, [steps[i].action ?? "walk"]) : Infinity;
 
   const l = ledger(tokenDoc);
-  const used = current ? usedThisTurn(tokenDoc) : 0;
-  const bonus = current ? l.bonus : 0;
-  const extra = current ? l.extra : 0;
+  // An extra move has its own feet: movement already used, Dash and the like don't count.
+  const x = current ? extraMoveOf(tokenDoc) : null;
+  if (x) for (let i = 0; i < speedAt.length; i++) if (Number.isFinite(speedAt[i])) speedAt[i] = speedAt[i] > 0 ? x.feet : 0;
+  const used = current && !x ? usedThisTurn(tokenDoc) : 0;
+  const bonus = current && !x ? l.bonus : 0;
+  const extra = current && !x ? l.extra : 0;
   // Halted (Sentinel): Speed 0 for the rest of the turn, whatever was added.
   const halted = !!actor?.statuses?.has("fphalted");
-  const left = speedAt.map((s, i) => (l.ended || halted) && current ? 0 : s + bonus - used - extra - extraAt[i]);
+  const left = speedAt.map((s, i) => ((l.ended && !x) || halted) && current ? 0 : s + bonus - used - extra - extraAt[i]);
 
   const unlimited = !current || !!(override?.allow || override?.free);
   const jumpBad = current ? jumps.find(j => j.why) : null;
@@ -197,7 +209,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     // dnd5e's own area effect is taken off first, so the halving is applied once, step by step.
     const full = unhalved(actor);
     const reach = areaReach(costs, insideAreas(tokenDoc, steps, areas), {
-      speeds: steps.map(s => speedFor(full, [s.action ?? "walk"])), bonus, extra, used, mode: areaSlowMode(), extraAt
+      speeds: x ? steps.map(() => x.feet) : steps.map(s => speedFor(full, [s.action ?? "walk"])), bonus, extra, used, mode: areaSlowMode(), extraAt
     });
     costs = reach.costs;
     if (!unlimited) stopAt(reach.end, "movement");
@@ -210,7 +222,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     }
     stopAt(last, "movement");
   }
-  if (l.ended && !unlimited) stopAt(0, "The turn has ended");
+  if (l.ended && !x && !unlimited) stopAt(0, "The turn has ended");
   // Halted stops movement, not a teleport.
   if (halted && !unlimited) {
     const walk = steps.findIndex((s, i) => i && !planned[i]);
@@ -229,6 +241,12 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     if (jumpBad && (!forbidden || jumpBad.from + 1 < forbidden.index)) forbidden = { index: jumpBad.from + 1, why: jumpBad.why };
     const tp = teleports.length ? teleportViolation(tokenDoc, steps, planned) : null;
     if (tp && (!forbidden || tp.index < forbidden.index)) forbidden = tp;
+    const lev = levitating(tokenDoc) ? levitateViolation(steps) : null;
+    if (lev && (!forbidden || lev.index < forbidden.index)) forbidden = lev;
+    // Forceful Blow: straight toward the target.
+    const distanceTo = x?.toward ? distancesTo(tokenDoc, steps, { source: x.toward }) : null;
+    const away = distanceTo ? compelViolation({ kind: "toward" }, { steps, distances: distanceTo }) : null;
+    if (away !== null && (!forbidden || away < forbidden.index)) forbidden = { index: away, why: `${x.label}: move straight toward the target` };
     if (forbidden) stopAt(forbidden.index - 1, forbidden.why);
     if (check.stopAt !== null) stopAt(check.stopAt, "turn ends");
   }
@@ -251,7 +269,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const eventsInReach = events.filter(e => e.step <= end && e !== short);
   const amber = [...check.amber];
   const spent = costs[end] ?? 0;
-  const under = current && !wall ? underUseNote(tokenDoc, { spent, available: left[end] ?? 0, end, steps }) : null;
+  const under = current && !wall && !x ? underUseNote(tokenDoc, { spent, available: left[end] ?? 0, end, steps }) : null;
   if (under) amber.push(under);
 
   // Labels at each clicked point.
@@ -272,7 +290,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const falls = fallsFrom(tokenDoc, last, { prone: prone.endsProne, action: last.action });
   return {
     points, steps, costs, distances, speedAt, left, end, why, occupied, wall, falls, amber, marks,
-    events: eventsInReach, jumps, teleports, drag, standCost, startProne, endsProne: prone.endsProne,
+    events: eventsInReach, jumps, teleports, drag, gust, extraMove: x, standCost, startProne, endsProne: prone.endsProne,
     turnEnds: willing && check.stopAt !== null && end >= check.stopAt,
     cost: costs.at(-1) ?? 0, distance: distances.at(-1) ?? 0,
     maxIndex: lastReachableIndex(costs, Infinity)

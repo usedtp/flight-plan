@@ -6,7 +6,7 @@
 import { log } from "./diag.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { standUpCost } from "./geometry.mjs";
-import { activeCombat, inCombat, isTurnOf, label, ledger, remainingFor, speedFor, speeds, actionsOf, tokenSpeed, updateLedger, usedThisTurn } from "./tokens.mjs";
+import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remainingFor, speedFor, speeds, actionsOf, tokenSpeed, updateLedger, usedThisTurn } from "./tokens.mjs";
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
 import { changeElevation, clearAll, isPlanning, JUMPS, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint , bringable, openBringMenu, placing, teleportChoices } from "./planner.mjs";
@@ -26,6 +26,9 @@ import { holdBar } from "./hold-bar.mjs";
 import { holdText } from "./grapple.mjs";
 import { cantJump, isAthlete, jumpingOn, limitText, openJumpMultiplier } from "./jump.mjs";
 import { isHalted } from "./strikes.mjs";
+import { NO_CLIMB_CHECK } from "./movement-traits.mjs";
+import { dashButton, featureMovesOn, hasted, onRetreat, retreating } from "./spells.mjs";
+import { openExtraMenu, readyMove, readyOf, requestReadied, skipExtra } from "./extra.mjs";
 import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 
@@ -86,7 +89,10 @@ export const renderPanel = () => log().guard("panel", () => {
   const next = plan && !planning ? nextLeg(t, plan.legs) : null;
   const choose = myTurn && prone && !!plan && !!t.getFlag(MODULE_ID, "proneChoice");
   // Spider Climb needs no check to climb.
-  const spider = Array.from(t.actor?.items ?? []).some(i => ["spider climb", "slippers of spider climbing", "cloak of arachnida"].includes(i.name.toLowerCase()));
+  const spider = Array.from(t.actor?.items ?? []).some(i => NO_CLIMB_CHECK.items.some(n => n.toLowerCase() === i.name.toLowerCase()))
+    || Array.from(t.actor?.appliedEffects ?? []).some(e => !e.disabled && NO_CLIMB_CHECK.effects.includes(e.name));
+  const x = extraMoveOf(t);
+  const ready = readyOf(t);
   const climbs = plan?.legs[0]?.waypoints.some(w => w.action === "swim" || (w.action === "climb" && !spider));
   const disengaged = isDisengaged(t);
   const reaction = reactionUsed(t);
@@ -112,6 +118,10 @@ export const renderPanel = () => log().guard("panel", () => {
     } else {
       buttons += btn("plan", "fa-solid fa-route", plan ? "Edit plan" : "Plan path", "Click the map to place each turn of this token's path.");
     }
+    if (featureMovesOn()) {
+      buttons += btn("extramove", "fa-solid fa-shoe-prints", "Extra move", "Give a move that uses no movement (Withdraw, Tactical Shift and the like).", x ? "fp-on" : "");
+      if (!ready && plan && myTurn) buttons += btn("ready", "fa-solid fa-hourglass-start", "Ready move", "Ready action: hold the next leg for a trigger.");
+    }
     if (moved) buttons += btn("gmback", "fa-solid fa-backward-step", "Back", "Undo this token's last leg this turn.");
     if (plan) buttons += btn("go", "fa-solid fa-forward-step", "Next", "Move along the next leg now.", "fp-primary");
     buttons += btn("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "This turn their movement provokes no Opportunity Attacks. Click again to remove.", disengaged ? "fp-on" : "");
@@ -125,7 +135,7 @@ export const renderPanel = () => log().guard("panel", () => {
     }
     buttons += btn("override", "fa-solid fa-unlock-keyhole", "Override", "Rule of cool: allow this plan, free move, no pauses, ignore terrain, set movement left.", override ? "fp-on" : "");
     if (effectsOn()) buttons += btn("effects", "fa-solid fa-hourglass-half", "Effects", "Block Reactions or Opportunity Attacks, change Speed, set Spirit Guardians.", blocked ? "fp-on" : "");
-    buttons += btn("dash", "fa-solid fa-person-running", "Dash", "Add movement equal to their Speed (Dash, Cunning Action and similar).");
+    buttons += btn("dash", "fa-solid fa-person-running", "Dash", "Add movement equal to the Speed you pick (Dash, Cunning Action and similar).");
     buttons += btn("plus", "fa-solid fa-plus", "5 ft", "Add 5 ft of movement.");
     buttons += btn("minus", "fa-solid fa-minus", "5 ft", "Remove 5 ft of movement.");
     if (!prone && !noSpeed) buttons += btn("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
@@ -189,11 +199,11 @@ export const renderPanel = () => log().guard("panel", () => {
     }
     buttons += btn("plan", "fa-solid fa-route", plan ? "Edit plan" : "Plan path", "Click the map to place each turn of your path.");
     if (myTurn && moved) buttons += btn("back", "fa-solid fa-backward-step", "Back", "Undo your last leg this turn and put it back in your plan.");
-    if (plan && myTurn) {
+    if (plan && (myTurn || x)) {
       const nextCost = legCosts(t, plan.legs.slice(0, 1))[0];
       buttons += btn("go", "fa-solid fa-forward-step", total > 1 ? `Next (${nextCost ?? "?"} ft)` : "Go", "Move along the next leg. Later legs wait for the next click.", "fp-primary");
     }
-    if (plan && !myTurn) {
+    if (plan && !myTurn && !x) {
       buttons += btn("arm", plan.armed ? "fa-solid fa-square-check" : "fa-regular fa-square", "Run on my turn",
         "Move the first leg automatically as soon as your turn starts. Later legs wait for Next.", plan.armed ? "fp-on" : "");
     }
@@ -210,6 +220,10 @@ export const renderPanel = () => log().guard("panel", () => {
     if (myTurn && !prone && !noSpeed) buttons += btn("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
     if (myTurn && !disengaged) buttons += btn("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "Take the Disengage action: your movement this turn provokes no Opportunity Attacks.");
     if (myTurn && hideOn() && !hiding) buttons += btn("hide", "fa-solid fa-eye-slash", `Hide (${cost})`, "Ask the GM to Hide: DC 15 Stealth.");
+    if (featureMovesOn()) {
+      if (myTurn && retreating(t.actor) && !ledger(t).retreatDash) buttons += btn("retreat", "fa-solid fa-person-running", "Dash (Bonus Action)", "Expeditious Retreat.");
+      if (myTurn && !ready && plan) buttons += btn("ready", "fa-solid fa-hourglass-start", "Ready move", "Ready action: hold the next leg for a trigger.");
+    }
     buttons += btn("extra", "fa-solid fa-person-running", "Extra movement", "Ask the GM for extra movement: amount, reason and how long.");
     if (myTurn && prone && !choose && standCost !== null && left >= standCost) {
       buttons += btn("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half your Speed and removes Prone.");
@@ -217,12 +231,18 @@ export const renderPanel = () => log().guard("panel", () => {
     if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
   }
 
+  if (!planning) {
+    if (ready) buttons += btn("readied", "fa-solid fa-bolt", "Readied move now", `Trigger: ${ready.trigger}. Uses the Reaction.`, "fp-primary");
+    if (x) buttons += btn("skipextra", "fa-solid fa-ban", "Skip extra move");
+  }
+
   // Escape, Let go, Drag, Carry.
   const holds = planning ? [] : holdBar(t);
   for (const h of holds) buttons += btn(h.fp, h.icon, h.text, h.title, h.on ? "fp-on" : "");
 
   if (!planning) {
-    const notes = [holdText(t), isHalted(t) ? "Halted: Speed 0 until the turn ends" : "", constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
+    const notes = [x ? `${x.label}: ${x.feet} ft extra move` : "", ready ? `Readied move: ${ready.trigger}` : "",
+      featureMovesOn() && hasted(t.actor) ? "Hasted: one extra action (Attack once, Dash, Disengage, Hide, Utilize)" : "", holdText(t), isHalted(t) ? "Halted: Speed 0 until the turn ends" : "", constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
       next?.falls ? `Falls ${next.falls} ft` : "", next?.occupied ? `Can't end in ${next.occupied.name}'s space` : "",
       next?.why && next.why !== "movement" ? next.why : "", ...(next?.amber ?? [])].filter(Boolean);
     if (notes.length) status = `${notes.join(". ")}. ${status}`;
@@ -299,7 +319,12 @@ export const renderPanel = () => log().guard("panel", () => {
     await t.setFlag(MODULE_ID, "compelled", { ...t.getFlag(MODULE_ID, "compelled"), kind: "note" });
     record("override", { token: t.uuid, who: game.user.name, what: "Suggestion warnings off" });
   });
-  on("dash", () => adjust(t, speedFor(t.actor, actionsOf(allWaypoints)), "Dash"));
+  on("dash", () => dashButton(t, actionsOf(allWaypoints)));
+  on("retreat", () => onRetreat(t));
+  on("extramove", () => openExtraMenu(t));
+  on("ready", () => readyMove(t));
+  on("readied", () => requestReadied(t));
+  on("skipextra", () => skipExtra(t));
   on("plus", () => adjust(t, 5, "+5 ft"));
   on("minus", () => adjust(t, -5, "-5 ft"));
 });
