@@ -532,8 +532,9 @@ await test("reach uses where a moving hostile ends up, not where it is drawn (Fo
 });
 
 await test("live self-test suite is a function usedtp Logger can register", async () => {
-  const { suite } = await import("../scripts/selftest.mjs");
+  const { suite, dryRunSetup } = await import("../scripts/selftest.mjs");
   assert.equal(typeof suite, "function");
+  assert.equal(typeof dryRunSetup, "function", "the shared dry run (usedtp Logger 1.3.0) needs dryRunSetup");
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

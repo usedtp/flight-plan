@@ -1,0 +1,514 @@
+/*
+ * Flight Plan self-test: Spells and features that move or slow creatures, compelled movement, familiars and companions.
+ * Called by selftest.mjs in the run order; shared helpers come in `h` (built once in selftest.mjs).
+ */
+import { addSpeedEffect, clearEffects, setAura } from "./blocks.mjs";
+import { companionsOn } from "./companion-core.mjs";
+import { setCompanion } from "./companions.mjs";
+import { answerWhispers, onCommandMessage, onCompelSpell, setCompelled } from "./compel.mjs";
+import { compelledOf } from "./constraints.mjs";
+import { setDisengaged } from "./disengage.mjs";
+import { executePlan } from "./execute.mjs";
+import { offerExtra, onReadiedMessage, onReadyMessage, readyOf } from "./extra.mjs";
+import { descend } from "./falls.mjs";
+import { MODULE_ID } from "./movement-log.mjs";
+import { getPlan, savePlan } from "./plan.mjs";
+import { pricePlan } from "./pricing.mjs";
+import { markReaction, reactionUsed } from "./reaction.mjs";
+import { featureMovesOn, onDashMessage, onFeatherMessage } from "./spells.mjs";
+import { guardiansOf } from "./strikes.mjs";
+import { extraMoveOf, isTurnOf, ledger, origin, remainingFor, speedFor, speeds } from "./tokens.mjs";
+
+/** Speed effects, Freedom of Movement, Spirit Guardians. */
+export async function speedEffectSteps(t, h) {
+  const { SQ, arrives, atXY: at, east, fighter, fresh, ft, goblin, gt, place, run, turnOf } = h;
+  await t.step("a -15 ft Speed effect lasts until the start of the fighter's next turn", async () => {
+    await fresh();
+    await turnOf(gt);
+    await turnOf(ft);
+    await addSpeedEffect(gt, { kind: "minus", feet: 15, until: "sourceStart", source: ft });
+    await t.waitFor(() => speedFor(goblin, ["walk"]) === 15, { message: "goblin Speed 15" });
+    await turnOf(gt);
+    await turnOf(ft);
+    await t.waitFor(() => speedFor(goblin, ["walk"]) === 30, { timeout: 10000, message: "goblin Speed back to 30" });
+  });
+
+  await t.step("Freedom of Movement: magical slowing does not count", async () => {
+    const made = await fighter.createEmbeddedDocuments("ActiveEffect", [
+      { name: "Unrestricted Movement" },
+      { name: "Test slow", system: { magical: true, changes: [{ key: "system.attributes.movement.bonus", type: "add", value: -10 }] } }
+    ]);
+    try { t.equal(speedFor(fighter, ["walk"]), 30, "Speed stays 30"); }
+    finally { await fighter.deleteEmbeddedDocuments("ActiveEffect", made.map(e => e.id)); }
+  });
+
+  await t.step("Spirit Guardians: a path into the area stops at 15 ft of a Speed of 30", async () => {
+    // The goblin stands 25 ft east, so the second square of the path is inside its 15 ft area.
+    await fresh();
+    await place(gt, 6, 5);
+    try {
+      await setAura(gt, "spirit-guardians", []);
+      await run([{ x: 5 * SQ, y: 5 * SQ }]);
+      await arrives(4, 5);
+      await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { timeout: 10000, message: "no movement left" });
+    } finally {
+      await clearEffects(gt);
+      await savePlan(ft, []);
+    }
+  });
+}
+
+/** Frightened, Command, Halt, Fear, Dissonant Whispers. */
+export async function compelSteps(t, h) {
+  const { SQ, arrives, card, clear, east, effectOn, fighter, ft, goblin, gt, place, run, turnOf } = h;
+  await t.step("Frightened: a step closer is not allowed; immunity lifts it", async () => {
+    await clear();
+    await place(gt, 6, 7);
+    const effect = await effectOn(fighter, { name: "FP test fear", statuses: ["frightened"], origin: goblin.uuid });
+    try {
+      t.equal(pricePlan(ft, [east(5)]).end, 0, "closer is red");
+      t.equal(pricePlan(ft, [east(0)]).end, 1, "away is fine");
+      await fighter.update({ "system.traits.ci.value": ["frightened"] });
+      t.equal(pricePlan(ft, [east(5)]).end, 4, "immune");
+    } finally {
+      await fighter.update({ "system.traits.ci.value": [] });
+      await effect.delete();
+    }
+  });
+
+  await t.step("Command: Approach stops within 5 ft and ends the turn; gone the turn after", async () => {
+    await clear();
+    await place(gt, 6, 5);
+    await turnOf(gt);
+    await onCompelSpell({ what: "command", targets: [ft.uuid], source: goblin.uuid, spell: "Command", dc: 10 });
+    const msg = await t.waitFor(() => card("command"), { message: "Command card" });
+    await onCommandMessage({ messageId: msg.id, word: "approach" });
+    await turnOf(ft);
+    await run([east(9)]);
+    await arrives(5, 5);
+    await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { message: "turn ended" });
+    await turnOf(gt);
+    await t.waitFor(() => !compelledOf(ft), { timeout: 10000, message: "constraint gone" });
+    await savePlan(ft, []);
+  });
+
+  await t.step("Halt forbids moving; a Suggestion is only a warning", async () => {
+    await clear();
+    await setCompelled(ft, { kind: "stay" });
+    t.equal(pricePlan(ft, [east(3)]).end, 0, "Halt");
+    await setCompelled(ft, { kind: "toward", amber: true, point: { x: 12 * SQ, y: 5 * SQ } });
+    const p = pricePlan(ft, [east(0)]);
+    t.ok(p.end === 1 && p.amber.length, "amber and allowed");
+    await setCompelled(ft, null);
+  });
+
+  await t.step("Fear adds the Dash, suggests a path away and forbids a step closer", async () => {
+    await clear();
+    await place(ft, 5, 5);
+    await place(gt, 8, 5);
+    await turnOf(gt);
+    const effect = await effectOn(fighter, { name: "Fear", statuses: ["frightened"], origin: goblin.uuid });
+    try {
+      await turnOf(ft);
+      await t.waitFor(() => ledger(ft).bonus === 30, { timeout: 10000, message: "Dash added" });
+      await t.waitFor(() => getPlan(ft)?.legs[0].waypoints[0].x < 5 * SQ, { timeout: 10000, message: "path suggested away" });
+      t.equal(pricePlan(ft, [east(6)]).end, 0, "closer is red");
+    } finally {
+      await effect.delete();
+      await savePlan(ft, []);
+    }
+  });
+
+  await t.step("Dissonant Whispers moves the goblin on the fighter's turn and uses its Reaction", async () => {
+    await clear();
+    await place(gt, 4, 5);
+    await onCompelSpell({ what: "whispers", targets: [gt.uuid], source: fighter.uuid, spell: "Dissonant Whispers" });
+    const msg = await t.waitFor(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "whispers"), { message: "card" });
+    await answerWhispers(msg, { dataset: { value: "failed" } });
+    await t.waitFor(() => gt._source.x > 4 * SQ, { timeout: 10000, message: "goblin moved away" });
+    t.ok(reactionUsed(gt), "Reaction used");
+  });
+}
+
+/** Spells and features (0.16.0). */
+export async function spellSteps(t, h) {
+  const { arrives, card, clear, east, effectOn, fighter, fresh, ft, goblin, gt, held, noPause, run, turnOf, upright } = h;
+  // Spells and features (0.16.0).
+  if (featureMovesOn()) {
+    await t.step("a Haste effect doubles Speed", async () => {
+      await clear();
+      const haste = await effectOn(fighter, { name: "Hasted", system: { changes: [{ key: "system.attributes.movement.multiplier", type: "multiply", value: 2 }] } });
+      try { await t.waitFor(() => remainingFor(ft, ["walk"]) === 60, { message: `60 ft, got ${remainingFor(ft, ["walk"])}` }); }
+      finally { await haste.delete(); }
+    });
+
+    await t.step("Withdraw: 15 ft away from an enemy, no Opportunity Attack, no movement used", async () => {
+      await fresh();
+      await offerExtra(ft, "withdraw");
+      t.equal(remainingFor(ft, ["walk"]), 15, "half Speed");
+      await noPause([east(4)], 4, 5);
+      await t.waitFor(() => !extraMoveOf(ft) && remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: `30 ft still left, got ${remainingFor(ft, ["walk"])}` });
+    });
+
+    await t.step("Ready: the held path runs on the goblin's turn and uses the Reaction", async () => {
+      await clear();
+      try {
+        await savePlan(ft, [{ waypoints: [east(3)] }]);
+        await onReadyMessage({ tokenUuid: ft.uuid, from: game.user.id, trigger: "self-test", waypoints: [east(3)] });
+        t.ok(readyOf(ft), "held");
+        await turnOf(gt);
+        await onReadiedMessage({ tokenUuid: ft.uuid, from: game.user.id });
+        await arrives(3, 5);
+        await t.waitFor(() => reactionUsed(ft), { timeout: 10000, message: "Reaction used" });
+        t.ok(!readyOf(ft), "readied move spent");
+      } finally { await savePlan(ft, []); }
+    });
+
+    await t.step("Feather Fall: the fall card offers it; the faller lands with no damage and not Prone", async () => {
+      await clear();
+      if (game.settings.get("dnd5e", "disableFalling")) return;
+      const [spell] = await goblin.createEmbeddedDocuments("Item", [{ name: "Feather Fall", type: "spell" }]);
+      const hp = fighter.system.attributes.hp.value;
+      try {
+        await run([east(2, 5, { elevation: 20 })]);
+        const msg = await t.waitFor(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "fall"
+          && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid && m.content.includes("fp-feather")), { timeout: 10000, message: "fall card with Feather Fall" });
+        await onFeatherMessage({ tokenUuid: ft.uuid, caster: gt.uuid, messageId: msg.id, from: game.user.id });
+        t.equal(ft.getFlag(MODULE_ID, "slowFall"), 60, "slow fall");
+        t.ok(reactionUsed(gt), "caster's Reaction used");
+        await descend(ft);
+        await t.waitFor(() => ft._source.elevation === 0, { timeout: 10000, message: "landed" });
+        await fighter._falling;
+        await t.waitFor(() => !fighter.statuses.has("falling"), { timeout: 5000, message: "Falling removed" });
+        t.equal(fighter.system.attributes.hp.value, hp, "no damage");
+        t.ok(!fighter.statuses.has("prone"), "not Prone");
+      } finally {
+        if (ft._source.elevation) await ft.update({ elevation: 0 }, { animate: false });
+        await fighter._falling;
+        await upright();
+        await spell.delete();
+        await ft.unsetFlag(MODULE_ID, "slowFall");
+        await savePlan(ft, []);
+      }
+    });
+  }
+}
+
+/** Familiars and beast companions (0.17.0). */
+export async function companionSteps(t, h) {
+  const { SQ, atXY: at, card, clear, combat, east, fighter, fresh, ft, gt, noPause, view, turnOrder } = h;
+  if (companionsOn()) {
+    await t.step("a familiar can't attack: leaving its reach does not pause", async () => {
+      await clear();
+      await fresh();
+      await setCompanion(gt, fighter.uuid, "familiar");
+      try {
+        await noPause([east(4)], 4, 5);
+        const note = await t.waitFor(() => card("oaskip"), { timeout: 10000, message: "No Opportunity Attack card" });
+        t.ok(note.content.includes("familiar"), `card says familiar: ${note.content}`);
+      } finally {
+        await setCompanion(gt, null, "");
+        await savePlan(ft, []);
+      }
+    });
+
+    await t.step("a beast companion: right after its owner, moves on the owner's turn, its entry is passed over", async () => {
+      await clear();
+      const wolf = await t.actor({
+        name: "Test Wolf", type: "npc",
+        system: { attributes: { movement: { walk: 40 }, hp: { value: 11, max: 11 } } },
+        prototypeToken: { actorLink: true, disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY }
+      });
+      const wt = await t.token(wolf, { x: 8 * SQ, y: 2 * SQ });
+      const [cb] = await combat.createEmbeddedDocuments("Combatant", [{ tokenId: wt.id, sceneId: wt.parent.id, actorId: wt.actorId, initiative: 1 }]);
+      const now = () => combat.combatant?.token?.name;
+      const turn = async (step, token) => {
+        view();
+        await combat[step]();
+        view();
+        await t.waitFor(() => combat.combatant?.tokenId === token.id, { timeout: 10000, message: `${token.name}'s turn, got ${now()}` });
+      };
+      try {
+        await setCompanion(wt, fighter.uuid, "beast");
+        const order = turnOrder;
+        await t.waitFor(() => combat.turns.findIndex(c => c.id === cb.id) === combat.turns.findIndex(c => c.tokenId === ft.id) + 1,
+          { timeout: 10000, message: `wolf right after the fighter, got ${order()}` });
+        t.equal(now(), ft.name, "still the fighter's turn");
+        t.ok(isTurnOf(wt), "the wolf can move on the fighter's turn");
+        view();
+        await executePlan({ type: "submit", tokenUuid: wt.uuid, waypoints: [east(10, 2)], planId: foundry.utils.randomID(), from: game.user.id });
+        await t.waitFor(() => wt._source.x === 10 * SQ, { timeout: 15000, message: "wolf 2 squares east" });
+        await t.waitFor(() => remainingFor(wt, ["walk"]) === 30, { timeout: 10000, message: `30 ft left, got ${remainingFor(wt, ["walk"])}` });
+        t.equal(remainingFor(ft, ["walk"]), 30, "the fighter's movement is its own");
+        await markReaction(wt, "self-test");
+        await turn("nextTurn", gt);
+        await turn("previousTurn", ft);
+        await turn("nextTurn", gt);
+        await turn("nextTurn", ft);
+        await t.waitFor(() => !reactionUsed(wt) && remainingFor(wt, ["walk"]) === 40,
+          { timeout: 10000, message: `wolf reset at the fighter's turn: Reaction ${reactionUsed(wt)?.what ?? "free"}, ${remainingFor(wt, ["walk"])} ft` });
+        await fighter.toggleStatusEffect("incapacitated", { active: true });
+        t.ok(!isTurnOf(wt), "owner Incapacitated: not on the fighter's turn");
+        await turn("nextTurn", wt);
+      } finally {
+        if (fighter.statuses.has("incapacitated")) await fighter.toggleStatusEffect("incapacitated", { active: false });
+        await setCompanion(wt, null, "");
+        await combat.deleteEmbeddedDocuments("Combatant", [cb.id]);
+        view();
+      }
+    });
+  }
+}
+
+/** Spells, features and companions through the bar, cards and windows. */
+export async function spellUiSteps(t, h) {
+  const { BAR, SQ, ally: at, barStep, cardButton, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, useActivity, view, whereLeft: where } = h;
+  /* ---- Spells and features (0.16.0) ---- */
+
+  await barStep("Bar: Extra move menu, then the card's Skip", async () => {
+    const before = ids();
+    await press(t, "extramove");
+    await dialog(t, { title: "Extra move", fields: { move: "withdraw" } });
+    await until(() => extraMoveOf(ft)?.id === "withdraw", "Withdraw offered");
+    const card = await newCard(before, "extramove");
+    await cardButton(t, card, "fp-x-skip");
+    await until(() => !extraMoveOf(ft), "skipped");
+  }, { on: featureMovesOn() });
+
+  await step("Using Inspiring Movement offers the move; the ally picker gives one to the ally", async () => {
+    await place(at, 3, 3);
+    const [item] = await fighter.createEmbeddedDocuments("Item", [{
+      name: "Inspiring Movement", type: "feat",
+      system: { activities: { fptestinspire001: { _id: "fptestinspire001", type: "utility", activation: { type: "reaction" } } } }
+    }]);
+    try {
+      // Using it marks the Reaction, so the GM's Allow anyway may be needed first.
+      const before = ids();
+      await item.system.activities.get("fptestinspire001").use({ subsequentActions: false, consume: false }, { configure: false });
+      let card = await newCard(before, "extramove", m => m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
+      await pause(500);
+      card = messages().findLast(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "extramove") ?? card;
+      if (card.content.includes("fp-x-allow")) {
+        const middle = ids();
+        await cardButton(t, card, "fp-x-allow");
+        card = await newCard(middle, "extramove", m => m.content.includes("fp-x-ally"));
+      }
+      t.ok(card.content.includes("fp-x-ally"), `Ally button: ${card.content}`);
+      await cardButton(t, card, "fp-x-ally");
+      await dialog(t, { title: "Inspiring Movement", fields: { who: at.uuid } });
+      await until(() => extraMoveOf(at)?.id === "inspiring-ally", "ally has the move");
+    } finally {
+      if (at.getFlag(MODULE_ID, "extraMove")) await at.unsetFlag(MODULE_ID, "extraMove");
+      if (ft.getFlag(MODULE_ID, "extraMove")) await ft.unsetFlag(MODULE_ID, "extraMove");
+      await item.delete();
+      await parkAlly();
+    }
+  }, { on: featureMovesOn() });
+
+  await step("Forceful Blow: the move goes only toward the target", async () => {
+    await place(gt, 6, 5);
+    const [item] = await fighter.createEmbeddedDocuments("Item", [{
+      name: "Forceful Blow", type: "feat",
+      system: { activities: { fptestforceful01: { _id: "fptestforceful01", type: "utility", activation: { type: "special" } } } }
+    }]);
+    try {
+      t.target(gt);
+      await item.system.activities.get("fptestforceful01").use({ subsequentActions: false, consume: false }, { configure: false });
+      await until(() => extraMoveOf(ft)?.toward === gt.id, () => JSON.stringify(extraMoveOf(ft)));
+      await pause(500);
+      t.equal(pricePlan(ft, [east(3)]).why, null, "toward is allowed");
+      t.ok(/straight toward/.test(pricePlan(ft, [east(0)]).why ?? ""), `away is red: ${pricePlan(ft, [east(0)]).why}`);
+    } finally {
+      if (ft.getFlag(MODULE_ID, "extraMove")) await ft.unsetFlag(MODULE_ID, "extraMove");
+      await item.delete();
+    }
+  }, { on: featureMovesOn() });
+
+  await barStep("Bar: Dash picks a Speed; Charger adds 10 ft; Speedy ignores Difficult Terrain", async () => {
+    const fly = fighter.system.attributes.movement.fly ?? 0;
+    await fighter.update({ "system.attributes.movement.fly": 30 });
+    const charger = await feat(fighter, "Charger");
+    const speedy = await feat(fighter, "Speedy");
+    try {
+      await select(ft);
+      await press(t, "dash");
+      await dialog(t, { title: "Dash:", fields: { speed: "fly" } });
+      await until(() => ledger(ft).bonus === 40, () => `bonus ${ledger(ft).bonus}`);
+      await until(() => fighter.effects.some(e => e.getFlag(MODULE_ID, "speed")?.id === "speedy"), "Speedy effect");
+    } finally {
+      await dropEffects(fighter, e => e.getFlag(MODULE_ID, "speed")?.id === "speedy");
+      await charger.delete();
+      await speedy.delete();
+      await fighter.update({ "system.attributes.movement.fly": fly });
+    }
+  }, { on: featureMovesOn() });
+
+  await step("Charger: a straight run then a melee attack posts Charge Attack", async () => {
+    await place(gt, 5, 5);
+    const charger = await feat(fighter, "Charger");
+    const [spear] = await t.items(fighter, "dnd5e.equipment24", ["Spear"]);
+    try {
+      await run([east(4)]);
+      await until(() => ft.getFlag(MODULE_ID, "straight"), "straight run noted");
+      const before = ids();
+      t.fixDice(0.22);
+      t.target(gt);
+      await spear.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
+      await newCard(before, "charge");
+    } finally {
+      await spear.delete();
+      await charger.delete();
+    }
+  }, { on: featureMovesOn() });
+
+  await step("Expeditious Retreat's Bonus Action Dash adds Speed", async () => {
+    const spell = await effectOn(fighter, { name: "Concentrating: Expeditious Retreat", statuses: ["concentrating"] });
+    try {
+      await onDashMessage({ tokenUuid: ft.uuid, speed: "walk", retreat: true, from: game.user.id });
+      await until(() => remainingFor(ft, ["walk"]) === 60, () => where(ft));
+    } finally { await spell.delete(); }
+  }, { on: featureMovesOn() });
+
+  await step("Step of the Wind (Heightened) takes a creature; Destructive Stride +20; Psi-Powered Leap flies", async () => {
+    await place(gt, 2, 6);
+    const made = await fighter.createEmbeddedDocuments("Item", [{
+      name: "Test Focus", type: "feat",
+      system: { activities: { fptestheighten01: { _id: "fptestheighten01", type: "utility", name: "Step of the Wind (Heightened)", activation: { type: "bonus" },
+        consumption: { targets: [{ type: "itemUses", target: "", value: "1" }] } } } }
+    }, { name: "Destructive Stride", type: "feat" }, {
+      name: "Psi-Powered Leap", type: "feat",
+      system: { activities: { fptestpsileap001: { _id: "fptestpsileap001", type: "utility", activation: { type: "bonus" } } } }
+    }]);
+    const use = (name, id) => useActivity(made, name, id);
+    try {
+      const before = ids();
+      await use("Test Focus", "fptestheighten01");
+      const card = await newCard(before, "carrystep");
+      const strides = () => fighter.effects.filter(e => e.getFlag(MODULE_ID, "speed")?.id === "stride").length;
+      const copies = globalThis.flightPlanDryRun ? 2 : 1;
+      await until(() => strides() === copies && Number(speeds(fighter).walk) === 30 + 20 * copies,
+        () => `${strides()} stride effects (want ${copies}), walk ${speeds(fighter).walk}`);
+      await cardButton(t, card, "fp-carry");
+      await dialog(t, { title: "Step of the Wind", fields: { who: gt.uuid } });
+      await until(() => ft.getFlag(MODULE_ID, "drag")?.carry?.includes(gt.id), () => JSON.stringify(ft.getFlag(MODULE_ID, "drag")));
+      await use("Psi-Powered Leap", "fptestpsileap001");
+      await until(() => Number(speeds(fighter).fly) >= 60, () => `fly ${speeds(fighter).fly}`);
+    } finally {
+      await setDisengaged(ft, false, "self-test");
+      await dropEffects(fighter, e => ["stride", "psi-leap"].includes(e.getFlag(MODULE_ID, "speed")?.id));
+      for (const f of ["drag", "stepCarry"]) if (ft.getFlag(MODULE_ID, f)) await ft.unsetFlag(MODULE_ID, f);
+      for (const item of made) await item.delete();
+    }
+  }, { on: featureMovesOn() });
+
+  await step("Water Walking ignores liquid; Levitating holds and then lowers", async () => {
+    const ignored = () => fighter.system.attributes.movement.ignoredDifficultTerrain;
+    const water = await effectOn(fighter, { name: "Water Walking" });
+    try { await until(() => ignored()?.has("liquid"), () => `ignored: ${[...(ignored() ?? [])].join(", ")}`); }
+    finally { await water.delete(); }
+    await until(() => !ignored()?.has("liquid"), "companion effect removed");
+    const float = await effectOn(fighter, { name: "Levitating" });
+    try {
+      const before = ids();
+      await ft.move([{ ...origin(ft), elevation: 10, action: "walk" }], { constrainOptions: { ignoreWalls: true, ignoreCost: true } });
+      // dnd5e sets Falling (so a card would follow); levitating holds it back.
+      if (!game.settings.get("dnd5e", "disableFalling")) await until(() => fighter.statuses.has("falling"), () => `Falling set: ${where(ft)}`);
+      await pause(800);
+      t.ok(!messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "fall"), "no fall card while levitating");
+      await float.delete();
+      await until(() => ft._source.elevation === 0, () => where(ft));
+    } finally {
+      if (fighter.effects.get(float.id)) await float.delete();
+      if (ft._source.elevation) await ft.update({ elevation: 0 }, { animate: false });
+      await fighter._falling;
+      if (fighter.statuses.has("falling")) await fighter.toggleStatusEffect("falling", { active: false });
+    }
+  }, { on: featureMovesOn() });
+
+  await step("Gust of Wind doubles the cost toward the caster", async () => {
+    const [region] = await scene.createEmbeddedDocuments("Region", [{ name: "Gust of Wind (test)", shapes: [{ type: "rectangle", x: 0, y: 5 * SQ, width: 14 * SQ, height: SQ }] }]);
+    await place(gt, 12, 5);
+    const spell = await effectOn(goblin, { name: "Concentrating: Gust of Wind", statuses: ["concentrating"] });
+    try { await until(() => pricePlan(ft, [east(3)]).cost === 20, () => `cost ${pricePlan(ft, [east(3)]).cost}`); }
+    finally {
+      await spell.delete();
+      await region.delete();
+    }
+  }, { on: featureMovesOn() });
+
+  await barStep("Bar: Spider Climb hides the climb check button", async () => {
+    await savePlan(ft, [{ waypoints: [east(2, 5, { action: "climb" })] }]);
+    await select(ft);
+    await until(() => document.querySelector(`${BAR} [data-fp=climb]`), "climb check button");
+    const spider = await feat(fighter, "Spider Climb");
+    try {
+      await select(ft);
+      await until(() => !document.querySelector(`${BAR} [data-fp=climb]`), "button gone");
+    } finally { await spider.delete(); }
+  });
+
+  await barStep("Bar: Ready move, then Readied move now on the goblin's turn", async () => {
+    await savePlan(ft, [{ waypoints: [east(3)] }]);
+    await select(ft);
+    await press(t, "ready");
+    await dialog(t, { title: "Ready move", fields: { trigger: "self-test" } });
+    await until(() => readyOf(ft), "held");
+    await turnOf(gt);
+    await select(ft);
+    await press(t, "readied");
+    await until(() => ft._source.x === 3 * SQ, () => where(ft));
+    await until(() => reactionUsed(ft), "Reaction used");
+  }, { on: featureMovesOn() });
+
+  /* ---- Companions (0.17.0) ---- */
+
+  await barStep("Bar: Companion of... marks and clears a familiar; a familiar is no Guardian", async () => {
+    await select(gt);
+    await press(t, "companion");
+    await dialog(t, { title: "Companion", fields: { type: "familiar", owner: fighter.uuid } });
+    await until(() => goblin.getFlag(MODULE_ID, "companion")?.type === "familiar", "marked");
+    await select(gt);
+    await press(t, "companion");
+    await dialog(t, { title: "Companion", fields: { type: "" } });
+    await until(() => !goblin.getFlag(MODULE_ID, "companion"), "cleared");
+    await place(gt, 2, 6);
+    const sentinel = await feat(fighter, "Sentinel");
+    try {
+      t.equal(guardiansOf(gt).length, 1, "a Guardian before");
+      await setCompanion(ft, goblin.uuid, "familiar");
+      t.equal(guardiansOf(gt).length, 0, "a familiar is not offered");
+    } finally {
+      await setCompanion(ft, null, "");
+      await sentinel.delete();
+    }
+  }, { on: companionsOn() });
+
+  await barStep("Companion types: steed gets Switch to and Run on my turn; summon is placed; own is not moved", async () => {
+    await place(at, 5, 3);
+    const [cb] = await combat.createEmbeddedDocuments("Combatant", [{ tokenId: at.id, sceneId: scene.id, actorId: at.actorId, initiative: 1 }]);
+    const after = () => combat.turns.findIndex(c => c.id === cb.id) === combat.turns.findIndex(c => c.tokenId === ft.id) + 1;
+    const order = () => combat.turns.map(c => `${c.token?.name} ${c.initiative}`).join(", ");
+    try {
+      await setCompanion(at, fighter.uuid, "own");
+      await pause(500);
+      t.ok(!after(), `own turn: not moved, ${order()}`);
+      await setCompanion(at, fighter.uuid, "summon");
+      await until(after, () => `summon right after, ${order()}`);
+      await setCompanion(at, fighter.uuid, "steed");
+      await select(ft);
+      await press(t, "switch0");
+      await until(() => at.object.controlled, "ally selected");
+      await savePlan(at, [{ waypoints: [east(6, 3)] }]);
+      await at.setFlag(MODULE_ID, "plan", { ...getPlan(at), armed: true });
+      await turnOf(gt);
+      await turnOf(ft);
+      await until(() => at._source.x === 6 * SQ, () => where(at));
+    } finally {
+      await savePlan(at, []);
+      await setCompanion(at, null, "");
+      await combat.deleteEmbeddedDocuments("Combatant", [cb.id]);
+      view();
+      await parkAlly();
+    }
+  }, { on: companionsOn() });
+}
