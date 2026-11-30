@@ -1,7 +1,8 @@
 /**
  * Disengage (2024 PHB, Actions): the creature's movement doesn't provoke Opportunity Attacks for the rest of the turn.
  * Marked per turn on the token's ledger. Set by:
- *   - an activity or item named Disengage (Cunning Action: Disengage, the Disengage action) or Step of the Wind;
+ *   - an activity or item named Disengage (Cunning Action: Disengage, the Disengage action) or Step of the Wind
+ *     with a Focus Point spent (the free Step of the Wind, Dash only, does not Disengage);
  *   - Nimble Escape (Disengage or Hide): the GM picks on a card;
  *   - the Disengage button on the Flight Plan bar.
  * While a token is disengaged, its moves never pause for, or post, an Opportunity Attack.
@@ -20,6 +21,12 @@ export function disengageKind(names) {
   return null;
 }
 
+/** Free Step of the Wind (Monk, Dash only, no Focus Point spent): not Disengage. The Focus Point versions are (2024 PHB). */
+export function isFreeStepOfTheWind(activity) {
+  const name = activity?.name ?? "";
+  return /\bstep of the wind\b/i.test(name) && !/\bdisengage\b/i.test(name) && !activity?.consumption?.targets?.length;
+}
+
 export const isDisengaged = tokenDoc => !!ledger(tokenDoc).disengaged;
 
 /** The combatant token of an actor in the active combat, preferring the one whose turn it is. */
@@ -33,7 +40,7 @@ function combatTokenOf(actor) {
 /** dnd5e.postUseActivity, in the browser of whoever used it. */
 export function onActivityUsed(activity) {
   const kind = disengageKind([activity?.name, activity?.item?.name]);
-  if (!kind) return;
+  if (!kind || isFreeStepOfTheWind(activity)) return;
   const tokenDoc = combatTokenOf(activity.actor);
   if (!tokenDoc) return;
   const source = activity.item?.name ?? activity.name;

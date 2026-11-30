@@ -190,6 +190,16 @@ await test("Disengage names: Disengage and Step of the Wind count, Nimble Escape
   assert.equal(disengageKind(["Nimble Escape", "Nimble Escape"]), "ask");
   assert.equal(disengageKind(["Dash", "Cunning Action"]), null);
 });
+await test("free Step of the Wind (Dash only) is not Disengage; Focus Point versions are", async () => {
+  const { isFreeStepOfTheWind } = await import("../scripts/disengage.mjs");
+  const itemUses = [{ type: "itemUses", value: "1" }];
+  assert.equal(isFreeStepOfTheWind({ name: "Step of the Wind", consumption: { targets: [] }, item: { name: "Monk's Focus" } }), true, "free activity");
+  assert.equal(isFreeStepOfTheWind({ name: "Step of the Wind", consumption: { targets: itemUses }, item: { name: "Monk's Focus" } }), false, "Focus Point costs a use");
+  assert.equal(isFreeStepOfTheWind({ name: "Step of the Wind (Focus Point)", consumption: { targets: itemUses } }), false, "named Focus Point");
+  assert.equal(isFreeStepOfTheWind({ name: "Step of the Wind (Focus Point, Heightened)", consumption: { targets: itemUses } }), false, "heightened Focus Point");
+  assert.equal(isFreeStepOfTheWind({ name: "Disengage", consumption: { targets: [] } }), false, "Disengage activity");
+  assert.equal(isFreeStepOfTheWind(null), false, "no activity");
+});
 await test("unconscious or allied creatures never trigger", async () => {
   scene.tokens.length = 0; combat.combatants.length = 0; chat.length = 0;
   const pc = add(makeToken({ id: "pc6", x: 0, y: 0 }));
