@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.1
+
+Fix: the free Step of the Wind no longer sets Disengaged.
+
+- The free **Step of the Wind** (Monk, Dash only, no Focus Point spent) no longer marks the token Disengaged, so its moves can still provoke Opportunity Attacks.
+- **Step of the Wind (Focus Point)** and its Heightened version still set Disengaged.
+- Bug since 0.5.0.
+
 ## 0.19.0
 
 Crossing walls. A wall on the map can now be a cliff or a water's edge. New setting: Crossing walls (on).
