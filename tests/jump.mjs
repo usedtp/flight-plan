@@ -183,6 +183,17 @@ await test("Boots of Striding and Springing: the Over capacity cap does not appl
   pc.actor.items = [{ name: "Boots of Striding and Springing", system: { equipped: true } }];
   assert.equal(T.tokenSpeed(pc, ["walk"]), 30);
 });
+await test("a new turn's ledger drops the earlier turn's Jump x, though setFlag merges", async () => {
+  reset();
+  const pc = jumper();
+  const set = pc.setFlag;
+  // Foundry merges an object flag into the stored one.
+  pc.setFlag = (m, k, v) => set(m, k, { ...pc.getFlag(m, k), ...v });
+  await pc.setFlag("flight-plan", "ledger", { key: "earlier", bonus: 0, extra: 0, notes: [], jumpMultiplier: 2 });
+  await T.updateLedger(pc, { set: { jumpDouble: true } });
+  assert.equal(pc.getFlag("flight-plan", "ledger").jumpDouble, true);
+  assert.equal(pc.getFlag("flight-plan", "ledger").jumpMultiplier, undefined);
+});
 await test("an error while jumping reaches the logger", async () => {
   reset();
   const pc = jumper();

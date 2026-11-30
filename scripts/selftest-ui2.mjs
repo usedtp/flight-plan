@@ -6,7 +6,7 @@
  */
 import { MODULE_ID } from "./movement-log.mjs";
 import { press, cardButton, dialog } from "./selftest-ui.mjs";
-import { remainingFor, speeds, ledger, extraMoveOf, origin } from "./tokens.mjs";
+import { remainingFor, speeds, ledger, extraMoveOf, origin, turnKey, updateLedger } from "./tokens.mjs";
 import { executePlan, resolvePause, running } from "./execute.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { getProposal } from "./proposals.mjs";
@@ -447,7 +447,19 @@ export async function moreUiSteps(t, h) {
     await press(t, "obstacle");
     const card = await newCard(before, "check", m => m.getFlag(MODULE_ID, "check")?.purpose === "obstacle");
     t.equal(card.getFlag(MODULE_ID, "check").dc, 10, "DC 10");
+    // Leave no multiplier behind for later steps.
+    await ft.unsetFlag(MODULE_ID, "ledger");
   }, { on: jumpingOn() });
+
+  await step("A new turn's ledger does not bring back an earlier turn's Jump x", async () => {
+    await ft.setFlag(MODULE_ID, "ledger", { key: "earlier-turn", bonus: 0, extra: 0, notes: [], jumpMultiplier: 2, jumpDouble: true });
+    t.equal(ft.getFlag(MODULE_ID, "ledger")?.jumpMultiplier, 2, "earlier turn's entry stored");
+    await updateLedger(ft, { note: "self-test" });
+    const now = ft.getFlag(MODULE_ID, "ledger");
+    t.ok(now.key === turnKey() && now.notes.includes("self-test"), `written for this turn: ${JSON.stringify(now)}`);
+    t.ok(now.jumpMultiplier === undefined && now.jumpDouble === undefined, `earlier entries gone: ${JSON.stringify(now)}`);
+    await ft.unsetFlag(MODULE_ID, "ledger");
+  });
 
   await step("Step of the Wind (Focus Point) doubles the jump; Peerless Athlete adds 10 ft", async () => {
     const str = fighter.system.abilities.str.value;

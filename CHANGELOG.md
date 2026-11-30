@@ -2,7 +2,9 @@
 
 ## 0.21.0
 
-Self-test coverage for the 0.14.0 to 0.19.0 features. No change in play.
+Self-test coverage for the 0.14.0 to 0.19.0 features, and one fix.
+
+- Fixed: per-turn entries from an earlier turn (Jump x, Step of the Wind doubling, the 10 ft jump used, Mount Dash and the like) could come back later in the combat.
 
 - The live self-test now clicks the map in the planner, presses [ ] Backspace Enter Escape and Shift+wheel, and uses the bar buttons, cards and windows for jumping, teleporting, extra moves, companions, mounts and crossing walls.
 - It also covers Sentinel's Hit: Halt, Move it back and Allow anyway, Guardian from another creature's attack, Skulker, a Verbal spell, Nimble Escape Hide, a GM drag of a hidden creature, the Reactive Strike house rule, and Escape Artist with Grappling both on and off.
