@@ -228,7 +228,7 @@ export function strip(w) {
 /** A plan point as saved: the movement fields plus Flight Plan's Prone markers. */
 export function keep(w) {
   const out = strip(w);
-  for (const k of ["fpBefore", "fpAfter", "fpJump", "fpTeleport"]) if (w[k]) out[k] = w[k];
+  for (const k of ["fpBefore", "fpAfter", "fpJump", "fpTeleport", "fpMount", "fpDismount"]) if (w[k]) out[k] = w[k];
   return out;
 }
 

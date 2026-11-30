@@ -13,6 +13,7 @@ import { getOverride } from "./override.mjs";
 import { getProposal, plansAsProposal, saveProposal } from "./proposals.mjs";
 import { watchersAt } from "./hide.mjs";
 import { jumpingOn, limitFor } from "./jump.mjs";
+import { accepts, askMount, mountOf, ridersOf, rideable } from "./mounts.mjs";
 import { eligible, freeSpot, landingOk, teleportOn, teleportsOf } from "./teleport.mjs";
 
 /** The planning session, or null. */
@@ -242,6 +243,39 @@ export function setProne(type) {
   if (!last) session.pending = session.pending === type ? null : type;
   else if (last.fpAfter) delete last.fpAfter;
   else last.fpAfter = type;
+  redraw(); session.onChange?.();
+}
+
+/** The point being planned last, or null. */
+export const lastPoint = () => session?.legs[session.current].waypoints.at(-1) ?? null;
+
+/** Creatures the planning token could mount at its last planned point. */
+export function mountable() {
+  const last = lastPoint();
+  if (!last || session.current !== 0 || mountOf(session.tokenDoc)) return [];
+  return rideable(session.tokenDoc, { ...session.tokenDoc._source, ...keep(last) }).filter(m => accepts(m, session.tokenDoc) || game.user.isGM);
+}
+
+/** "Mount here": the path runs to the last point, then mounts. Click again to remove. */
+export async function mountHere() {
+  const s = session, point = lastPoint();
+  if (!s || !point) return ui.notifications.info("Flight Plan: add a point within 5 ft of the mount first.");
+  if (point.fpMount) delete point.fpMount;
+  else {
+    const near = mountable();
+    const picked = near.length ? await askMount(s.tokenDoc, near) : null;
+    if (!picked) return;
+    point.fpMount = { id: picked.mount.id, control: picked.control };
+  }
+  redraw(); s.onChange?.();
+}
+
+/** "Dismount here": the mount runs to the last point, then the rider picks a space. */
+export function dismountHere() {
+  const point = lastPoint();
+  if (!point || !ridersOf(session.tokenDoc).length) return ui.notifications.info("Flight Plan: add a point to the mount's path first.");
+  if (point.fpDismount) delete point.fpDismount;
+  else point.fpDismount = true;
   redraw(); session.onChange?.();
 }
 

@@ -154,6 +154,18 @@ Select the creature, press **Companion of...** on the GM bar, pick the type and 
 
 Riding a steed is not handled yet.
 
+## Mounts
+
+- GM: select the mount, bar **Rider...**: Trained, Untrained or no rider. Steed companions are Trained.
+- On the rider's turn, within 5 ft: **Mount now**, or plan a path and press **Mount here**. Costs half Speed.
+- Controlled (Trained only): the bar moves to the mount for the rest of the rider's turn. The mount takes only Dash, Disengage or Dodge. Give the player Owner permission on the mount.
+- Independent: the mount keeps its turn. The rider follows.
+- **Dismount now**, or **Dismount here** on the mount's path. Costs half Speed.
+- Prone rider or mount, or a pushed mount: DC 10 Dexterity save.
+- Not willing: **Influence** (uses the Action). The GM decides on a card.
+- Outside combat: the token HUD, no cost.
+- Not covered: Mounted Combatant (attack and save benefits only), Phantom Steed's end on damage, directing a Carpet of Flying from 30 ft.
+
 ## Logging and reports
 
 - **Requires [usedtp Logger](https://github.com/usedtp/usedtp-logger).** Foundry installs it with Flight Plan.
@@ -187,6 +199,10 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | High Jump running start on foot (house rule) | Walking only | Or walking or crawling. Needs house rules allowed. Shown in Table Rules when it is on |
 | Extra moves and movement traits from features | On | Extra moves, Ready move, Dash traits, Feather Fall, Water Walk, Levitate, Gust of Wind |
 | Companions (familiars, steeds, beasts) | On | Companion turns, Initiative and the familiar attack limit |
+| Mounts | On | Mounting, controlled and independent mounts, Influence, falling off |
+| Mounting while Prone (house rule) | Stand up first | Or allowed. Needs house rules allowed. Shown in Table Rules when it is on |
+| More than one rider per mount (house rule) | Off | Needs house rules allowed. Shown in Table Rules when it is on |
+| A controlled mount after its rider dismounts (house rule) | Takes turns | Or no turn until the next round. Needs house rules allowed. Shown in Table Rules when it is on |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install

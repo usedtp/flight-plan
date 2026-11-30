@@ -102,10 +102,15 @@ export async function forcedMove(token, { from = null, feet, direction = "away",
   return runForced(tokenDoc, straight, { prone, ignore, feet });
 }
 
+/** Set by features.mjs (mounts), so this file need not import it. */
+export const afterForced = { fn: null };
+
 async function runForced(tokenDoc, straight, { prone, ignore, feet }) {
   const { path, stoppedBy } = ignore ? { path: straight, stoppedBy: null }
     : clipPath(straight, (a, b) => wallBetween(a, b) ? "wall" : creatureAt(tokenDoc, b) ? "creature" : null);
   if (path.length > 1) await displace(tokenDoc, path.slice(1));
+  // A ridden mount moved against its will: its riders save to stay on.
+  if (path.length > 1) await afterForced.fn?.(tokenDoc);
   const moved = (path.length - 1) * canvas.grid.distance;
   if (prone && tokenDoc.actor && !tokenDoc.actor.statuses.has("prone")) await tokenDoc.actor.toggleStatusEffect("prone", { active: true });
   record("forced", { token: tokenDoc.uuid, asked: feet, moved, stoppedBy, prone });

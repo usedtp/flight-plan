@@ -3,6 +3,9 @@
  * Kept in one place so main.mjs and a pre-release dry run connect the same things.
  */
 import { log } from "./diag.mjs";
+import { keepAloft, onDismountMessage, onInfluenceMessage, onMountDashMessage, onMountEffect, onMountCombatStart, onMountForced, onMountMessage, onMountMove, onTokenGone, onTokenHud, registerMountButtons } from "./mounts.mjs";
+import { afterForced } from "./forced.mjs";
+import { dropLinked } from "./spaces.mjs";
 import { isSkipped, skipEntry, turnGroup } from "./companions.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { handlers, markAllowed } from "./cards.mjs";
@@ -33,6 +36,9 @@ import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActiv
 
 const DESCENT_CHOICES = { notFall: "Not a fall (default)", fall: "A fall" };
 const RUNUP_CHOICES = { walk: "Walking only (default)", walkOrCrawl: "Walking or crawling" };
+
+const PRONE_CHOICES = { standFirst: "Stand up first (default)", allowed: "Allowed" };
+const DISMOUNT_CHOICES = { ownTurns: "Keeps the new Initiative and takes turns (default)", nextRound: "No turn until the next round" };
 
 const PAM_CHOICES = {
   raw: "Any entry into reach (default)",
@@ -135,6 +141,27 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => rerender()
   });
+  add("mounts", {
+    name: "Mounts",
+    hint: "Mounting, dismounting, controlled and independent mounts, Influence and falling off (2024 PHB).",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => rerender()
+  });
+  add("proneMount", {
+    name: "Mounting while Prone (house rule)",
+    hint: "Default: stand up first.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "standFirst", choices: PRONE_CHOICES
+  });
+  add("multiRider", {
+    name: "More than one rider per mount (house rule)",
+    hint: "A Carpet of Flying allows several either way.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: Boolean, default: false
+  });
+  add("mountAfterDismount", {
+    name: "A controlled mount after its rider dismounts (house rule)",
+    hint: "The PHB does not say.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "ownTurns", choices: DISMOUNT_CHOICES
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -161,6 +188,15 @@ export function registerHouseRules() {
     }, {
       key: "highJumpRunUp", type: "choice", label: "High Jump running start on foot",
       phb: "PHB: 10 feet on foot. Flight Plan: walking only.", choices: RUNUP_CHOICES
+    }, {
+      key: "proneMount", type: "choice", label: "Mounting while Prone",
+      phb: "PHB: does not say. Flight Plan: stand up first.", choices: PRONE_CHOICES
+    }, {
+      key: "multiRider", type: "boolean", label: "More than one rider per mount",
+      phb: "PHB: one rider is assumed."
+    }, {
+      key: "mountAfterDismount", type: "choice", label: "A controlled mount after its rider dismounts",
+      phb: "PHB: does not say. Flight Plan: it takes its own turns.", choices: DISMOUNT_CHOICES
     }]
   });
 }
@@ -177,6 +213,7 @@ export function onFeatureMessage(msg) {
     teleported: onTeleported, teleportBring: onBringMessage, teleportRefused: onRefused, teleportCost: onTeleportCost,
     extraOffer: onExtraMessage, extraSkip: onSkipMessage, ready: onReadyMessage, readied: onReadiedMessage,
     dash: onDashMessage, feather: onFeatherMessage, charge: onChargeMessage, stepWind: onStepMessage,
+    mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, mountDash: onMountDashMessage,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
   }[msg.type];
   if (!fn) return false;
@@ -272,6 +309,7 @@ export function registerFeatureButtons() {
   handlers["fp-forced-yes"] = gmOnly(m => allowForced(m));
   handlers["fp-plate"] = (m, button) => answerPlate(m, button);
   registerHoldButtons(handlers, gmOnly);
+  registerMountButtons(gmOnly);
   // The Nimble Escape card.
   handlers["fp-hide"] = gmOnly(async m => {
     await onHideMessage({ tokenUuid: m.getFlag(MODULE_ID, "tokenUuid") });
@@ -344,6 +382,15 @@ export function registerFeatureHooks(rerender = () => {}) {
   });
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) await onEffectGone(effect); });
   hook("createActiveEffect", async effect => { if (game.user.isActiveGM) await onWaterWalk(effect); });
+  // Mounts: a creature carried by its mount is not falling (must answer at once), and Prone may unseat a rider.
+  Hooks.on("preCreateActiveEffect", effect => keepAloft(effect));
+  hook("createActiveEffect", onMountEffect);
+  hook("deleteToken", onTokenGone);
+  hook("renderTokenHUD", onTokenHud);
+  afterForced.fn = onMountForced;
+  hook("combatStart", onMountCombatStart);
+  Hooks.on("dnd5e.determineOccupiedGridSpaceBlocking", dropLinked);
+  Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); } });
   hook("renderCombatTracker", markTracker);
   // The bar shows Hidden.
@@ -379,6 +426,9 @@ export function registerFeatureHooks(rerender = () => {}) {
     if (skipped) await skipEntry(combat, prior, current);
   });
   hook("moveToken", async (tokenDoc, movement, operation, user) => {
+    const follow = log().guard("mount move", () => onMountMove(tokenDoc, movement, operation));
+    // A rider carried along (or put down) did not move by itself.
+    if (operation?.[MODULE_ID]?.mountFollow) return game.user.isActiveGM ? checkHolds() : follow;
     // Drag followers and end grapples the move broke. Not the work of the player's browser.
     const holds = game.user.isActiveGM ? log().guard("hold move", () => onHoldMove(tokenDoc, movement, operation)) : null;
     // Polearm Master, for moves Flight Plan did not run. Read the override before it is spent.

@@ -30,6 +30,9 @@ import { isHalted } from "./strikes.mjs";
 import { NO_CLIMB_CHECK } from "./movement-traits.mjs";
 import { dashButton, featureMovesOn, hasted, onRetreat, retreating } from "./spells.mjs";
 import { openCompanionMenu, switchTargets, switchTo } from "./companions.mjs";
+import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
+import { mountCost } from "./mounts-core.mjs";
+import { dismountHere, lastPoint, mountable, mountHere } from "./planner.mjs";
 import { openExtraMenu, readyMove, readyOf, requestReadied, skipExtra } from "./extra.mjs";
 import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
@@ -50,8 +53,17 @@ function speedsLeft(t) {
   return own.map(a => `${MOVE_ACTIONS[a]} ${l.ended ? 0 : Math.max(0, tokenSpeed(t, [a]) + l.bonus - l.extra - used)}`).join(" / ");
 }
 
-/** Which token the bar is about. */
+/** A rider the user switched to, so the bar stays on it instead of its controlled mount. */
+let showRider = null;
+
+/** Which token the bar is about: on a rider's turn, its controlled mount. */
 function subject() {
+  const t = chosen();
+  const mount = t ? mountOf(t) : null;
+  return mount && showRider !== t.id && controlOf(mount) === "controlled" && mount.isOwner && isTurnOf(mount) ? mount : t;
+}
+
+function chosen() {
   if (!canvas?.scene || !activeCombat()) return null;
   if (game.user.isGM) {
     // The selected combatant token, else whoever's turn it is.
@@ -67,7 +79,7 @@ function subject() {
 }
 
 const btn = (fp, icon, text, title = "", cls = "") =>
-  `<button type="button" class="${cls}" data-fp="${fp}" title="${esc(title)}"><i class="${icon}"></i> ${esc(text)}</button>`;
+  `<button type="button" class="${cls}" data-fp="${fp}" title="${esc(title)}"${cls === "fp-off" ? " disabled" : ""}><i class="${icon}"></i> ${esc(text)}</button>`;
 
 export const renderPanel = () => log().guard("panel", () => {
   const t = enabled() ? subject() : null;
@@ -249,12 +261,51 @@ export const renderPanel = () => log().guard("panel", () => {
     if (x) buttons += btn("skipextra", "fa-solid fa-ban", "Skip extra move");
   }
 
+  // Mounts. The rider of the token shown: itself, or the one steering this controlled mount.
+  const steered = controlOf(t) === "controlled" ? ridersOf(t)[0] ?? null : null;
+  const rider = mountOf(t) ? t : steered;
+  if (mountsOn() && !planning) {
+    const may = game.user.isGM || myTurn;
+    if (rider && may) {
+      const why = dismountBlock(rider);
+      buttons += btn("dismount", "fa-solid fa-person-arrow-down-to-line", `Dismount now (${mountCost(speedFor(rider.actor, ["walk"]))} ft)`,
+        why ?? "Then click a space within 5 ft.", why && !game.user.isGM ? "fp-off" : "");
+    }
+    if (!rider && may) {
+      const near = rideable(t);
+      const willing = near.filter(m => accepts(m, t) || game.user.isGM);
+      if (willing.length) {
+        const whys = willing.map(m => mountBlock(t, m));
+        const why = whys.every(Boolean) ? whys[0] : null;
+        buttons += btn("mount", "fa-solid fa-horse", why && !game.user.isGM ? `Mount: ${why}` : "Mount now",
+          why ?? `Costs ${mountCost(speedFor(t.actor, ["walk"]))} ft.`, why && !game.user.isGM ? "fp-off" : "");
+      }
+      const unwilling = near.filter(m => !accepts(m, t));
+      if (unwilling.length && !game.user.isGM) {
+        const wait = unwilling.every(m => influenceWait(t, m)) ? influenceWait(t, unwilling[0]) : null;
+        buttons += btn("influence", "fa-solid fa-comment", wait ? `Influence: wait ${wait}` : "Influence", "Urge it to accept you as a rider. Uses your Action.", wait ? "fp-off" : "");
+      }
+    }
+    if (steered) {
+      buttons = buttons.replace(/<button type="button" class="[^"]*" data-fp="hide"[\s\S]*?<\/button>/g, "");
+      if (may && !ledger(t).mountDash) buttons += btn("mountdash", "fa-solid fa-person-running", "Mount Dash", "The mount takes the Dash action.");
+    }
+    if (game.user.isGM) buttons += btn("accepts", "fa-solid fa-horse-head", "Rider...", "Mark whether this creature accepts a rider.", t.actor?.getFlag?.(MODULE_ID, "mount")?.accepts ? "fp-on" : "");
+  }
+  if (mountsOn() && planning) {
+    const point = lastPoint();
+    if (point?.fpMount || mountable().length) buttons += btn("mounthere", "fa-solid fa-horse", "Mount here", `Mount at the last point (+${mountCost(speedFor(t.actor, ["walk"]))} ft).`, point?.fpMount ? "fp-on" : "");
+    if (ridersOf(t).length) buttons += btn("dismounthere", "fa-solid fa-person-arrow-down-to-line", "Dismount here", "The mount stops at the last point and the rider gets off.", point?.fpDismount ? "fp-on" : "");
+    if (point?.fpMount) status = `Mounts at the end (+${mountCost(speedFor(t.actor, ["walk"]))} ft). ${status}`;
+    if (point?.fpDismount) status = `The rider dismounts at the end. ${status}`;
+  }
+
   // Escape, Let go, Drag, Carry.
   const holds = planning ? [] : holdBar(t);
   for (const h of holds) buttons += btn(h.fp, h.icon, h.text, h.title, h.on ? "fp-on" : "");
 
   if (!planning) {
-    const notes = [mate?.note ?? "", x ? `${x.label}: ${x.feet} ft extra move` : "", ready ? `Readied move: ${ready.trigger}` : "",
+    const notes = [mate?.note ?? "", mountsOn() ? mountText(t) : "", x ? `${x.label}: ${x.feet} ft extra move` : "", ready ? `Readied move: ${ready.trigger}` : "",
       featureMovesOn() && hasted(t.actor) ? "Hasted: one extra action (Attack once, Dash, Disengage, Hide, Utilize)" : "", holdText(t), isHalted(t) ? "Halted: Speed 0 until the turn ends" : "", constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
       next?.falls ? `Falls ${next.falls} ft` : "", next?.occupied ? `Can't end in ${next.occupied.name}'s space` : "",
       next?.why && next.why !== "movement" ? next.why : "", ...(next?.amber ?? [])].filter(Boolean);
@@ -308,7 +359,17 @@ export const renderPanel = () => log().guard("panel", () => {
   on("bring", () => openBringMenu());
   for (const h of holds) on(h.fp, h.run);
   on("companion", () => openCompanionMenu(t));
-  for (const [i, o] of others.entries()) on(`switch${i}`, () => switchTo(o));
+  for (const [i, o] of others.entries()) on(`switch${i}`, () => {
+    showRider = ridersOf(t).some(r => r.id === o.id) ? o.id : null;
+    return switchTo(o);
+  });
+  on("mount", () => mountNow(t));
+  on("dismount", () => dismountNow(rider));
+  on("influence", () => influenceNow(t));
+  on("mountdash", () => mountDashNow(t, actionsOf(allWaypoints)[0]));
+  on("accepts", () => openAcceptMenu(t));
+  on("mounthere", () => mountHere());
+  on("dismounthere", () => dismountHere());
   on("override", () => openOverrideMenu(t));
   on("effects", () => openEffectsMenu(t));
   on("ask", () => askAllow(t));

@@ -30,7 +30,7 @@ export async function setCompanion(tokenDoc, ownerUuid, type) {
 
 /** Active GM: put placed companions right after their owners in Initiative. */
 export async function placeCompanions(combat) {
-  if (!companionsOn() || !game.user.isActiveGM || !combat?.started) return;
+  if (!game.user.isActiveGM || !combat?.started) return;
   const changes = placements(combat);
   if (!changes.length) return;
   // Reordering must not hand the turn to someone else (the same way core does it when rolling Initiative).
@@ -42,7 +42,9 @@ export async function placeCompanions(combat) {
 }
 
 /** Is this combatant's tracker entry passed over because its creature moves on its owner's turn? */
-export const isSkipped = (combat, combatant) => !!(combatant?.token && movesWith(combat, combatant.token));
+export const isSkipped = (combat, combatant) => !!(combatant?.token && (movesWith(combat, combatant.token)
+  // House rule: a mount its rider has just left waits until the next round.
+  || (combatant.getFlag?.(MODULE_ID, "waitRound") ?? -1) === combat.round));
 
 /** Active GM, at a turn change: pass over a companion's own entry. */
 export async function skipEntry(combat, prior, current) {

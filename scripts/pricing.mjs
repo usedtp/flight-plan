@@ -2,6 +2,7 @@
  * Price one leg of a plan: what each step costs, which Speed applies there, and where the move stops.
  * Used by the planner (preview) and by the GM when running it, so both agree.
  */
+import { ZEPHYR_NAME } from "./mounts-core.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { lastReachableIndex, standUpCost } from "./geometry.mjs";
 import { extraMoveOf, ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
@@ -130,7 +131,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const startProne = !!actor?.statuses?.has("prone");
   const prone = applyProne(waypoints.map(w => ({ ...w })), startProne, isTeleport);
   // The way back down from a High Jump is added to the path.
-  const marked = prone.points.map((w, i) => ({ ...strip(w), fpProne: w.fpProne, fpJump: waypoints[i].fpJump, fpTeleport: waypoints[i].fpTeleport, fpAfter: waypoints[i].fpAfter, fpBefore: waypoints[i].fpBefore }));
+  const marked = prone.points.map((w, i) => ({ ...strip(w), fpProne: w.fpProne, fpJump: waypoints[i].fpJump, fpTeleport: waypoints[i].fpTeleport, fpAfter: waypoints[i].fpAfter, fpBefore: waypoints[i].fpBefore, fpMount: waypoints[i].fpMount, fpDismount: waypoints[i].fpDismount }));
   const expanded = addDescents(tokenDoc, marked, floorAt);
   const points = expanded.map(strip);
   // Prone events are counted by point: move them past the added ones.
@@ -148,8 +149,9 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     costs = costs.map((c, i) => c + extra[i]);
     distances = distances.map((d, i) => d + extra[i]);
   }
-  // "Ignore terrain": priced by distance.
-  if (override?.terrain) costs = distances;
+  // "Ignore terrain", and Horseshoes of a Zephyr on a mount (DMG): priced by distance.
+  const zephyr = hasItem(actor, ZEPHYR_NAME) && points.every(w => (w.action ?? "walk") === "walk");
+  if (override?.terrain || zephyr) costs = distances;
   const segments = stepSegments(steps, points);
   const events = eventSteps(shifted, segments);
   // Each foot jumped costs a foot: jumps are priced by their own length. Steps carry what the jump is.
@@ -164,7 +166,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
 
   // Gust of Wind: moving toward the caster inside the Line.
   const beforeGust = costs.at(-1) ?? 0;
-  if (!override?.terrain) costs = gustExtra(tokenDoc, steps, costs, distances);
+  if (!override?.terrain && !zephyr) costs = gustExtra(tokenDoc, steps, costs, distances);
   const gust = (costs.at(-1) ?? 0) > beforeGust + EPS;
 
   // Planned teleports expend no movement (2024 PHB).
@@ -254,7 +256,8 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   // A move can't willingly end in another creature's space.
   let occupied = null;
   if (willing && current && creatureSpacesOn() && steps.length > 1) {
-    const along = draggedBy(tokenDoc).map(d => d.token.id);
+    // "Mount here" may be clicked on the mount itself.
+    const along = [...draggedBy(tokenDoc).map(d => d.token.id), waypoints.at(-1)?.fpMount?.id];
     const other = occupantAt(tokenDoc, steps.at(-1), along);
     if (other && end === steps.length - 1) occupied = other;
     // Running out of movement inside a space: stop at the last free step.
@@ -290,7 +293,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const falls = fallsFrom(tokenDoc, last, { prone: prone.endsProne, action: last.action });
   return {
     points, steps, costs, distances, speedAt, left, end, why, occupied, wall, falls, amber, marks,
-    events: eventsInReach, jumps, teleports, drag, gust, extraMove: x, standCost, startProne, endsProne: prone.endsProne,
+    events: eventsInReach, jumps, teleports, drag, gust, zephyr, extraMove: x, standCost, startProne, endsProne: prone.endsProne,
     turnEnds: willing && check.stopAt !== null && end >= check.stopAt,
     cost: costs.at(-1) ?? 0, distance: distances.at(-1) ?? 0,
     maxIndex: lastReachableIndex(costs, Infinity)

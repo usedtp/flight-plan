@@ -23,8 +23,22 @@ export function companionsOn() {
   try { return globalThis.game.settings.get(ID, "companions") !== false; } catch { return false; }
 }
 
-/** { owner, type, ...TYPES[type] } or null. */
+export function mountsOn() {
+  try { return globalThis.game.settings.get(ID, "mounts") !== false; } catch { return false; }
+}
+
+/** The mount token's rider link, or null. */
+export const riderFlag = tokenDoc => {
+  const f = tokenDoc?.getFlag?.(ID, "rider");
+  return f?.ids?.length ? f : null;
+};
+
+const CONTROLLED = { label: "Controlled mount", turn: "owner", place: true, note: "Controlled mount: only Dash, Disengage or Dodge" };
+
+/** { owner, type, ...TYPES[type] } or null. A controlled mount counts as its rider's companion (2024 PHB). */
 export function companionInfo(tokenDoc) {
+  const ride = mountsOn() ? riderFlag(tokenDoc) : null;
+  if (ride?.control === "controlled" && ride.owner) return { ...CONTROLLED, owner: ride.owner, type: "mount" };
   if (!companionsOn()) return null;
   const f = tokenDoc?.actor?.getFlag?.(ID, "companion");
   return f?.owner && TYPES[f.type] ? { ...TYPES[f.type], owner: f.owner, type: f.type } : null;
