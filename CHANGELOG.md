@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0
+
+- With usedtp Test Bench active, Flight Plan lists 11 scenarios for the things that need eyes: path colours and areas, walls, teleport, jumps, hidden, the tracker Reaction marker, the check card, the bar, Override and Effects, companions and mounts.
+- Cards about a creature on a test scene now name that scene, so Test Bench lists and removes them. No change on other scenes.
+- Fixed: the teleport range circle was not drawn when a teleport was picked, only after the first point was clicked.
+- The self-test also builds every scenario.
+
 ## 0.21.1
 
 - Self-test: the GM Teleport step waits for the teleport to be counted as no movement. No change in play.

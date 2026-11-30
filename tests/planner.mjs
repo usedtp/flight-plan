@@ -53,4 +53,25 @@ assert.equal(P.summary().preview[0].cost, 5);
 await P.stopPlanning(true);
 assert.deepEqual(flags.plan.legs.map(l => l.waypoints.map(w => [w.x, w.y])), [[[300, 0]], [[600, 0]]]);
 assert.equal(L.pointerdown.length, 0, "listeners removed");
+// Picking a teleport draws its range circle at once, before any click.
+{
+  let circles = 0;
+  G.prototype.drawCircle = () => circles++;
+  canvas.grid.distance = 5;
+  game.settings.get = (m, k) => (k === "teleport" ? true : false);
+  t.name = "Test Fighter";
+  t.parent = { tokens: [] };
+  t.actor.items = [{ name: "Cloud's Jaunt", type: "feat" }];
+  delete flags.plan; // a saved plan would draw its own point markers
+  P.startPlanning(t, () => {});
+  const [choice] = P.teleportChoices(t);
+  assert.ok(choice, "the creature has a teleport to pick");
+  circles = 0;
+  P.setAction(choice[0]);
+  assert.equal(circles, 1, "range circle drawn when the teleport is picked");
+  circles = 0;
+  P.setAction("walk");
+  assert.equal(circles, 0, "no circle for walking");
+  await P.stopPlanning(false);
+}
 console.log("planner smoke test passed");
