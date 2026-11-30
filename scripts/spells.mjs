@@ -125,11 +125,14 @@ export async function onFeatherMessage(msg) {
   const caster = await fromUuid(msg.caster);
   if (!faller || !allowed(caster, msg.from)) return;
   await markReaction(caster, FEATHER_FALL.spell);
-  await faller.setFlag(MODULE_ID, "slowFall", FEATHER_FALL.feet);
-  record("featherFall", { token: faller.uuid, caster: caster.uuid });
   const message = game.messages.get?.(msg.messageId);
+  // A drop beyond a wall has no height to descend: the faller just lands unhurt.
+  const drop = message?.getFlag?.(MODULE_ID, "drop");
+  if (!drop) await faller.setFlag(MODULE_ID, "slowFall", FEATHER_FALL.feet);
+  record("featherFall", { token: faller.uuid, caster: caster.uuid });
   if (message) await markAllowed(message, ["fp-drop", "fp-water", "fp-feather"],
-    `${label(caster)} cast Feather Fall: ${FEATHER_FALL.feet} ft per round, no damage.`);
+    drop ? `${label(caster)} cast Feather Fall: no damage, not Prone.` : `${label(caster)} cast Feather Fall: ${FEATHER_FALL.feet} ft per round, no damage.`);
+  if (drop) return;
   await postCard({
     kind: "feather", whisper: gmIds(), title: "Feather Fall",
     lines: [`${label(faller)} descends ${FEATHER_FALL.feet} ft at the start of each of its turns.`],

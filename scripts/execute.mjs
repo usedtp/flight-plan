@@ -31,6 +31,7 @@ import { onTeleported, teleportsOf } from "./teleport.mjs";
 import { finishExtra } from "./extra.mjs";
 import { cantAttack, gmRuns } from "./companion-core.mjs";
 import { fallsFreely, noteStraight } from "./spells.mjs";
+import { consumeOnce } from "./walls.mjs";
 import { closeStrikes, isHalted, openStrike, postStrikeCard, stillAble, strikeStops } from "./strikes.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
@@ -81,7 +82,7 @@ export async function executePlan(msg) {
     // An extra move: its own feet, no movement used, and it may provoke nothing.
     const x = plan.extraMove;
     record.extraMove = x?.id;
-    const { steps, costs, distances, distance, events } = plan;
+    const { steps, allSteps, costs, distances, distance, events, walls, wallAsk } = plan;
     const waypoints = plan.points;
     const actions = actionsOf(waypoints).filter(a => a !== "blink");
     const cost = plan.cost;
@@ -98,7 +99,7 @@ export async function executePlan(msg) {
     Object.assign(record, {
       prone, actions, remaining, distance, cost, why: plan.why, amber: plan.amber,
       speed: speedFor(tokenDoc.actor, actions), used: usedThisTurn(tokenDoc), ledger: ledger(tokenDoc),
-      stepCount: steps.length, end, costs, jumps: plan.jumps
+      stepCount: steps.length, end, costs, jumps: plan.jumps, walls: walls?.passes, wallAsk
     });
 
     // Opportunity Attacks along the part of the path it can actually walk.
@@ -136,14 +137,22 @@ export async function executePlan(msg) {
 
     // Leftover path (beyond movement left, or not allowed) becomes the next plan.
     const over = end < steps.length - 1 && !plan.turnEnds;
-    const leftover = over ? remainder(steps, end) : null;
+    // A wall nobody has answered keeps the rest of the path too.
+    const atWall = !over && !!wallAsk;
+    const leftover = over || atWall ? remainder(allSteps, end, walls) : null;
 
     // Legs after this one (when it came from a saved plan). Kept for rollback.
     const saved = getPlan(tokenDoc);
     const laterLegs = msg.fromPlan ? (saved?.legs.slice(1) ?? []) : (saved?.legs ?? []);
     record.laterLegs = laterLegs;
 
+    if (atWall) {
+      const text = `Flight Plan: ${label(tokenDoc)} stops at a wall. The GM has not said what is beyond.`;
+      ui.notifications.info(text);
+      recordMove("plan.wallAsk", { planId, token: tokenDoc.uuid, ...wallAsk });
+    }
     if (end === 0 && !events.length && !strikeAt.size && !oas.some(o => o.index === 0)) {
+      if (atWall && !msg.fromPlan) await savePlan(tokenDoc, [{ waypoints: leftover }, ...laterLegs]);
       if (!over) return;
       if (x) {
         ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} can't make that move (${plan.why === "movement" ? "too far" : plan.why}).`);
@@ -164,6 +173,8 @@ export async function executePlan(msg) {
     // A Long Jump that lands in Difficult Terrain: DC 10 Acrobatics or Prone.
     const landings = new Map(plan.jumps.filter(j => j.difficult && j.to <= end && !override?.free).map(j => [j.to, j]));
     const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...landings.keys(),
+      // A step through an answered wall is moved on its own.
+      ...(walls?.passes.flatMap(p => [p.step - 1, p.step]) ?? []),
       // A teleport is moved on its own.
       ...plan.teleports.flatMap(t => [t.from, t.to]), ...events.map(e => e.step).filter(i => i > 0 && i < end)])];
     const segs = segmentsFor(stops, end);
@@ -188,18 +199,24 @@ export async function executePlan(msg) {
           .filter((s, i, arr) => !s.intermediate || i === arr.length - 1)
           .map(strip);
         const jumpTo = plan.teleports.find(t => t.to === seg.to && t.from === seg.from);
-        const done = await tokenDoc.move(piece, jumpTo ? { autoRotate: false, constrainOptions: { ignoreWalls: true } } : { autoRotate: true, showRuler: true });
+        // Only the step through an answered wall ignores walls.
+        const throughWall = !jumpTo && walls?.passes.some(p => p.step > seg.from && p.step <= seg.to);
+        const done = await tokenDoc.move(piece, jumpTo ? { autoRotate: false, constrainOptions: { ignoreWalls: true } }
+          : { autoRotate: true, showRuler: true, ...(throughWall ? { constrainOptions: { ignoreWalls: true } } : {}) });
         const id = tokenDoc.movement?.id;
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
         if (override?.free || x) await countAs(tokenDoc, id, 0);
         // Core records the price without the drag surcharge (or with terrain being ignored).
-        else if (override?.terrain || plan.zephyr || plan.drag || plan.gust || plan.jumps.length || plan.teleports.length) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
+        else if (override?.terrain || plan.zephyr || plan.drag || plan.gust || plan.jumps.length || plan.teleports.length || walls) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
         if (!done) {
           recordMove("plan.stopped", { planId, at: seg.to });
           log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
           break;
         }
         reached = seg.to;
+        for (const p of walls?.passes.filter(p => p.step > seg.from && p.step <= seg.to) ?? []) {
+          recordMove("wall", { planId, token: tokenDoc.uuid, wall: p.wallId, side: p.side, type: p.type, feet: p.feet, jump: p.jump, cost: costs[seg.to] - costs[seg.from] });
+        }
         if (jumpTo) await afterTeleport(tokenDoc, jumpTo, steps);
       }
       if (seg.to > seg.from && spotAt.has(seg.to) && isHidden(tokenDoc)) {
@@ -213,7 +230,7 @@ export async function executePlan(msg) {
       if (seg.to > seg.from && landings.has(seg.to)) {
         landings.delete(seg.to);
         await landingCheck(tokenDoc, planId, seg.pause);
-        if (interrupted(tokenDoc, record, steps, seg.to, "continue", wasProne)) break;
+        if (interrupted(tokenDoc, record, allSteps, seg.to, "continue", wasProne, walls)) break;
       }
       // Reactive Strike comes first: the creature has just entered reach.
       const strikers = seg.to > 0 && strikeAt.has(seg.to) ? stillAble(strikeAt.get(seg.to)) : [];
@@ -225,7 +242,7 @@ export async function executePlan(msg) {
         else {
           const decision = await pauseForReactiveStrike(tokenDoc, strikers, planId);
           recordMove("plan.strikeDecision", { planId, at: seg.to, decision });
-          if (interrupted(tokenDoc, record, steps, seg.to, decision, wasProne)) break;
+          if (interrupted(tokenDoc, record, allSteps, seg.to, decision, wasProne, walls)) break;
         }
       }
       // Checked again here: a Reaction may have been used since the path was measured.
@@ -245,7 +262,7 @@ export async function executePlan(msg) {
         const decision = await pauseForOpportunityAttack(tokenDoc, attackers, record,
           [...spent, ...unseen.map(h => skipLine(h, "can't see them"))]);
         recordMove("plan.oaDecision", { planId, at: seg.to, decision });
-        if (interrupted(tokenDoc, record, steps, seg.to, decision, wasProne)) break;
+        if (interrupted(tokenDoc, record, allSteps, seg.to, decision, wasProne, walls)) break;
       }
       await applyEvents(seg.to);
     }
@@ -258,7 +275,10 @@ export async function executePlan(msg) {
     // Save what is left: the unreached part of this leg (if any), then the later legs.
     if (record.movementIds.length) await consumeOverride(tokenDoc);
     const ranOut = over && !record.stoppedByGM && !record.becameProne && !record.halted;
-    const rest = record.becameProne || record.halted ? record.rest : ranOut ? leftover : null;
+    const rest = record.becameProne || record.halted ? record.rest : ranOut || (atWall && !record.stoppedByGM) ? leftover : null;
+    // A drop beyond a wall: the token passes, then falls. The map is flat, so Flight Plan posts the fall itself.
+    const dropped = walls?.fall && reached >= walls.fall.step ? walls.fall : null;
+    if (walls) await consumeOnce(tokenDoc, walls.passes.filter(p => p.step <= reached));
     // Falling clears the plan (the fall card does it); don't write it back. dnd5e sets the status just after a move.
     await tokenDoc.actor?._falling;
     const falling = !!tokenDoc.actor?.statuses?.has("falling");
@@ -267,10 +287,12 @@ export async function executePlan(msg) {
     // An extra move is used up by the first move: the plan set aside for it comes back.
     if (x) {
       if (record.movementIds.length) await finishExtra(tokenDoc, { used: true, falling });
+      if (dropped) await postFallCard(tokenDoc, { feet: dropped.feet });
       return recordMove("plan.done", { planId, extraMove: x.id, movementIds: record.movementIds });
     }
     if (record.movementIds.length) await noteStraight(tokenDoc, steps.slice(0, reached + 1));
-    if (!falling) await savePlan(tokenDoc, rest?.length ? [{ waypoints: rest }, ...laterLegs] : laterLegs, { armed: false });
+    if (dropped) await postFallCard(tokenDoc, { feet: dropped.feet });
+    else if (!falling) await savePlan(tokenDoc, rest?.length ? [{ waypoints: rest }, ...laterLegs] : laterLegs, { armed: false });
     if (record.becameProne) await tokenDoc.setFlag(MODULE_ID, "proneChoice", turnKey());
     if (ranOut) await postOverSpeed(tokenDoc, record, leftover);
     if (record.movementIds.length) {
@@ -313,8 +335,8 @@ async function afterTeleport(tokenDoc, tp, steps) {
 }
 
 /** After a pause: should the move end here? Notes on the record what is left to run. */
-function interrupted(tokenDoc, record, steps, at, decision, wasProne) {
-  const rest = () => remainder(steps, at);
+function interrupted(tokenDoc, record, steps, at, decision, wasProne, walls) {
+  const rest = () => remainder(steps, at, walls);
   // Sentinel Halt: the rest of the path becomes the next plan.
   if (isHalted(tokenDoc)) { record.halted = true; record.rest = rest(); return true; }
   if (decision === "stop") { record.stoppedByGM = true; return true; }
@@ -340,8 +362,14 @@ async function pauseForReactiveStrike(tokenDoc, holders, planId) {
 }
 
 /** The path after a step, as a plan: clicked points only, and no added way down from a High Jump. */
-function remainder(steps, at) {
-  return steps.slice(at + 1).filter((s, i, arr) => (!s.intermediate || i === arr.length - 1) && !s.fpDown).map(keep);
+function remainder(steps, at, walls = null) {
+  const rest = steps.slice(at + 1).filter((s, i, arr) => (!s.intermediate || i === arr.length - 1) && !s.fpDown)
+    // Water beyond a wall is worked out again when it runs, so the saved point keeps the chosen movement.
+    .map(s => keep(s.fpAction ? { ...s, action: s.fpAction } : s));
+  // Stopped part way through water or Difficult Terrain beyond a wall: the rest starts in it.
+  const ground = walls?.ground[at];
+  if (ground && rest.length) rest[0] = { ...rest[0], fpGround: ground };
+  return rest;
 }
 
 /** Landing in Difficult Terrain (PHB, Long Jump). Waits for the roll when there is more of the move to run. */

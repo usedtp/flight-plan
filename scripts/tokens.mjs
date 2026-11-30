@@ -228,7 +228,7 @@ export function strip(w) {
 /** A plan point as saved: the movement fields plus Flight Plan's Prone markers. */
 export function keep(w) {
   const out = strip(w);
-  for (const k of ["fpBefore", "fpAfter", "fpJump", "fpTeleport", "fpMount", "fpDismount"]) if (w[k]) out[k] = w[k];
+  for (const k of ["fpBefore", "fpAfter", "fpJump", "fpTeleport", "fpMount", "fpDismount", "fpGround"]) if (w[k]) out[k] = w[k];
   return out;
 }
 
@@ -242,13 +242,15 @@ export function origin(tokenDoc) {
  * Every grid step of a planned path, measured. steps[0] is the start.
  * @returns {{steps:object[], costs:number[]}}
  */
-export function measurePlan(tokenDoc, waypoints, { preview = false } = {}) {
+export function measurePlan(tokenDoc, waypoints, { preview = false, retag = null } = {}) {
   const path = [origin(tokenDoc), ...waypoints.map(strip)];
   // A teleport has no squares in between.
   const steps = tokenDoc.getCompleteMovementPath(path).filter(s => !(s.intermediate && s.action === "blink"));
   // Make sure steps[0] is the start, so costs line up with steps.
   const s0 = steps[0];
   if (!s0 || s0.x !== path[0].x || s0.y !== path[0].y) steps.unshift({ ...path[0], intermediate: false });
+  // Water beyond a wall changes how steps are travelled, before they are priced.
+  retag?.(steps);
   const measurer = tokenDoc.object ?? tokenDoc;
   // Region terrain (Difficult Terrain) is only priced once it is written into the path.
   const terrain = measurer.createTerrainMovementPath?.(steps, { preview }) ?? steps;

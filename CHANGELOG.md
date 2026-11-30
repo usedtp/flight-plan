@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.0
+
+Crossing walls. A wall on the map can now be a cliff or a water's edge. New setting: Crossing walls (on).
+
+- A path that reaches a movement wall asks the GM what is beyond: **Real wall**, **Normal ground**, **Difficult Terrain**, **Water: swim**, **Climb N ft** or **Drop N ft**.
+- The answer is remembered for each side of the whole wall chain. Untick **Remember** for one crossing only.
+- Players press **Ask GM what is beyond**. The GM's window opens at once on the GM's own planning.
+- Climb costs N x 2 at the wall (N with a Climb Speed). Water and Difficult Terrain cost extra to the next wall or the end of the leg.
+- Drop posts the fall card for N ft and clears the rest of the plan.
+- A jump stops at a Real wall and passes any other answer at no extra cost.
+- Teleports, forced movement, mounts and dragged creatures are unchanged. Free move is still stopped by walls.
+- GM bar **Override...**, **Wall answers**: change or forget answers on the scene.
+
 ## 0.18.0
 
 Mounts (2024 PHB and DMG). New setting: Mounts (on). Three new house rules.

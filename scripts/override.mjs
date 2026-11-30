@@ -13,6 +13,7 @@ import { postCard, markAllowed } from "./cards.mjs";
 import { actionsOf, label, ledger, remainingFor, tokenSpeed, turnKey, updateLedger, usedThisTurn } from "./tokens.mjs";
 import { getPlan } from "./plan.mjs";
 import { dragSurcharge } from "./grapple.mjs";
+import { openWallAnswers, wallCrossingOn } from "./walls.mjs";
 
 export const CHOICES = { allow: "Allow this plan", free: "Free move", noPause: "No pauses", terrain: "Ignore terrain" };
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -104,6 +105,7 @@ export async function openOverrideMenu(tokenDoc) {
   const result = await foundry.applications.api.DialogV2.prompt({
     window: { title: `Override: ${label(tokenDoc)}` },
     content,
+    buttons: wallCrossingOn() ? [{ action: "walls", label: "Wall answers" }] : [],
     ok: {
       label: "Apply",
       callback: (event, button) => {
@@ -116,6 +118,7 @@ export async function openOverrideMenu(tokenDoc) {
     rejectClose: false
   });
   if (!result) return;
+  if (result === "walls") return openWallAnswers(tokenDoc.parent);
   await clearOverride(tokenDoc);
   if (Object.keys(CHOICES).some(k => result[k])) await setOverride(tokenDoc, result, { untilEnd: result.untilEnd });
   if (result.left !== null) await setMovementLeft(tokenDoc, result.left);

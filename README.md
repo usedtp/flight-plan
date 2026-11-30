@@ -130,6 +130,26 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 **Moving the bar (everyone):** drag the grip at the bar's left edge to put it anywhere on screen. Each user's position is saved. Double-click the grip to put it back at the bottom.
 
+## Crossing walls
+
+A wall on the map may be a wall, a cliff or a water's edge. When a path reaches a movement wall, the GM says what is beyond. Closed doors never ask: they block.
+
+| Answer | Effect |
+|---|---|
+| Real wall | The plan stops there |
+| Normal ground | Pass at no extra cost |
+| Difficult Terrain | 1 extra foot per foot, to the next wall or the end of the leg |
+| Water: swim | Swim cost, to the next wall or the end of the leg. Water Walk pays nothing extra |
+| Climb N ft | N x 2 at the wall, or N with a Climb Speed. Elevation does not change |
+| Drop N ft | Fall card for N ft. The rest of the plan is cleared |
+
+- The answer is kept for each side of the whole wall chain. A chain ends where three or more walls meet. Untick **Remember** for one crossing only.
+- Players press **Ask GM what is beyond** on the bar. The GM presses **Answer** on the card.
+- Change or forget answers: GM bar **Override...**, then **Wall answers**.
+- A climb costs its full price at the wall. If it is more than the movement left, use Dash or **Allow anyway**.
+- Water and Difficult Terrain do not carry into a path drawn later.
+- Jumps stop at a Real wall and pass any other answer. Teleports, forced movement and mounts are unchanged. Free move is stopped by walls.
+
 ## Spells, items and features
 
 - **Extra moves** use no movement. A card appears when the feature is used (or the GM presses **Extra move** on the bar). Press **Plan the move**, click the path, then **Next**. It lasts until the turn changes.
@@ -175,7 +195,7 @@ Riding a steed is not handled yet.
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, Haste, Withdraw, a readied move, Feather Fall, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, Haste, Withdraw, a readied move, Feather Fall, crossing walls, the Table Rules listing, and the movement log file. The test's moves are recorded in the movement log like any other. The GM gets a whispered result.
 
 ## Settings
 
@@ -200,6 +220,7 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 | Extra moves and movement traits from features | On | Extra moves, Ready move, Dash traits, Feather Fall, Water Walk, Levitate, Gust of Wind |
 | Companions (familiars, steeds, beasts) | On | Companion turns, Initiative and the familiar attack limit |
 | Mounts | On | Mounting, controlled and independent mounts, Influence, falling off |
+| Crossing walls: ask the GM what is beyond (climb, swim, terrain, drop) | On | Off: walls just block |
 | Mounting while Prone (house rule) | Stand up first | Or allowed. Needs house rules allowed. Shown in Table Rules when it is on |
 | More than one rider per mount (house rule) | Off | Needs house rules allowed. Shown in Table Rules when it is on |
 | A controlled mount after its rider dismounts (house rule) | Takes turns | Or no turn until the next round. Needs house rules allowed. Shown in Table Rules when it is on |

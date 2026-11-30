@@ -16,6 +16,7 @@ import { constraintText } from "./constraints.mjs";
 import { openCompelMenu } from "./compel.mjs";
 import { postCheckCard } from "./checks.mjs";
 import { reportBar } from "./report.mjs";
+import { askBeyond } from "./walls.mjs";
 import { addGrip, applyPos } from "./drag.mjs";
 import { isDisengaged, requestDisengage } from "./disengage.mjs";
 import { movedLegs, requestBack, requestExtraMovement, undoLastLeg } from "./requests.mjs";
@@ -170,6 +171,7 @@ export const renderPanel = () => log().guard("panel", () => {
     if (first?.over) status = `Leg 1 is longer than the ${left} ft left. The red part won't be reached this turn.`;
     if (first?.why && first.why !== "movement") status = `${first.why}. The red part won't be walked.`;
     if (s?.preview?.some(p => p?.blocked)) status = "A wall blocks the path. The token will stop at the wall.";
+    if (s?.preview?.some(p => p?.wallAsk)) status = "Wall: ask the GM what is beyond.";
     if (first?.occupied) status = `Can't end in ${first.occupied}'s space.`;
     const fall = s?.preview?.find(p => p?.falls);
     if (fall) status = `Falls ${fall.falls} ft. ${status}`;
@@ -254,6 +256,14 @@ export const renderPanel = () => log().guard("panel", () => {
   if (!game.user.isGM && !planning && gmRuns(activeCombat(), t)) {
     status = `Owner Incapacitated: the GM runs ${label(t)}. ${status}`;
     buttons = buttons.replace(/<button type="button" class="[^"]*" data-fp="(go|back|arm)"[\s\S]*?<\/button>/g, "");
+  }
+
+  // A wall nobody has answered, on the path being drawn or the next leg.
+  const beyond = planning ? summary()?.preview?.find(p => p?.wallAsk)?.wallAsk : next?.wallAsk;
+  if (beyond) {
+    buttons += game.user.isGM
+      ? btn("beyond", "fa-solid fa-dungeon", "What is beyond?", "Say what is beyond the wall on this path.")
+      : btn("beyond", "fa-solid fa-dungeon", "Ask GM what is beyond", "The path reaches a wall. The GM says what is on the other side.");
   }
 
   if (!planning) {
@@ -373,6 +383,7 @@ export const renderPanel = () => log().guard("panel", () => {
   on("override", () => openOverrideMenu(t));
   on("effects", () => openEffectsMenu(t));
   on("ask", () => askAllow(t));
+  on("beyond", () => askBeyond(t, isPlanning() ? summary()?.preview?.find(p => p?.wallAsk)?.wallAsk : nextLeg(t, getPlan(t)?.legs)?.wallAsk));
   const ask = (type, what, extra = {}) => { if (sendToGM({ type, tokenUuid: t.uuid, ...extra }) !== "sent") ui.notifications.warn(`Flight Plan: no GM is online to apply ${what}.`); };
   on("stand", () => ask("standUp", "Stand up"));
   on("drop", () => ask("dropProne", "Drop prone"));
