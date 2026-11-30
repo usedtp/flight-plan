@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.0
+
+Companions (2024 PHB). New setting: Companions (on).
+
+- GM bar **Companion of...** marks a creature as a familiar, steed, beast companion, summoned or created creature, or other.
+- **Familiar:** own Initiative. It is never offered an Opportunity Attack, Guardian or Reactive Strike. The GM can allow the attack anyway.
+- **Steed, beast companion, Other (owner's turn):** moves on its owner's turn with its own movement and Reaction. Its tracker entry is passed over. The player bar has **Switch to**.
+- While the owner is Incapacitated, the entry is not passed over and the GM runs it.
+- **Summoned or created:** keeps its own turn, placed right after the owner.
+- Placed companions show an Initiative just below the owner's (for example 14.99).
+
 ## 0.16.0
 
 Spells, items and features (2024 PHB and DMG). New setting: Extra moves and movement traits from features (on).

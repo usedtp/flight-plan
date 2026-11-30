@@ -15,6 +15,7 @@ import { canSee } from "./sight.mjs";
 import { provokeExempt } from "./hide-core.mjs";
 import { hideOn } from "./hide.mjs";
 import { skipLine } from "./oa-skip.mjs";
+import { cantAttack } from "./companion-core.mjs";
 
 export async function onMoveToken(tokenDoc, movement, operation, user) {
   if (!game.user.isActiveGM || !activeCombat(tokenDoc.parent)) return;
@@ -59,7 +60,8 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   const back = [];
   for (const o of oas) {
     for (const pc of o.hostiles) {
-      if (hideOn() && canSee(pc, tokenDoc, { to: strip(steps[o.index]) }) === false) skipped.set(pc, "can't see them");
+      if (cantAttack(pc)) skipped.set(pc, "familiar: can't attack");
+      else if (hideOn() && canSee(pc, tokenDoc, { to: strip(steps[o.index]) }) === false) skipped.set(pc, "can't see them");
       else leavers.push(pc);
       back.push({ pc: pc.uuid, pos: { x: steps[o.index].x, y: steps[o.index].y, elevation: steps[o.index].elevation } });
     }

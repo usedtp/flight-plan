@@ -1,9 +1,11 @@
 import { MODULE_ID, flush } from "./movement-log.mjs";
+import { companionsOn } from "./companion-core.mjs";
+import { setCompanion } from "./companions.mjs";
 import { executePlan, resolvePause, rollback, running } from "./execute.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
-import { remainingFor, speedFor } from "./tokens.mjs";
+import { isTurnOf, remainingFor, speedFor } from "./tokens.mjs";
 import { setDisengaged } from "./disengage.mjs";
-import { reactionUsed } from "./reaction.mjs";
+import { markReaction, reactionUsed } from "./reaction.mjs";
 import { answerAllow, getOverride, onAllowRequest, setMovementLeft, setOverride } from "./override.mjs";
 import { accept, checkHandlers, decide, hasInspiration, openOptions, postCheckCard, resolveNow, rollCheck, useInspiration, useOption } from "./checks.mjs";
 import { addSpeedEffect, cantOpportunityAttack, cantReact, clearEffects, setAura } from "./blocks.mjs";
@@ -39,6 +41,7 @@ import { extraMoveOf } from "./tokens.mjs";
  * Long and High Jump limits, a High Jump with no ledge, Prone, Athlete, the Jump spell and a landing in Difficult Terrain work.
  * Planned teleports (range, sight, no movement used, no pause) and a Dimension Door passenger work.
  * Haste doubles Speed, Withdraw, a readied move and Feather Fall work.
+ * A familiar can't attack; a beast companion moves on its owner's turn and its own entry is passed over.
  */
 
 const SQ = 100; // grid size; one square is 5 ft
@@ -1002,6 +1005,68 @@ export async function suite(t) {
         await spell.delete();
         await ft.unsetFlag(MODULE_ID, "slowFall");
         await savePlan(ft, []);
+      }
+    });
+  }
+
+  if (companionsOn()) {
+    await t.step("a familiar can't attack: leaving its reach does not pause", async () => {
+      await clear();
+      await fresh();
+      await setCompanion(gt, fighter.uuid, "familiar");
+      try {
+        await noPause([east(4)], 4, 5);
+        const note = await t.waitFor(() => card("oaskip"), { timeout: 10000, message: "No Opportunity Attack card" });
+        t.ok(note.content.includes("familiar"), `card says familiar: ${note.content}`);
+      } finally {
+        await setCompanion(gt, null, "");
+        await savePlan(ft, []);
+      }
+    });
+
+    await t.step("a beast companion: right after its owner, moves on the owner's turn, its entry is passed over", async () => {
+      await clear();
+      const wolf = await t.actor({
+        name: "Test Wolf", type: "npc",
+        system: { attributes: { movement: { walk: 40 }, hp: { value: 11, max: 11 } } },
+        prototypeToken: { actorLink: true, disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY }
+      });
+      const wt = await t.token(wolf, { x: 8 * SQ, y: 2 * SQ });
+      const [cb] = await combat.createEmbeddedDocuments("Combatant", [{ tokenId: wt.id, sceneId: wt.parent.id, actorId: wt.actorId, initiative: 1 }]);
+      const now = () => combat.combatant?.token?.name;
+      const turn = async (step, token) => {
+        view();
+        await combat[step]();
+        view();
+        await t.waitFor(() => combat.combatant?.tokenId === token.id, { timeout: 10000, message: `${token.name}'s turn, got ${now()}` });
+      };
+      try {
+        await setCompanion(wt, fighter.uuid, "beast");
+        const order = () => combat.turns.map(c => c.token?.name).join(", ");
+        await t.waitFor(() => combat.turns.findIndex(c => c.id === cb.id) === combat.turns.findIndex(c => c.tokenId === ft.id) + 1,
+          { timeout: 10000, message: `wolf right after the fighter, got ${order()}` });
+        t.equal(now(), ft.name, "still the fighter's turn");
+        t.ok(isTurnOf(wt), "the wolf can move on the fighter's turn");
+        view();
+        await executePlan({ type: "submit", tokenUuid: wt.uuid, waypoints: [east(10, 2)], planId: foundry.utils.randomID(), from: game.user.id });
+        await t.waitFor(() => wt._source.x === 10 * SQ, { timeout: 15000, message: "wolf 2 squares east" });
+        await t.waitFor(() => remainingFor(wt, ["walk"]) === 30, { timeout: 10000, message: `30 ft left, got ${remainingFor(wt, ["walk"])}` });
+        t.equal(remainingFor(ft, ["walk"]), 30, "the fighter's movement is its own");
+        await markReaction(wt, "self-test");
+        await turn("nextTurn", gt);
+        await turn("previousTurn", ft);
+        await turn("nextTurn", gt);
+        await turn("nextTurn", ft);
+        await t.waitFor(() => !reactionUsed(wt) && remainingFor(wt, ["walk"]) === 40,
+          { timeout: 10000, message: `wolf reset at the fighter's turn: Reaction ${reactionUsed(wt)?.what ?? "free"}, ${remainingFor(wt, ["walk"])} ft` });
+        await fighter.toggleStatusEffect("incapacitated", { active: true });
+        t.ok(!isTurnOf(wt), "owner Incapacitated: not on the fighter's turn");
+        await turn("nextTurn", wt);
+      } finally {
+        if (fighter.statuses.has("incapacitated")) await fighter.toggleStatusEffect("incapacitated", { active: false });
+        await setCompanion(wt, null, "");
+        await combat.deleteEmbeddedDocuments("Combatant", [cb.id]);
+        view();
       }
     });
   }

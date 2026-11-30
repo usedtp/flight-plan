@@ -28,6 +28,7 @@ import { hideOn, isHidden, onHideNoise, postSpotCard, spotStops } from "./hide.m
 import { postSkipCard, skipLine } from "./oa-skip.mjs";
 import { onTeleported, teleportsOf } from "./teleport.mjs";
 import { finishExtra } from "./extra.mjs";
+import { cantAttack, gmRuns } from "./companion-core.mjs";
 import { fallsFreely, noteStraight } from "./spells.mjs";
 import { closeStrikes, isHalted, openStrike, postStrikeCard, stillAble, strikeStops } from "./strikes.mjs";
 
@@ -50,6 +51,10 @@ export async function executePlan(msg) {
   const user = game.users.get(msg.from);
   if (user && !user.isGM && !tokenDoc.testUserPermission(user, "OWNER")) {
     return log().warn("plan: sender does not own the token", { token: tokenDoc.uuid, user: user?.name });
+  }
+  if (user && !user.isGM && gmRuns(game.combat, tokenDoc)) {
+    ui.notifications.warn(`Flight Plan: ${label(tokenDoc)}'s owner is Incapacitated, so the GM runs it.`);
+    return;
   }
   if (busyTokens.has(tokenDoc.id)) {
     ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} is already moving.`);
@@ -104,7 +109,10 @@ export async function executePlan(msg) {
       if (why) exempted.set(h, why);
       return why;
     } : undefined;
-    const leaving = findOpportunityAttacks(steps, hostiles, inReach, end, exempt);
+    const found = findOpportunityAttacks(steps, hostiles, inReach, end, exempt);
+    // A familiar can't attack: the GM is told, and may allow it anyway.
+    for (const h of found.flatMap(o => o.hostiles).filter(cantAttack)) exempted.set(h, "familiar: can't attack");
+    const leaving = found.map(o => ({ ...o, hostiles: o.hostiles.filter(h => !cantAttack(h)) }));
     // A creature that used its Reaction, or is blocked, can't attack. It is listed on the card, greyed.
     const whyNot = h => cantOpportunityAttack(h) ?? (reactionUsed(h) ? `Reaction used (${reactionUsed(h).what})` : null);
     const spent = leaving.flatMap(o => o.hostiles).filter(whyNot).map(h => `${label(h)}: ${whyNot(h)}`);

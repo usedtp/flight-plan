@@ -6,7 +6,7 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { activeCombat, label, ledger, origin, spaceCenters, speeds, tokenDistance, turnKey, updateLedger } from "./tokens.mjs";
+import { activeCombat, label, ledger, origin, spaceCenters, speeds, tokenDistance, turnKey, updateLedger, isTurnOf } from "./tokens.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact, hitResult, timing } from "./blocks.mjs";
 import { canSee } from "./sight.mjs";
@@ -162,7 +162,7 @@ export async function pickDashSpeed(tokenDoc, actions = ["walk"]) {
 export async function markDashed(tokenDoc) {
   if (!featureMovesOn() || !tokenDoc?.actor) return;
   await updateLedger(tokenDoc, { set: { dashed: true } });
-  if (activeCombat(tokenDoc.parent)?.combatant?.tokenId !== tokenDoc.id || !itemNamed(tokenDoc.actor, "Speedy")) return;
+  if (!isTurnOf(tokenDoc) || !itemNamed(tokenDoc.actor, "Speedy")) return;
   if (Array.from(tokenDoc.actor.effects ?? []).some(e => e.getFlag?.(MODULE_ID, "speed")?.id === "speedy")) return;
   await tokenDoc.actor.createEmbeddedDocuments("ActiveEffect", [{
     name: "Speedy: Dash over Difficult Terrain", img: "icons/svg/wingfoot.svg",
@@ -196,7 +196,7 @@ export async function onDashMessage(msg) {
   const t = await fromUuid(msg.tokenUuid);
   if (!allowed(t, msg.from) || !featureMovesOn()) return;
   if (!msg.retreat) return markDashed(t);
-  if (activeCombat(t.parent)?.combatant?.tokenId !== t.id || !retreating(t.actor) || ledger(t).retreatDash) return;
+  if (!isTurnOf(t) || !retreating(t.actor) || ledger(t).retreatDash) return;
   await updateLedger(t, { set: { retreatDash: true } });
   await dash(t, msg.speed, "Dash (Expeditious Retreat)");
 }

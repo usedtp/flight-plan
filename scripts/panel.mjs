@@ -8,6 +8,7 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { standUpCost } from "./geometry.mjs";
 import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remainingFor, speedFor, speeds, actionsOf, tokenSpeed, updateLedger, usedThisTurn } from "./tokens.mjs";
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
+import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
 import { changeElevation, clearAll, isPlanning, JUMPS, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint , bringable, openBringMenu, placing, teleportChoices } from "./planner.mjs";
 import { openTeleportMenu } from "./teleport.mjs";
@@ -28,6 +29,7 @@ import { cantJump, isAthlete, jumpingOn, limitText, openJumpMultiplier } from ".
 import { isHalted } from "./strikes.mjs";
 import { NO_CLIMB_CHECK } from "./movement-traits.mjs";
 import { dashButton, featureMovesOn, hasted, onRetreat, retreating } from "./spells.mjs";
+import { openCompanionMenu, switchTargets, switchTo } from "./companions.mjs";
 import { openExtraMenu, readyMove, readyOf, requestReadied, skipExtra } from "./extra.mjs";
 import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
@@ -60,7 +62,8 @@ function subject() {
   }
   const owned = canvas.scene.tokens.filter(t => t.isOwner && inCombat(t));
   const controlled = owned.find(t => t.object?.controlled);
-  return controlled ?? owned.find(t => isTurnOf(t)) ?? owned[0] ?? null;
+  // The character before the companion that shares its turn.
+  return controlled ?? owned.find(t => isTurnOf(t) && !companionInfo(t)) ?? owned.find(t => isTurnOf(t)) ?? owned[0] ?? null;
 }
 
 const btn = (fp, icon, text, title = "", cls = "") =>
@@ -231,6 +234,16 @@ export const renderPanel = () => log().guard("panel", () => {
     if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
   }
 
+  // Companions: the player's switch between character and companion, and the GM's mark.
+  const others = planning ? [] : switchTargets(t);
+  for (const [i, o] of others.entries()) buttons += btn(`switch${i}`, "fa-solid fa-paw", `Switch to ${label(o)}`, "It moves on this turn too.");
+  const mate = companionInfo(t);
+  if (game.user.isGM && !planning && companionsOn()) buttons += btn("companion", "fa-solid fa-paw", "Companion of...", "Mark this creature as a familiar, steed, beast or summoned creature.", mate ? "fp-on" : "");
+  if (!game.user.isGM && !planning && gmRuns(activeCombat(), t)) {
+    status = `Owner Incapacitated: the GM runs ${label(t)}. ${status}`;
+    buttons = buttons.replace(/<button type="button" class="[^"]*" data-fp="(go|back|arm)"[\s\S]*?<\/button>/g, "");
+  }
+
   if (!planning) {
     if (ready) buttons += btn("readied", "fa-solid fa-bolt", "Readied move now", `Trigger: ${ready.trigger}. Uses the Reaction.`, "fp-primary");
     if (x) buttons += btn("skipextra", "fa-solid fa-ban", "Skip extra move");
@@ -241,7 +254,7 @@ export const renderPanel = () => log().guard("panel", () => {
   for (const h of holds) buttons += btn(h.fp, h.icon, h.text, h.title, h.on ? "fp-on" : "");
 
   if (!planning) {
-    const notes = [x ? `${x.label}: ${x.feet} ft extra move` : "", ready ? `Readied move: ${ready.trigger}` : "",
+    const notes = [mate?.note ?? "", x ? `${x.label}: ${x.feet} ft extra move` : "", ready ? `Readied move: ${ready.trigger}` : "",
       featureMovesOn() && hasted(t.actor) ? "Hasted: one extra action (Attack once, Dash, Disengage, Hide, Utilize)" : "", holdText(t), isHalted(t) ? "Halted: Speed 0 until the turn ends" : "", constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
       next?.falls ? `Falls ${next.falls} ft` : "", next?.occupied ? `Can't end in ${next.occupied.name}'s space` : "",
       next?.why && next.why !== "movement" ? next.why : "", ...(next?.amber ?? [])].filter(Boolean);
@@ -294,6 +307,8 @@ export const renderPanel = () => log().guard("panel", () => {
   on("teleport", () => openTeleportMenu(t));
   on("bring", () => openBringMenu());
   for (const h of holds) on(h.fp, h.run);
+  on("companion", () => openCompanionMenu(t));
+  for (const [i, o] of others.entries()) on(`switch${i}`, () => switchTo(o));
   on("override", () => openOverrideMenu(t));
   on("effects", () => openEffectsMenu(t));
   on("ask", () => askAllow(t));
