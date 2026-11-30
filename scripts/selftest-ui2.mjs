@@ -460,12 +460,16 @@ export async function moreUiSteps(t, h) {
       name: "Peerless Athlete", type: "feat",
       system: { activities: { fptestpeerless01: { _id: "fptestpeerless01", type: "utility", activation: { type: "bonus" } } } }
     }]);
-    const use = (item, id) => item.system.activities.get(id).use({ subsequentActions: false, consume: false }, { configure: false });
+    const use = (name, id) => {
+      const activity = fighter.items.find(i => i.name === name && i.system.activities?.get(id))?.system.activities.get(id);
+      t.ok(activity, `no activity ${id} on "${name}"; made: ${made.map(i => `${i?.name} [${Array.from(i?.system?.activities ?? [], x => x.id).join(" ")}]`).join(", ")}`);
+      return activity.use({ subsequentActions: false, consume: false }, { configure: false });
+    };
     try {
       t.equal(limitFor(ft, "long", true), 16, "16 ft before");
-      await use(made[0], "fptestwind000001");
+      await use("Test Focus", "fptestwind000001");
       await until(() => limitFor(ft, "long", true) === 32, () => `32 ft, got ${limitFor(ft, "long", true)}`);
-      await use(made[1], "fptestpeerless01");
+      await use("Peerless Athlete", "fptestpeerless01");
       await until(() => limitFor(ft, "long", true) === 42, () => `42 ft, got ${limitFor(ft, "long", true)}`);
     } finally {
       await setDisengaged(ft, false, "self-test");
@@ -490,7 +494,7 @@ export async function moreUiSteps(t, h) {
       } finally { await boots.delete(); }
       const ledge = pricePlan(ft, [east(3), leap(3, "high", 8), east(3, 5, { action: "climb", elevation: 8 })]);
       t.ok(ledge.jumps[0]?.caught && !ledge.jumps[0].why, `ledge caught at 8 ft: ${JSON.stringify(ledge.jumps)}`);
-      const down = () => pricePlan(ft, [east(3), leap(3, "high", 6)]).points.some(w => w.fpDown);
+      const down = () => pricePlan(ft, [east(3), leap(3, "high", 6)]).steps.some(w => w.fpDown);
       t.ok(down(), "default: comes back down");
       await game.settings.set(MODULE_ID, "homebrew", true);
       await game.settings.set(MODULE_ID, "highJumpDescent", "fall");
@@ -715,7 +719,10 @@ export async function moreUiSteps(t, h) {
       const before = ids();
       await use(made[0], "fptestheighten01");
       const card = await newCard(before, "carrystep");
-      await until(() => Number(speeds(fighter).walk) === 50, () => `walk ${speeds(fighter).walk}`);
+      const strides = () => fighter.effects.filter(e => e.getFlag(MODULE_ID, "speed")?.id === "stride").length;
+      const copies = globalThis.flightPlanDryRun ? 2 : 1;
+      await until(() => strides() === copies && Number(speeds(fighter).walk) === 30 + 20 * copies,
+        () => `${strides()} stride effects (want ${copies}), walk ${speeds(fighter).walk}`);
       await cardButton(t, card, "fp-carry");
       await dialog(t, { title: "Step of the Wind", fields: { who: gt.uuid } });
       await until(() => ft.getFlag(MODULE_ID, "drag")?.carry?.includes(gt.id), () => JSON.stringify(ft.getFlag(MODULE_ID, "drag")));
@@ -867,10 +874,13 @@ export async function moreUiSteps(t, h) {
     });
 
     await mountStep("Bar: Rider..., Mount now, Mount Dash, Dismount now with a map click", async () => {
+      await combat.createEmbeddedDocuments("Combatant", [{ tokenId: hs.id, sceneId: scene.id, actorId: hs.actorId, initiative: 1 }]);
       await select(hs);
       await press(t, "accepts");
       await dialog(t, { title: "Rider:", fields: { v: "trained" } });
       await until(() => horseActor.getFlag(MODULE_ID, "mount")?.trained, "marked Trained");
+      await combat.deleteEmbeddedDocuments("Combatant", combat.combatants.filter(c => c.tokenId === hs.id).map(c => c.id));
+      view();
       await select(ft);
       await press(t, "mount");
       await dialog(t, { title: "Mount", fields: { v: "controlled" } });
