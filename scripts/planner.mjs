@@ -12,6 +12,7 @@ import { getPlan, legStart, savePlan } from "./plan.mjs";
 import { getOverride } from "./override.mjs";
 import { getProposal, plansAsProposal, saveProposal } from "./proposals.mjs";
 import { watchersAt } from "./hide.mjs";
+import { openWallWindow } from "./walls.mjs";
 import { jumpingOn, limitFor } from "./jump.mjs";
 import { accepts, askMount, mountOf, ridersOf, rideable } from "./mounts.mjs";
 import { eligible, freeSpot, landingOk, teleportOn, teleportsOf } from "./teleport.mjs";
@@ -359,6 +360,9 @@ function onPointerUp(ev) {
   leg.waypoints.push(point);
   session.elevation = null;
   redraw(); session.onChange?.();
+  // The GM is asked at once what is beyond an unanswered wall.
+  const ask = session.preview?.[session.current]?.wallAsk;
+  if (ask && game.user.isGM) openWallWindow(t, ask.wallId, ask.side);
 }
 
 /** Price a leg: steps, cost, where it stops and why. Only the first leg has this turn's limits. */
@@ -366,8 +370,8 @@ function measureLeg(t, legs, index) {
   const leg = legs[index];
   // A later leg is priced from where the earlier one ends.
   const from = index === 0 ? t : startingAt(t, legStart(t, legs, index), legs, index);
-  const constrain = steps => {
-    try { return t.object.constrainMovementPath(steps, { preview: true }); }
+  const constrain = (steps, options = {}) => {
+    try { return t.object.constrainMovementPath(steps, { preview: true, ...options }); }
     catch { return [steps, false]; /* no constraint info: show the raw path */ }
   };
   return pricePlan(from, leg.waypoints, { override: getOverride(t), current: index === 0, constrain });
@@ -454,15 +458,16 @@ function redraw() {
     }
     const end = pts.at(-1);
     const warnings = [
-      m.wall ? "Wall" : null,
+      m.wallAsk ? "Wall: ask GM" : m.wall || m.walls?.stop ? "Wall" : null,
       m.occupied ? "Occupied" : null,
       m.falls ? `Falls ${m.falls} ft` : null,
+      m.walls?.fall && m.steps.length > m.walls.fall.step ? `Drop ${m.walls.fall.feet} ft: falls` : null,
       m.why && m.why !== "movement" ? m.why : null,
       ...m.amber
     ].filter(Boolean);
-    if (warnings.length) note(warnings.join("\n"), end, m.wall || m.occupied || m.falls || (m.why && m.why !== "movement") ? OVER : AMBER, -0.4);
+    if (warnings.length) note(warnings.join("\n"), end, m.wall || m.walls?.stop || m.occupied || m.falls || (m.why && m.why !== "movement") ? OVER : AMBER, -0.4);
     session.preview.push({
-      cost: m.cost, over: li === 0 && m.end < m.steps.length - 1, blocked: m.wall, remaining: li === 0 ? m.left[m.end] : null,
+      cost: m.cost, over: li === 0 && m.end < m.steps.length - 1, blocked: m.wall, wallAsk: m.wallAsk, remaining: li === 0 ? m.left[m.end] : null,
       falls: m.falls, occupied: m.occupied?.name ?? null, why: m.why, amber: m.amber, marks: m.marks.map(x => x.text)
     });
   });

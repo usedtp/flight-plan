@@ -31,6 +31,8 @@ import { markDone } from "./requests.mjs";
 import { ensureHaltStatus, guardButton, guardSkipButton, haltBackButton, haltButton, liftHalt, onStrikeMessage, onStrikeMove, onStrikeRoll, strikeButton } from "./strikes.mjs";
 import { allowTeleport, bringButton, bringDoneButton, onBringMessage, onDnd5ePostTeleport, onDnd5eTeleport, onRefused, onTeleportCost, onTeleported } from "./teleport.mjs";
 import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMessage, onReadiedMessage, onSkipMessage, planExtra, requestReadied, skipButton, allowExtraButton, allyButton, onTurnStartReady } from "./extra.mjs";
+import { answerCard, onWallAsk } from "./walls.mjs";
+import { refreshPlanner } from "./planner.mjs";
 import { featherButton, onChargeAttack, onChargeMessage, onDashActivity, onDashMessage, onFeatherMessage, onLevitateEnd, onStepActivity, onStepMessage, onWaterWalk, carryButton, clearCarries } from "./spells.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
@@ -147,6 +149,12 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => rerender()
   });
+  add("wallCrossing", {
+    name: "Crossing walls: ask the GM what is beyond (climb, swim, terrain, drop)",
+    hint: "A wall may be a cliff or a water's edge. The GM answers once per wall chain and side. Off: walls just block.",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => rerender()
+  });
   add("proneMount", {
     name: "Mounting while Prone (house rule)",
     hint: "Default: stand up first.",
@@ -209,7 +217,7 @@ export function onFeatureMessage(msg) {
     checkOption: applyCheckOption, checkAccept: applyAccept, hit: onHitMessage, aura: onAuraMessage,
     forced: onForcedMessage, plate: onPlateMessage, escape: onEscapeMessage, slip: onSlipMessage, letGo: onLetGoMessage,
     drag: onDragMessage, escapeArtist: onEscapeArtist,
-    strike: onStrikeMessage, jumpBoost: onJumpBoost,
+    strike: onStrikeMessage, jumpBoost: onJumpBoost, wallAsk: onWallAsk,
     teleported: onTeleported, teleportBring: onBringMessage, teleportRefused: onRefused, teleportCost: onTeleportCost,
     extraOffer: onExtraMessage, extraSkip: onSkipMessage, ready: onReadyMessage, readied: onReadiedMessage,
     dash: onDashMessage, feather: onFeatherMessage, charge: onChargeMessage, stepWind: onStepMessage,
@@ -280,6 +288,7 @@ export function registerFeatureButtons() {
     return fn(...args);
   };
   handlers["fp-allow"] = gmOnly(m => allowOverSpeed(m));
+  handlers["fp-wall-answer"] = gmOnly(m => answerCard(m));
   handlers["fp-allow-yes"] = gmOnly(m => answerAllow(m, true));
   handlers["fp-allow-no"] = gmOnly(m => answerAllow(m, false));
   handlers["fp-check-roll"] = (m, button, root, event) => rollCheck(m, { event });
@@ -393,6 +402,8 @@ export function registerFeatureHooks(rerender = () => {}) {
   Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); } });
   hook("renderCombatTracker", markTracker);
+  // A wall answered or changed: reprice the path being drawn and the bar.
+  hook("updateWall", () => { refreshPlanner(); rerender(); });
   // The bar shows Hidden.
   hook("createActiveEffect", () => rerender());
   hook("deleteActiveEffect", () => rerender());
@@ -453,7 +464,7 @@ export function registerFeatureHooks(rerender = () => {}) {
       if (!cb.token) continue;
       await clearOverride(cb.token);
       await clearEffects(cb.token);
-      for (const flag of ["compelled", "proneChoice", "slowFall", "drag", "extraMove", "ready", "straight", "stepCarry"]) {
+      for (const flag of ["compelled", "proneChoice", "slowFall", "drag", "extraMove", "ready", "straight", "stepCarry", "wallOnce"]) {
         if (cb.token.getFlag(MODULE_ID, flag)) await cb.token.unsetFlag(MODULE_ID, flag);
       }
     }

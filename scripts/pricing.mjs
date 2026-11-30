@@ -19,12 +19,57 @@ import { teleportViolation } from "./teleport.mjs";
 import { gustExtra, levitating } from "./spells.mjs";
 import { levitateViolation } from "./spell-core.mjs";
 import { compelViolation } from "./movement-core.mjs";
+import { analyzeWalls, hasClimbSpeed, waterWalker } from "./walls.mjs";
+import { climbCost } from "./walls-core.mjs";
 import { distancesTo } from "./constraints.mjs";
 
 const EPS = 1e-6;
 const isTeleport = a => !!CONFIG.Token?.movement?.actions?.[a]?.teleport || a === "fall";
 const round = n => Math.round(n * 10) / 10;
 const hasItem = (actor, name) => Array.from(actor?.items ?? []).some(i => String(i.name).toLowerCase() === name.toLowerCase());
+
+const GROUNDED = new Set(["walk", "crawl", "climb", "swim"]);
+
+/** Foundry's constraint, joined around the steps that pass an answered wall. */
+function constrainThrough(steps, passAt, constrain) {
+  let from = 0;
+  for (const i of [...passAt, steps.length]) {
+    if (i - 1 > from) {
+      const [kept, cut] = constrain(steps.slice(from, i));
+      if (cut) return [steps.slice(0, from + kept.length), true];
+    }
+    if (i < steps.length) {
+      const [, cut] = constrain(steps.slice(i - 1, i + 1), { ignoreWalls: true });
+      if (cut) return [steps.slice(0, i), true];
+    }
+    from = i;
+  }
+  return [steps, false];
+}
+
+/** Climbing at a wall, and Difficult Terrain beyond one, added to the running cost. */
+function wallCosts(tokenDoc, steps, costs, distances, walls, { override, zephyr }) {
+  const ignores = tokenDoc.actor?.system?.attributes?.movement?.ignoredDifficultTerrain;
+  const surefooted = !!override?.terrain || zephyr || !!ignores?.has?.("all") || !!ignores?.has?.("nonmagical");
+  const climbSpeed = hasClimbSpeed(tokenDoc.actor);
+  const climbed = [];
+  let added = 0;
+  const out = costs.map((c, i) => {
+    if (!i) return c;
+    const action = steps[i].action ?? "walk";
+    if (walls.climbs[i] && action !== "jump") {
+      // A flier rises that far instead of climbing.
+      const feet = action === "fly" ? walls.climbs[i] : climbCost(walls.climbs[i], { climbSpeed, ignore: !!override?.terrain });
+      climbed[i] = { height: walls.climbs[i], feet };
+      added += feet;
+    }
+    if (walls.ground[i] === "difficult" && !surefooted && GROUNDED.has(action) && !difficultAt(tokenDoc, steps[i - 1], steps[i])) {
+      added += distances[i] - distances[i - 1];
+    }
+    return c + added;
+  });
+  return { costs: out, climbed };
+}
 
 /** Does Foundry's own movement measure count height? If not, Flight Plan adds it. */
 export function coreCountsElevation(tokenDoc) {
@@ -124,26 +169,47 @@ export function difficultAt(tokenDoc, from, to) {
  * @param {object} [p]
  * @param {object|null} p.override  the GM override
  * @param {boolean} p.current       false for later legs: priced at full length, no limits
- * @param {function} p.constrain    steps => [steps, wasConstrained] (walls, planner preview)
+ * @param {function} p.constrain    (steps, options) => [steps, wasConstrained] (walls, planner preview)
  */
 export function pricePlan(tokenDoc, waypoints, { override = null, current = true, constrain = null } = {}) {
   const actor = tokenDoc.actor;
   const startProne = !!actor?.statuses?.has("prone");
   const prone = applyProne(waypoints.map(w => ({ ...w })), startProne, isTeleport);
   // The way back down from a High Jump is added to the path.
-  const marked = prone.points.map((w, i) => ({ ...strip(w), fpProne: w.fpProne, fpJump: waypoints[i].fpJump, fpTeleport: waypoints[i].fpTeleport, fpAfter: waypoints[i].fpAfter, fpBefore: waypoints[i].fpBefore, fpMount: waypoints[i].fpMount, fpDismount: waypoints[i].fpDismount }));
+  const marked = prone.points.map((w, i) => ({ ...strip(w), fpProne: w.fpProne, fpJump: waypoints[i].fpJump, fpTeleport: waypoints[i].fpTeleport, fpAfter: waypoints[i].fpAfter, fpBefore: waypoints[i].fpBefore, fpMount: waypoints[i].fpMount, fpDismount: waypoints[i].fpDismount, fpGround: waypoints[i].fpGround }));
   const expanded = addDescents(tokenDoc, marked, floorAt);
   const points = expanded.map(strip);
   // Prone events are counted by point: move them past the added ones.
   const shifted = prone.events.map(e => ({ ...e, at: e.at < 0 ? e.at : expanded.indexOf(expanded.filter(w => !w.fpDown)[e.at]) }));
 
-  let measured = measurePlan(tokenDoc, points, { preview: !!constrain });
+  // Walls the GM has answered about, and the water they lead into.
+  let walls = null;
+  const retag = path => {
+    walls = analyzeWalls(tokenDoc, path, { override, start: waypoints[0]?.fpGround ?? null });
+    if (!walls || override?.terrain || waterWalker(actor)) return;
+    path.forEach((s, i) => {
+      if (walls.ground[i] !== "swim" || !["walk", "crawl"].includes(s.action ?? "walk")) return;
+      s.fpAction = s.action ?? "walk";
+      s.action = "swim";
+    });
+  };
+  const measured = measurePlan(tokenDoc, points, { preview: !!constrain, retag });
   let { steps, costs, distances } = measured;
+  // The whole path, for saving what is left when it stops.
+  const allSteps = steps;
   let wall = false;
-  if (constrain) {
-    const [kept, constrained] = constrain(steps);
-    if (constrained) { wall = true; steps = kept; costs = costs.slice(0, kept.length); distances = distances.slice(0, kept.length); }
+  const cutAt = length => { steps = steps.slice(0, length); costs = costs.slice(0, length); distances = distances.slice(0, length); };
+  if (walls && walls.length < steps.length) {
+    wall = !!walls.stop;
+    cutAt(walls.length);
   }
+  if (constrain) {
+    const passAt = [...new Set(walls?.passes.map(x => x.step) ?? [])].filter(i => i < steps.length);
+    const [kept, constrained] = passAt.length ? constrainThrough(steps, passAt, constrain) : constrain(steps);
+    if (constrained) { wall = true; cutAt(kept.length); }
+  }
+  // Stopped at a wall nobody has answered: only when the path got that far.
+  const wallAsk = walls?.stop?.ask && steps.length === walls.stop.index ? { wallId: walls.stop.wallId, side: walls.stop.side } : null;
   if (!coreCountsElevation(tokenDoc)) {
     const extra = heightExtra(steps);
     costs = costs.map((c, i) => c + extra[i]);
@@ -168,6 +234,10 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const beforeGust = costs.at(-1) ?? 0;
   if (!override?.terrain && !zephyr) costs = gustExtra(tokenDoc, steps, costs, distances);
   const gust = (costs.at(-1) ?? 0) > beforeGust + EPS;
+
+  // Climbing and Difficult Terrain beyond a wall.
+  let climbed = [];
+  if (walls) ({ costs, climbed } = wallCosts(tokenDoc, steps, costs, distances, walls, { override, zephyr }));
 
   // Planned teleports expend no movement (2024 PHB).
   const planned = steps.map((s, i) => (i && s.action === "blink" ? expanded[segments[i]]?.fpTeleport ?? null : null));
@@ -283,7 +353,11 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     if (to < 0) return;
     if (expanded[k].fpDown) { from = to; return; }
     const jump = jumps.find(j => j.k === k);
-    const text = jump && !drag ? jumpText(jump) : describe(w.action ?? "walk", distances[to] - distances[from], costs[to] - costs[from], drag);
+    const climbs = climbed.slice(from + 1, to + 1).filter(Boolean);
+    const climbFeet = climbs.reduce((sum, c) => sum + c.feet, 0);
+    const swum = steps[to].fpAction ? "swim" : w.action ?? "walk";
+    let text = jump && !drag ? jumpText(jump) : describe(swum, distances[to] - distances[from], costs[to] - costs[from] - climbFeet, drag);
+    for (const c of climbs) text += `, Climb ${c.height} ft at the wall (+${c.feet})`;
     marks.push({ step: to, cost: costs[to], prone: !!expanded[k].fpProne, text });
     from = to;
   });
@@ -292,7 +366,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const last = steps.at(-1);
   const falls = fallsFrom(tokenDoc, last, { prone: prone.endsProne, action: last.action });
   return {
-    points, steps, costs, distances, speedAt, left, end, why, occupied, wall, falls, amber, marks,
+    points, steps, allSteps, costs, distances, speedAt, left, end, why, occupied, wall, wallAsk, walls, falls, amber, marks,
     events: eventsInReach, jumps, teleports, drag, gust, zephyr, extraMove: x, standCost, startProne, endsProne: prone.endsProne,
     turnEnds: willing && check.stopAt !== null && end >= check.stopAt,
     cost: costs.at(-1) ?? 0, distance: distances.at(-1) ?? 0,
