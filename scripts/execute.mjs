@@ -26,6 +26,7 @@ import { canSee } from "./sight.mjs";
 import { provokeExempt } from "./hide-core.mjs";
 import { hideOn, isHidden, onHideNoise, postSpotCard, spotStops } from "./hide.mjs";
 import { postSkipCard, skipLine } from "./oa-skip.mjs";
+import { doMount, mountOf, postDismountCard, ridersOf } from "./mounts.mjs";
 import { onTeleported, teleportsOf } from "./teleport.mjs";
 import { finishExtra } from "./extra.mjs";
 import { cantAttack, gmRuns } from "./companion-core.mjs";
@@ -60,6 +61,15 @@ export async function executePlan(msg) {
     ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} is already moving.`);
     return;
   }
+  // A rider can't walk while mounted: only a teleport takes it off.
+  const riding = mountOf(tokenDoc);
+  if (riding && msg.waypoints?.[0]?.action !== "blink") {
+    ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} is riding ${label(riding)}. Dismount first, or move the mount.`);
+    return;
+  }
+  // "Mount here" and "Dismount here" end the leg at that point.
+  const cut = (msg.waypoints ?? []).findIndex(w => w.fpMount || w.fpDismount);
+  if (cut >= 0) msg = { ...msg, waypoints: msg.waypoints.slice(0, cut + 1) };
   busyTokens.add(tokenDoc.id);
   const planId = msg.planId ?? foundry.utils.randomID();
   const record = { planId, token: tokenDoc.uuid, by: user?.name, waypoints: msg.waypoints, movementIds: [] };
@@ -183,7 +193,7 @@ export async function executePlan(msg) {
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
         if (override?.free || x) await countAs(tokenDoc, id, 0);
         // Core records the price without the drag surcharge (or with terrain being ignored).
-        else if (override?.terrain || plan.drag || plan.gust || plan.jumps.length || plan.teleports.length) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
+        else if (override?.terrain || plan.zephyr || plan.drag || plan.gust || plan.jumps.length || plan.teleports.length) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
         if (!done) {
           recordMove("plan.stopped", { planId, at: seg.to });
           log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
@@ -271,6 +281,13 @@ export async function executePlan(msg) {
       planId, waypoints: msg.waypoints, movementIds: record.movementIds, cost: costs[end], t: Date.now()
     });
     recordMove("plan.done", { planId, moved: costs[end], movementIds: record.movementIds, over });
+    const last = msg.waypoints.at(-1);
+    const arrived = reached === steps.length - 1 && !record.stoppedByGM && !record.becameProne && !record.halted;
+    if (arrived && last?.fpMount) {
+      const mount = tokenDoc.parent.tokens.find(t => t.id === last.fpMount.id);
+      if (mount) await doMount(tokenDoc, mount, { control: last.fpMount.control });
+    }
+    if (arrived && last?.fpDismount) for (const rider of ridersOf(tokenDoc)) await postDismountCard(rider);
   } catch (err) {
     log().error("executePlan", err, record);
   } finally {

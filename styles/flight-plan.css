@@ -35,3 +35,4 @@
 .fp-reaction-used { margin-left: 4px; opacity: 0.8; }
 #flight-plan-panel .fp-buttons { flex-wrap: wrap; align-items: center; }
 #flight-plan-panel select { width: auto; height: 26px; font-size: 12px; }
+#flight-plan-panel button.fp-off { opacity: 0.5; }

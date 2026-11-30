@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.18.0
+
+Mounts (2024 PHB and DMG). New setting: Mounts (on). Three new house rules.
+
+- GM bar **Rider...** marks a creature as accepting a rider: Trained (can be controlled) or Untrained. Steed companions are Trained.
+- **Mount now** or **Mount here** (end of a planned path): half the rider's Speed. Refused while Prone, at Speed 0, or short of movement.
+- **Controlled** mount: placed right after its rider, moves on the rider's turn, Dash, Disengage or Dodge only. **Independent** mount: keeps its own turn.
+- The rider follows every mount move at no cost. **Dismount now** or **Dismount here**: half Speed, a space within 5 ft.
+- Rider or mount knocked Prone, or the mount pushed: DC 10 Dexterity save or the rider lands Prone.
+- Not willing: **Influence** card (Willing, Unwilling, Hesitant check). A failed check blocks another for 24 hours; the GM can clear it.
+- Teleporting rider arrives unmounted. A teleporting mount leaves its rider, except with Fey Step. A falling mount drops its rider.
+- Saddle of the Cavalier: no save to stay mounted. Flying or swimming mount without a saddle: GM reminder. Horseshoes of a Zephyr: no terrain surcharge on the ground. Carpet and Broom of Flying take riders whatever their size.
+- Outside combat: Mount and Dismount on the token HUD.
+
 ## 0.17.0
 
 Companions (2024 PHB). New setting: Companions (on).

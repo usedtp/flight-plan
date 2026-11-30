@@ -14,13 +14,16 @@ export function creatureSpacesOn() {
   try { return game.settings.get(MODULE_ID, "creatureSpaces") !== false; } catch { return false; }
 }
 
+/** A rider and its mount share a space. */
+export const linked = (a, b) => a?.getFlag?.(MODULE_ID, "mountedOn") === b?.id || b?.getFlag?.(MODULE_ID, "mountedOn") === a?.id;
+
 /** The creature whose space this position overlaps, or null. */
 export function occupantAt(mover, pos, ignore = []) {
   const size = canvas.grid.size;
   const mine = spaceCenters(mover, pos);
   const elevation = pos.elevation ?? mover._source?.elevation ?? 0;
   return Array.from(mover.parent?.tokens ?? []).find(t => {
-    if (t.id === mover.id || ignore.includes(t.id) || !t.actor || t.hidden || t.actor.statuses?.has("dead")) return false;
+    if (t.id === mover.id || ignore.includes(t.id) || linked(mover, t) || !t.actor || t.hidden || t.actor.statuses?.has("dead")) return false;
     const at = origin(t);
     if (Math.abs((at.elevation ?? 0) - elevation) >= canvas.grid.distance) return false;
     return spaceCenters(t, at).some(c => mine.some(m => Math.abs(m.x - c.x) < size / 2 && Math.abs(m.y - c.y) < size / 2));
@@ -46,4 +49,9 @@ export async function undoProne(message) {
   const t = await fromUuid(message.getFlag(MODULE_ID, "tokenUuid"));
   await t?.actor?.toggleStatusEffect("prone", { active: false });
   await markAllowed(message, ["fp-unprone"], "GM: Prone removed");
+}
+
+/** dnd5e's blocking and Difficult Terrain tests: a rider and its mount don't count to each other. */
+export function dropLinked(gridSpace, token, options, found) {
+  for (const t of Array.from(found ?? [])) if (linked(token?.document, t?.document)) found.delete(t);
 }
