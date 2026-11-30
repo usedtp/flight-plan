@@ -19,7 +19,6 @@ import { compelledOf } from "./constraints.mjs";
 import { setCompelled } from "./compel.mjs";
 import { endHiding, hideOn, isHidden, setHidden } from "./hide.mjs";
 import { canSee } from "./sight.mjs";
-import { grappleOn } from "./grapple.mjs";
 import { effectsEnabled } from "./fear.mjs";
 
 const BAR = "#flight-plan-panel";
@@ -308,9 +307,6 @@ export async function uiSteps(t, h) {
       }
     };
     await use("Cunning Action", "Disengage");
-    // Escape Artist: handled by grappling when it is on, by Disengage detection when it is off.
-    // A dry run has the installed module's hooks, which do the first only.
-    if (grappleOn() || !dry()) await use("Boon of Speed", "Escape Artist");
   });
 }
 
