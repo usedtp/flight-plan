@@ -7,6 +7,7 @@
  *   - the Disengage button on the Flight Plan bar.
  * While a token is disengaged, its moves never pause for, or post, an Opportunity Attack.
  */
+import { grappleOn } from "./grapple.mjs";
 import { log } from "./diag.mjs";
 import { record, sendToGM } from "./movement-log.mjs";
 import { activeCombat, label, ledger, updateLedger } from "./tokens.mjs";
@@ -37,9 +38,13 @@ function combatTokenOf(actor) {
   return (mine.find(cb => cb.id === c.combatant?.id) ?? mine[0])?.token ?? null;
 }
 
+/** Escape Artist (Boon of Speed) takes the Disengage action. With grappling on, grapple.mjs handles it. */
+const takesEscape = names => names.some(n => /\b(escape artist|boon of speed)\b/i.test(n ?? ""));
+
 /** dnd5e.postUseActivity, in the browser of whoever used it. */
 export function onActivityUsed(activity) {
-  const kind = disengageKind([activity?.name, activity?.item?.name]);
+  const names = [activity?.name, activity?.item?.name];
+  const kind = disengageKind(names) ?? (!grappleOn() && takesEscape(names) ? "yes" : null);
   if (!kind || isFreeStepOfTheWind(activity)) return;
   const tokenDoc = combatTokenOf(activity.actor);
   if (!tokenDoc) return;

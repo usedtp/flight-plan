@@ -17,7 +17,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Run on my turn** (not your turn yet): tick it and the first leg runs as soon as your turn starts.
 - **Edit plan** reopens the planner. **Clear** deletes the plan.
 - Dragging still works: on your turn it moves now, before your turn it becomes a one-leg plan.
-- **Disengage** (your turn): your movement this turn provokes no Opportunity Attacks. Also set automatically when you use Cunning Action: Disengage, the Disengage action or Step of the Wind.
+- **Disengage** (your turn): your movement this turn provokes no Opportunity Attacks. Also set automatically when you use Cunning Action: Disengage, the Disengage action or Step of the Wind. Escape Artist (Boon of Speed) counts too.
 - **Hide** (your turn): asks the GM. If allowed, a DC 15 Stealth check card. The button says what it costs (Action, or Bonus Action with Cunning Action or Nimble Escape).
 - **Ask GM to allow:** shown when your next leg is longer than your movement left.
 - **Reaction used** shows on the bar and the combat tracker until your next turn.
