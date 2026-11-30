@@ -53,8 +53,15 @@ export async function updateLedger(tokenDoc, change) {
     ended: change.ended ?? !!l.ended,
     ...(change.set ?? {})
   };
-  await tokenDoc.setFlag(MODULE_ID, "ledger", next);
+  await writeLedger(tokenDoc, next);
   return next;
+}
+
+/** setFlag merges objects, so an earlier turn's entries (Jump x, jump doubled) would come back: remove them first. */
+export async function writeLedger(tokenDoc, next) {
+  const old = tokenDoc.getFlag(MODULE_ID, "ledger");
+  if (old && old.key !== next.key) await tokenDoc.unsetFlag(MODULE_ID, "ledger");
+  await tokenDoc.setFlag(MODULE_ID, "ledger", next);
 }
 
 /**

@@ -10,7 +10,7 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { actionsOf, label, ledger, remainingFor, tokenSpeed, turnKey, updateLedger, usedThisTurn } from "./tokens.mjs";
+import { actionsOf, label, ledger, remainingFor, tokenSpeed, turnKey, updateLedger, usedThisTurn, writeLedger } from "./tokens.mjs";
 import { getPlan } from "./plan.mjs";
 import { dragSurcharge } from "./grapple.mjs";
 import { openWallAnswers, wallCrossingOn } from "./walls.mjs";
@@ -56,7 +56,7 @@ export async function consumeOverride(tokenDoc) {
 export async function countAs(tokenDoc, movementId, feet) {
   if (!movementId) return;
   const l = ledger(tokenDoc);
-  await tokenDoc.setFlag(MODULE_ID, "ledger", { ...l, counted: { ...(l.counted ?? {}), [movementId]: feet } });
+  await writeLedger(tokenDoc, { ...l, counted: { ...(l.counted ?? {}), [movementId]: feet } });
 }
 
 /** Set the movement left this turn to any value. */

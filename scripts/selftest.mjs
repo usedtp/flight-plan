@@ -23,6 +23,7 @@ import { guardButton, isHalted, liftHalt, polearmHolders } from "./strikes.mjs";
 import { polearmReach } from "./strike-core.mjs";
 import { cantJump, jumpingOn } from "./jump.mjs";
 import { uiSteps } from "./selftest-ui.mjs";
+import { moreUiSteps } from "./selftest-ui2.mjs";
 import { teleportOn } from "./teleport.mjs";
 import { offerExtra, onReadiedMessage, onReadyMessage, readyOf } from "./extra.mjs";
 import { featureMovesOn, onFeatherMessage } from "./spells.mjs";
@@ -49,6 +50,7 @@ import { askToStayOn, controlOf, doDismount, doMount, influenceCheck, influenceW
  * Mount here and Dismount here cost half Speed, the rider follows (also in the air), a controlled mount's turn is
  * passed over, mounting is refused Prone or short of movement, falling off, and Influence.
  * Bar buttons, card buttons and windows, dnd5e roll bonuses and Speed effects, and sight in a dark scene work.
+ * Planner clicks and keys, and the 0.14.0 to 0.19.0 buttons, cards and windows work.
  * Crossing walls: swim, Normal ground, climb, Real wall, unanswered, drop, Free move, teleport and the setting off.
  */
 
@@ -1348,6 +1350,9 @@ export async function suite(t) {
     await place(hs, 12, 0);
     view();
   }
+
+  // The 0.14.0 to 0.19.0 features through the map, the bar, cards and windows (0.21.0).
+  await moreUiSteps(t, { ft, gt, fighter, goblin, combat, fresh, view, feat, SQ, east, turnOf, place, run });
 
   if (!globalThis.flightPlanDryRun) {
     await t.step("other modules can call api.forcedMove", async () => {
