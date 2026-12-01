@@ -211,6 +211,27 @@ await test("Escape Artist is Disengage when grappling is off; with it on, grappl
     assert.equal(sent[0].tokenUuid, pc.uuid);
   } finally { Object.assign(game, { user: saved.user, socket: saved.socket }); game.settings.get = saved.get; }
 });
+await test("Patient Defense and Evasive Footwork set Disengaged (B47: they grant it without the name)", async () => {
+  const D = await import("../scripts/disengage.mjs");
+  assert.equal(D.disengageKind(["Patient Defense", "Monk's Focus"]), "yes", "free Patient Defense");
+  assert.equal(D.disengageKind(["Patient Defense (Focus Point)", "Monk's Focus"]), "yes", "Focus Point Patient Defense");
+  assert.equal(D.disengageKind([null, "Evasive Footwork"]), "yes", "Evasive Footwork item");
+  assert.equal(D.disengageKind(["Maneuver: Evasive Footwork", "Battle Master"]), "yes", "Evasive Footwork activity");
+  assert.equal(D.disengageKind(["Flurry of Blows", "Monk's Focus"]), null, "another Monk's Focus activity");
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const pc = add(makeToken({ id: "pc9", x: 0, y: 0 }));
+  const saved = { user: game.user, socket: game.socket };
+  const sent = [];
+  game.user = { id: "p1", name: "Player", isGM: false, isActiveGM: false };
+  game.socket = { emit: (c, m) => sent.push(m), on() {} };
+  try {
+    D.onActivityUsed({ name: "Patient Defense", consumption: { targets: [] }, item: { name: "Monk's Focus" }, actor: pc.actor });
+    assert.equal(sent.length, 1, `Patient Defense sent Disengage: ${JSON.stringify(sent)}`);
+    assert.equal(sent[0].type, "disengage");
+    assert.equal(sent[0].kind, "yes");
+    assert.equal(sent[0].tokenUuid, pc.uuid);
+  } finally { Object.assign(game, { user: saved.user, socket: saved.socket }); }
+});
 await test("free Step of the Wind (Dash only) is not Disengage; Focus Point versions are", async () => {
   const { isFreeStepOfTheWind } = await import("../scripts/disengage.mjs");
   const itemUses = [{ type: "itemUses", value: "1" }];

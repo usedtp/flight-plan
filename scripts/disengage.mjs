@@ -1,7 +1,8 @@
 /**
  * Disengage (2024 PHB, Actions): the creature's movement doesn't provoke Opportunity Attacks for the rest of the turn.
  * Marked per turn on the token's ledger. Set by:
- *   - an activity or item named Disengage (Cunning Action: Disengage, the Disengage action) or Step of the Wind
+ *   - an activity or item named Disengage (Cunning Action: Disengage, the Disengage action), Patient Defense,
+ *     Evasive Footwork, or Step of the Wind
  *     with a Focus Point spent (the free Step of the Wind, Dash only, does not Disengage);
  *   - Nimble Escape (Disengage or Hide): the GM picks on a card;
  *   - the Disengage button on the Flight Plan bar.
@@ -14,11 +15,18 @@ import { activeCombat, label, ledger, updateLedger } from "./tokens.mjs";
 import { notifyOwners, postCard } from "./cards.mjs";
 import { guardianOnDisengage } from "./strikes.mjs";
 
+/**
+ * Features that take the Disengage action without the word in their name (M16), checked against the 2024 PHB:
+ * Patient Defense, both versions (p136; dnd5e 6.1.2 activities on "Monk's Focus"), Evasive Footwork (p128).
+ */
+export const GRANTS_DISENGAGE = ["Patient Defense", "Evasive Footwork"];
+const grants = new RegExp(`\\b(${GRANTS_DISENGAGE.join("|")})\\b`, "i");
+
 /** Name of an activity or item, and what it means for Disengage: "yes", "ask" or null. */
 export function disengageKind(names) {
   const text = names.filter(Boolean).join(" | ");
   if (/\bnimble escape\b/i.test(text)) return "ask";
-  if (/\bdisengage\b/i.test(text) || /\bstep of the wind\b/i.test(text)) return "yes";
+  if (/\bdisengage\b/i.test(text) || /\bstep of the wind\b/i.test(text) || grants.test(text)) return "yes";
   return null;
 }
 

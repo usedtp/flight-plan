@@ -333,10 +333,10 @@ export async function darkSteps(t, h) {
   }
 }
 
-/** A Cunning Action Disengage activity is detected. */
+/** Activities that take Disengage are detected, also when their name does not say so (B47: Patient Defense, Evasive Footwork). */
 export async function cunningActionStep(t, h) {
   const { feat, fighter, fresh, ft, until } = h;
-  await t.step("Disengage: a Cunning Action Disengage activity is detected", async () => {
+  await t.step("Disengage: Cunning Action, Patient Defense and Evasive Footwork activities are detected", async () => {
     await fresh();
     const use = async (itemName, activityName) => {
       const [item] = await fighter.createEmbeddedDocuments("Item", [{
@@ -352,6 +352,8 @@ export async function cunningActionStep(t, h) {
       }
     };
     await use("Cunning Action", "Disengage");
+    await use("Monk's Focus", "Patient Defense");
+    await use("Battle Master", "Evasive Footwork");
   });
 }
 
