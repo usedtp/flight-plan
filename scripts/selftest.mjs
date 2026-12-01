@@ -15,7 +15,7 @@ import { stopPlanning } from "./planner.mjs";
 import { getProposal } from "./proposals.mjs";
 import { registerApprovalButtons, registerApprovalSetting } from "./approval.mjs";
 import { registerRequestButtons } from "./requests.mjs";
-import { barShows, barStatus, fillWindow, keyPress, mapClick, mapTexts, pressBar, scenarios } from "./scenarios.mjs";
+import { barShows, barStatus, endScenario, fillWindow, keyPress, mapClick, mapTexts, pressBar, scenarios } from "./scenarios.mjs";
 import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep } from "./selftest-movement.mjs";
@@ -400,13 +400,14 @@ export async function suite(t) {
     await t.step(`Scenario builds: ${scenario.title}`, async () => {
       const before = [];
       let at = "settings";
+      let data = null;
       try {
         for (const s of scenario.settings ?? []) {
           before.push([s.key, game.settings.get(MODULE_ID, s.key)]);
           await game.settings.set(MODULE_ID, s.key, s.value);
         }
         at = "setup";
-        const data = await scenario.setup(t);
+        data = await scenario.setup(t);
         for (const step of scenario.steps) {
           at = `${step.id} prepare`;
           await step.prepare(data, helpers);
@@ -417,12 +418,8 @@ export async function suite(t) {
       } catch (err) {
         throw new Error(`${scenario.id}/${at}: ${err.message} (bar shows: ${barShows()}; status "${barStatus()}")`);
       } finally {
-        if (document.querySelector(`${BAR} [data-fp=done]`)) await keyPress("Escape");
-        await stopPlanning(false);
-        for (const planId of running.keys()) resolvePause(planId, "stop");
-        for (const app of [...foundry.applications.instances.values()]) {
-          if (app.rendered && /^(Override|Effects|What is beyond|Companion|Rider|Mount|Wall answers)/.test(String(app.title ?? ""))) await app.close();
-        }
+        // Windows, planner and paused runs (this build's and, in a dry run, the installed one's).
+        await endScenario(data, t);
         for (const [key, value] of before.reverse()) await game.settings.set(MODULE_ID, key, value);
       }
     });

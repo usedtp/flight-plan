@@ -143,6 +143,8 @@ async function put(token, [col, row]) {
 }
 
 const tokensOf = d => [d.ft, d.gt, ...(d.token ? [d.token] : [])];
+const pickRow = () => [...document.querySelectorAll(`${BAR} [data-fp="pick"]`)].map(b => b.textContent.trim()).join(", ");
+const picked = token => document.querySelector(`${BAR} [data-fp="pick"][data-token="${token.id}"]`)?.getAttribute("aria-pressed") === "true";
 const barName = () => document.querySelector(`${BAR} .fp-name`)?.textContent ?? "";
 const planning = () => !!document.querySelector(`${BAR} [data-fp=done]`);
 const keep = d => { if (game.combat?.id !== d.combat.id) ui.combat?.initialize?.({ combat: d.combat, render: false }); };
@@ -167,7 +169,9 @@ async function focus(d, h, token) {
   canvas.tokens.activate();
   const sel = `[data-fp="pick"][data-token="${token.id}"]`;
   if (document.querySelector(`${BAR} ${sel}`)) await pressBar(h.t, "pick", sel);
+  else if (document.querySelector(`${BAR} [data-fp="pick"]`)) throw new Error(`${token.name} is not in the creature picker: ${pickRow()}`);
   else {
+    // No bar yet (nothing selected): select it on the map once; from then on the picker is used.
     canvas.tokens.releaseAll();
     h.control(token);
     if (token.object) canvas.animatePan({ x: token.object.center.x, y: token.object.center.y, duration: 0 });
@@ -198,14 +202,40 @@ async function cardPress(h, message, action) {
   await h.t.cardButton(message, action);
 }
 
-/** Stop any run still waiting for an answer: this build's, and (in a dry run) the installed one's, by its card. */
-async function stopRuns(d) {
+/**
+ * Stop any run still waiting for an answer: this build's, and (in a dry run) the installed one's, by pressing Stop on
+ * its Opportunity Attack card. Only cards whose run has not ended (the token's lastMove is another plan) are pressed,
+ * and each run is waited on until it has ended, so its late plan save cannot land after reset.
+ */
+export async function stopRuns(d, t) {
   for (const planId of running.keys()) resolvePause(planId, "stop");
-  const ours = new Set(tokensOf(d).map(x => x.uuid));
-  for (const m of game.messages.contents) {
-    if (!ours.has(m.getFlag(MODULE_ID, "tokenUuid")) || !m.content.includes('data-action="fp-stop"')) continue;
-    document.querySelector(`[data-message-id="${m.id}"] button[data-action="fp-stop"]`)?.click();
+  if (!d) return;
+  for (const token of tokensOf(d)) {
+    const ended = () => token.getFlag(MODULE_ID, "lastMove")?.planId;
+    const waiting = game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa" && m.getFlag(MODULE_ID, "tokenUuid") === token.uuid
+      && m.content.includes('data-action="fp-stop"') && m.getFlag(MODULE_ID, "planId") !== ended());
+    for (const m of waiting) {
+      tab("chat");
+      await t.cardButton(m, "fp-stop");
+      await t.until(() => ended() === m.getFlag(MODULE_ID, "planId"), () => `${token.name}'s run ${m.getFlag(MODULE_ID, "planId")} ended after Stop: lastMove ${ended() ?? "none"}`, { timeout: 15000 });
+    }
   }
+}
+
+/**
+ * The end of a scenario (Test Bench or the self-test): windows closed, planner closed, runs stopped. `d` may be
+ * missing when setup failed.
+ */
+export async function endScenario(d, t) {
+  for (const app of [...foundry.applications.instances.values()]) {
+    if (app.rendered && WINDOWS.some(w => String(app.title ?? "").startsWith(w))) await app.close();
+  }
+  if (planning()) {
+    await keyPress("Escape");
+    await t.until(() => !planning(), "planner closed after Escape");
+  }
+  await stopPlanning(false);
+  await stopRuns(d, t);
 }
 
 /** Request cards about these tokens that nobody answered: removed, so Waiting for you starts empty. */
@@ -221,13 +251,8 @@ async function closeRequests(d) {
  * and full movement, the bar about `token` (the fighter by default).
  */
 async function reset(d, h, token = d.ft) {
-  for (const app of [...foundry.applications.instances.values()]) {
-    if (app.rendered && WINDOWS.some(w => String(app.title ?? "").startsWith(w))) await app.close();
-  }
   for (const doc of tokensOf(d)) if (doc.actor?.sheet?.rendered) await doc.actor.sheet.close();
-  if (planning()) await keyPress("Escape");
-  await stopPlanning(false);
-  await stopRuns(d);
+  await endScenario(d, h.t);
   await closeRequests(d);
   keep(d);
   if (game.settings.get(MODULE_ID, "barHidden")) {
@@ -235,12 +260,21 @@ async function reset(d, h, token = d.ft) {
     await h.t.until(() => document.querySelector(BAR), "bar shown again");
   }
   if (d.wall) { await d.wall.delete(); d.wall = null; }
+  if (d.gt.getFlag(MODULE_ID, "aura")) await setAura(d.gt, null);
   for (const doc of tokensOf(d)) {
     await put(doc, d.homes.get(doc.id));
     await savePlan(doc, []);
     await doc.clearMovementHistory?.();
   }
   await focus(d, h, token);
+  // What reset promises, checked: home, no plan, full movement on the bar.
+  const speed = Number(token.actor?.system?.attributes?.movement?.walk ?? 0);
+  for (const doc of tokensOf(d)) {
+    const home = d.homes.get(doc.id).join(",");
+    if (spot(doc) !== home || doc.getFlag(MODULE_ID, "plan")?.legs?.length) throw new Error(`reset: ${doc.name} at ${spot(doc)} (home ${home}), plan ${JSON.stringify(doc.getFlag(MODULE_ID, "plan") ?? null)}`);
+  }
+  await h.t.until(() => Number(document.querySelector(`${BAR} .fp-left b`)?.textContent) === speed,
+    () => `reset: bar shows ${document.querySelector(`${BAR} .fp-left b`)?.textContent ?? "nothing"} ft left for ${token.name}, Speed ${speed}`);
 }
 
 /** A prepare that runs another step's prepare first: Reset step on a later step rebuilds the earlier ones. */
@@ -249,8 +283,6 @@ const thenDo = (first, then) => async (d, h) => { await first(d, h); await then(
 /* -------------------------------------------- */
 /*  Scenarios                                   */
 /* -------------------------------------------- */
-
-const pickRow = () => [...document.querySelectorAll(`${BAR} [data-fp="pick"]`)].map(b => b.textContent.trim()).join(", ");
 
 const picker = {
   id: "picker", title: "Creature picker", summary: "The rows of creatures at the top of the GM's bar (17h).",
@@ -262,9 +294,9 @@ const picker = {
       instruction: "Look at the top of the Flight Plan bar.",
       expected: "Two rows: NPCs with Test Goblin, then PCs with Test Fighter (turn). Test Fighter is highlighted and the bar below is about Test Fighter.",
       prepare: (d, h) => reset(d, h),
-      check: () => {
+      check: d => {
         const row = pickRow();
-        return result(row.includes("Test Goblin") && row.includes("Test Fighter (turn)") && barName().startsWith("Test Fighter"), `picker: ${row || "none"}; bar about ${barName()}`);
+        return result(row.includes("Test Goblin") && row.includes("Test Fighter (turn)") && picked(d.ft) && barName().startsWith("Test Fighter"), `picker: ${row || "none"}; fighter pressed ${picked(d.ft)}; bar about ${barName()}`);
       }
     },
     {
@@ -272,7 +304,7 @@ const picker = {
       instruction: "Look at the bar and the map after Test Goblin was picked in the picker.",
       expected: "The bar is about Test Goblin and its button is highlighted. The goblin is selected on the map and the view is centred on it. Test Fighter still shows (turn).",
       prepare: async (d, h) => { await reset(d, h); await focus(d, h, d.gt); },
-      check: d => result(barName().startsWith("Test Goblin") && d.gt.object?.controlled, `bar about ${barName()}, goblin selected ${!!d.gt.object?.controlled}`)
+      check: d => result(barName().startsWith("Test Goblin") && picked(d.gt) && d.gt.object?.controlled, `bar about ${barName()}, goblin pressed ${picked(d.gt)}, selected ${!!d.gt.object?.controlled}`)
     }
   ]
 };
@@ -301,7 +333,7 @@ const paths = {
         await setCompelled(d.ft, { kind: "toward", amber: true, point: { x: 12 * SQ, y: 5 * SQ } });
         await planOn(d, h, d.ft, [2, 5]);
       },
-      check: () => result(planning() && mapTexts().some(s => s.trim() && !/^\d+ ft/.test(s)), labels())
+      check: () => result(planning() && mapTexts().some(s => s.includes("Goes against the suggestion")), labels())
     },
     {
       id: "spirit-guardians",
@@ -314,7 +346,7 @@ const paths = {
         await setAura(d.gt, "spirit-guardians", []);
         await planOn(d, h, d.ft, [5, 5]);
       },
-      check: () => result(planning() && mapTexts().some(s => s.startsWith("20 ft")), labels())
+      check: () => result(planning() && mapTexts().some(s => s.startsWith("20 ft")) && barStatus().includes("The red part won't be walked"), `bar: "${barStatus()}"; ${labels()}`)
     },
     {
       id: "spirit-run",
@@ -411,7 +443,7 @@ const teleport = {
       instruction: "Look at the map after a square 5 squares east was clicked.",
       expected: "A dashed line to that space, labelled as a teleport, and no circle.",
       prepare: thenDo(async (d, h) => teleport.steps[0].prepare(d, h), async () => { await mapClick(6, 5); }),
-      check: () => result(planning() && mapTexts().length > 0, labels())
+      check: () => result(planning() && mapTexts().some(s => s.includes("ft teleport")), labels())
     }
   ]
 };
@@ -432,7 +464,7 @@ const jumps = {
       instruction: "Look at the bar and the path: Walk 2 squares east, then a Long Jump 3 squares further.",
       expected: "The bar reads Long Jump: 16 ft after 10 ft of movement, 8 ft standing. The 3-square jump (15 ft) is green.",
       prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapClick(3, 5); await how(h, "longjump"); await mapClick(6, 5); },
-      check: () => result(/Long Jump/.test(barStatus()) && !mapTexts().some(s => s.includes("limit")), `bar: "${barStatus()}"; ${labels()}`)
+      check: () => result(/Long Jump/.test(barStatus()) && mapTexts().some(s => s.includes("15 ft long jump")) && !mapTexts().some(s => s.includes("ft: limit")), `bar: "${barStatus()}"; ${labels()}`)
     },
     {
       id: "too-far",
@@ -460,7 +492,7 @@ const jumps = {
       instruction: "Look at the path after a Climb point 1 more square east was added.",
       expected: "The ledge is caught: the path stays green, with no limit warning on the jump.",
       prepare: thenDo(async (d, h) => jumps.steps[3].prepare(d, h), async (d, h) => { await how(h, "climb"); await mapClick(5, 5); }),
-      check: () => result(planning() && !mapTexts().some(s => s.includes("limit")), labels())
+      check: () => result(planning() && mapTexts().some(s => s.includes("ft climb")) && !mapTexts().some(s => s.includes("ft: limit")), labels())
     }
   ]
 };
@@ -597,7 +629,7 @@ const bar = {
     {
       id: "back",
       instruction: "Look at the screen after Shift+F.",
-      expected: "The bar is back, about Test Fighter.",
+      expected: "The bar is back, about Test Fighter. (If the page did not hear the made-up key press, the key's own action was run; Check says which.)",
       prepare: thenDo(async (d, h) => bar.steps[0].prepare(d, h), async (d, h) => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "F", code: "KeyF", shiftKey: true, bubbles: true, cancelable: true }));
         window.dispatchEvent(new KeyboardEvent("keyup", { key: "F", code: "KeyF", shiftKey: true, bubbles: true, cancelable: true }));
@@ -774,8 +806,10 @@ async function goal(d, h, id, { use = null, target = null, dash = false } = {}) 
     await pressBar(h.t, "use", `[data-fp="use"][data-use="${u.id}"]`);
   }
   if (target) await pressBar(h.t, "aim", `[data-fp="aim"][data-token="${target.id}"]`);
-  if (dash) await pressBar(h.t, "goaldash");
-  await h.t.until(() => /squares? lit|No square serves/.test(barStatus()), () => `lit squares counted on the bar: "${barStatus()}"`);
+  if (dash) {
+    await pressBar(h.t, "goaldash");
+    await h.t.until(() => document.querySelector(`${BAR} [data-fp="goaldash"]`)?.getAttribute("aria-pressed") === "true" && litCount() > 0, () => `Dash marked and squares lit: "${barStatus()}"`);
+  } else await h.t.until(() => /squares? lit|No square serves/.test(barStatus()), () => `lit squares counted on the bar: "${barStatus()}"`);
 }
 
 const litCount = () => Number(barStatus().match(/(\d+) squares? lit/)?.[1] ?? 0);
@@ -901,6 +935,7 @@ const waiting = {
       prepare: thenDo(async (d, h) => waiting.steps[0].prepare(d, h), async (d, h) => {
         await pressBar(h.t, "wait", `[data-fp="wait"][data-action="fp-route-yes"]`);
         await h.t.until(() => spot(d.ft) === "4,5", () => `fighter at 4,5: at ${spot(d.ft)}`, { timeout: 15000 });
+        await h.t.until(() => !waitRow().includes("Test Fighter"), () => `Waiting for you line gone: "${waitRow()}"`);
       }),
       check: d => result(spot(d.ft) === "4,5" && !waitRow().includes("Test Fighter"), `fighter at ${spot(d.ft)}; waiting: "${waitRow() || "none"}"`)
     }
