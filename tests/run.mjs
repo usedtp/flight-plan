@@ -538,6 +538,14 @@ await test("the bar draws for a token that has a saved plan", async () => {
   await P.renderPanel();
   assert.deepEqual(errors, []);
   assert.ok(html.includes('data-fp="go"'), "Next button drawn");
+  // 0.23.0 GM bar: Move and Action rows open; goal rows and the Fix menu in the page, hidden; Reaction chip in the header.
+  const flat = html.replace(/\s+/g, " ");
+  assert.ok(/data-row="move"(?! data-fp-menu)[^>]*>[\s\S]*?data-fp="plan"/.test(flat), `Plan path in the open Move row: ${flat.slice(0, 2500)}`);
+  assert.ok(/data-row="act" data-fp-menu="goals" hidden[^>]*>[\s\S]*?data-fp="goal-next"/.test(flat), "goal rows hidden under Goals");
+  assert.ok(/data-row="speed" data-fp-menu="fix" hidden[^>]*>[\s\S]*?data-fp="plus"/.test(flat), "5 ft in the hidden Fix menu");
+  assert.ok(/fp-head">[\s\S]*?data-fp="reaction"/.test(flat), "Reaction chip in the header");
+  assert.ok(flat.includes('data-fp="goals"') && flat.includes('data-fp="fix"') && !flat.includes('data-fp="more"'), "GM toggles: Goals and Fix");
+  assert.ok(!/data-fp="switch/.test(flat), "no Switch to buttons");
   lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene;
 });
 Object.assign(game.settings, settings); game.user = gmUser;
@@ -565,6 +573,86 @@ await test("a second dry run in the same page is refused: the first one's hooks 
     await assert.rejects(() => dryRunSetup(), /reload/i);
     assert.equal(globalThis.flightPlanDryRun, undefined, "nothing was set up");
   } finally { delete globalThis.flightPlanDryRunHooks; }
+});
+
+/* ---- 0.23.0 bar layout (05 section 17a, 17d, 17e, 17h, 17i) ---- */
+const L = await import("../scripts/layout.mjs");
+const { readFileSync } = await import("node:fs");
+const src = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
+await test("layout: every data-fp the bar draws has one place", () => {
+  const panel = src("panel.mjs");
+  const names = new Set([...panel.matchAll(/\badd\(\s*"([a-z]+)"/g), ...panel.matchAll(/data-fp="([a-z]+)"/g)].map(m => m[1]));
+  for (const drawnByLayout of ["pick"]) names.delete(drawnByLayout);
+  assert.ok(names.size > 50, `found ${names.size} names`);
+  const missing = [...names].filter(n => !L.PLACE[n]);
+  assert.deepEqual(missing, [], "names with no place");
+  assert.ok(!/switch\$\{/.test(panel), "no index-named Switch to buttons (picker instead)");
+  const kinds = [...src("hold-bar.mjs").matchAll(/\badd\(\s*"([A-Za-z]+)"/g)].map(m => m[1]);
+  assert.equal(kinds.length, 10, `hold kinds: ${kinds}`);
+  assert.deepEqual(kinds.filter(k => !L.HOLD_PLACE[k]), [], "hold kinds with no place");
+  for (const id of ["fix", "goals", "more"]) assert.ok(!L.PLACE[id], `menu toggle ${id} is drawn by the layout, not placed`);
+  for (const g of L.GOALS) assert.ok(L.ROWS[g.row] && g.steps.length, `goal ${g.id}`);
+});
+const every = Object.keys(L.PLACE).filter(fp => L.PLACE[fp] !== "header").map(fp => ({ fp, html: fp }));
+const where = (out, fp) => out.rows.filter(r => r.items.some(i => i.fp === fp));
+await test("layout: GM bar puts each button in one row; Fix and Goals are closed but in the page", () => {
+  const out = L.layoutBar([...every, { fp: "hold0", place: "now" }, { fp: "reaction" }, { fp: "dismiss" }], { gm: true, planning: false });
+  for (const fp of Object.keys(L.PLACE).filter(f => !["travel", "edit", "finish", "header", "ask"].includes(L.PLACE[f]))) {
+    assert.equal(where(out, fp).length, 1, `${fp} in ${where(out, fp).map(r => r.id)}`);
+  }
+  assert.deepEqual(out.header.map(i => i.fp), ["reaction", "dismiss"]);
+  assert.equal(where(out, "hold0")[0].id, "now");
+  const plus = where(out, "plus")[0];
+  assert.equal(plus.id, "speed"); assert.equal(plus.menu, "fix"); assert.equal(plus.hidden, true, "Fix closed");
+  assert.equal(where(out, "teleport")[0].id, "position");
+  assert.equal(where(out, "effects")[0].id, "setup");
+  assert.equal(where(out, "goal-next")[0].hidden, true, "Goals closed");
+  assert.equal(where(out, "disengage")[0].hidden, false, "Action row open");
+  assert.equal(where(out, "go")[0].id, "now");
+  assert.deepEqual(out.toggles, ["goals", "fix"]);
+  assert.ok(!out.rows.some(r => ["travel", "edit", "finish", "ask"].includes(r.id) && r.items.length), "no planner or player rows");
+  const open = L.layoutBar(every, { gm: true, planning: false, fixOpen: true, goalsOpen: true });
+  assert.equal(where(open, "plus")[0].hidden, false, "Fix open");
+  assert.equal(where(open, "goal-hide")[0].hidden, false, "Goals open");
+});
+await test("layout: player bar shows goals; Move, Action and Ask GM stay in the page under More", () => {
+  const out = L.layoutBar(every, { gm: false, planning: false });
+  assert.deepEqual(out.rows.filter(r => !r.hidden).map(r => r.id), ["now", "act", "survive", "help"]);
+  assert.deepEqual(out.rows.filter(r => r.hidden).map(r => `${r.id}:${r.menu}`), ["move:more", "action:more", "ask:more"]);
+  assert.equal(where(out, "goal-there")[0].id, "help");
+  assert.equal(out.rows.filter(r => r.id === "act")[0].items.map(i => i.label).join(", "), "Get next to, Get in range, Place an area");
+  assert.deepEqual(out.toggles, ["more"]);
+  assert.equal(where(L.layoutBar(every, { gm: false, planning: false, moreOpen: true }), "back")[0].hidden, false, "More open");
+});
+await test("layout: planning bar is Travel, Lower, Raise | Undo point ... | Done last", () => {
+  const planned = ["done", "undo", "action", "leg", "raise", "wipe", "lower", "drophere", "bring", "beyond"].map(fp => ({ fp }));
+  const out = L.layoutBar(planned, { gm: true, planning: true, fixOpen: true });
+  assert.deepEqual(out.rows.map(r => `${r.id}:${r.items.map(i => i.fp).join(",")}`),
+    ["now:beyond", "travel:action,raise,lower", "edit:undo,leg,wipe,drophere,bring", "finish:done"]);
+  assert.ok(out.rows.every(r => !r.hidden), "nothing hidden while planning");
+  assert.deepEqual(out.toggles, []);
+});
+await test("picker: GM rows NPCs and PCs in order; defeated NPCs out; same names numbered; player sees only own", () => {
+  const e = [
+    { id: "a", name: "Test Goblin", pc: false, owned: true, defeated: false, turn: true },
+    { id: "b", name: "Test Fighter", pc: true, owned: true, defeated: false, turn: false },
+    { id: "c", name: "Test Goblin", pc: false, owned: true, defeated: false, turn: false },
+    { id: "d", name: "Test Wolf", pc: false, owned: true, defeated: true, turn: false },
+    { id: "e", name: "Test Rogue", pc: true, owned: true, defeated: true, turn: false }
+  ];
+  const gm = L.pickerRows(e, { gm: true });
+  assert.deepEqual(gm.map(r => `${r.label}: ${r.items.map(i => i.text).join(", ")}`), ["NPCs: Test Goblin, Test Goblin 2", "PCs: Test Fighter, Test Rogue"]);
+  assert.equal(gm[0].items[0].turn, true, "whose turn it is is marked");
+  const mine = e.map(x => ({ ...x, owned: ["b", "d"].includes(x.id) }));
+  assert.deepEqual(L.pickerRows(mine, { gm: false }).map(r => `${r.label}: ${r.items.map(i => i.text).join(", ")}`), ["You run: Test Fighter, Test Wolf"]);
+  assert.deepEqual(L.pickerRows(mine.map(x => ({ ...x, owned: x.id === "b" })), { gm: false }), [], "hidden with only one");
+});
+await test("17e: the bar is placed only after the Error and Unclear row is in", () => {
+  const slot = { kids: [], append(x) { this.kids.push(x); } };
+  let seen = null;
+  L.finishBar({ id: "bar" }, slot, "report", () => { seen = [...slot.kids]; });
+  assert.deepEqual(seen, ["report"], "report row in when placed");
+  assert.ok(/finishBar\(/.test(src("panel.mjs")) && !/applyPos\(el\);\s*\n\s*el\.append\(reportBar/.test(src("panel.mjs")), "panel uses finishBar");
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

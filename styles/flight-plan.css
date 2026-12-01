@@ -36,3 +36,14 @@
 #flight-plan-panel .fp-buttons { flex-wrap: wrap; align-items: center; }
 #flight-plan-panel select { width: auto; height: 26px; font-size: 12px; }
 #flight-plan-panel button.fp-off { opacity: 0.5; }
+/* 0.23.0 layout (05 section 17): picker, header, rows with labels, menus kept in the page while closed. */
+#flight-plan-panel [hidden] { display: none !important; }
+#flight-plan-panel .fp-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+#flight-plan-panel .fp-k { flex: none; width: 64px; font-size: 10px; text-transform: uppercase; color: #aeb1b8; }
+#flight-plan-panel .fp-right { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+#flight-plan-panel .fp-picker { flex-wrap: nowrap; }
+#flight-plan-panel .fp-scroll { display: flex; gap: 4px; overflow-x: auto; min-width: 0; flex: 1 1 auto; }
+#flight-plan-panel .fp-row[data-fp-menu="fix"] { border-top: 1px solid #555; padding-top: 4px; }
+#flight-plan-panel .fp-head .fp-report { margin-top: 0; }
+#flight-plan-panel .fp-goal { margin-top: 4px; border: 1px solid #ffd27f; border-radius: 6px; padding: 4px 8px; background: rgba(42, 34, 15, 0.9); }
+#flight-plan-panel .fp-goal ol { margin: 2px 0 0; padding-left: 18px; }

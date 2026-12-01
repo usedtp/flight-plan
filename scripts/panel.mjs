@@ -30,7 +30,8 @@ import { cantJump, isAthlete, jumpingOn, limitText, openJumpMultiplier } from ".
 import { isHalted } from "./strikes.mjs";
 import { NO_CLIMB_CHECK } from "./movement-traits.mjs";
 import { dashButton, featureMovesOn, hasted, onRetreat, retreating } from "./spells.mjs";
-import { openCompanionMenu, switchTargets, switchTo } from "./companions.mjs";
+import { openCompanionMenu, switchTo } from "./companions.mjs";
+import { finishBar, goalById, layoutBar, pickerRows } from "./layout.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
 import { mountCost } from "./mounts-core.mjs";
 import { dismountHere, lastPoint, mountable, mountHere } from "./planner.mjs";
@@ -79,6 +80,49 @@ function chosen() {
   return controlled ?? owned.find(t => isTurnOf(t) && !companionInfo(t)) ?? owned.find(t => isTurnOf(t)) ?? owned[0] ?? null;
 }
 
+/** Open menus stay open across redraws (17b.4). */
+const menus = { fix: false, goals: false, more: false };
+const TOGGLES = {
+  fix: ["fa-solid fa-screwdriver-wrench", "Fix", "Speed, position and setup fixes."],
+  goals: ["fa-solid fa-bullseye", "Goals", "Plan this creature's move by what it wants to do."],
+  more: ["fa-solid fa-ellipsis", "More", "Every other button: plan a path, Dash, Disengage, Hide, ask the GM."]
+};
+
+/** The combat's creatures on this scene, in initiative order, for the picker (17h). */
+function pickerEntries() {
+  const combat = activeCombat();
+  if (!combat || !canvas?.scene) return [];
+  const seen = new Set();
+  const out = [];
+  for (const c of Array.from(combat.turns ?? [])) {
+    const tok = c.token;
+    if (!tok || tok.parent?.id !== canvas.scene.id || seen.has(tok.id)) continue;
+    seen.add(tok.id);
+    out.push({ id: tok.id, name: tok.name, pc: !!tok.actor?.hasPlayerOwner, owned: !!tok.isOwner, defeated: !!c.isDefeated, turn: c.id === combat.combatant?.id });
+  }
+  return out;
+}
+
+/** Picker: the bar becomes about this creature. A path being drawn is saved first; then select and centre on it. */
+export async function pickCreature(tokenId) {
+  const o = canvas.scene?.tokens.get(tokenId);
+  if (!o) return;
+  if (isPlanning()) await stopPlanning(true);
+  const mount = mountOf(o);
+  showRider = mount && controlOf(mount) === "controlled" ? o.id : null;
+  switchTo(o);
+  if (o.object) canvas.animatePan({ x: o.object.center.x, y: o.object.center.y });
+  return renderPanel();
+}
+
+/** A goal button: plan with that goal's steps on the bar (17i). Lit squares and mechanics come in B51. */
+async function startGoal(tokenDoc, goal) {
+  startPlanning(tokenDoc, () => renderPanel());
+  if (session) session.goal = goal;
+  record("goal", { token: tokenDoc.uuid, goal, who: game.user.name });
+  return renderPanel();
+}
+
 const btn = (fp, icon, text, title = "", cls = "") =>
   `<button type="button" class="${cls}" data-fp="${fp}" title="${esc(title)}"${cls === "fp-off" ? " disabled" : ""}><i class="${icon}"></i> ${esc(text)}</button>`;
 
@@ -119,7 +163,8 @@ export const renderPanel = () => log().guard("panel", () => {
   const cost = hideOn() ? costOfHide(t.actor) : "";
 
   let status = "";
-  let buttons = "";
+  let items = [];
+  const add = (fp, icon, text, title = "", cls = "") => items.push({ fp, html: btn(fp, icon, text, title, cls) });
   if (game.user.isGM && !planning) {
     // GM: plan for NPCs (or anyone), step legs, adjust movement.
     const moved = movedLegs(t).length;
@@ -128,42 +173,42 @@ export const renderPanel = () => log().guard("panel", () => {
       const prop = getProposal(t);
       if (prop) status = prop.status === "sent" ? "Suggested path sent. Waiting for the player." : "Suggested path ready to send.";
       if (plan) status += ` Their own plan: ${legCosts(t, plan.legs).map(c => `${c ?? "?"} ft`).join(" · ")}.`;
-      buttons += btn("plan", "fa-solid fa-route", prop ? "Edit suggestion" : "Suggest path", "Plan a path and send it to the player to accept.");
-      if (prop && prop.status !== "sent") buttons += btn("send", "fa-solid fa-paper-plane", "Send to player", "", "fp-primary");
-      if (prop) buttons += btn("withdraw", "fa-solid fa-trash", "Withdraw");
+      add("plan", "fa-solid fa-route", prop ? "Edit suggestion" : "Suggest path", "Plan a path and send it to the player to accept.");
+      if (prop && prop.status !== "sent") add("send", "fa-solid fa-paper-plane", "Send to player", "", "fp-primary");
+      if (prop) add("withdraw", "fa-solid fa-trash", "Withdraw");
     } else {
-      buttons += btn("plan", "fa-solid fa-route", plan ? "Edit plan" : "Plan path", "Click the map to place each turn of this token's path.");
+      add("plan", "fa-solid fa-route", plan ? "Edit plan" : "Plan path", "Click the map to place each turn of this token's path.");
     }
     if (featureMovesOn()) {
-      buttons += btn("extramove", "fa-solid fa-shoe-prints", "Extra move", "Give a move that uses no movement (Withdraw, Tactical Shift and the like).", x ? "fp-on" : "");
-      if (!ready && plan && myTurn) buttons += btn("ready", "fa-solid fa-hourglass-start", "Ready move", "Ready action: hold the next leg for a trigger.");
+      add("extramove", "fa-solid fa-shoe-prints", "Give a move", "Give a move that uses no movement (Withdraw, Tactical Shift and the like).", x ? "fp-on" : "");
+      if (!ready && plan && myTurn) add("ready", "fa-solid fa-hourglass-start", "Ready move", "Ready action: hold the next leg for a trigger.");
     }
-    if (moved) buttons += btn("gmback", "fa-solid fa-backward-step", "Back", "Undo this token's last leg this turn.");
-    if (plan) buttons += btn("go", "fa-solid fa-forward-step", "Next", "Move along the next leg now.", "fp-primary");
-    buttons += btn("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "This turn their movement provokes no Opportunity Attacks. Click again to remove.", disengaged ? "fp-on" : "");
-    if (hideOn() && !hiding) buttons += btn("hide", "fa-solid fa-eye-slash", "Hide", `Hide (${cost}): check who can see them, then a Stealth card.`);
+    if (moved) add("gmback", "fa-solid fa-backward-step", "Undo leg", "Undo this token's last leg this turn.");
+    if (plan) add("go", "fa-solid fa-forward-step", "Next", "Move along the next leg now.", "fp-primary");
+    add("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "This turn their movement provokes no Opportunity Attacks. Click again to remove.", disengaged ? "fp-on" : "");
+    if (hideOn() && !hiding) add("hide", "fa-solid fa-eye-slash", "Hide", `Hide (${cost}): check who can see them, then a Stealth card.`);
     if (hiding) {
-      buttons += btn("found", "fa-solid fa-eye", "Found", "Hiding ends: an enemy found them.");
-      buttons += btn("noise", "fa-solid fa-volume-high", "Made noise", "Hiding ends: a sound louder than a whisper.");
+      add("found", "fa-solid fa-eye", "Found", "Hiding ends: an enemy found them.");
+      add("noise", "fa-solid fa-volume-high", "Made noise", "Hiding ends: a sound louder than a whisper.");
     }
     if (trackingOn()) {
-      buttons += btn("reaction", "fa-solid fa-reply", "Reaction", reaction ? `Used (${reaction.what}). Click to give it back.` : "Mark their Reaction as used.", reaction ? "fp-on" : "");
+      add("reaction", "fa-solid fa-reply", reaction ? "Reaction: used" : "Reaction: free", reaction ? `Used (${reaction.what}). Click to give it back.` : "Mark their Reaction as used.", reaction ? "fp-on" : "");
     }
-    buttons += btn("override", "fa-solid fa-unlock-keyhole", "Override", "Rule of cool: allow this plan, free move, no pauses, ignore terrain, set movement left.", override ? "fp-on" : "");
-    if (effectsOn()) buttons += btn("effects", "fa-solid fa-hourglass-half", "Effects", "Block Reactions or Opportunity Attacks, change Speed, set Spirit Guardians.", blocked ? "fp-on" : "");
-    buttons += btn("dash", "fa-solid fa-person-running", "Dash", "Add movement equal to the Speed you pick (Dash, Cunning Action and similar).");
-    buttons += btn("plus", "fa-solid fa-plus", "5 ft", "Add 5 ft of movement.");
-    buttons += btn("minus", "fa-solid fa-minus", "5 ft", "Remove 5 ft of movement.");
-    if (!prone && !noSpeed) buttons += btn("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
-    if (prone && !noSpeed) buttons += btn("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half its Speed and removes Prone.");
-    buttons += btn("compel", "fa-solid fa-hand-point-right", "Compel", "Make it move away, toward, in a direction or not at all, or switch that off.", constraint ? "fp-on" : "");
-    buttons += btn("forced", "fa-solid fa-arrows-left-right", "Forced move", "Push, pull or move it. Uses no movement and provokes nothing.");
-    buttons += btn("swap", "fa-solid fa-right-left", "Swap", "Swap places with a creature within 5 ft.");
-    buttons += btn("teleport", "fa-solid fa-person-from-portal", "Teleport", "Click where it appears. Uses no movement and provokes nothing.");
-    if (jumpingOn()) buttons += btn("jumpx", "fa-solid fa-up-long", "Jump x", "Multiply their jump distance until the turn ends.", (ledger(t).jumpMultiplier ?? 1) !== 1 ? "fp-on" : "");
-    if (jumpingOn() && plan?.legs[0]?.waypoints.some(w => w.action === "jump")) buttons += btn("obstacle", "fa-solid fa-road-barrier", "Obstacle check", "DM option: DC 10 Strength (Athletics) to clear a low obstacle with a Long Jump.");
-    if (climbs) buttons += btn("climb", "fa-solid fa-mountain", "Athletics check", "DM option: DC 15 Strength (Athletics) for a slippery climb or rough water.");
-    if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
+    add("override", "fa-solid fa-unlock-keyhole", "Override", "Rule of cool: allow this plan, free move, no pauses, ignore terrain, set movement left.", override ? "fp-on" : "");
+    if (effectsOn()) add("effects", "fa-solid fa-hourglass-half", "Effects", "Block Reactions or Opportunity Attacks, change Speed, set Spirit Guardians.", blocked ? "fp-on" : "");
+    add("dash", "fa-solid fa-person-running", "Dash", "Add movement equal to the Speed you pick (Dash, Cunning Action and similar).");
+    add("plus", "fa-solid fa-plus", "5 ft", "Add 5 ft of movement.");
+    add("minus", "fa-solid fa-minus", "5 ft", "Remove 5 ft of movement.");
+    if (!prone && !noSpeed) add("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
+    if (prone && !noSpeed) add("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half its Speed and removes Prone.");
+    add("compel", "fa-solid fa-hand-point-right", "Compel", "Make it move away, toward, in a direction or not at all, or switch that off.", constraint ? "fp-on" : "");
+    add("forced", "fa-solid fa-arrows-left-right", "Forced move", "Push, pull or move it. Uses no movement and provokes nothing.");
+    add("swap", "fa-solid fa-right-left", "Swap", "Swap places with a creature within 5 ft.");
+    add("teleport", "fa-solid fa-person-from-portal", "Teleport", "Click where it appears. Uses no movement and provokes nothing.");
+    if (jumpingOn()) add("jumpx", "fa-solid fa-up-long", "Jump multiplier", "Multiply their jump distance until the turn ends.", (ledger(t).jumpMultiplier ?? 1) !== 1 ? "fp-on" : "");
+    if (jumpingOn() && plan?.legs[0]?.waypoints.some(w => w.action === "jump")) add("obstacle", "fa-solid fa-road-barrier", "Obstacle check", "DM option: DC 10 Strength (Athletics) to clear a low obstacle with a Long Jump.");
+    if (climbs) add("climb", "fa-solid fa-mountain", "Athletics check", "DM option: DC 15 Strength (Athletics) for a slippery climb or rough water.");
+    if (plan) add("clear", "fa-solid fa-trash", "Delete path", "Delete the saved path.");
   } else if (planning) {
     const s = summary();
     const first = s?.preview?.[0];
@@ -176,7 +221,7 @@ export const renderPanel = () => log().guard("panel", () => {
     const fall = s?.preview?.find(p => p?.falls);
     if (fall) status = `Falls ${fall.falls} ft. ${status}`;
     const parts = s?.preview?.[s.current]?.marks?.join(", ");
-    status = `Next point: ${nextElevation()} ft up (Shift+wheel or [ ]). ${parts ? `${parts}. ` : ""}${status}`;
+    status = `Press Done before you select another token. Next point: ${nextElevation()} ft up (Shift+wheel or [ ]). ${parts ? `${parts}. ` : ""}${status}`;
     const noJump = cantJump(t, plannedProne());
     const choices = [...Object.entries(MOVE_ACTIONS).flatMap(([k, v]) => (k === "jump" && jumpingOn() ? Object.entries(JUMPS).map(([j, name]) => [`${j}jump`, name]) : [[k, v]])), ...teleportChoices(t)];
     const chosen = session.jump ? `${session.jump}jump` : session.teleport ? `tp:${session.teleport.id}` : session.action;
@@ -185,20 +230,19 @@ export const renderPanel = () => log().guard("panel", () => {
       return `<option value="${k}"${chosen === k ? " selected" : ""}${off ? " disabled" : ""}>${v}${off ? ` (${noJump})` : ""}</option>`;
     }).join("");
     if (session.jump && jumpingOn()) status = `${limitText(t, session.jump)} ${status}`;
-    buttons += `<select data-fp="action" title="How the next points are travelled"><option value="">Auto (walk or fly)</option>${options}</select>`;
-    buttons += btn("lower", "fa-solid fa-arrow-down", "", "Next point 5 ft lower ( [ )");
-    buttons += btn("raise", "fa-solid fa-arrow-up", "", "Next point 5 ft higher ( ] )");
+    items.push({ fp: "action", html: `<select data-fp="action" title="How the next points are travelled"><option value="">Auto (walk or fly)</option>${options}</select>` });
+    add("lower", "fa-solid fa-arrow-down", "", "Next point 5 ft lower ( [ )");
+    add("raise", "fa-solid fa-arrow-up", "", "Next point 5 ft higher ( ] )");
     if (!noSpeed) {
-      buttons += plannedProne()
-        ? btn("standhere", "fa-solid fa-person-arrow-up-from-line", "Stand up here", `Costs ${standCost} ft.`)
-        : btn("drophere", "fa-solid fa-person-falling", "Drop prone here", "Free. The path is a crawl from here.");
+      if (plannedProne()) add("standhere", "fa-solid fa-person-arrow-up-from-line", "Stand up here", `Costs ${standCost} ft.`);
+      else add("drophere", "fa-solid fa-person-falling", "Drop prone here", "Free. The path is a crawl from here.");
     }
-    if (bringable()) buttons += btn("bring", "fa-solid fa-people-arrows", "Bring", "Take willing creatures along.");
+    if (bringable()) add("bring", "fa-solid fa-people-arrows", "Bring", "Take willing creatures along.");
     if (placing()) status = `Click where ${placing()} lands (within the allowed distance). ${status}`;
-    buttons += btn("undo", "fa-solid fa-rotate-left", "Undo", "Remove the last point (or right-click, or Backspace).");
-    buttons += btn("leg", "fa-solid fa-code-branch", "New leg", "Start the next move, for after your action (move, act, move).");
-    buttons += btn("wipe", "fa-solid fa-eraser", "Start over");
-    buttons += btn("done", "fa-solid fa-check", "Done", "Save the plan (or press Esc).", "fp-primary");
+    add("undo", "fa-solid fa-rotate-left", "Undo point", "Remove the last point (or right-click, or Backspace).");
+    add("leg", "fa-solid fa-code-branch", "New leg", "Start the next move, for after your action (move, act, move).");
+    add("wipe", "fa-solid fa-eraser", "Start over");
+    add("done", "fa-solid fa-check", "Done", "Save the plan (or press Esc).", "fp-primary");
   } else {
     const moved = movedLegs(t).length;
     const total = moved + (plan?.legs.length ?? 0);
@@ -210,65 +254,62 @@ export const renderPanel = () => log().guard("panel", () => {
     const prop = getProposal(t);
     if (prop?.status === "sent") {
       status = "The GM suggested a path (white on the map). " + status;
-      buttons += btn("accept", "fa-solid fa-check", "Accept", "Make the GM's path your plan.", "fp-primary");
-      buttons += btn("edit", "fa-solid fa-pen", "Edit", "Change the GM's path before using it.");
-      buttons += btn("decline", "fa-solid fa-xmark", "Decline", "Keep your own plan.");
+      add("accept", "fa-solid fa-check", "Accept", "Make the GM's path your plan.", "fp-primary");
+      add("edit", "fa-solid fa-pen", "Edit", "Change the GM's path before using it.");
+      add("decline", "fa-solid fa-xmark", "Decline", "Keep your own plan.");
     }
-    buttons += btn("plan", "fa-solid fa-route", plan ? "Edit plan" : "Plan path", "Click the map to place each turn of your path.");
-    if (myTurn && moved) buttons += btn("back", "fa-solid fa-backward-step", "Back", "Undo your last leg this turn and put it back in your plan.");
+    add("plan", "fa-solid fa-route", plan ? "Edit plan" : "Plan path", "Click the map to place each turn of your path.");
+    if (myTurn && moved) add("back", "fa-solid fa-backward-step", "Undo leg", "Undo your last leg this turn and put it back in your plan.");
     if (plan && (myTurn || x)) {
       const nextCost = legCosts(t, plan.legs.slice(0, 1))[0];
-      buttons += btn("go", "fa-solid fa-forward-step", total > 1 ? `Next (${nextCost ?? "?"} ft)` : "Go", "Move along the next leg. Later legs wait for the next click.", "fp-primary");
+      add("go", "fa-solid fa-forward-step", total > 1 ? `Next (${nextCost ?? "?"} ft)` : "Go", "Move along the next leg. Later legs wait for the next click.", "fp-primary");
     }
     if (plan && !myTurn && !x) {
-      buttons += btn("arm", plan.armed ? "fa-solid fa-square-check" : "fa-regular fa-square", "Run on my turn",
+      add("arm", plan.armed ? "fa-solid fa-square-check" : "fa-regular fa-square", "Run on my turn",
         "Move the first leg automatically as soon as your turn starts. Later legs wait for Next.", plan.armed ? "fp-on" : "");
     }
     if (plan && !override?.allow && !override?.free) {
       const nextCost = legCosts(t, plan.legs.slice(0, 1))[0];
       const refused = next?.why && next.why !== "movement";
-      if (nextCost > left || refused) buttons += btn("ask", "fa-solid fa-hand", "Ask GM to allow", refused ? next.why : "Your path is longer than the movement left.");
+      if (nextCost > left || refused) add("ask", "fa-solid fa-hand", "Ask GM to allow", refused ? next.why : "Your path is longer than the movement left.");
     }
     if (choose) {
       status = `You are Prone. Stand up (${standCost ?? "-"} ft) or crawl? ${status}`;
-      if (!noSpeed) buttons += btn("choosestand", "fa-solid fa-person-arrow-up-from-line", "Stand up, then move", "", "fp-primary");
-      buttons += btn("choosecrawl", "fa-solid fa-person-praying", "Crawl");
+      if (!noSpeed) add("choosestand", "fa-solid fa-person-arrow-up-from-line", "Stand up, then move", "", "fp-primary");
+      add("choosecrawl", "fa-solid fa-person-praying", "Crawl");
     }
-    if (myTurn && !prone && !noSpeed) buttons += btn("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
-    if (myTurn && !disengaged) buttons += btn("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "Take the Disengage action: your movement this turn provokes no Opportunity Attacks.");
-    if (myTurn && hideOn() && !hiding) buttons += btn("hide", "fa-solid fa-eye-slash", `Hide (${cost})`, "Ask the GM to Hide: DC 15 Stealth.");
+    if (myTurn && !prone && !noSpeed) add("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
+    if (myTurn && !disengaged) add("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "Take the Disengage action: your movement this turn provokes no Opportunity Attacks.");
+    if (myTurn && hideOn() && !hiding) add("hide", "fa-solid fa-eye-slash", `Hide (${cost})`, "Ask the GM to Hide: DC 15 Stealth.");
     if (featureMovesOn()) {
-      if (myTurn && retreating(t.actor) && !ledger(t).retreatDash) buttons += btn("retreat", "fa-solid fa-person-running", "Dash (Bonus Action)", "Expeditious Retreat.");
-      if (myTurn && !ready && plan) buttons += btn("ready", "fa-solid fa-hourglass-start", "Ready move", "Ready action: hold the next leg for a trigger.");
+      if (myTurn && retreating(t.actor) && !ledger(t).retreatDash) add("retreat", "fa-solid fa-person-running", "Dash (Bonus Action)", "Expeditious Retreat.");
+      if (myTurn && !ready && plan) add("ready", "fa-solid fa-hourglass-start", "Ready move", "Ready action: hold the next leg for a trigger.");
     }
-    buttons += btn("extra", "fa-solid fa-person-running", "Extra movement", "Ask the GM for extra movement: amount, reason and how long.");
+    add("extra", "fa-solid fa-person-running", "More movement", "Ask the GM for extra movement: amount, reason and how long.");
     if (myTurn && prone && !choose && standCost !== null && left >= standCost) {
-      buttons += btn("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half your Speed and removes Prone.");
+      add("stand", "fa-solid fa-person-arrow-up-from-line", `Stand up (${standCost} ft)`, "Costs half your Speed and removes Prone.");
     }
-    if (plan) buttons += btn("clear", "fa-solid fa-xmark", "Clear");
+    if (plan) add("clear", "fa-solid fa-trash", "Delete path", "Delete the saved path.");
   }
 
-  // Companions: the player's switch between character and companion, and the GM's mark.
-  const others = planning ? [] : switchTargets(t);
-  for (const [i, o] of others.entries()) buttons += btn(`switch${i}`, "fa-solid fa-paw", `Switch to ${label(o)}`, "It moves on this turn too.");
+  // Companions: the GM's mark. Changing creature is the picker at the top (17h).
   const mate = companionInfo(t);
-  if (game.user.isGM && !planning && companionsOn()) buttons += btn("companion", "fa-solid fa-paw", "Companion of...", "Mark this creature as a familiar, steed, beast or summoned creature.", mate ? "fp-on" : "");
+  if (game.user.isGM && !planning && companionsOn()) add("companion", "fa-solid fa-paw", "Companion of...", "Mark this creature as a familiar, steed, beast or summoned creature.", mate ? "fp-on" : "");
   if (!game.user.isGM && !planning && gmRuns(activeCombat(), t)) {
     status = `Owner Incapacitated: the GM runs ${label(t)}. ${status}`;
-    buttons = buttons.replace(/<button type="button" class="[^"]*" data-fp="(go|back|arm)"[\s\S]*?<\/button>/g, "");
+    items = items.filter(i => !["go", "back", "arm"].includes(i.fp));
   }
 
   // A wall nobody has answered, on the path being drawn or the next leg.
   const beyond = planning ? summary()?.preview?.find(p => p?.wallAsk)?.wallAsk : next?.wallAsk;
   if (beyond) {
-    buttons += game.user.isGM
-      ? btn("beyond", "fa-solid fa-dungeon", "What is beyond?", "Say what is beyond the wall on this path.")
-      : btn("beyond", "fa-solid fa-dungeon", "Ask GM what is beyond", "The path reaches a wall. The GM says what is on the other side.");
+    if (game.user.isGM) add("beyond", "fa-solid fa-dungeon", "What is beyond?", "Say what is beyond the wall on this path.");
+    else add("beyond", "fa-solid fa-dungeon", "Ask GM what is beyond", "The path reaches a wall. The GM says what is on the other side.");
   }
 
   if (!planning) {
-    if (ready) buttons += btn("readied", "fa-solid fa-bolt", "Readied move now", `Trigger: ${ready.trigger}. Uses the Reaction.`, "fp-primary");
-    if (x) buttons += btn("skipextra", "fa-solid fa-ban", "Skip extra move");
+    if (ready) add("readied", "fa-solid fa-bolt", "Readied move now", `Trigger: ${ready.trigger}. Uses the Reaction.`, "fp-primary");
+    if (x) add("skipextra", "fa-solid fa-ban", "Skip extra move");
   }
 
   // Mounts. The rider of the token shown: itself, or the one steering this controlled mount.
@@ -278,7 +319,7 @@ export const renderPanel = () => log().guard("panel", () => {
     const may = game.user.isGM || myTurn;
     if (rider && may) {
       const why = dismountBlock(rider);
-      buttons += btn("dismount", "fa-solid fa-person-arrow-down-to-line", `Dismount now (${mountCost(speedFor(rider.actor, ["walk"]))} ft)`,
+      add("dismount", "fa-solid fa-person-arrow-down-to-line", `Dismount now (${mountCost(speedFor(rider.actor, ["walk"]))} ft)`,
         why ?? "Then click a space within 5 ft.", why && !game.user.isGM ? "fp-off" : "");
     }
     if (!rider && may) {
@@ -287,32 +328,32 @@ export const renderPanel = () => log().guard("panel", () => {
       if (willing.length) {
         const whys = willing.map(m => mountBlock(t, m));
         const why = whys.every(Boolean) ? whys[0] : null;
-        buttons += btn("mount", "fa-solid fa-horse", why && !game.user.isGM ? `Mount: ${why}` : "Mount now",
+        add("mount", "fa-solid fa-horse", why && !game.user.isGM ? `Mount: ${why}` : "Mount now",
           why ?? `Costs ${mountCost(speedFor(t.actor, ["walk"]))} ft.`, why && !game.user.isGM ? "fp-off" : "");
       }
       const unwilling = near.filter(m => !accepts(m, t));
       if (unwilling.length && !game.user.isGM) {
         const wait = unwilling.every(m => influenceWait(t, m)) ? influenceWait(t, unwilling[0]) : null;
-        buttons += btn("influence", "fa-solid fa-comment", wait ? `Influence: wait ${wait}` : "Influence", "Urge it to accept you as a rider. Uses your Action.", wait ? "fp-off" : "");
+        add("influence", "fa-solid fa-comment", wait ? `Influence: wait ${wait}` : "Influence", "Urge it to accept you as a rider. Uses your Action.", wait ? "fp-off" : "");
       }
     }
     if (steered) {
-      buttons = buttons.replace(/<button type="button" class="[^"]*" data-fp="hide"[\s\S]*?<\/button>/g, "");
-      if (may && !ledger(t).mountDash) buttons += btn("mountdash", "fa-solid fa-person-running", "Mount Dash", "The mount takes the Dash action.");
+      items = items.filter(i => i.fp !== "hide");
+      if (may && !ledger(t).mountDash) add("mountdash", "fa-solid fa-person-running", "Mount Dash", "The mount takes the Dash action.");
     }
-    if (game.user.isGM) buttons += btn("accepts", "fa-solid fa-horse-head", "Rider...", "Mark whether this creature accepts a rider.", t.actor?.getFlag?.(MODULE_ID, "mount")?.accepts ? "fp-on" : "");
+    if (game.user.isGM) add("accepts", "fa-solid fa-horse-head", "Rider...", "Mark whether this creature accepts a rider.", t.actor?.getFlag?.(MODULE_ID, "mount")?.accepts ? "fp-on" : "");
   }
   if (mountsOn() && planning) {
     const point = lastPoint();
-    if (point?.fpMount || mountable().length) buttons += btn("mounthere", "fa-solid fa-horse", "Mount here", `Mount at the last point (+${mountCost(speedFor(t.actor, ["walk"]))} ft).`, point?.fpMount ? "fp-on" : "");
-    if (ridersOf(t).length) buttons += btn("dismounthere", "fa-solid fa-person-arrow-down-to-line", "Dismount here", "The mount stops at the last point and the rider gets off.", point?.fpDismount ? "fp-on" : "");
+    if (point?.fpMount || mountable().length) add("mounthere", "fa-solid fa-horse", "Mount here", `Mount at the last point (+${mountCost(speedFor(t.actor, ["walk"]))} ft).`, point?.fpMount ? "fp-on" : "");
+    if (ridersOf(t).length) add("dismounthere", "fa-solid fa-person-arrow-down-to-line", "Dismount here", "The mount stops at the last point and the rider gets off.", point?.fpDismount ? "fp-on" : "");
     if (point?.fpMount) status = `Mounts at the end (+${mountCost(speedFor(t.actor, ["walk"]))} ft). ${status}`;
     if (point?.fpDismount) status = `The rider dismounts at the end. ${status}`;
   }
 
   // Escape, Let go, Drag, Carry.
   const holds = planning ? [] : holdBar(t);
-  for (const h of holds) buttons += btn(h.fp, h.icon, h.text, h.title, h.on ? "fp-on" : "");
+  for (const h of holds) items.push({ fp: h.fp, place: h.place, html: btn(h.fp, h.icon, h.text, h.title, h.on ? "fp-on" : "") });
 
   if (!planning) {
     const notes = [mate?.note ?? "", mountsOn() ? mountText(t) : "", x ? `${x.label}: ${x.feet} ft extra move` : "", ready ? `Readied move: ${ready.trigger}` : "",
@@ -321,27 +362,56 @@ export const renderPanel = () => log().guard("panel", () => {
       next?.why && next.why !== "movement" ? next.why : "", ...(next?.amber ?? [])].filter(Boolean);
     if (notes.length) status = `${notes.join(". ")}. ${status}`;
     if (next?.amber?.length && game.user.isGM && t.getFlag(MODULE_ID, "compelled")?.amber) {
-      buttons += btn("amberok", "fa-solid fa-check", "Accept, don't warn again");
+      add("amberok", "fa-solid fa-check", "Accept, don't warn again");
     }
   }
   const bySpeed = speedsLeft(t);
 
-  buttons += btn("dismiss", "fa-solid fa-xmark", "", "Hide this bar.", "fp-dismiss");
+  add("dismiss", "fa-solid fa-xmark", "", "Hide this bar.", "fp-dismiss");
+
+  const gm = game.user.isGM;
+  const goal = planning ? goalById(session?.goal) : null;
+  const layout = layoutBar(items, { gm, planning, fixOpen: menus.fix, goalsOpen: menus.goals, moreOpen: menus.more });
+  const itemHtml = i => i.html ?? `<button type="button" data-fp="${i.fp}" title="${esc(`Plan with this goal: ${goalById(i.goal).steps[0]}`)}">${esc(i.label)}</button>`;
+  const toggle = id => {
+    const [icon, text, title] = TOGGLES[id];
+    return `<button type="button" class="fp-toggle${menus[id] ? " fp-on" : ""}" data-fp="${id}" aria-expanded="${!!menus[id]}" title="${esc(title)}"><i class="${icon}"></i> ${esc(text)}</button>`;
+  };
+  // Menu buttons sit at the right of the GM's Action row and the player's last goal row.
+  const toggleRow = gm ? "action" : "help";
+  const rowHtml = r => `<div class="fp-row" data-row="${r.id}"${r.menu ? ` data-fp-menu="${r.menu}"` : ""}${r.hidden ? " hidden" : ""}>`
+    + `${r.label ? `<span class="fp-k">${esc(r.label)}</span>` : ""}${r.items.map(itemHtml).join("")}`
+    + `${r.id === toggleRow && layout.toggles.length ? `<span class="fp-right">${layout.toggles.map(toggle).join("")}</span>` : ""}</div>`;
+  let rows = layout.rows.map(rowHtml).join("");
+  if (layout.toggles.length && !layout.rows.some(r => r.id === toggleRow)) rows += `<div class="fp-row"><span class="fp-right">${layout.toggles.map(toggle).join("")}</span></div>`;
+  const head = id => layout.header.filter(i => i.fp === id).map(itemHtml).join("");
+  const picker = pickerRows(pickerEntries(), { gm }).map(r => `<div class="fp-row fp-picker" data-row="${r.id}"><span class="fp-k">${esc(r.label)}</span><span class="fp-scroll">`
+    + r.items.map(e => `<button type="button" class="${e.id === t.id ? "fp-on" : ""}" data-fp="pick" data-token="${e.id}" aria-pressed="${e.id === t.id}" title="Make the bar about ${esc(e.text)}">${esc(e.text)}${e.turn ? " (turn)" : ""}</button>`).join("")
+    + `</span></div>`).join("");
+  const goalBox = goal ? `<div class="fp-goal"><b>${esc(goal.label)}</b><ol>${goal.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>` : "";
 
   el.innerHTML = `
+    ${picker}
     <div class="fp-main">
       <span class="fp-name">${esc(label(t))}</span>
       <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
-      <span class="fp-buttons">${buttons}</span>
+      <span class="fp-right fp-head">${head("reaction")}<span class="fp-report-slot"></span>${head("dismiss")}</span>
     </div>
+    ${goalBox}
+    <div class="fp-rows">${rows}</div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
   addGrip(el);
-  applyPos(el);
-  el.append(reportBar({ source: "panel", kind: "panel", text: [`${label(t)}: ${left} ft left`, status], flags: { token: t.uuid, lastMove: t.getFlag(MODULE_ID, "lastMove"), plan } }));
+  // 17e: place the bar only after the Error and Unclear row is in.
+  finishBar(el, el.querySelector(".fp-report-slot"), reportBar({ source: "panel", kind: "panel", text: [`${label(t)}: ${left} ft left`, status], flags: { token: t.uuid, lastMove: t.getFlag(MODULE_ID, "lastMove"), plan } }), applyPos);
 
   el.querySelector("select[data-fp=action]")?.addEventListener("change", ev => log().guard("panel.action", () => setAction(ev.target.value)));
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));
   on("dismiss", () => hideBar());
+  for (const id of layout.toggles) on(id, () => { menus[id] = !menus[id]; return renderPanel(); });
+  for (const g of layout.rows.flatMap(r => r.items).filter(i => i.goal)) on(g.fp, () => startGoal(t, g.goal));
+  for (const b of el.querySelectorAll("[data-fp=pick]")) {
+    b.addEventListener("click", () => log().guard("panel.pick", () => pickCreature(b.dataset.token)));
+  }
   on("plan", () => startPlanning(t, () => renderPanel()));
   on("undo", () => undoPoint());
   on("leg", () => newLeg());
@@ -369,10 +439,6 @@ export const renderPanel = () => log().guard("panel", () => {
   on("bring", () => openBringMenu());
   for (const h of holds) on(h.fp, h.run);
   on("companion", () => openCompanionMenu(t));
-  for (const [i, o] of others.entries()) on(`switch${i}`, () => {
-    showRider = ridersOf(t).some(r => r.id === o.id) ? o.id : null;
-    return switchTo(o);
-  });
   on("mount", () => mountNow(t));
   on("dismount", () => dismountNow(rider));
   on("influence", () => influenceNow(t));

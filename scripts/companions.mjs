@@ -61,13 +61,7 @@ export function turnGroup(combat, combatant) {
   return [combatant.token, ...companionsMovingWith(combat, combatant)];
 }
 
-/** The other tokens this user can switch to on the current turn: owner and companions. */
-export function switchTargets(tokenDoc) {
-  const combat = activeCombat(tokenDoc?.parent);
-  return turnGroup(combat, combat?.combatant).length > 1 && turnGroup(combat, combat.combatant).some(t => t.id === tokenDoc.id)
-    ? turnGroup(combat, combat.combatant).filter(t => t.id !== tokenDoc.id && t.isOwner) : [];
-}
-
+/** Select a token, so the bar is about it (the picker, 17h). */
 export function switchTo(tokenDoc) {
   if (!tokenDoc?.object) return ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} is not on this scene.`);
   tokenDoc.object.control({ releaseOthers: true });
