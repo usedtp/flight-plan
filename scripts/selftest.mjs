@@ -335,7 +335,7 @@ export async function suite(t) {
     feat, state, offered, checkFor, east, clear, effectOn, setSpeeds, upright, sits, grappled, held, drop, side,
     lastCard, wallAt, unhide, spearFor, stab, cardAbout, unhalt,
     newest, cardWith, lastWith, left, square, scene, until, pause, whereLeft, messages, ids, newCard, dropEffects,
-    useActivity, untarget, unplan, selectToken, press, pickCreature, cardButton, dialog, clientOf, clickMap, key, shiftWheel,
+    useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, key, shiftWheel,
     statusText, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, ally: null
   };
 

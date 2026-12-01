@@ -359,7 +359,7 @@ export async function plannerSteps(t, h) {
  * layout, so these steps return at once in a dry run and are checked by the installed run.
  */
 export async function layoutSteps(t, h) {
-  const { BAR, barStep, clickMap, ft, gt, key, left, pickCreature, plan, press, saved, until } = h;
+  const { BAR, barStep, clickMap, ft, gt, key, left, pickCreature, plan, press, saved, shown, until } = h;
   const get = fp => document.querySelector(`${BAR} [data-fp="${fp}"]`);
   const visible = fp => !!get(fp)?.offsetParent;
   const name = () => document.querySelector(`${BAR} .fp-name`)?.textContent ?? "";
@@ -379,14 +379,16 @@ export async function layoutSteps(t, h) {
   });
 
   await layoutStep("Bar layout: 5 ft is hidden until Fix opens, and Fix stays open after a redraw", async () => {
-    t.ok(get("plus"), `5 ft button in the page, bar shows: ${document.querySelector(BAR)?.innerHTML.length ?? 0} chars`);
+    t.ok(get("plus"), `5 ft button in the page, bar shows: ${shown()}`);
     t.equal(visible("plus"), false, "5 ft hidden while Fix is closed");
     t.equal(visible("disengage"), true, "Disengage shown in the Action row");
     await t.press(`${BAR} [data-fp="fix"]`, { label: "Fix" });
     await until(() => visible("plus"), "5 ft shown after Fix");
     await t.press(`${BAR} [data-fp="plus"]`, { label: "5 ft" });
     await until(() => left(ft) === 35, `35 ft, got ${left(ft)}`);
-    // The ledger change redrew the bar: Fix must still be open.
+    // Wait for the bar itself to show the new number, so the checks below read the redrawn bar.
+    const barFeet = () => document.querySelector(`${BAR} .fp-left b`)?.textContent;
+    await until(() => barFeet() === "35", () => `bar redrawn with 35 ft, shows "${barFeet()}"`);
     t.equal(visible("plus"), true, "5 ft still shown after the redraw");
     t.equal(get("fix")?.getAttribute("aria-expanded"), "true", "Fix still marked open");
     await t.press(`${BAR} [data-fp="fix"]`, { label: "Fix again" });
@@ -395,7 +397,7 @@ export async function layoutSteps(t, h) {
 
   await layoutStep("Bar layout: the picker makes the bar about another creature and selects it", async () => {
     t.equal(name(), ft.name, "bar starts on the fighter");
-    t.ok(get("pick"), "picker drawn");
+    t.ok(get("pick"), `picker drawn, bar shows: ${shown()}`);
     t.equal(document.querySelectorAll(`${BAR} [data-fp="switch0"]`).length, 0, "no Switch to button");
     await pickCreature(t, gt);
     await until(() => name() === gt.name && gt.object?.controlled, () => `bar on ${gt.name}, got "${name()}", goblin selected ${!!gt.object?.controlled}`);
@@ -419,7 +421,7 @@ export async function layoutSteps(t, h) {
     await until(() => visible("done"), "planner open (Done on the bar)");
     const box = () => document.querySelector(`${BAR} .fp-goal`)?.textContent ?? "";
     t.ok(box().includes("Break away") && box().includes("Disengage"), `goal steps on the bar: "${box()}"`);
-    t.ok(/Press Done before you select another token/.test(document.querySelector(`${BAR} .fp-status`)?.textContent ?? ""), "planning status starts with the Done reminder");
+    t.ok(/Press Done before you select another token/.test(document.querySelector(`${BAR} .fp-status`)?.textContent ?? ""), "planning status contains the Done reminder");
     await key("Escape");
     await until(() => !get("done") && !document.querySelector(`${BAR} .fp-goal`), "planner and goal steps closed");
   });

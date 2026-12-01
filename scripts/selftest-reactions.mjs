@@ -335,22 +335,25 @@ export async function darkSteps(t, h) {
 
 /** Activities that take Disengage are detected, also when their name does not say so (B47: Patient Defense, Evasive Footwork). */
 export async function cunningActionStep(t, h) {
-  const { feat, fighter, fresh, ft, until } = h;
+  const { feat, fighter, fresh, ft, pause, until } = h;
   await t.step("Disengage: Cunning Action, Patient Defense and Evasive Footwork activities are detected", async () => {
     await fresh();
-    const use = async (itemName, activityName) => {
+    const use = async (itemName, activityName, grants = true) => {
       const [item] = await fighter.createEmbeddedDocuments("Item", [{
         name: itemName, type: "feat",
         system: { activities: { fptestdisengage1: { _id: "fptestdisengage1", type: "utility", name: activityName, activation: { type: "bonus" } } } }
       }]);
       try {
         await item.system.activities.get("fptestdisengage1").use({ subsequentActions: false, consume: false }, { configure: false });
-        await until(() => isDisengaged(ft), `${itemName} sets Disengaged`);
+        if (grants) await until(() => isDisengaged(ft), `${itemName}: ${activityName} sets Disengaged`);
+        else { await pause(1000); t.equal(isDisengaged(ft), false, `${itemName}: ${activityName} does not set Disengaged`); }
       } finally {
         await setDisengaged(ft, false, "self-test");
         await item.delete();
       }
+      t.equal(isDisengaged(ft), false, `Disengaged cleared after ${activityName}`);
     };
+    await use("Fighter", "Second Wind", false);
     await use("Cunning Action", "Disengage");
     await use("Monk's Focus", "Patient Defense");
     await use("Battle Master", "Evasive Footwork");
