@@ -272,12 +272,15 @@ async function reset(d, h, token = d.ft) {
   }
   await focus(d, h, token);
   // What reset promises, checked: home, no plan, full movement on the bar.
-  const speed = Number(token.actor?.system?.attributes?.movement?.walk ?? 0);
+  // dnd5e 6.x keeps Speeds in movement.speeds (the source movement.walk given at setup is migrated there).
+  const move = token.actor?.system?.attributes?.movement ?? {};
+  const speed = Number(move.speeds?.walk ?? move.walk);
   for (const doc of tokensOf(d)) {
     const home = d.homes.get(doc.id).join(",");
     if (spot(doc) !== home || doc.getFlag(MODULE_ID, "plan")?.legs?.length) throw new Error(`reset: ${doc.name} at ${spot(doc)} (home ${home}), plan ${JSON.stringify(doc.getFlag(MODULE_ID, "plan") ?? null)}`);
   }
-  await h.t.until(() => Number(document.querySelector(`${BAR} .fp-left b`)?.textContent) === speed,
+  if (!(speed > 0)) throw new Error(`reset: no walk Speed for ${token.name}: ${JSON.stringify(move)}`);
+  await h.t.until(() => document.querySelector(`${BAR} .fp-left b`)?.textContent.trim() === String(speed),
     () => `reset: bar shows ${document.querySelector(`${BAR} .fp-left b`)?.textContent ?? "nothing"} ft left for ${token.name}, Speed ${speed}`);
 }
 
@@ -342,7 +345,7 @@ const paths = {
     {
       id: "spirit-guardians",
       instruction: "Look at the path planned 4 squares east, toward Test Goblin. The goblin has Spirit Guardians (15 ft).",
-      expected: "Green for 3 squares, red for the 4th: entering the area stops the move.",
+      expected: "Green for 3 squares, red for the 4th. Inside the area Speed is halved, so the bar says Leg 1 is longer than the 30 ft left, although the path is 20 ft.",
       prepare: async (d, h) => {
         await setCompelled(d.ft, null);
         await reset(d, h);
@@ -350,7 +353,7 @@ const paths = {
         await setAura(d.gt, "spirit-guardians", []);
         await planOn(d, h, d.ft, [5, 5]);
       },
-      check: () => result(planning() && mapTexts().some(s => s.startsWith("20 ft")) && barStatus().includes("The red part won't be walked"), `bar: "${barStatus()}"; ${labels()}`)
+      check: () => result(planning() && mapTexts().some(s => s.startsWith("20 ft")) && barStatus().includes("Leg 1 is longer than the 30 ft left"), `bar: "${barStatus()}"; ${labels()}`)
     },
     {
       id: "spirit-run",
@@ -800,6 +803,17 @@ const mounts = {
   ]
 };
 
+/**
+ * Press a With or Target button so that it ends up chosen. The bar chooses the only weapon or creature by itself,
+ * and a second press takes it back, so a chosen one is left alone.
+ */
+async function choose(h, name, sel) {
+  const on = () => document.querySelector(`${BAR} ${sel}`)?.getAttribute("aria-pressed") === "true";
+  await h.t.until(() => document.querySelector(`${BAR} ${sel}`), () => `${name} button ${sel} (bar shows: ${barShows()})`);
+  if (!on()) await pressBar(h.t, name, sel);
+  await h.t.until(on, () => `${name} chosen: ${sel} (bar shows: ${barShows()}; status "${barStatus()}")`);
+}
+
 /** The goal rows (17i): open a goal, pick the weapon or spell and the creature, wait for the lit squares. */
 async function goal(d, h, id, { use = null, target = null, dash = false } = {}) {
   await pressBar(h.t, `goal-${id}`);
@@ -807,9 +821,9 @@ async function goal(d, h, id, { use = null, target = null, dash = false } = {}) 
     const kind = id === "next" ? "next" : "range";
     const u = usesFor(d.ft, kind).find(x => x.name === use);
     if (!u) throw new Error(`${use} is not offered for ${kind}: ${usesFor(d.ft, kind).map(x => x.name)}`);
-    await pressBar(h.t, "use", `[data-fp="use"][data-use="${u.id}"]`);
+    await choose(h, "use", `[data-fp="use"][data-use="${u.id}"]`);
   }
-  if (target) await pressBar(h.t, "aim", `[data-fp="aim"][data-token="${target.id}"]`);
+  if (target) await choose(h, "aim", `[data-fp="aim"][data-token="${target.id}"]`);
   if (dash) {
     await pressBar(h.t, "goaldash");
     await h.t.until(() => document.querySelector(`${BAR} [data-fp="goaldash"]`)?.getAttribute("aria-pressed") === "true" && litCount() > 0, () => `Dash marked and squares lit: "${barStatus()}"`);
@@ -915,9 +929,9 @@ const waiting = {
         tab("chat");
         await onRouteRequest({ type: "routeRequest", tokenUuid: d.ft.uuid, waypoints: [at(4, 5)], fromPlan: false, requestId: `fpbench${foundry.utils.randomID(6)}`, from: game.user.id });
         // The bar redraws on the new card; pick the fighter again if it has not yet.
-        try { await h.t.until(() => waitRow().includes("Test Fighter"), "Waiting for you line", { timeout: 3000 }); }
+        try { await h.t.until(() => waitRow().includes("Route: Test Fighter"), "Waiting for you line", { timeout: 3000 }); }
         catch { await focus(d, h, d.ft); }
-        await h.t.until(() => waitRow().includes("Test Fighter"), () => `Waiting for you line: "${waitRow()}" (bar shows: ${barShows()})`);
+        await h.t.until(() => waitRow().includes("Route: Test Fighter"), () => `Waiting for you line: "${waitRow()}" (bar shows: ${barShows()})`);
       },
       check: () => result(waitRow().includes("Route: Test Fighter"), `waiting: "${waitRow() || "none"}"`)
     },
@@ -930,7 +944,7 @@ const waiting = {
         await pressBar(h.t, "wait", `[data-fp="wait"][data-action="fp-route-show"]`);
         await h.t.until(() => d.ft.object?.controlled, "fighter selected by Show");
       }),
-      check: d => result(d.ft.object?.controlled && waitRow().includes("Test Fighter"), `fighter selected ${!!d.ft.object?.controlled}; waiting: "${waitRow() || "none"}"`)
+      check: d => result(d.ft.object?.controlled && waitRow().includes("Route: Test Fighter"), `fighter selected ${!!d.ft.object?.controlled}; waiting: "${waitRow() || "none"}"`)
     },
     {
       id: "approve",
@@ -939,9 +953,9 @@ const waiting = {
       prepare: thenDo(async (d, h) => waiting.steps[0].prepare(d, h), async (d, h) => {
         await pressBar(h.t, "wait", `[data-fp="wait"][data-action="fp-route-yes"]`);
         await h.t.until(() => spot(d.ft) === "4,5", () => `fighter at 4,5: at ${spot(d.ft)}`, { timeout: 15000 });
-        await h.t.until(() => !waitRow().includes("Test Fighter"), () => `Waiting for you line gone: "${waitRow()}"`);
+        await h.t.until(() => !waitRow().includes("Route: Test Fighter"), () => `Waiting for you line gone: "${waitRow()}"`);
       }),
-      check: d => result(spot(d.ft) === "4,5" && !waitRow().includes("Test Fighter"), `fighter at ${spot(d.ft)}; waiting: "${waitRow() || "none"}"`)
+      check: d => result(spot(d.ft) === "4,5" && !waitRow().includes("Route: Test Fighter"), `fighter at ${spot(d.ft)}; waiting: "${waitRow() || "none"}"`)
     }
   ]
 };
