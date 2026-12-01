@@ -658,14 +658,20 @@ export async function goalSteps(t, h) {
   const carried = () => fighter.items.map(i => i.name).join(", ");
 
   await cleanStep("Goals: With lists melee weapons and touch spells for Get next to, ranged ones for Get in range; unequipped and area spells left out", async () => {
+    // The fighter keeps the Shocking Grasp an earlier step gave it (selftest-reactions.mjs, Hide steps): a touch spell, so it counts.
+    const before = { next: usesFor(ft, "next").map(u => u.name), range: usesFor(ft, "range").map(u => u.name) };
     const made = [...await equip(fighter, ["Longsword", "Longbow"]), ...await equip(fighter, ["Dagger"], false), ...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Fireball"])];
+    const ours = u => made.some(i => i.id === u.id);
     try {
-      t.equal(usesFor(ft, "next").map(u => u.name).join(", "), "Longsword, Cure Wounds", `Get next to (items: ${carried()})`);
-      t.equal(usesFor(ft, "range").map(u => u.name).join(", "), "Longbow, Fire Bolt", `Get in range (items: ${carried()})`);
+      t.equal(usesFor(ft, "next").filter(ours).map(u => u.name).join(", "), "Longsword, Cure Wounds", `Get next to (items: ${carried()})`);
+      t.equal(usesFor(ft, "range").filter(ours).map(u => u.name).join(", "), "Longbow, Fire Bolt", `Get in range (items: ${carried()})`);
+      t.equal(usesFor(ft, "next").filter(u => !ours(u)).map(u => u.name).join(", "), before.next.join(", "), "what the fighter already had is unchanged");
+      const kinds = usesFor(ft, "next").map(u => u.kind);
+      t.equal(kinds.join(","), [...kinds.filter(k => k === "weapon"), ...kinds.filter(k => k === "spell")].join(","), `weapons before spells: ${usesFor(ft, "next").map(u => u.name)}`);
       t.equal(useId("Longbow")?.normal, 150, "Longbow normal range from the live item");
       t.equal(useId("Longbow")?.long, 600, "Longbow long range");
     } finally { for (const i of made) await i.delete(); }
-    t.equal(usesFor(ft, "next").length + usesFor(ft, "range").length, 0, `cleaned up (items: ${carried()})`);
+    t.equal(`${usesFor(ft, "next").map(u => u.name)}|${usesFor(ft, "range").map(u => u.name)}`, `${before.next}|${before.range}`, `cleaned up (items: ${carried()})`);
   });
 
   await cleanStep("Goals: Get next to lights exactly the squares within reach of the goblin; a Glaive reaches 10 ft; Dash widens it", async () => {
@@ -722,9 +728,14 @@ export async function goalSteps(t, h) {
       const l = lit("range", { use: bolt, target: gt });
       t.equal(shadeAt(l, 6, 5), "none", "behind the wall: no clear path");
       t.equal(shadeAt(l, 6, 8), "green", "below the wall's end: clear");
-      const hide = lit("hide");
+      // GM view: every enemy counts.
+      const hide = lit("hide", { gm: true });
       t.equal(shadeAt(hide, 6, 5), "lit", "behind the wall: out of sight");
       t.equal(shadeAt(hide, 6, 8), "none", "in the open: seen");
+      // Player view (17g.2): only enemies the player can see. From (1,5) the wall hides the goblin (the fighter is
+      // selected, so the canvas shows what it sees): the goblin is not counted, so (6,8) is lit for the player.
+      await until(() => gt.object?.isVisible === false, () => `goblin unseen from (1,5): isVisible ${gt.object?.isVisible}`);
+      t.equal(shadeAt(lit("hide", { gm: false }), 6, 8), "lit", "player: an enemy they cannot see is not counted");
     } finally { await wall.delete(); for (const i of made) await i.delete(); }
   });
 
