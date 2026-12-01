@@ -77,9 +77,9 @@ export function howText(waypoints, teleportName = id => id) {
 }
 
 /**
- * The line the GM reads: how, what is used to avoid Opportunity Attacks, and the player's note.
+ * The line the GM reads: how, what is used to avoid Opportunity Attacks, the player's note and the goal (17i, 0.26.0).
  * "Walk · Avoid: Disengage (Cunning Action), Bonus Action · Note: over the table"
  */
-export function routeLine({ how = "", avoid = null, note = "" } = {}) {
-  return [how, avoid ? `Avoid: ${avoid.label}, ${avoid.cost}` : "", note ? `Note: ${note}` : ""].filter(Boolean).join(" · ");
+export function routeLine({ how = "", avoid = null, note = "", goal = "" } = {}) {
+  return [how, avoid ? `Avoid: ${avoid.label}, ${avoid.cost}` : "", note ? `Note: ${note}` : "", goal].filter(Boolean).join(" · ");
 }

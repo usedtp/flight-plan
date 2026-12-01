@@ -33,7 +33,9 @@ export async function savePlan(tokenDoc, legs, extra = {}) {
   // 17g: the Avoid pick and the note for the GM go with the plan; kept when a later save does not name them.
   const avoid = extra.avoid !== undefined ? extra.avoid : prev?.avoid ?? null;
   const note = extra.note !== undefined ? extra.note : prev?.note ?? "";
-  return tokenDoc.setFlag(MODULE_ID, "plan", { legs: clean, armed: extra.armed ?? prev?.armed ?? false, by: prev?.by ?? game.user.id, t: Date.now(), avoid, note });
+  // 17i (0.26.0): the goal in words for the GM: {id, label, use, target}.
+  const goal = extra.goal !== undefined ? extra.goal : prev?.goal ?? null;
+  return tokenDoc.setFlag(MODULE_ID, "plan", { legs: clean, armed: extra.armed ?? prev?.armed ?? false, by: prev?.by ?? game.user.id, t: Date.now(), avoid, note, goal });
 }
 
 export async function setArmed(tokenDoc, armed) {

@@ -1,6 +1,6 @@
 /*
  * Flight Plan self-test: The bar: hiding it, drawing it, its buttons and windows, card buttons, the planner's clicks and keys,
- * and the 0.23.0 layout (Fix menu, creature picker, goals).
+ * the 0.23.0 layout (Fix menu, creature picker, goals) and the 0.26.0 goals with lit squares (17i).
  * Called by selftest.mjs in the run order; shared helpers come in `h` (built once in selftest.mjs).
  */
 import { ON_HIT } from "./block-traits.mjs";
@@ -22,7 +22,8 @@ import { allMessages, answerWaiting, changeRoute, getRequest, isOpen, onRouteReq
 import { getProposal, withdrawProposal } from "./proposals.mjs";
 import { onExtraRequest } from "./requests.mjs";
 import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs";
-import { ledger } from "./tokens.mjs";
+import { ledger, remainingFor, tokenDistance } from "./tokens.mjs";
+import { litSquares, targetsFor, usesFor } from "./goals.mjs";
 
 /** The bar can be hidden and comes back. */
 export async function hideBarStep(t, h) {
@@ -579,6 +580,20 @@ export async function approvalSteps(t, h) {
     t.equal(left(ft), 30, "nothing was granted");
   });
 
+  await cleanStep("Route request: the goal saved with the plan is in the GM's words, on the card and in Waiting for you (17i)", async () => {
+    const goal = { id: "range", label: "Get in range", use: "Longbow", target: "Test Goblin" };
+    await savePlan(ft, [{ waypoints: [east(3)] }], { goal });
+    t.equal(JSON.stringify(getPlan(ft)?.goal), JSON.stringify(goal), `goal saved on the plan: ${JSON.stringify(getPlan(ft))}`);
+    const msg = await request([east(3)], "fpselftestr8");
+    const want = "Walk · Goal: Get in range of Test Goblin with Longbow";
+    t.equal(msg?.getFlag(MODULE_ID, "how"), want, `card flag: ${JSON.stringify(msg?.flags?.[MODULE_ID])}`);
+    t.ok(msg.content.includes(`How: ${want}`), `card line: ${msg.content}`);
+    t.equal(waiting().find(w => w.id === msg.id)?.text, `Route: Test Fighter. ${want}`, `Waiting for you: ${JSON.stringify(waiting())}`);
+    await answerWaiting(msg.id, "fp-route-no");
+    await until(() => !listed(msg), () => `route gone: ${JSON.stringify(waiting())}`);
+    t.equal(at(), "1,5", "not moved");
+  });
+
   await cleanStep("Route request: the GM card words come from the plan (Avoid pick, note) or from the player's message; Waiting for you shows them (17g.4)", async () => {
     const avoid = { id: "cunning", label: "Disengage (Cunning Action)", cost: "Bonus Action", kind: "disengage" };
     await savePlan(ft, [{ waypoints: [east(3)] }], { avoid, note: "self-test note" });
@@ -617,5 +632,153 @@ export async function approvalSteps(t, h) {
     await until(() => left(ft) === 60, () => `60 ft after Remove Dash, got ${left(ft)}`);
     t.equal(dashes(), JSON.stringify([{ feet: 30, button: true, sheet: true }]), `the last Dash removed: ${JSON.stringify(ledger(ft))}`);
     t.equal(ledger(ft).dashed, true, `still Dashed: ${JSON.stringify(ledger(ft))}`);
+  });
+}
+
+/**
+ * 0.26.0: goals with lit squares (05 section 17i). The lit squares come from this build's goals.mjs directly, so
+ * these run in the dry run too; the goal rows on the bar are the last step (installed run only).
+ * The fighter stands at (1,5) with 30 ft (cleanStep). Squares are "col,row" of the token's top-left corner.
+ */
+export async function goalSteps(t, h) {
+  const { BAR, SQ, barStep, cleanStep, clickMap, feat, fighter, ft, goblin, gt, place, press, shown, until, wallAt } = h;
+  const key = s => `${s.x / SQ},${s.y / SQ}`;
+  const lit = (goal, o = {}) => litSquares(ft, { goal, budget: remainingFor(ft, ["walk"]) + (o.dash ? 30 : 0), gm: false, ...o });
+  const keys = l => l.map(key).sort().join(" ");
+  const shadeAt = (l, col, row) => l.find(s => key(s) === `${col},${row}`)?.shade ?? "none";
+  const around = (c, r) => [-1, 0, 1].flatMap(dx => [-1, 0, 1].map(dy => [c + dx, r + dy])).filter(([x, y]) => x !== c || y !== r).map(([x, y]) => `${x},${y}`).sort().join(" ");
+  const equip = async (actor, names, equipped = true) => {
+    const made = await t.items(actor, "dnd5e.equipment24", names);
+    for (const i of made) await i.update({ "system.equipped": equipped });
+    return made;
+  };
+  const useId = name => usesFor(ft, "next").concat(usesFor(ft, "range")).find(u => u.name === name);
+  const carried = () => fighter.items.map(i => i.name).join(", ");
+
+  await cleanStep("Goals: With lists melee weapons and touch spells for Get next to, ranged ones for Get in range; unequipped and area spells left out", async () => {
+    const made = [...await equip(fighter, ["Longsword", "Longbow"]), ...await equip(fighter, ["Dagger"], false), ...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Fireball"])];
+    try {
+      t.equal(usesFor(ft, "next").map(u => u.name).join(", "), "Longsword, Cure Wounds", `Get next to (items: ${carried()})`);
+      t.equal(usesFor(ft, "range").map(u => u.name).join(", "), "Longbow, Fire Bolt", `Get in range (items: ${carried()})`);
+      t.equal(useId("Longbow")?.normal, 150, "Longbow normal range from the live item");
+      t.equal(useId("Longbow")?.long, 600, "Longbow long range");
+    } finally { for (const i of made) await i.delete(); }
+    t.equal(usesFor(ft, "next").length + usesFor(ft, "range").length, 0, `cleaned up (items: ${carried()})`);
+  });
+
+  await cleanStep("Goals: Get next to lights exactly the squares within reach of the goblin; a Glaive reaches 10 ft; Dash widens it", async () => {
+    const made = await equip(fighter, ["Longsword", "Glaive"]);
+    try {
+      await place(gt, 6, 5);
+      const sword = useId("Longsword");
+      const near = lit("next", { use: sword, target: gt });
+      t.equal(keys(near), around(6, 5), "the 8 squares around the goblin");
+      for (const s of near) t.equal(tokenDistance(ft, gt, { posA: { x: s.x, y: s.y, elevation: 0 } }), 5, `5 ft from the goblin at ${key(s)}`);
+      t.equal(shadeAt(near, 4, 5), "none", "10 ft away is not lit");
+      const glaive = useId("Glaive");
+      t.equal(glaive?.reach, 10, "Glaive reach from the live item");
+      const far = lit("next", { use: glaive, target: gt });
+      t.equal(far.length, 19, `Glaive: within 10 ft and within 30 ft of movement: ${keys(far)}`);
+      t.equal(shadeAt(far, 8, 5), "none", "column 8 is 35 ft away: not lit");
+      await place(gt, 9, 5);
+      t.equal(lit("next", { use: sword, target: gt }).length, 0, "goblin at column 9: nothing within 30 ft");
+      t.equal(keys(lit("next", { use: sword, target: gt, dash: true })), around(9, 5), "with Dash: the 8 squares around it");
+    } finally { for (const i of made) await i.delete(); }
+  });
+
+  await cleanStep("Goals: Get in range shades long range and an enemy within 5 ft amber; Sharpshooter makes them green", async () => {
+    const made = await equip(fighter, ["Sling"]);
+    try {
+      const sling = useId("Sling");
+      t.equal(`${sling?.normal}/${sling?.long}`, "30/120", "Sling range from the live item");
+      await place(gt, 12, 5);
+      let l = lit("range", { use: sling, target: gt });
+      t.equal(shadeAt(l, 7, 5), "green", `25 ft from the goblin: ${JSON.stringify(l.find(s => key(s) === "7,5"))}`);
+      t.equal(shadeAt(l, 2, 5), "amber", "50 ft: long range");
+      t.equal(l.find(s => key(s) === "2,5")?.why, "long range: Disadvantage", "why");
+      await place(gt, 8, 5);
+      l = lit("range", { use: sling, target: gt });
+      t.equal(shadeAt(l, 7, 5), "amber", "next to the goblin");
+      t.equal(l.find(s => key(s) === "7,5")?.why, "an enemy within 5 ft: Disadvantage", "why");
+      t.equal(shadeAt(l, 5, 5), "green", "15 ft away");
+      made.push(await feat(fighter, "Sharpshooter Training"));
+      t.equal(shadeAt(lit("range", { use: sling, target: gt }), 7, 5), "amber", "a feat with another name changes nothing");
+      made.push(await feat(fighter, "Sharpshooter"));
+      t.equal(shadeAt(lit("range", { use: sling, target: gt }), 7, 5), "green", "Sharpshooter: no Disadvantage within 5 ft");
+    } finally { for (const i of made) await i.delete(); }
+  });
+
+  await cleanStep("Goals: a spell needs a clear shot; Hide lights the squares out of the goblin's sight", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Fire Bolt"]);
+    const wall = await wallAt(7, 4, 7, 7);
+    try {
+      await place(gt, 8, 5);
+      const bolt = usesFor(ft, "range").find(u => u.name === "Fire Bolt");
+      const l = lit("range", { use: bolt, target: gt });
+      t.equal(shadeAt(l, 6, 5), "none", "behind the wall: no clear path");
+      t.equal(shadeAt(l, 6, 8), "green", "below the wall's end: clear");
+      const hide = lit("hide");
+      t.equal(shadeAt(hide, 6, 5), "lit", "behind the wall: out of sight");
+      t.equal(shadeAt(hide, 6, 8), "none", "in the open: seen");
+    } finally { await wall.delete(); for (const i of made) await i.delete(); }
+  });
+
+  await cleanStep("Goals: Break away lights squares out of reach; the player assumes 5 ft, the GM uses the Glaive's 10 ft", async () => {
+    const [glaive] = await equip(goblin, ["Glaive"]);
+    try {
+      await place(gt, 2, 5);
+      const player = lit("away", { gm: false });
+      t.equal(shadeAt(player, 1, 4), "none", "next to the goblin");
+      t.equal(shadeAt(player, 1, 2), "lit", "15 ft away");
+      t.equal(shadeAt(player, 1, 7), "lit", "player: 10 ft away is out of an assumed 5 ft reach");
+      t.equal(shadeAt(lit("away", { gm: true }), 1, 7), "none", "GM: 10 ft away is inside the Glaive's reach");
+    } finally { await glaive.delete(); }
+  });
+
+  await cleanStep("Goals: Protect lists allies only and lights the squares within 5 ft of the ally", async () => {
+    const was = { x: h.ally._source.x, y: h.ally._source.y };
+    const combat = h.combat;
+    const [entry] = await combat.createEmbeddedDocuments("Combatant", [{ tokenId: h.ally.id, sceneId: h.ally.parent.id, actorId: h.ally.actor.id, initiative: 1 }]);
+    try {
+      t.equal(combat.combatant?.tokenId, ft.id, "still the fighter's turn after adding the ally");
+      await place(h.ally, 5, 5);
+      t.equal(targetsFor(ft, "protect").map(x => x.name).join(","), "Test Ally", "allies only, the goblin left out");
+      t.equal(keys(lit("protect", { target: h.ally })), around(5, 5), "the 8 squares around the ally");
+    } finally {
+      await entry.delete();
+      await h.ally.update({ x: was.x, y: was.y }, { animate: false });
+    }
+    t.ok(!combat.combatants.some(c => c.tokenId === h.ally.id), "ally out of the combat again");
+  });
+
+  const layoutOnly = (title, fn) => barStep(title, async () => {
+    if (globalThis.flightPlanDryRun) return;
+    const before = game.settings.get(MODULE_ID, "gmProposals");
+    await game.settings.set(MODULE_ID, "gmProposals", false); // the GM's plan for the fighter stays a plan (M14)
+    try { await fn(); } finally { await game.settings.set(MODULE_ID, "gmProposals", before); }
+  });
+  const rowText = fp => [...document.querySelectorAll(`${BAR} [data-fp="${fp}"]`)].map(b => `${b.textContent.trim().split(" ")[0]}${b.offsetParent ? "" : " (hidden)"}`).join(",");
+  const status = () => document.querySelector(`${BAR} .fp-status`)?.textContent ?? "";
+
+  await layoutOnly("Goals bar: Get next to asks With and Target, lights 8 squares, and saves the goal with the plan", async () => {
+    const made = await equip(fighter, ["Longsword", "Glaive"]);
+    try {
+      await place(gt, 6, 5);
+      await press(t, "goal-next");
+      await until(() => document.querySelector(`${BAR} [data-fp="use"]`), () => `With row on the bar (bar shows: ${shown()})`);
+      t.equal(rowText("use"), "Longsword,Glaive", "With row, shown");
+      t.ok(status().includes("Pick the weapon or spell"), `asks for the weapon: "${status()}"`);
+      await press(t, "use", `[data-fp="use"][data-use="${useId("Longsword").id}"]`);
+      await until(() => document.querySelector(`${BAR} [data-fp="aim"]`), () => `Target row (bar shows: ${shown()})`);
+      t.equal(rowText("aim"), "Test", "Target row: Test Goblin only, shown");
+      t.equal(document.querySelector(`${BAR} [data-fp="aim"]`)?.textContent, "Test Goblin", "target name");
+      await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+      await until(() => status().includes("8 squares lit"), () => `lit count on the bar: "${status()}"`);
+      await clickMap(5, 5);
+      await press(t, "done");
+      const want = JSON.stringify({ id: "next", label: "Get next to", use: "Longsword", target: "Test Goblin" });
+      await until(() => JSON.stringify(getPlan(ft)?.goal) === want, () => `goal saved with the plan: ${JSON.stringify(getPlan(ft))}`);
+      t.equal(getPlan(ft)?.legs?.[0]?.waypoints?.[0]?.x, 5 * SQ, "the clicked square is the plan's point");
+    } finally { for (const i of made) await i.delete(); }
   });
 }
