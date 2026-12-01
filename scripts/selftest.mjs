@@ -13,12 +13,14 @@ import { MODULE_ID, flush, setLocalHandler } from "./movement-log.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { stopPlanning } from "./planner.mjs";
 import { getProposal } from "./proposals.mjs";
+import { registerApprovalButtons, registerApprovalSetting } from "./approval.mjs";
+import { registerRequestButtons } from "./requests.mjs";
 import { scenarios } from "./scenarios.mjs";
 import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep } from "./selftest-movement.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep } from "./selftest-reactions.mjs";
-import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps, layoutSteps } from "./selftest-bar.mjs";
+import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps } from "./selftest-bar.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
 import { jumpSteps, jumpUiSteps } from "./selftest-jumps.mjs";
@@ -380,6 +382,7 @@ export async function suite(t) {
 
   await plannerSteps(t, h);
   await layoutSteps(t, h);
+  await approvalSteps(t, h);
   await hideUiSteps(t, h);
   await ranOutCardStep(t, h);
   await reactiveStrikeRuleStep(t, h);
@@ -463,6 +466,10 @@ export async function dryRunSetup() {
   registerFeatureButtons();
   registerHouseRules();
   registerCompanionHooks();
+  // 0.24.0 (17b): the route approval setting, route cards, and the request cards Waiting for you answers through.
+  registerApprovalSetting();
+  registerApprovalButtons();
+  registerRequestButtons();
   // main.mjs registers these itself; without them the branch never sees an activity used (B47 Patient Defense).
   Hooks.on("dnd5e.postUseActivity", (...args) => log().guard("dnd5e.postUseActivity", () => onActivityUsed(...args)));
   setLocalHandler(async msg => (await onFeatureMessage(msg)) || (msg?.type === "disengage" ? onDisengage(msg) : false));

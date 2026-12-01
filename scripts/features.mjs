@@ -8,7 +8,8 @@ import { afterForced } from "./forced.mjs";
 import { dropLinked } from "./spaces.mjs";
 import { isSkipped, skipEntry, turnGroup } from "./companions.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
-import { handlers, markAllowed } from "./cards.mjs";
+import { gmOnly, handlers, markAllowed } from "./cards.mjs";
+import { onRouteRequest, onRouteWithdraw } from "./approval.mjs";
 import { activeCombat, label, remainingFor, speedFor, updateLedger } from "./tokens.mjs";
 import { standUpCost } from "./geometry.mjs";
 import { isAthlete, onJumpActivity, onJumpBoost } from "./jump.mjs";
@@ -33,7 +34,7 @@ import { allowTeleport, bringButton, bringDoneButton, onBringMessage, onDnd5ePos
 import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMessage, onReadiedMessage, onSkipMessage, planExtra, requestReadied, skipButton, allowExtraButton, allyButton, onTurnStartReady } from "./extra.mjs";
 import { answerCard, onWallAsk } from "./walls.mjs";
 import { refreshPlanner } from "./planner.mjs";
-import { featherButton, onChargeAttack, onChargeMessage, onDashActivity, onDashMessage, onFeatherMessage, onLevitateEnd, onStepActivity, onStepMessage, onWaterWalk, carryButton, clearCarries } from "./spells.mjs";
+import { featherButton, onChargeAttack, onChargeMessage, onDashActivity, onDashMessage, onUndashMessage, onFeatherMessage, onLevitateEnd, onStepActivity, onStepMessage, onWaterWalk, carryButton, clearCarries } from "./spells.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
 const DESCENT_CHOICES = { notFall: "Not a fall (default)", fall: "A fall" };
@@ -220,6 +221,7 @@ export function onFeatureMessage(msg) {
     strike: onStrikeMessage, jumpBoost: onJumpBoost, wallAsk: onWallAsk,
     teleported: onTeleported, teleportBring: onBringMessage, teleportRefused: onRefused, teleportCost: onTeleportCost,
     extraOffer: onExtraMessage, extraSkip: onSkipMessage, ready: onReadyMessage, readied: onReadiedMessage,
+    routeRequest: onRouteRequest, routeWithdraw: onRouteWithdraw, undash: onUndashMessage,
     dash: onDashMessage, feather: onFeatherMessage, charge: onChargeMessage, stepWind: onStepMessage,
     mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, mountDash: onMountDashMessage,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
@@ -283,10 +285,6 @@ export async function answerSpot(message, answer) {
 }
 
 export function registerFeatureButtons() {
-  const gmOnly = fn => async (...args) => {
-    if (!game.user.isGM) return ui.notifications.warn("Flight Plan: only the GM can use this button.");
-    return fn(...args);
-  };
   handlers["fp-allow"] = gmOnly(m => allowOverSpeed(m));
   handlers["fp-wall-answer"] = gmOnly(m => answerCard(m));
   handlers["fp-allow-yes"] = gmOnly(m => answerAllow(m, true));

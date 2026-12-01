@@ -438,6 +438,209 @@ await test("PHB: penalties apply by themselves, Starry Dragon covers Int and Wis
   assert.equal(RO.floorFor({ roll: { type: "save", key: "wis" } }, dragon), null);
 });
 
+/* ---- 0.24.0 route approval, Waiting for you, player Dash (05 section 17b) ---- */
+const A = await import("../scripts/approval.mjs");
+const { handlers: H } = await import("../scripts/cards.mjs");
+const S2 = await import("../scripts/spells.mjs");
+const P2 = await import("../scripts/plan.mjs");
+const T2 = await import("../scripts/tokens.mjs");
+F.registerFeatureSettings();
+A.registerApprovalSetting();
+A.registerApprovalButtons();
+F.registerFeatureButtons();
+(await import("../scripts/requests.mjs")).registerRequestButtons();
+const asPlayer = async fn => {
+  const saved = { user: game.user, socket: game.socket };
+  const sent = [];
+  game.user = { id: "p1", name: "Player", isGM: false, isActiveGM: false };
+  // The movement log also goes to the GM: leave it out.
+  game.socket = { emit: (c, m) => { if (m.type !== "log") sent.push(m); }, on() {} };
+  try { await fn(sent); } finally { Object.assign(game, saved); }
+};
+const turnOf = t => { t.isOwner = true; combat.combatant = combat.combatants.find(c => c.tokenId === t.id); settings.set("enabled", true); settings.set("gmProposals", true); };
+const routeCards = () => [...chat.values()].filter(m => m.flags["flight-plan"]?.kind === "route");
+
+await test("17b.1 approval on: a player's drag on their turn is saved and sent to the GM, not run", async () => {
+  reset();
+  const pc = makeToken({ id: "ap1", x: 0 });
+  turnOf(pc);
+  assert.equal(registered.find(r => r.key === "flight-plan.routeApproval")?.data.default, true, "routeApproval defaults to on (every move)");
+  await asPlayer(async sent => {
+    const out = P2.onPreMoveToken(pc, { method: "dragging", pending: { waypoints: [{ x: 300, y: 0 }] } });
+    for (let i = 0; i < 3; i++) await tick();
+    assert.equal(out, false, "Foundry's own move is stopped");
+    assert.deepEqual(sent.map(m => m.type), ["routeRequest"], `messages sent: ${JSON.stringify(sent)}`);
+    assert.deepEqual(sent[0].waypoints, [{ x: 300, y: 0 }], "the route travels with the request");
+    assert.deepEqual(P2.getPlan(pc)?.legs[0].waypoints, [{ x: 300, y: 0 }], "the drag is kept as the plan");
+    assert.equal(A.getRequest(pc)?.id, sent[0].requestId, `request flag waits: ${JSON.stringify(A.getRequest(pc))}`);
+  });
+  assert.equal(pc._source.x, 0, "not moved");
+});
+
+await test("17b.1 approval off: the same drag runs at once (submit), no request", async () => {
+  reset();
+  const pc = makeToken({ id: "ap2", x: 0 });
+  turnOf(pc);
+  settings.set("routeApproval", false);
+  await asPlayer(async sent => {
+    P2.onPreMoveToken(pc, { method: "dragging", pending: { waypoints: [{ x: 300, y: 0 }] } });
+    await tick();
+    assert.deepEqual(sent.map(m => m.type), ["submit"], `messages sent: ${JSON.stringify(sent)}`);
+    assert.equal(A.getRequest(pc), undefined, "no request flag");
+  });
+});
+
+await test("17b.1 Send to GM (go) asks; Take it back withdraws the request", async () => {
+  reset();
+  const pc = makeToken({ id: "ap3", x: 0 });
+  turnOf(pc);
+  await P2.savePlan(pc, [{ waypoints: [{ x: 200, y: 0 }] }]);
+  await asPlayer(async sent => {
+    await P2.submit(pc);
+    assert.deepEqual(sent.map(m => [m.type, m.fromPlan]), [["routeRequest", true]], `sent: ${JSON.stringify(sent)}`);
+    const id = A.getRequest(pc)?.id;
+    assert.ok(id, "waiting for the GM");
+    await A.takeBack(pc);
+    assert.equal(A.getRequest(pc), undefined, "request flag gone after Take it back");
+    assert.deepEqual(sent.at(-1), { type: "routeWithdraw", tokenUuid: pc.uuid, requestId: id, from: "p1" });
+    assert.deepEqual(P2.getPlan(pc)?.legs[0].waypoints, [{ x: 200, y: 0 }], "plan kept");
+  });
+});
+
+await test("17b.1 GM: route card; Approve runs the leg and closes it; Refuse keeps token and plan", async () => {
+  reset();
+  const pc = makeToken({ id: "ap4", x: 0 });
+  turnOf(pc);
+  await P2.savePlan(pc, [{ waypoints: [{ x: 200, y: 0 }] }]);
+  const yes = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints: [{ x: 200, y: 0 }], fromPlan: true, requestId: "r1", from: "p1" });
+  assert.equal(yes?.flags["flight-plan"].kind, "route", "route card posted");
+  assert.equal(A.getRequest(pc)?.id, "r1", "request flag set by the GM too");
+  await H["fp-route-yes"](yes);
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(pc._source.x, 200, `moved after Approve, errors: ${JSON.stringify(errors)}`);
+  assert.ok(yes.content.includes("Approved") && !yes.content.includes('data-action="fp-route-yes"'), `card closed: ${yes.content}`);
+  assert.equal(A.getRequest(pc), undefined, "request flag cleared");
+  await P2.savePlan(pc, [{ waypoints: [{ x: 500, y: 0 }] }]);
+  const no = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], fromPlan: true, requestId: "r2", from: "p1" });
+  await H["fp-route-no"](no);
+  await tick();
+  assert.equal(pc._source.x, 200, "not moved after Refuse");
+  assert.ok(no.content.includes("Refused"), `card says Refused: ${no.content}`);
+  assert.deepEqual(P2.getPlan(pc)?.legs[0].waypoints, [{ x: 500, y: 0 }], "plan kept after Refuse");
+  assert.equal(A.getRequest(pc), undefined, "request flag cleared after Refuse");
+});
+
+await test("17b.1 GM: a request from a user who does not own the token posts nothing", async () => {
+  reset();
+  const npc = makeToken({ id: "ap5", x: 0, owner: false });
+  const out = await A.onRouteRequest({ type: "routeRequest", tokenUuid: npc.uuid, waypoints: [{ x: 100, y: 0 }], requestId: "r3", from: "p1" });
+  assert.equal(out, undefined);
+  assert.equal(routeCards().length, 0, "no card");
+});
+
+await test("17b.1 GM: Change turns the request into a suggestion; Taken back closes the card", async () => {
+  reset();
+  const pc = makeToken({ id: "ap6", x: 0 });
+  turnOf(pc);
+  const m = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints: [{ x: 300, y: 0 }], fromPlan: true, requestId: "r4", from: "p1" });
+  await A.changeRoute(m, { open: false });
+  assert.deepEqual(pc.getFlag("flight-plan", "proposal")?.legs?.[0]?.waypoints, [{ x: 300, y: 0 }], `proposal: ${JSON.stringify(pc.getFlag("flight-plan", "proposal"))}`);
+  assert.ok(!m.content.includes('data-action="fp-route-yes"'), "card closed after Change");
+  assert.equal(A.getRequest(pc), undefined, "request flag cleared after Change");
+  const m2 = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints: [{ x: 100, y: 0 }], requestId: "r5", from: "p1" });
+  await A.onRouteWithdraw({ type: "routeWithdraw", tokenUuid: pc.uuid, requestId: "r5", from: "p1" });
+  assert.ok(m2.content.includes("Taken back"), `card says Taken back: ${m2.content}`);
+  assert.equal(pc._source.x, 0, "never moved");
+});
+
+await test("17b.1 armed plan at turn start: with approval it becomes a request; without, it runs", async () => {
+  reset();
+  const pc = makeToken({ id: "ap7", x: 0 });
+  turnOf(pc);
+  await pc.setFlag("flight-plan", "plan", { legs: [{ waypoints: [{ x: 200, y: 0 }] }], armed: true, by: "p1" });
+  await A.runArmed(pc, P2.getPlan(pc));
+  for (let i = 0; i < 3; i++) await tick();
+  assert.equal(routeCards().length, 1, "route card posted");
+  assert.equal(pc._source.x, 0, "not moved yet");
+  settings.set("routeApproval", false);
+  await A.runArmed(pc, P2.getPlan(pc));
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(pc._source.x, 200, "runs at once when approval is off");
+  settings.delete("routeApproval");
+  await pc.setFlag("flight-plan", "plan", { legs: [{ waypoints: [{ x: 300, y: 0 }] }], armed: true, by: "gm" });
+  await A.runArmed(pc, P2.getPlan(pc));
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(pc._source.x, 300, "a plan the GM made runs without asking");
+});
+
+await test("17b.2 Waiting for you: open request cards of every kind, answered ones dropped", () => {
+  const card = (id, kind, actions, extra = {}) => ({ id, flags: { "flight-plan": { kind, tokenUuid: `Token.${id}`, ...extra } },
+    content: `<div class="fp-buttons">${actions.map(a => `<button type="button" data-action="${a}">x</button>`).join("")}</div>` });
+  const msgs = [
+    card("a", "route", ["fp-route-show", "fp-route-yes", "fp-route-change", "fp-route-no"]),
+    card("b", "extra", ["fp-extra-yes", "fp-extra-no"], { amount: 10 }),
+    card("c", "allow", ["fp-allow-yes", "fp-allow-no"]),
+    card("d", "wallask", ["fp-wall-answer"]),
+    card("e", "back", ["fp-back-yes", "fp-back-no"]),
+    { ...card("f", "allow", []), content: "<p><b>GM: refused</b></p>" },
+    card("g", "oa", ["fp-continue", "fp-stop"])
+  ];
+  const list = A.waitingList(msgs, uuid => uuid.replace("Token.", "Tok "));
+  assert.deepEqual(list.map(w => w.id), ["a", "b", "c", "d", "e"], `listed: ${JSON.stringify(list)}`);
+  assert.deepEqual(list[0].buttons.map(b => b.action), ["fp-route-show", "fp-route-yes", "fp-route-change", "fp-route-no"]);
+  assert.ok(list[1].text.includes("Tok b") && list[1].text.includes("10 ft"), `extra line: ${list[1].text}`);
+  assert.deepEqual(list[3].buttons.map(b => b.action), ["fp-wall-answer"]);
+  assert.equal(A.waitingCount(msgs, "Token.a"), 1, "count per token for the picker");
+});
+
+await test("17b.2 answering from the bar closes the card (same handler as the card)", async () => {
+  reset();
+  const pc = makeToken({ id: "ap8", x: 0 });
+  turnOf(pc);
+  const m = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints: [{ x: 100, y: 0 }], requestId: "r6", from: "p1" });
+  assert.deepEqual(A.waitingList([...chat.values()]).map(w => w.id), [m.id]);
+  await A.answerWaiting(m.id, "fp-route-no");
+  assert.deepEqual(A.waitingList([...chat.values()]), [], "gone from Waiting for you");
+  assert.ok(m.content.includes("Refused"), "card closed too");
+  assert.ok(H["fp-extra-yes"] && H["fp-back-yes"] && H["fp-allow-yes"] && H["fp-wall-answer"], "every Waiting kind has a handler outside main.mjs");
+});
+
+await test("17b.3 Dash: button then sheet is one Dash; a second sheet Dash adds; Remove takes one back", async () => {
+  reset();
+  const pc = makeToken({ id: "ap9", x: 0 });
+  turnOf(pc);
+  const left = () => T2.remainingFor(pc, ["walk"]);
+  assert.equal(left(), 30);
+  await S2.onDashMessage({ type: "dash", tokenUuid: pc.uuid, speed: "walk", source: "button", from: "p1" });
+  assert.equal(left(), 60, `button Dash adds 30, ledger ${JSON.stringify(T2.ledger(pc))}`);
+  await S2.onDashMessage({ type: "dash", tokenUuid: pc.uuid, source: "sheet", from: "p1" });
+  assert.equal(left(), 60, `the sheet use of the same Dash adds nothing, ledger ${JSON.stringify(T2.ledger(pc))}`);
+  await S2.onDashMessage({ type: "dash", tokenUuid: pc.uuid, source: "sheet", from: "p1" });
+  assert.equal(left(), 90, "a second Dash from the sheet (Cunning Action) adds");
+  assert.equal(T2.ledger(pc).dashed, true, "marked Dashed");
+  await S2.onUndashMessage({ type: "undash", tokenUuid: pc.uuid, from: "p1" });
+  assert.equal(left(), 60, "Remove Dash takes one back");
+  await S2.onUndashMessage({ type: "undash", tokenUuid: pc.uuid, from: "p1" });
+  assert.equal(left(), 30);
+  assert.equal(T2.ledger(pc).dashed, false, "no Dash left");
+  assert.deepEqual(S2.dashPair([], "sheet", 30), { add: true, dashes: [{ feet: 30, sheet: true }] });
+  assert.deepEqual(S2.dashPair([{ feet: 30, sheet: true }], "button", 30), { add: false, dashes: [{ feet: 30, sheet: true, button: true }] });
+  assert.deepEqual(S2.dashPair([{ feet: 30, gm: true }], "sheet", 30).add, true, "a GM fix Dash never pairs");
+});
+
+await test("17b.3 Dash used on the sheet sends a sheet Dash with the Speed; Disengage sends nothing", async () => {
+  reset();
+  const pc = makeToken({ id: "ap10", x: 0 });
+  turnOf(pc);
+  await asPlayer(async sent => {
+    await S2.onDashActivity({ name: "Dash", item: { name: "Cunning Action" }, actor: pc.actor });
+    assert.deepEqual(sent.map(m => [m.type, m.source, m.speed]), [["dash", "sheet", "walk"]], `sent: ${JSON.stringify(sent)}`);
+    sent.length = 0;
+    await S2.onDashActivity({ name: "Disengage", item: { name: "Cunning Action" }, actor: pc.actor });
+    assert.equal(sent.length, 0, "Disengage is not Dash");
+  });
+});
+
 // Last on purpose: dryRunSetup replaces the local message handler and adds a second set of hooks.
 await test("dry run: the branch copy hears dnd5e.postUseActivity and records Disengage from Patient Defense (B47)", async () => {
   reset();
@@ -455,6 +658,8 @@ await test("dry run: the branch copy hears dnd5e.postUseActivity and records Dis
       canvasReady: "redraws the bar and plan drawings: branch drawing changes are untested in a dry run",
       updateToken: "redraws the bar, plan drawings and the planner: branch drawing changes are untested in a dry run",
       controlToken: "redraws the bar", deleteCombat: "redraws the bar", updateActor: "redraws the bar",
+      createChatMessage: "redraws the GM bar's Waiting for you rows (17b.2)", updateChatMessage: "redraws the GM bar's Waiting for you rows (17b.2)",
+      deleteChatMessage: "redraws the GM bar's Waiting for you rows (17b.2)",
       updateCombat: "redraws the bar and plan drawings: branch drawing changes are untested in a dry run",
       preMoveToken: "player browsers only: it returns at once for a GM, so no GM run (dry or installed) exercises it",
       combatTurnChange: "turn start runs armed plans: a second copy would run them twice; branch changes here are untested until the installed run"

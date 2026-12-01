@@ -29,7 +29,8 @@ import { holdText } from "./grapple.mjs";
 import { cantJump, isAthlete, jumpingOn, limitText, openJumpMultiplier } from "./jump.mjs";
 import { isHalted } from "./strikes.mjs";
 import { NO_CLIMB_CHECK } from "./movement-traits.mjs";
-import { dashButton, featureMovesOn, hasted, onRetreat, retreating } from "./spells.mjs";
+import { dashButton, featureMovesOn, hasted, onRetreat, playerDashButton, retreating } from "./spells.mjs";
+import { allMessages, answerWaiting, getRequest, needsApproval, takeBack, waitingCount, waitingList } from "./approval.mjs";
 import { openCompanionMenu, switchTo } from "./companions.mjs";
 import { finishBar, goalById, layoutBar, pickerRows } from "./layout.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
@@ -98,7 +99,8 @@ function pickerEntries() {
     const tok = c.token;
     if (!tok || tok.parent?.id !== canvas.scene.id || seen.has(tok.id)) continue;
     seen.add(tok.id);
-    out.push({ id: tok.id, name: tok.name, pc: !!tok.actor?.hasPlayerOwner, owned: !!tok.isOwner, defeated: !!c.isDefeated, turn: c.id === combat.combatant?.id });
+    out.push({ id: tok.id, name: tok.name, pc: !!tok.actor?.hasPlayerOwner, owned: !!tok.isOwner, defeated: !!c.isDefeated, turn: c.id === combat.combatant?.id,
+      pending: game.user.isGM ? waitingCount(allMessages(), tok.uuid) : 0 });
   }
   return out;
 }
@@ -161,6 +163,9 @@ export const renderPanel = () => log().guard("panel", () => {
   const hiding = hideOn() && isHidden(t);
   const hideDc = hiding ? hiddenState(t)?.dc : null;
   const cost = hideOn() ? costOfHide(t.actor) : "";
+  const dashes = ledger(t).dashes ?? [];
+  const request = getRequest(t);
+  const asks = !game.user.isGM && needsApproval();
 
   let status = "";
   let items = [];
@@ -260,13 +265,18 @@ export const renderPanel = () => log().guard("panel", () => {
     }
     addButton("plan", "fa-solid fa-route", plan ? "Edit plan" : "Plan path", "Click the map to place each turn of your path.");
     if (myTurn && moved) addButton("back", "fa-solid fa-backward-step", "Undo leg", "Undo your last leg this turn and put it back in your plan.");
-    if (plan && (myTurn || x)) {
+    if (request) {
+      // 17b.1: the route waits for the GM.
+      status = `Waiting for the GM to approve your route. ${status}`;
+      addButton("takeback", "fa-solid fa-hand-holding", "Take it back", "Withdraw the route you sent to the GM.");
+    } else if (plan && (myTurn || x)) {
       const nextCost = legCosts(t, plan.legs.slice(0, 1))[0];
-      addButton("go", "fa-solid fa-forward-step", total > 1 ? `Next (${nextCost ?? "?"} ft)` : "Go", "Move along the next leg. Later legs wait for the next click.", "fp-primary");
+      if (asks) addButton("go", "fa-solid fa-paper-plane", `Send to GM (${nextCost ?? "?"} ft)`, "The GM approves the next leg, then it moves. Later legs wait for the next click.", "fp-primary");
+      else addButton("go", "fa-solid fa-forward-step", total > 1 ? `Next (${nextCost ?? "?"} ft)` : "Go", "Move along the next leg. Later legs wait for the next click.", "fp-primary");
     }
-    if (plan && !myTurn && !x) {
-      addButton("arm", plan.armed ? "fa-solid fa-square-check" : "fa-regular fa-square", "Run on my turn",
-        "Move the first leg automatically as soon as your turn starts. Later legs wait for Next.", plan.armed ? "fp-on" : "");
+    if (plan && !myTurn && !x && !request) {
+      addButton("arm", plan.armed ? "fa-solid fa-square-check" : "fa-regular fa-square", asks ? "Send on my turn" : "Run on my turn",
+        asks ? "Send the first leg to the GM as soon as your turn starts." : "Move the first leg automatically as soon as your turn starts. Later legs wait for Next.", plan.armed ? "fp-on" : "");
     }
     if (plan && !override?.allow && !override?.free) {
       const nextCost = legCosts(t, plan.legs.slice(0, 1))[0];
@@ -279,6 +289,7 @@ export const renderPanel = () => log().guard("panel", () => {
       addButton("choosecrawl", "fa-solid fa-person-praying", "Crawl");
     }
     if (myTurn && !prone && !noSpeed) addButton("drop", "fa-solid fa-person-falling", "Drop prone", "Free. Not at Speed 0.");
+    if (myTurn) addButton("dash", "fa-solid fa-person-running", "Dash", "Take the Dash action: your Speed is added now. Using Dash on your sheet as well does not add it twice.");
     if (myTurn && !disengaged) addButton("disengage", "fa-solid fa-person-walking-arrow-right", "Disengage", "Take the Disengage action: your movement this turn provokes no Opportunity Attacks.");
     if (myTurn && hideOn() && !hiding) addButton("hide", "fa-solid fa-eye-slash", `Hide (${cost})`, "Ask the GM to Hide: DC 15 Stealth.");
     if (featureMovesOn()) {
@@ -307,6 +318,9 @@ export const renderPanel = () => log().guard("panel", () => {
     else addButton("beyond", "fa-solid fa-dungeon", "Ask GM what is beyond", "The path reaches a wall. The GM says what is on the other side.");
   }
 
+  if (!planning && dashes.length && (game.user.isGM || myTurn)) {
+    addButton("undash", "fa-solid fa-rotate-left", "Remove Dash", `Take back the last Dash (${dashes.at(-1).feet} ft).`);
+  }
   if (!planning) {
     if (ready) addButton("readied", "fa-solid fa-bolt", "Readied move now", `Trigger: ${ready.trigger}. Uses the Reaction.`, "fp-primary");
     if (x) addButton("skipextra", "fa-solid fa-ban", "Skip extra move");
@@ -386,15 +400,20 @@ export const renderPanel = () => log().guard("panel", () => {
   if (layout.toggles.length && !layout.rows.some(r => r.id === toggleRow)) rows += `<div class="fp-row"><span class="fp-right">${layout.toggles.map(toggle).join("")}</span></div>`;
   const head = id => layout.header.filter(i => i.fp === id).map(itemHtml).join("");
   const picker = pickerRows(pickerEntries(), { gm }).map(r => `<div class="fp-row fp-picker" data-row="${r.id}"><span class="fp-k">${esc(r.label)}</span><span class="fp-scroll">`
-    + r.items.map(e => `<button type="button" class="${e.id === t.id ? "fp-on" : ""}" data-fp="pick" data-token="${e.id}" aria-pressed="${e.id === t.id}" title="Make the bar about ${esc(e.text)}">${esc(e.text)}${e.turn ? " (turn)" : ""}</button>`).join("")
+    + r.items.map(e => `<button type="button" class="${e.id === t.id ? "fp-on" : ""}" data-fp="pick" data-token="${e.id}" aria-pressed="${e.id === t.id}" title="Make the bar about ${esc(e.text)}">${esc(e.text)}${e.turn ? " (turn)" : ""}${e.pending ? ` (${e.pending})` : ""}</button>`).join("")
     + `</span></div>`).join("");
+  // 17b.2: one line per open request, from any token, above everything else on the GM's bar.
+  const waiting = gm ? waitingList(allMessages()) : [];
+  const waitHtml = waiting.map(w => `<div class="fp-row fp-wait" data-row="wait" data-msg="${w.id}"><span class="fp-k">Waiting for you</span><span class="fp-wait-text">${esc(w.text)}</span>`
+    + w.buttons.map(b => `<button type="button" data-fp="wait" data-action="${b.action}" data-msg="${w.id}">${esc(b.label)}</button>`).join("") + `</div>`).join("");
   const goalBox = goal ? `<div class="fp-goal"><b>${esc(goal.label)}</b><ol>${goal.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>` : "";
 
   el.innerHTML = `
+    ${waitHtml}
     ${picker}
     <div class="fp-main">
       <span class="fp-name">${esc(label(t))}</span>
-      <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
+      <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${dashes.length ? ` · Dashed${dashes.length > 1 ? ` x${dashes.length}` : ""}` : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
       <span class="fp-right fp-head">${head("reaction")}<span class="fp-report-slot"></span>${head("dismiss")}</span>
     </div>
     ${goalBox}
@@ -409,6 +428,9 @@ export const renderPanel = () => log().guard("panel", () => {
   on("dismiss", () => hideBar());
   for (const id of layout.toggles) on(id, () => { menus[id] = !menus[id]; return renderPanel(); });
   for (const g of layout.rows.flatMap(r => r.items).filter(i => i.goal)) on(g.fp, () => startGoal(t, g.goal));
+  for (const b of el.querySelectorAll("[data-fp=wait]")) {
+    b.addEventListener("click", () => log().guard("panel.wait", () => answerWaiting(b.dataset.msg, b.dataset.action)));
+  }
   for (const b of el.querySelectorAll("[data-fp=pick]")) {
     b.addEventListener("click", () => log().guard("panel.pick", () => pickCreature(b.dataset.token)));
   }
@@ -472,7 +494,9 @@ export const renderPanel = () => log().guard("panel", () => {
     await t.setFlag(MODULE_ID, "compelled", { ...t.getFlag(MODULE_ID, "compelled"), kind: "note" });
     record("override", { token: t.uuid, who: game.user.name, what: "Suggestion warnings off" });
   });
-  on("dash", () => dashButton(t, actionsOf(allWaypoints)));
+  on("dash", () => (game.user.isGM ? dashButton(t, actionsOf(allWaypoints)) : playerDashButton(t, actionsOf(allWaypoints))));
+  on("undash", () => { if (sendToGM({ type: "undash", tokenUuid: t.uuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online."); });
+  on("takeback", () => takeBack(t));
   on("retreat", () => onRetreat(t));
   on("extramove", () => openExtraMenu(t));
   on("ready", () => readyMove(t));

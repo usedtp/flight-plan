@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.0
+
+- Route approval (new setting "Player routes need GM approval", on by default). A player's route waits for the GM: Send to GM on the bar (or a drag on their turn), then the bar says Waiting for the GM with Take it back. Run on my turn becomes Send on my turn. The GM gets a Route request card with Show, Approve, Change and Refuse. Approve runs the leg; Change turns it into a suggestion the GM edits and sends back.
+- GM: a Waiting for you row at the top of the bar, one line per open request from any token (routes, More movement, Ask to allow, What is beyond, Undo leg). Answering on the bar or on the card closes both. The creature picker shows how many requests each creature has.
+- Players have Dash. The bar button and Dash used on the sheet add the movement at once; the same Dash from both is added only once. The bar shows Dashed, with Remove Dash.
+- The GM no longer needs to press Dash after a player uses Dash on the sheet.
+
 ## 0.23.0
 
 - New bar layout, by what each user does most. A creature picker at the top replaces the Switch to buttons: the GM sees NPCs and PCs in initiative order, a player sees every creature they run. Picking one selects it and centres on it; picking while planning saves the path first.

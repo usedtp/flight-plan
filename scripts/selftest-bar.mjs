@@ -15,9 +15,14 @@ import { jumpingOn } from "./jump.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { getOverride, onAllowRequest } from "./override.mjs";
 import { hideBar, renderPanel } from "./panel.mjs";
-import { savePlan } from "./plan.mjs";
+import { getPlan, savePlan } from "./plan.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { teleportOn } from "./teleport.mjs";
+import { allMessages, answerWaiting, changeRoute, getRequest, isOpen, onRouteRequest, onRouteWithdraw, waitingCount, waitingList } from "./approval.mjs";
+import { getProposal, withdrawProposal } from "./proposals.mjs";
+import { onExtraRequest } from "./requests.mjs";
+import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs";
+import { ledger } from "./tokens.mjs";
 
 /** The bar can be hidden and comes back. */
 export async function hideBarStep(t, h) {
@@ -415,6 +420,30 @@ export async function layoutSteps(t, h) {
     await pickCreature(t, ft);
   });
 
+  await layoutStep("Bar layout: Waiting for you shows a route request, and Approve on the bar runs it", async () => {
+    await savePlan(ft, [{ waypoints: [h.east(3)] }]);
+    const msg = await onRouteRequest({ type: "routeRequest", tokenUuid: ft.uuid, waypoints: [h.east(3)], fromPlan: true, requestId: "fpselftestw1", from: game.user.id });
+    const line = () => document.querySelector(`${BAR} .fp-wait[data-msg="${msg.id}"]`);
+    await until(() => line(), () => `Waiting for you line on the bar, bar shows: ${shown()}`);
+    t.ok(line().textContent.includes(ft.name), `line names the fighter: "${line().textContent}"`);
+    const n = waitingCount(allMessages(), ft.uuid);
+    const pickText = () => document.querySelector(`${BAR} [data-fp="pick"][data-token="${ft.id}"]`)?.textContent ?? "";
+    t.ok(n >= 1 && pickText().includes(`(${n})`), `picker shows ${n} open for the fighter: "${pickText()}"`);
+    await press(t, "wait", `[data-fp="wait"][data-action="fp-route-yes"][data-msg="${msg.id}"]`);
+    await until(() => ft._source.x === 3 * h.SQ, () => `fighter moved after Approve on the bar, at ${ft._source.x / h.SQ}`);
+    await until(() => !line(), "Waiting for you line gone");
+    t.ok(msg.content.includes("Approved"), `card closed too: ${msg.content}`);
+  });
+
+  await layoutStep("Bar layout: Dashed shows on the bar, and Remove Dash takes it back", async () => {
+    await playerDashButton(ft);
+    const barText = () => document.querySelector(`${BAR} .fp-left`)?.textContent ?? "";
+    await until(() => barText().includes("Dashed") && barText().includes("60"), () => `bar shows Dashed and 60 ft: "${barText()}"`);
+    await press(t, "undash");
+    await until(() => left(ft) === 30, () => `30 ft after Remove Dash, got ${left(ft)}`);
+    await until(() => !barText().includes("Dashed"), () => `Dashed gone from the bar: "${barText()}"`);
+  });
+
   await layoutStep("Bar layout: Goals opens the goal rows, and a goal opens the planner with its steps", async () => {
     t.equal(visible("goal-away"), false, "goal rows hidden while Goals is closed");
     await press(t, "goal-away");
@@ -424,5 +453,99 @@ export async function layoutSteps(t, h) {
     t.ok(/Press Done before you select another token/.test(document.querySelector(`${BAR} .fp-status`)?.textContent ?? ""), "planning status contains the Done reminder");
     await key("Escape");
     await until(() => !get("done") && !document.querySelector(`${BAR} .fp-goal`), "planner and goal steps closed");
+  });
+}
+
+/**
+ * 0.24.0: route approval, Waiting for you and player Dash (05 section 17b). GM side only: a player's drag and
+ * Send to GM run in player browsers, so they are Node tests (tests/features.mjs "17b.1").
+ */
+export async function approvalSteps(t, h) {
+  const { SQ, cardButton, cleanStep, east, fighter, ft, left, until } = h;
+  const at = () => `${ft._source.x / SQ},${ft._source.y / SQ}`;
+  const request = (waypoints, requestId) => onRouteRequest({ type: "routeRequest", tokenUuid: ft.uuid, waypoints, fromPlan: true, requestId, from: game.user.id });
+  const waiting = () => waitingList(allMessages());
+  const listed = m => waiting().some(w => w.id === m?.id);
+
+  await cleanStep("Route request: Approve on the card runs the leg and closes the card", async () => {
+    await savePlan(ft, [{ waypoints: [east(3)] }]);
+    const msg = await request([east(3)], "fpselftestr1");
+    t.equal(msg?.getFlag(MODULE_ID, "kind"), "route", "route card posted");
+    t.equal(getRequest(ft)?.id, "fpselftestr1", `request on the token: ${JSON.stringify(getRequest(ft))}`);
+    t.equal(at(), "1,5", "not moved before Approve");
+    await cardButton(t, msg, "fp-route-yes");
+    await until(() => at() === "3,5", () => `fighter at 3,5 after Approve, at ${at()}`);
+    await until(() => msg.content.includes("Approved"), () => `card says Approved: ${msg.content}`);
+    t.equal(isOpen(msg), false, "card has no answer buttons left");
+    t.equal(getRequest(ft), undefined, `request cleared: ${JSON.stringify(getRequest(ft))}`);
+    await until(() => getPlan(ft) === null, () => `the leg ran, plan used up: ${JSON.stringify(getPlan(ft))}`);
+  });
+
+  await cleanStep("Route request: Refuse leaves the token in place and keeps the plan", async () => {
+    await savePlan(ft, [{ waypoints: [east(4)] }]);
+    const msg = await request([east(4)], "fpselftestr2");
+    await cardButton(t, msg, "fp-route-no");
+    await until(() => msg.content.includes("Refused"), () => `card says Refused: ${msg.content}`);
+    t.equal(at(), "1,5", "not moved after Refuse");
+    t.equal(getPlan(ft)?.legs[0]?.waypoints.at(-1)?.x, 4 * SQ, `plan kept: ${JSON.stringify(getPlan(ft))}`);
+    t.equal(getRequest(ft), undefined, "request cleared");
+  });
+
+  await cleanStep("Route request: Change makes it the GM's suggestion; Take it back closes a card", async () => {
+    const before = game.settings.get(MODULE_ID, "gmProposals");
+    try {
+      await game.settings.set(MODULE_ID, "gmProposals", true);
+      const msg = await request([east(4)], "fpselftestr3");
+      // The card's Change also opens the planner; the planner is covered by the bar steps.
+      await changeRoute(msg, { open: false });
+      await until(() => getProposal(ft)?.legs[0]?.waypoints.at(-1)?.x === 4 * SQ, () => `suggestion holds the route: ${JSON.stringify(getProposal(ft))}`);
+      t.equal(isOpen(msg), false, `card closed after Change: ${msg.content}`);
+      t.equal(getRequest(ft), undefined, "request cleared after Change");
+      const back = await request([east(2)], "fpselftestr4");
+      t.equal(isOpen(back), true, "second card open");
+      await onRouteWithdraw({ type: "routeWithdraw", tokenUuid: ft.uuid, requestId: "fpselftestr4", from: game.user.id });
+      await until(() => back.content.includes("Taken back"), () => `card says Taken back: ${back.content}`);
+      t.equal(getRequest(ft), undefined, "request cleared after Take it back");
+      t.equal(at(), "1,5", "never moved");
+    } finally {
+      await withdrawProposal(ft);
+      await game.settings.set(MODULE_ID, "gmProposals", before);
+    }
+  });
+
+  await cleanStep("Waiting for you: lists open route, Ask to allow and More movement cards; answering closes each", async () => {
+    // Cards other steps left open for the fighter still count: compare with the number before.
+    const open0 = waitingCount(allMessages(), ft.uuid);
+    const route = await request([east(3)], "fpselftestr5");
+    const allow = await onAllowRequest({ type: "allowRequest", tokenUuid: ft.uuid, from: game.user.id });
+    const extra = await onExtraRequest({ type: "extraRequest", tokenUuid: ft.uuid, amount: 10, reason: "Self-test", duration: { units: "turn", value: 1 }, from: game.user.id });
+    for (const [m, kind] of [[route, "route"], [allow, "allow"], [extra, "extra"]]) t.ok(listed(m), `${kind} card listed: ${JSON.stringify(waiting())}`);
+    t.equal(waitingCount(allMessages(), ft.uuid), open0 + 3, `three more open for the fighter (picker count), ${open0} before`);
+    await answerWaiting(extra.id, "fp-extra-no");
+    await until(() => !listed(extra), () => `More movement gone: ${JSON.stringify(waiting())}`);
+    t.ok(extra.content.includes("Denied"), `More movement card closed as Denied: ${extra.content}`);
+    await answerWaiting(allow.id, "fp-allow-no");
+    await until(() => !listed(allow), () => `Ask to allow gone: ${JSON.stringify(waiting())}`);
+    t.ok(allow.content.includes("GM: refused"), `Ask to allow card closed as refused: ${allow.content}`);
+    await answerWaiting(route.id, "fp-route-no");
+    await until(() => !listed(route), () => `route gone: ${JSON.stringify(waiting())}`);
+    t.equal(waitingCount(allMessages(), ft.uuid), open0, "back to the number before");
+    t.equal(left(ft), 30, "nothing was granted");
+  });
+
+  await cleanStep("Dash: the bar button and a sheet Dash add one Dash; a second sheet Dash adds; Remove Dash takes one back", async () => {
+    t.equal(left(ft), 30, "30 ft at the start");
+    await playerDashButton(ft);
+    await until(() => left(ft) === 60, () => `60 ft after the Dash button, got ${left(ft)}, ledger ${JSON.stringify(ledger(ft))}`);
+    const dash = { name: "Dash", item: { name: "Cunning Action" }, actor: fighter };
+    await onDashActivity(dash);
+    await until(() => ledger(ft).dashes?.[0]?.sheet === true, () => `sheet Dash paired with the button: ${JSON.stringify(ledger(ft))}`);
+    t.equal(left(ft), 60, "the same Dash from the sheet adds nothing");
+    await onDashActivity(dash);
+    await until(() => left(ft) === 90, () => `90 ft after a second Dash, got ${left(ft)}, ledger ${JSON.stringify(ledger(ft))}`);
+    t.equal(ledger(ft).dashed, true, "marked Dashed");
+    await onUndashMessage({ type: "undash", tokenUuid: ft.uuid, from: game.user.id });
+    await until(() => left(ft) === 60, () => `60 ft after Remove Dash, got ${left(ft)}`);
+    t.equal(ledger(ft).dashes?.length, 1, `one Dash left: ${JSON.stringify(ledger(ft))}`);
   });
 }

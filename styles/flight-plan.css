@@ -47,3 +47,6 @@
 #flight-plan-panel .fp-head .fp-report { margin-top: 0; }
 #flight-plan-panel .fp-goal { margin-top: 4px; border: 1px solid #ffd27f; border-radius: 6px; padding: 4px 8px; background: rgba(42, 34, 15, 0.9); }
 #flight-plan-panel .fp-goal ol { margin: 2px 0 0; padding-left: 18px; }
+/* 17b.2 Waiting for you (GM) */
+#flight-plan-panel .fp-wait { background: rgba(255, 170, 0, 0.15); border-left: 3px solid #fa0; padding: 2px 4px; }
+#flight-plan-panel .fp-wait-text { margin-right: 4px; }

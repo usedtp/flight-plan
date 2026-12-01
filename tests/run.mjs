@@ -582,7 +582,7 @@ const src = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8
 await test("layout: every data-fp the bar draws has one place", () => {
   const panel = src("panel.mjs");
   const names = new Set([...panel.matchAll(/\baddButton\(\s*"([a-z]+)"/g), ...panel.matchAll(/data-fp="([a-z]+)"/g)].map(m => m[1]));
-  for (const drawnByLayout of ["pick"]) names.delete(drawnByLayout);
+  for (const drawnByLayout of ["pick", "wait"]) names.delete(drawnByLayout);
   assert.ok(names.size > 50, `found ${names.size} names`);
   const missing = [...names].filter(n => !L.PLACE[n]);
   assert.deepEqual(missing, [], "names with no place");
