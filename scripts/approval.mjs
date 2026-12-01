@@ -16,6 +16,18 @@ import { label } from "./tokens.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { saveProposal } from "./proposals.mjs";
 import { markDone } from "./requests.mjs";
+import { howText, routeLine } from "./avoid-core.mjs";
+import { TELEPORTS } from "./teleport-core.mjs";
+
+/**
+ * 17g.4: how the route is travelled and what is used, in words, from the points and the saved plan's Avoid pick and note.
+ * "Walk, Teleport: Misty Step · Avoid: Disengage (Cunning Action), Bonus Action · Note: over the table"
+ */
+export function routeHow(tokenDoc, waypoints) {
+  const plan = getPlan(tokenDoc);
+  const name = id => TELEPORTS.find(t => t.id === id)?.name ?? id;
+  return routeLine({ how: howText(waypoints, name), avoid: plan?.avoid ?? null, note: plan?.note ?? "" });
+}
 
 const gm = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
 const notify = (tokenDoc, text) => game.socket.emit(CHANNEL, { type: "notify", tokenUuid: tokenDoc.uuid, text });
@@ -50,8 +62,9 @@ export async function sendRoute(tokenDoc, waypoints, fromPlan = true) {
     return ui.notifications.warn("Flight Plan: no GM is online to approve your route. Your plan is saved.");
   }
   const requestId = foundry.utils.randomID();
-  await tokenDoc.setFlag(MODULE_ID, "request", { id: requestId, waypoints, by: game.user.id, t: Date.now() });
-  sendToGM({ type: "routeRequest", tokenUuid: tokenDoc.uuid, waypoints, fromPlan, requestId });
+  const how = routeHow(tokenDoc, waypoints);
+  await tokenDoc.setFlag(MODULE_ID, "request", { id: requestId, waypoints, by: game.user.id, t: Date.now(), how });
+  sendToGM({ type: "routeRequest", tokenUuid: tokenDoc.uuid, waypoints, fromPlan, requestId, how });
   record("route.request", { token: tokenDoc.uuid, requestId, count: waypoints.length, fromPlan });
 }
 
@@ -79,16 +92,17 @@ export async function onRouteRequest(msg) {
   if (user && !user.isGM && !tokenDoc.testUserPermission(user, "OWNER")) {
     return void log().warn("route request from a user who does not own the token", { token: tokenDoc.uuid, user: user?.name });
   }
+  const how = typeof msg.how === "string" && msg.how ? msg.how : routeHow(tokenDoc, msg.waypoints);
   if (getRequest(tokenDoc)?.id !== msg.requestId) {
-    await tokenDoc.setFlag(MODULE_ID, "request", { id: msg.requestId, waypoints: msg.waypoints, by: msg.from, t: Date.now() });
+    await tokenDoc.setFlag(MODULE_ID, "request", { id: msg.requestId, waypoints: msg.waypoints, by: msg.from, t: Date.now(), how });
   }
   const points = msg.waypoints.length;
   return postCard({
     kind: "route",
     whisper: gm(),
     title: "Route request",
-    lines: [`${label(tokenDoc)} asks to move along a route (${points} point${points === 1 ? "" : "s"}).`, user ? `Sent by ${user.name}.` : ""].filter(Boolean),
-    flags: { tokenUuid: tokenDoc.uuid, waypoints: msg.waypoints, fromPlan: !!msg.fromPlan, requestId: msg.requestId, from: msg.from },
+    lines: [`${label(tokenDoc)} asks to move along a route (${points} point${points === 1 ? "" : "s"}).`, how ? `How: ${how}` : "", user ? `Sent by ${user.name}.` : ""].filter(Boolean),
+    flags: { tokenUuid: tokenDoc.uuid, waypoints: msg.waypoints, fromPlan: !!msg.fromPlan, requestId: msg.requestId, from: msg.from, how },
     buttons: [
       { action: "fp-route-show", label: "Show", icon: "fa-solid fa-eye", gm: true },
       { action: "fp-route-yes", label: "Approve", icon: "fa-solid fa-check", gm: true },
@@ -218,7 +232,7 @@ export function waitingList(messages, nameOf = nameOfToken) {
   return Array.from(messages ?? []).filter(isOpen).map(m => {
     const f = m.flags[MODULE_ID];
     const kind = WAIT_KINDS[f.kind];
-    const extra = f.kind === "extra" && f.amount ? `, +${f.amount} ft` : "";
+    const extra = f.kind === "extra" && f.amount ? `, +${f.amount} ft` : f.kind === "route" && f.how ? `. ${f.how}` : "";
     return { id: m.id, kind: f.kind, tokenUuid: f.tokenUuid, text: `${kind.title}: ${nameOf(f.tokenUuid)}${extra}`, buttons: kind.buttons.map(([action, text]) => ({ action, label: text })) };
   });
 }

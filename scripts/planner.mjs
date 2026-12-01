@@ -16,6 +16,8 @@ import { openWallWindow } from "./walls.mjs";
 import { jumpingOn, limitFor } from "./jump.mjs";
 import { accepts, askMount, mountOf, ridersOf, rideable } from "./mounts.mjs";
 import { eligible, freeSpot, landingOk, teleportOn, teleportsOf } from "./teleport.mjs";
+import { avoidFor, pathOAs } from "./avoid.mjs";
+import { warningText } from "./avoid-core.mjs";
 
 /** The planning session, or null. */
 export let session = null;
@@ -52,7 +54,9 @@ export function startPlanning(tokenDoc, onChange) {
     teleport: null,    // {id, range} while the next point is a teleport
     picking: null,     // passengers still to place: {point, queue:[id]}
     elevation: null,   // height of the next point; null: same as the last one
-    pending: null      // Drop prone or Stand up before the leg's first point
+    pending: null,     // Drop prone or Stand up before the leg's first point
+    avoid: !asProposal ? saved?.avoid ?? null : null, // Avoid row pick (17g.3): {id, label, cost, kind}
+    note: !asProposal ? saved?.note ?? "" : ""        // "Something else...": a note for the GM (17g.1)
   };
   if (!session.legs.length) session.legs.push({ waypoints: [] });
   session.current = session.legs.length - 1;
@@ -100,7 +104,7 @@ export async function stopPlanning(save = true) {
   gfx?.clear(); labels?.removeChildren().forEach(c => c.destroy());
   if (save) {
     if (s.asProposal) await saveProposal(s.tokenDoc, s.legs, "draft");
-    else await savePlan(s.tokenDoc, s.legs);
+    else await savePlan(s.tokenDoc, s.legs, { avoid: s.avoid, note: s.note });
     record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
   }
   s.onChange?.();
@@ -153,7 +157,7 @@ export function setAction(action) {
   const jump = { longjump: "long", highjump: "high" }[action] ?? null;
   session.jump = jump;
   const trait = String(action).startsWith("tp:") ? teleportsOf(session.tokenDoc).find(t => t.id === action.slice(3)) : null;
-  session.teleport = trait ? { id: trait.id, range: trait.range } : null;
+  session.teleport = trait ? { id: trait.id, name: trait.name, range: trait.range } : null;
   session.action = trait ? "blink" : jump ? "jump" : MOVE_ACTIONS[action] ? action : null;
   session.elevation = null;
   // The teleport range circle is drawn from the picker, before any point is clicked.
@@ -166,6 +170,68 @@ function actionFor(t, position) {
   if (session.action) return session.action;
   const airborne = position.elevation > floorAt(t, { ...t._source, ...position });
   return airborne && Number(speeds(t.actor).fly) > 0 ? "fly" : "walk";
+}
+
+/**
+ * The How row (17g.1): only what this creature has. [value, label, why it is off or null].
+ * Walk (or fly when the point is in the air), Climb and Swim always; Fly and Burrow with a Speed; jumps;
+ * each teleport by name and range; "Something else..." sends a note to the GM.
+ */
+export function howChoices(t, { jumping = false, noJump = null } = {}) {
+  const sp = speeds(t.actor);
+  const out = [["", "Walk", null], ["climb", "Climb", null], ["swim", "Swim", null]];
+  for (const a of ["fly", "burrow"]) if (Number(sp[a]) > 0) out.push([a, MOVE_ACTIONS[a], null]);
+  if (jumping) for (const [j, name] of Object.entries(JUMPS)) out.push([`${j}jump`, name, noJump || null]);
+  else out.push(["jump", MOVE_ACTIONS.jump, null]);
+  for (const [value, text] of teleportChoices(t)) out.push([value, text.replace(/^Teleport: /, ""), null]);
+  out.push(["other", "Something else...", null]);
+  return out;
+}
+
+/** The How value picked now, as howChoices names it. */
+export function howNow() {
+  if (!session) return "";
+  return session.jump ? `${session.jump}jump` : session.teleport ? `tp:${session.teleport.id}` : session.action ?? "";
+}
+
+/** Avoid row (17g.3): pick or unpick a way to avoid. A teleport or Flyby sets how the next points are travelled. */
+export function setAvoid(id) {
+  if (!session) return;
+  const option = avoidFor(session.tokenDoc).find(a => a.id === id);
+  if (!option) return;
+  if (option.kind === "teleport") return setAction(option.how);
+  if (option.kind === "fly") return setAction("fly");
+  session.avoid = session.avoid?.id === id ? null : option;
+  record("planner.avoid", { token: session.tokenDoc.uuid, avoid: session.avoid?.id ?? null });
+  redraw(); session.onChange?.();
+}
+
+/** "Something else...": the note the GM reads with the route. Empty removes it. */
+export function setNote(text) {
+  if (!session) return;
+  session.note = String(text ?? "").trim();
+  session.onChange?.();
+}
+
+export async function openNote() {
+  if (!session) return;
+  const s = session;
+  const text = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Something else" },
+    content: `<div class="fp-form"><p>Tell the GM how you move (for example: swing on the chandelier). It goes with your route.</p><input type="text" name="note" value="${foundry.utils.escapeHTML(s.note ?? "")}"></div>`,
+    ok: { label: "Save", callback: (event, button) => button.form.elements.note.value },
+    rejectClose: false
+  });
+  if (text === null || text === undefined || session !== s) return;
+  setNote(text);
+}
+
+/** The Opportunity Attack warning for the bar (17g.2): names across the legs, and what removed it. */
+export function oaWarning() {
+  const legs = session?.preview ?? [];
+  const names = [...new Set(legs.flatMap(p => p?.oa ?? []).flatMap(o => o.names))];
+  const why = legs.find(p => p?.oaWhy)?.oaWhy ?? null;
+  return { names, why, text: warningText(names) };
 }
 
 /** The teleport picker: one entry per teleport the creature has. */
@@ -458,6 +524,15 @@ function redraw() {
       const seen = watchers.length ? `\nin sight of ${watchers.join(", ")}` : "";
       note(`${Math.round(mark.cost)} ft${height}\n${mark.text}${mark.prone ? " · Prone" : ""}${seen}`, pts[mark.step], watchers.length ? AMBER : 0xffffff, 1.2);
     }
+    // 17g.2: where the path leaves a reach, marked on the map.
+    let oa = { list: [], why: null };
+    try { oa = pathOAs(li === 0 ? t : startingAt(t, legStart(t, session.legs, li), session.legs, li), m.steps, m.end, { avoid: session.avoid }); }
+    catch (err) { log().warn("planner: could not check Opportunity Attacks", { message: err.message }); }
+    for (const o of oa.list) {
+      const at = pts[o.index];
+      gfx.lineStyle({ width: 3, color: OVER, alpha: 1 }); gfx.drawCircle(at.x, at.y, Math.max(12, size / 5));
+      note(`Opportunity Attack: ${o.names.join(", ")}`, at, OVER, -0.6);
+    }
     const end = pts.at(-1);
     const warnings = [
       m.wallAsk ? "Wall: ask GM" : m.wall || m.walls?.stop ? "Wall" : null,
@@ -470,7 +545,8 @@ function redraw() {
     if (warnings.length) note(warnings.join("\n"), end, m.wall || m.walls?.stop || m.occupied || m.falls || (m.why && m.why !== "movement") ? OVER : AMBER, -0.4);
     session.preview.push({
       cost: m.cost, over: li === 0 && m.end < m.steps.length - 1, blocked: m.wall, wallAsk: m.wallAsk, remaining: li === 0 ? m.left[m.end] : null,
-      falls: m.falls, occupied: m.occupied?.name ?? null, why: m.why, amber: m.amber, marks: m.marks.map(x => x.text)
+      falls: m.falls, occupied: m.occupied?.name ?? null, why: m.why, amber: m.amber, marks: m.marks.map(x => x.text),
+      oa: oa.list, oaWhy: oa.why
     });
   });
 }

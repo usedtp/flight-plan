@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.0
+
+- Planning: a How row replaces the travel drop-down. It shows only what this creature has: Walk, Climb, Swim, Fly and Burrow (with a Speed), the jumps, each teleport by name and range, and Something else... (a note for the GM, sent with the route).
+- Planning warns when the path leaves an enemy's reach: "This path provokes an Opportunity Attack: (names)", and the point is marked on the map. Players see only enemies they can see, and every enemy is taken to have 5 ft reach (a character may not know it). The GM's warning uses real reach. The pause when the move runs still uses real reach.
+- Planning: an Avoid row with only what this creature has, each with its cost: Disengage, Cunning Action, Patient Defense, Step of the Wind, Eagle (Rage of the Wilds), Evasive Footwork, Escape Artist, Conjure Woodland Beings, Haste, Nimble Escape, Flyby and each teleport. Picking one updates the warning. Flight Plan does not spend the use: spend it on the sheet.
+- A route sent to the GM now says how it is travelled, what is used to avoid Opportunity Attacks, and the note. The GM sees it on the card and in Waiting for you.
+
 ## 0.24.0
 
 - Route approval (new setting "Player routes need GM approval", on by default). A player's route waits for the GM: Send to GM on the bar (or a drag on their turn), then the bar says Waiting for the GM with Take it back. Run on my turn becomes Send on my turn. The GM gets a Route request card with Show, Approve, Change and Refuse. Approve runs the leg; Change turns it into a suggestion the GM edits and sends back.

@@ -16,6 +16,8 @@ import { canSee } from "./sight.mjs";
 import { polearmReach } from "./strike-core.mjs";
 import { guardButton, isHalted, liftHalt, onStrikeMessage, polearmHolders } from "./strikes.mjs";
 import { ledger, origin, remainingFor, speedFor } from "./tokens.mjs";
+import { oaWarning, setAvoid, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
+import { avoidFor, pathOAs } from "./avoid.mjs";
 
 /** Leaving reach pauses for the Opportunity Attack; Disengage does not. */
 export async function reachSteps(t, h) {
@@ -564,5 +566,93 @@ export async function reactiveStrikeRuleStep(t, h) {
       await spear.delete();
       await master.delete();
     }
+  });
+}
+
+/**
+ * 0.25.0: the Opportunity Attack warning while planning and the Avoid row (05 section 17g). These call this build's
+ * planner directly (not the bar), so they run in the dry run too. The bar's How and Avoid rows are in selftest-bar.mjs.
+ */
+export async function avoidSteps(t, h) {
+  const { SQ, clickMap, dropEffects, effectOn, feat, fighter, ft, goblin, gt, mapLabels: labels, place, cleanStep: step, until } = h;
+  const names = () => oaWarning().names;
+  const preview = () => JSON.stringify(summary()?.preview);
+  const at = (col, row, action = "walk") => ({ x: col * SQ, y: row * SQ, elevation: 0, action });
+  const ids = token => avoidFor(token).map(a => a.id).join(",");
+  const itemNames = actor => actor.items.map(i => i.name).join(", ");
+
+  await step("Planning: a path out of an enemy's reach warns and marks the point; a path that stays in reach does not", async () => {
+    await place(gt, 2, 5); // next to the fighter at column 1
+    startPlanning(ft, () => {});
+    try {
+      await clickMap(1, 8);
+      await until(() => names().length, () => `a warning, preview ${preview()}`);
+      t.equal(names().join(","), "Test Goblin", `warning names, preview ${preview()}`);
+      t.equal(oaWarning().text, "This path provokes an Opportunity Attack: Test Goblin.", "bar text");
+      t.ok(labels().includes("Opportunity Attack: Test Goblin"), `map label, labels: ${labels().join(" / ")}`);
+      undoPoint();
+      await clickMap(1, 6); // diagonal to the goblin: still within 5 ft
+      await until(() => summary()?.preview?.[0]?.marks?.length, () => `the new point priced, preview ${preview()}`);
+      t.equal(names().join(","), "", `no warning when it stays in reach, preview ${preview()}`);
+      t.ok(!labels().some(x => x.startsWith("Opportunity Attack")), `no map label, labels: ${labels().join(" / ")}`);
+    } finally { await stopPlanning(false); }
+  });
+
+  await step("Planning: Avoid Disengage removes the warning and picking it again brings it back; nothing is spent", async () => {
+    await place(gt, 2, 5);
+    startPlanning(ft, () => {});
+    try {
+      await clickMap(1, 8);
+      await until(() => names().length, () => `a warning first, preview ${preview()}`);
+      setAvoid("disengage");
+      t.equal(names().join(","), "", `no warning with Disengage picked, preview ${preview()}`);
+      t.equal(oaWarning().why, "Disengage", "what removed it");
+      t.equal(!!ledger(ft).disengaged, false, `the module did not Disengage for them: ${JSON.stringify(ledger(ft))}`);
+      setAvoid("disengage");
+      t.equal(names().join(","), "Test Goblin", `warning back after unpicking, preview ${preview()}`);
+    } finally { await stopPlanning(false); }
+  });
+
+  await step("Planning: a player assumes 5 ft reach; the GM's warning uses the enemy's real reach", async () => {
+    const [glaive] = await t.items(goblin, "dnd5e.equipment24", ["Glaive"]);
+    try {
+      t.equal(glaive.system.range.reach, 10, "Glaive reach");
+      await place(gt, 3, 5); // 10 ft from the fighter at column 1
+      const west = [at(1, 5), at(0, 5)]; // 10 ft to 15 ft from the goblin
+      t.equal(pathOAs(ft, west, 1, { gm: true }).list.map(o => o.names.join(",")).join(";"), "Test Goblin", "GM: leaves the 10 ft reach");
+      t.equal(pathOAs(ft, west, 1, { gm: false }).list.length, 0, "player: 10 ft away is outside an assumed 5 ft reach");
+      await place(gt, 2, 5);
+      t.equal(pathOAs(ft, west, 1, { gm: false }).list.map(o => o.names.join(",")).join(";"), "Test Goblin", "player: leaves 5 ft");
+      t.equal(pathOAs(ft, [at(1, 5), at(1, 8)], 1, { gm: true }).list.map(o => o.names.join(",")).join(";"), "Test Goblin", "walking that path provokes");
+      t.equal(pathOAs(ft, [at(1, 5), at(1, 8, "blink")], 1, { gm: true }).list.length, 0, "teleporting the same path never provokes");
+    } finally { await glaive.delete(); }
+  });
+
+  await step("Avoid row: only what the fighter has, with its cost (Cunning Action yes, the Haste spell no, its Hasted effect yes)", async () => {
+    const made = [await feat(fighter, "Cunning Action")];
+    try {
+      const [haste] = await fighter.createEmbeddedDocuments("Item", [{ name: "Haste", type: "spell", system: { level: 3 } }]);
+      made.push(haste);
+      t.equal(ids(ft), "disengage,cunning", `with Cunning Action and the Haste spell (items: ${itemNames(fighter)})`);
+      t.equal(avoidFor(ft).find(a => a.id === "cunning")?.cost, "Bonus Action", "Cunning Action cost");
+      await effectOn(fighter, { name: "Hasted" }); // the name dnd5e's Haste spell applies
+      await until(() => ids(ft).includes("haste"), () => `Hasted effect adds it: ${ids(ft)}`);
+      t.equal(ids(ft), "disengage,cunning,haste", "with the Hasted effect");
+    } finally {
+      for (const i of made) await i.delete();
+      await dropEffects(fighter, e => e.name === "Hasted");
+    }
+    t.equal(ids(ft), "disengage", `cleaned up: ${ids(ft)} (items: ${itemNames(fighter)})`);
+  });
+
+  await step("GM moving an NPC: Flyby flying out of reach gives no warning, walking out does; Nimble Escape is offered", async () => {
+    const made = [await feat(goblin, "Flyby"), await feat(goblin, "Nimble Escape")];
+    try {
+      await place(gt, 2, 5);
+      const out = action => pathOAs(gt, [at(2, 5), at(5, 5, action)], 1, { gm: true }).list.map(o => o.names.join(",")).join(";");
+      t.equal(out("fly"), "", "flying out with Flyby");
+      t.equal(out("walk"), "Test Fighter", "walking out with Flyby");
+      t.equal(ids(gt), "disengage,nimble,flyby", `goblin's Avoid row (items: ${itemNames(goblin)})`);
+    } finally { for (const i of made) await i.delete(); }
   });
 }

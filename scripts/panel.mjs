@@ -10,7 +10,8 @@ import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remaining
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, JUMPS, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint , bringable, openBringMenu, placing, teleportChoices } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint , bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid } from "./planner.mjs";
+import { avoidFor } from "./avoid.mjs";
 import { openTeleportMenu } from "./teleport.mjs";
 import { constraintText } from "./constraints.mjs";
 import { openCompelMenu } from "./compel.mjs";
@@ -228,20 +229,30 @@ export const renderPanel = () => log().guard("panel", () => {
     const parts = s?.preview?.[s.current]?.marks?.join(", ");
     status = `Press Done before you select another token. Next point: ${nextElevation()} ft up (Shift+wheel or [ ]). ${parts ? `${parts}. ` : ""}${status}`;
     const noJump = cantJump(t, plannedProne());
-    const choices = [...Object.entries(MOVE_ACTIONS).flatMap(([k, v]) => (k === "jump" && jumpingOn() ? Object.entries(JUMPS).map(([j, name]) => [`${j}jump`, name]) : [[k, v]])), ...teleportChoices(t)];
-    const chosen = session.jump ? `${session.jump}jump` : session.teleport ? `tp:${session.teleport.id}` : session.action;
-    const options = choices.map(([k, v]) => {
-      const off = noJump && k.endsWith("jump");
-      return `<option value="${k}"${chosen === k ? " selected" : ""}${off ? " disabled" : ""}>${v}${off ? ` (${noJump})` : ""}</option>`;
-    }).join("");
     if (session.jump && jumpingOn()) status = `${limitText(t, session.jump)} ${status}`;
-    items.push({ fp: "action", html: `<select data-fp="action" title="How the next points are travelled"><option value="">Auto (walk or fly)</option>${options}</select>` });
+    // 17g.1 How row: only what this creature has.
+    const picked = howNow();
+    for (const [value, text, off] of howChoices(t, { jumping: jumpingOn(), noJump })) {
+      const on = value !== "other" && picked === value;
+      const title = value === "other" ? "Send the GM a note on how you move, with the route." : off ? `Not now: ${off}` : `The next points: ${text}`;
+      items.push({ fp: "how", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="how" data-how="${esc(value)}" aria-pressed="${on}" title="${esc(title)}"${off ? " disabled" : ""}>${esc(text)}${value === "other" && session.note ? " (note)" : ""}</button>` });
+    }
     addButton("lower", "fa-solid fa-arrow-down", "", "Next point 5 ft lower ( [ )");
     addButton("raise", "fa-solid fa-arrow-up", "", "Next point 5 ft higher ( ] )");
     if (!noSpeed) {
       if (plannedProne()) addButton("standhere", "fa-solid fa-person-arrow-up-from-line", "Stand up here", `Costs ${standCost} ft.`);
       else addButton("drophere", "fa-solid fa-person-falling", "Drop prone here", "Free. The path is a crawl from here.");
     }
+    // 17g.3 Avoid row: only what this creature has, each with its cost. The use is spent on the sheet.
+    for (const a of avoidFor(t)) {
+      const on = session.avoid?.id === a.id || (a.kind === "teleport" && howNow() === a.how) || (a.kind === "fly" && howNow() === "fly");
+      items.push({ fp: "avoid", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="avoid" data-avoid="${esc(a.id)}" aria-pressed="${on}" title="${esc(`${a.cost}. Spend it on the sheet; Flight Plan does not.`)}">${esc(a.label)} <small>${esc(a.cost)}</small></button>` });
+    }
+    // 17g.2 the warning, and what removed it.
+    const warn = oaWarning();
+    if (warn.text) status = `${warn.text} ${status}`;
+    else if (warn.why && s?.preview?.some(p => p?.marks?.length)) status = `No Opportunity Attacks: ${warn.why}. ${status}`;
+    if (session.note) status = `Note for the GM: ${session.note}. ${status}`;
     if (bringable()) addButton("bring", "fa-solid fa-people-arrows", "Bring", "Take willing creatures along.");
     if (placing()) status = `Click where ${placing()} lands (within the allowed distance). ${status}`;
     addButton("undo", "fa-solid fa-rotate-left", "Undo point", "Remove the last point (or right-click, or Backspace).");
@@ -423,7 +434,10 @@ export const renderPanel = () => log().guard("panel", () => {
   // 17e: place the bar only after the Error and Unclear row is in.
   finishBar(el, el.querySelector(".fp-report-slot"), reportBar({ source: "panel", kind: "panel", text: [`${label(t)}: ${left} ft left`, status], flags: { token: t.uuid, lastMove: t.getFlag(MODULE_ID, "lastMove"), plan } }), applyPos);
 
-  el.querySelector("select[data-fp=action]")?.addEventListener("change", ev => log().guard("panel.action", () => setAction(ev.target.value)));
+  for (const b of el.querySelectorAll("[data-fp=how]")) {
+    b.addEventListener("click", () => log().guard("panel.how", () => (b.dataset.how === "other" ? openNote() : setAction(b.dataset.how))));
+  }
+  for (const b of el.querySelectorAll("[data-fp=avoid]")) b.addEventListener("click", () => log().guard("panel.avoid", () => setAvoid(b.dataset.avoid)));
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));
   on("dismiss", () => hideBar());
   for (const id of layout.toggles) on(id, () => { menus[id] = !menus[id]; return renderPanel(); });

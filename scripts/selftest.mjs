@@ -19,7 +19,7 @@ import { scenarios } from "./scenarios.mjs";
 import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep } from "./selftest-movement.mjs";
-import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep } from "./selftest-reactions.mjs";
+import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep, avoidSteps } from "./selftest-reactions.mjs";
 import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps } from "./selftest-bar.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
@@ -285,9 +285,25 @@ export async function suite(t) {
     await pause(100);
   };
   const statusText = () => document.querySelector(`${BAR} .fp-status`)?.textContent ?? "";
-  const picker = () => document.querySelector(`${BAR} select[data-fp=action]`);
+  /** Every text the planner draws on the map (point labels, warnings). */
+  const mapLabels = () => {
+    const texts = [];
+    const walk = node => { if (typeof node.text === "string") texts.push(node.text); (node.children ?? []).forEach(walk); };
+    walk(canvas.interface);
+    return texts;
+  };
+  /**
+   * The How row (17g.1, 0.25.0): press its button. The installed bar in a dry run may predate it and still have the
+   * travel drop-down (the only select on the planning bar): then the drop-down is set, as 0.24.0 did.
+   */
+  const picker = () => document.querySelector(`${BAR} [data-fp="how"]`) ?? document.querySelector(`${BAR} .fp-rows select`);
   const pick = async value => {
-    const el = await until(picker, "movement picker on the bar");
+    const el = await until(picker, `How row on the bar (bar shows: ${shown()})`);
+    if (el.tagName !== "SELECT") {
+      const sel = `[data-fp="how"][data-how="${value}"]`;
+      await press(t, "how", sel);
+      return void await until(() => document.querySelector(`${BAR} ${sel}`)?.getAttribute("aria-pressed") === "true", `How "${value}" marked on the bar`);
+    }
     el.value = value;
     t.equal(el.value, value, `picker has no "${value}": ${[...el.options].map(o => o.value).join(", ")}`);
     el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -340,7 +356,7 @@ export async function suite(t) {
     lastCard, wallAt, unhide, spearFor, stab, cardAbout, unhalt,
     newest, cardWith, lastWith, left, square, scene, until, pause, whereLeft, messages, ids, newCard, dropEffects,
     useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, key, shiftWheel,
-    statusText, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, ally: null
+    statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, ally: null
   };
 
   await pathSteps(t, h);
@@ -364,6 +380,7 @@ export async function suite(t) {
   await rollSteps(t, h);
   await darkSteps(t, h);
   await cunningActionStep(t, h);
+  await avoidSteps(t, h);
   await jumpSteps(t, h);
   await teleportSteps(t, h);
   await spellSteps(t, h);
