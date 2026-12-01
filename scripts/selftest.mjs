@@ -430,9 +430,11 @@ export async function suite(t) {
  * from the pushed commit and calls this. Registers what main.mjs would for the suite, without main.mjs: settings not yet
  * registered, feature hooks and card buttons, house rules, companion hooks and the local movement-log handler.
  * Never renders the branch bar (the installed bar is on screen); card buttons run this build's handlers (cardButton).
- * Hooks stay until the page reloads.
+ * Hooks stay until the page reloads, so a second dry run in the same page is refused (it would add a third copy).
  */
 export async function dryRunSetup() {
+  if (globalThis.flightPlanDryRunHooks) throw new Error("Flight Plan dry run hooks are already registered in this page: reload the page before another dry run.");
+  globalThis.flightPlanDryRunHooks = true;
   globalThis.flightPlanDryRun = true;
   registerFeatureSettings();
   registerFeatureHooks();

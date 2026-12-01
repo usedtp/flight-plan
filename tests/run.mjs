@@ -537,5 +537,14 @@ await test("live self-test suite is a function usedtp Logger can register", asyn
   assert.equal(typeof dryRunSetup, "function", "the shared dry run (usedtp Logger 1.3.0) needs dryRunSetup");
 });
 
+await test("a second dry run in the same page is refused: the first one's hooks are still listening", async () => {
+  const { dryRunSetup } = await import("../scripts/selftest.mjs");
+  globalThis.flightPlanDryRunHooks = true;
+  try {
+    await assert.rejects(() => dryRunSetup(), /reload/i);
+    assert.equal(globalThis.flightPlanDryRun, undefined, "nothing was set up");
+  } finally { delete globalThis.flightPlanDryRunHooks; }
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exitCode = failN ? 1 : 0;
