@@ -299,7 +299,11 @@ export async function suite(t) {
   const picker = () => document.querySelector(`${BAR} [data-fp="how"]`) ?? document.querySelector(`${BAR} .fp-rows select`);
   const pick = async value => {
     const el = await until(picker, `How row on the bar (bar shows: ${shown()})`);
-    if (el.tagName !== "SELECT") return void await press(t, "how", `[data-fp="how"][data-how="${value}"]`).then(() => pause());
+    if (el.tagName !== "SELECT") {
+      const sel = `[data-fp="how"][data-how="${value}"]`;
+      await press(t, "how", sel);
+      return void await until(() => document.querySelector(`${BAR} ${sel}`)?.getAttribute("aria-pressed") === "true", `How "${value}" marked on the bar`);
+    }
     el.value = value;
     t.equal(el.value, value, `picker has no "${value}": ${[...el.options].map(o => o.value).join(", ")}`);
     el.dispatchEvent(new Event("change", { bubbles: true }));

@@ -624,6 +624,15 @@ await test("17g.4 a route request carries how it is travelled and what is used; 
   assert.equal(P2.getPlan(pc).note, "over the table", "kept by a save that does not name it");
   await P2.savePlan(pc, [{ waypoints: [{ x: 200, y: 0, action: "walk" }] }], { avoid: null, note: "" });
   assert.equal(A.routeHow(pc, [{ x: 200, y: 0, action: "climb" }]), "Climb", "nothing picked: only how");
+  // The player's own Send to GM: the words go on the request flag and in the message, and the GM card uses them.
+  await P2.savePlan(pc, [{ waypoints }], { avoid, note: "over the table" });
+  await asPlayer(async sent => {
+    await A.sendRoute(pc, waypoints);
+    assert.equal(sent[0]?.how, want, `message: ${JSON.stringify(sent)}`);
+    assert.equal(pc.getFlag("flight-plan", "request")?.how, want, "request flag");
+  });
+  const m2 = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints, requestId: "r8", from: "p1", how: "sent words" });
+  assert.equal(m2.flags["flight-plan"].how, "sent words", "the GM card uses the words the player sent");
 });
 
 await test("17b.3 Dash: button then sheet is one Dash; a second sheet Dash adds; Remove takes one back", async () => {

@@ -667,6 +667,7 @@ await test("17g.3 Avoid row: only what the creature has, each with its cost; che
   assert.deepEqual(ids({ names: ["Cunning Action", "Haste", "Eagle", "Cunning"] }), ["disengage", "cunning"]);
   assert.equal(AV.avoidOptions({ names: ["Cunning Action"] })[1].cost, "Bonus Action");
   assert.deepEqual(ids({ names: ["Haste"], effects: ["Haste"] }), ["disengage", "haste"], "Haste effect counts");
+  assert.deepEqual(ids({ effects: ["Hasted"] }), ["disengage", "haste"], "dnd5e's Haste spell applies an effect named Hasted");
   assert.deepEqual(ids({ names: ["Patient Defense", "Step of the Wind", "Rage of the Wilds", "Evasive Footwork", "Boon of Speed"] }),
     ["disengage", "patient", "wind", "eagle", "footwork", "escape"]);
   assert.equal(AV.avoidOptions({ names: ["Evasive Footwork"] })[1].cost, "Bonus Action, 1 Superiority Die");

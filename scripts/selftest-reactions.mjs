@@ -574,7 +574,7 @@ export async function reactiveStrikeRuleStep(t, h) {
  * planner directly (not the bar), so they run in the dry run too. The bar's How and Avoid rows are in selftest-bar.mjs.
  */
 export async function avoidSteps(t, h) {
-  const { SQ, clickMap, effectOn, feat, fighter, ft, goblin, gt, mapLabels: labels, place, cleanStep: step, until } = h;
+  const { SQ, clickMap, dropEffects, effectOn, feat, fighter, ft, goblin, gt, mapLabels: labels, place, cleanStep: step, until } = h;
   const names = () => oaWarning().names;
   const preview = () => JSON.stringify(summary()?.preview);
   const at = (col, row, action = "walk") => ({ x: col * SQ, y: row * SQ, elevation: 0, action });
@@ -623,24 +623,26 @@ export async function avoidSteps(t, h) {
       t.equal(pathOAs(ft, west, 1, { gm: false }).list.length, 0, "player: 10 ft away is outside an assumed 5 ft reach");
       await place(gt, 2, 5);
       t.equal(pathOAs(ft, west, 1, { gm: false }).list.map(o => o.names.join(",")).join(";"), "Test Goblin", "player: leaves 5 ft");
-      t.equal(pathOAs(ft, [at(1, 5), at(1, 8, "blink")], 1, { gm: true }).list.length, 0, "a teleport never provokes");
+      t.equal(pathOAs(ft, [at(1, 5), at(1, 8)], 1, { gm: true }).list.map(o => o.names.join(",")).join(";"), "Test Goblin", "walking that path provokes");
+      t.equal(pathOAs(ft, [at(1, 5), at(1, 8, "blink")], 1, { gm: true }).list.length, 0, "teleporting the same path never provokes");
     } finally { await glaive.delete(); }
   });
 
-  await step("Avoid row: only what the fighter has, with its cost (Cunning Action yes, the Haste spell no, the Haste effect yes)", async () => {
+  await step("Avoid row: only what the fighter has, with its cost (Cunning Action yes, the Haste spell no, its Hasted effect yes)", async () => {
     const made = [await feat(fighter, "Cunning Action")];
     try {
       const [haste] = await fighter.createEmbeddedDocuments("Item", [{ name: "Haste", type: "spell", system: { level: 3 } }]);
       made.push(haste);
       t.equal(ids(ft), "disengage,cunning", `with Cunning Action and the Haste spell (items: ${itemNames(fighter)})`);
       t.equal(avoidFor(ft).find(a => a.id === "cunning")?.cost, "Bonus Action", "Cunning Action cost");
-      await effectOn(fighter, { name: "Haste" });
-      await until(() => ids(ft).includes("haste"), () => `Haste effect adds it: ${ids(ft)}`);
-      t.equal(ids(ft), "disengage,cunning,haste", "with the Haste effect");
+      await effectOn(fighter, { name: "Hasted" }); // the name dnd5e's Haste spell applies
+      await until(() => ids(ft).includes("haste"), () => `Hasted effect adds it: ${ids(ft)}`);
+      t.equal(ids(ft), "disengage,cunning,haste", "with the Hasted effect");
     } finally {
       for (const i of made) await i.delete();
-      await clearEffects(fighter);
+      await dropEffects(fighter, e => e.name === "Hasted");
     }
+    t.equal(ids(ft), "disengage", `cleaned up: ${ids(ft)} (items: ${itemNames(fighter)})`);
   });
 
   await step("GM moving an NPC: Flyby flying out of reach gives no warning, walking out does; Nimble Escape is offered", async () => {

@@ -107,6 +107,10 @@ assert.equal(L.pointerdown.length, 0, "listeners removed");
 
   // Avoid row: Disengage removes the warning; picking it again brings it back. Nothing is spent.
   assert.deepEqual(AVM.avoidFor(t).map(a => a.id), ["disengage"], "a plain fighter can only Disengage");
+  // dnd5e 6.1.2 Monk: activities on "Monk's Focus"; Flurry of Blows must not match.
+  t.actor.items = [{ name: "Monk's Focus", type: "feat", system: { activities: [{ name: "Flurry of Blows" }, { name: "Patient Defense (Focus Point)" }, { name: "Step of the Wind" }] } }];
+  assert.deepEqual(AVM.avoidFor(t).map(a => a.id), ["disengage", "patient", "wind"], "Monk's Focus activities");
+  t.actor.items = [];
   P.setAvoid("disengage");
   assert.deepEqual(names(), [], "Disengage picked: no warning");
   assert.equal(P.oaWarning().why, "Disengage");

@@ -375,10 +375,19 @@ export async function layoutSteps(t, h) {
       }
     }
   };
-  const layoutStep = (title, fn) => barStep(title, async () => {
+  /**
+   * proposals: false turns "GM can propose paths" off for the step: with it on, the GM planning for the fighter (a
+   * player-owned token in the test) writes a suggestion, which does not carry the Avoid pick or the note (0.25.0).
+   */
+  const layoutStep = (title, fn, { proposals = null } = {}) => barStep(title, async () => {
     if (globalThis.flightPlanDryRun) return;
+    const before = game.settings.get(MODULE_ID, "gmProposals");
+    if (proposals !== null) await game.settings.set(MODULE_ID, "gmProposals", proposals);
     await closeMenus();
-    try { await fn(); } finally { await closeMenus(); }
+    try { await fn(); } finally {
+      await closeMenus();
+      if (proposals !== null) await game.settings.set(MODULE_ID, "gmProposals", before);
+    }
   });
 
   await layoutStep("Bar layout: 5 ft is hidden until Fix opens, and Fix stays open after a redraw", async () => {
@@ -490,7 +499,7 @@ export async function layoutSteps(t, h) {
     t.ok(!status().includes("This path provokes"), `no warning left: "${status()}"`);
     await press(t, "done");
     await until(() => getPlan(ft)?.avoid?.id === "disengage", () => `the pick saved with the plan: ${JSON.stringify(getPlan(ft))}`);
-  });
+  }, { proposals: false });
 }
 
 /**
@@ -500,7 +509,7 @@ export async function layoutSteps(t, h) {
 export async function approvalSteps(t, h) {
   const { SQ, cardButton, cleanStep, east, fighter, ft, left, pause, until } = h;
   const at = () => `${ft._source.x / SQ},${ft._source.y / SQ}`;
-  const request = (waypoints, requestId) => onRouteRequest({ type: "routeRequest", tokenUuid: ft.uuid, waypoints, fromPlan: true, requestId, from: game.user.id });
+  const request = (waypoints, requestId, how) => onRouteRequest({ type: "routeRequest", tokenUuid: ft.uuid, waypoints, fromPlan: true, requestId, from: game.user.id, how });
   const waiting = () => waitingList(allMessages());
   const listed = m => waiting().some(w => w.id === m?.id);
 
@@ -570,7 +579,7 @@ export async function approvalSteps(t, h) {
     t.equal(left(ft), 30, "nothing was granted");
   });
 
-  await cleanStep("Route request: carries how it is travelled, what is used and the note; Waiting for you shows it (17g.4)", async () => {
+  await cleanStep("Route request: the GM card words come from the plan (Avoid pick, note) or from the player's message; Waiting for you shows them (17g.4)", async () => {
     const avoid = { id: "cunning", label: "Disengage (Cunning Action)", cost: "Bonus Action", kind: "disengage" };
     await savePlan(ft, [{ waypoints: [east(3)] }], { avoid, note: "self-test note" });
     const msg = await request([east(3)], "fpselftestr6");
@@ -581,6 +590,11 @@ export async function approvalSteps(t, h) {
     t.equal(line?.text, `Route: Test Fighter. ${want}`, `Waiting for you: ${JSON.stringify(waiting())}`);
     await answerWaiting(msg.id, "fp-route-no");
     await until(() => !listed(msg), () => `route gone: ${JSON.stringify(waiting())}`);
+    // A player's Send to GM carries its own words (sendRoute, Node-tested): the card uses them, not the plan.
+    const sent = await request([east(3)], "fpselftestr7", "Climb · Note: sent words");
+    t.ok(sent.content.includes("How: Climb · Note: sent words"), `card uses the sent words: ${sent.content}`);
+    await answerWaiting(sent.id, "fp-route-no");
+    await until(() => !listed(sent), () => `second route gone: ${JSON.stringify(waiting())}`);
     t.equal(at(), "1,5", "not moved");
   });
 

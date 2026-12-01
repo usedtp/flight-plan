@@ -23,7 +23,7 @@ export const AVOID = [
   { id: "footwork", label: "Disengage (Evasive Footwork)", cost: "Bonus Action, 1 Superiority Die", kind: "disengage", names: ["Evasive Footwork"], page: "PHB 128" },
   { id: "escape", label: "Disengage (Escape Artist)", cost: "Bonus Action", kind: "disengage", names: ["Boon of Speed"], page: "PHB 269" },
   { id: "woodland", label: "Disengage (Conjure Woodland Beings)", cost: "Bonus Action, while the spell lasts", kind: "disengage", effects: ["Conjure Woodland Beings"], page: "PHB 330" },
-  { id: "haste", label: "Disengage (Haste)", cost: "Haste's extra action", kind: "disengage", effects: ["Haste", "Hasted"], page: "PHB 368" },
+  { id: "haste", label: "Disengage (Haste)", cost: "Haste's extra action", kind: "disengage", effects: ["Hasted", "Haste"], page: "PHB 368" }, // dnd5e's Haste applies "Hasted"
   { id: "nimble", label: "Disengage (Nimble Escape)", cost: "Bonus Action", kind: "disengage", names: ["Nimble Escape"], page: "MM goblin" },
   { id: "flyby", label: "Fly out of reach (Flyby)", cost: "no cost", kind: "fly", names: ["Flyby"], page: "PHB 421" }
 ];

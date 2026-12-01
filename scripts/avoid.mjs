@@ -10,6 +10,12 @@ import { hostilesOf, ledger, reachOf, reachTester } from "./tokens.mjs";
 import { teleportOn, teleportsOf } from "./teleport.mjs";
 import { activationCost, avoidOptions, PLAYER_REACH } from "./avoid-core.mjs";
 
+const list = c => (Array.isArray(c) ? c : Array.from(c?.values?.() ?? []));
+/**
+ * Item names and activity names. dnd5e 6.1.2 ships the 2024 Monk's Patient Defense and Step of the Wind as activities
+ * on the item "Monk's Focus" ("Patient Defense (Focus Point)" and so on), not as items (M16).
+ */
+const featureNames = actor => Array.from(actor?.items ?? []).flatMap(i => [i.name, ...list(i.system?.activities).map(a => a.name)]).filter(Boolean);
 const effectNames = actor => Array.from(actor?.appliedEffects ?? actor?.effects ?? [], e => e.name).filter(Boolean);
 
 /** The cost of a teleport, from its item's first activity. */
@@ -25,7 +31,7 @@ function teleportCost(actor, trait) {
 export function avoidFor(tokenDoc) {
   const actor = tokenDoc?.actor;
   const teleports = teleportOn() ? teleportsOf(tokenDoc).map(t => ({ id: t.id, name: t.name, range: t.range, cost: teleportCost(actor, t) })) : [];
-  return avoidOptions({ names: Array.from(actor?.items ?? [], i => i.name), effects: effectNames(actor), teleports });
+  return avoidOptions({ names: featureNames(actor), effects: effectNames(actor), teleports });
 }
 
 /**
