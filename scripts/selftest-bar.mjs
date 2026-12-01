@@ -284,7 +284,7 @@ export async function cardSteps(t, h) {
 
 /** Planner: clicks and keys. */
 export async function plannerSteps(t, h) {
-  const { SQ, ally: at, barStep, clickMap, feat, fighter, ft, gt, key, pause, pick, picker, place, plan, press, saved, shiftWheel, statusText, until } = h;
+  const { SQ, ally: at, barStep, clickMap, feat, fighter, ft, gt, key, mapLabels, pause, pick, picker, place, plan, press, saved, shiftWheel, statusText, until } = h;
   /* ---- Planner: clicks and keys ---- */
 
   await barStep("Planner: map clicks add points, right-click and Backspace remove, Enter saves", async () => {
@@ -320,9 +320,7 @@ export async function plannerSteps(t, h) {
       await plan();
       await clickMap(3, 5);
       await pause();
-      const texts = [];
-      const walk = node => { if (typeof node.text === "string") texts.push(node.text); (node.children ?? []).forEach(walk); };
-      walk(canvas.interface);
+      const texts = mapLabels();
       t.ok(texts.some(s => s.includes("in sight of Test Goblin")), `map labels: ${texts.filter(s => s.includes("ft")).join(" / ")}`);
       await press(t, "leg");
       await clickMap(4, 5);
@@ -364,7 +362,7 @@ export async function plannerSteps(t, h) {
  * layout, so these steps return at once in a dry run and are checked by the installed run.
  */
 export async function layoutSteps(t, h) {
-  const { BAR, barStep, clickMap, ft, gt, key, left, pickCreature, plan, press, saved, shown, until } = h;
+  const { BAR, barStep, clickMap, fighter, ft, gt, key, left, pickCreature, place, plan, press, saved, setSpeeds, shown, until } = h;
   const get = fp => document.querySelector(`${BAR} [data-fp="${fp}"]`);
   const visible = fp => !!get(fp)?.offsetParent;
   const name = () => document.querySelector(`${BAR} .fp-name`)?.textContent ?? "";
@@ -457,6 +455,42 @@ export async function layoutSteps(t, h) {
     await key("Escape");
     await until(() => !get("done") && !document.querySelector(`${BAR} .fp-goal`), "planner and goal steps closed");
   });
+
+  /* ---- 0.25.0 How row and Avoid row on the bar (17g) ---- */
+  const how = () => [...document.querySelectorAll(`${BAR} [data-fp="how"]`)].map(b => `${b.dataset.how}${b.offsetParent ? "" : " (hidden)"}`).join(",");
+  const status = () => document.querySelector(`${BAR} .fp-status`)?.textContent ?? "";
+
+  await layoutStep("How row: only what the fighter has; Fly appears with a Fly Speed; Climb plans climb points", async () => {
+    const jumps = jumpingOn() ? "longjump,highjump" : "jump";
+    await plan();
+    t.equal(how(), `,climb,swim,${jumps},other`, `walk-only fighter, bar shows: ${shown()}`);
+    await key("Escape");
+    await until(() => !get("done"), "planner closed");
+    await setSpeeds(fighter, { fly: 30 });
+    try {
+      await plan();
+      await until(() => how().includes("fly"), () => `Fly with a Fly Speed: ${how()}`);
+      t.equal(how(), `,climb,swim,fly,${jumps},other`, "with a Fly Speed");
+      await press(t, "how", `[data-fp="how"][data-how="climb"]`);
+      await until(() => document.querySelector(`${BAR} [data-fp="how"][data-how="climb"]`)?.getAttribute("aria-pressed") === "true", () => `Climb marked: ${how()}`);
+      await clickMap(2, 5);
+      await press(t, "done");
+      await until(() => saved()[0]?.waypoints[0]?.action === "climb", () => `a climb point: ${JSON.stringify(saved())}`);
+    } finally { await setSpeeds(fighter, { fly: 0 }); }
+  });
+
+  await layoutStep("Avoid row: the bar warns of an Opportunity Attack; Disengage in the Avoid row clears the warning", async () => {
+    await place(gt, 2, 5);
+    await plan();
+    await clickMap(1, 8);
+    await until(() => status().includes("This path provokes an Opportunity Attack: Test Goblin."), () => `warning on the bar: "${status()}"`);
+    t.ok(get("avoid")?.offsetParent, `Avoid row shown, bar shows: ${shown()}`);
+    await press(t, "avoid", `[data-fp="avoid"][data-avoid="disengage"]`);
+    await until(() => status().includes("No Opportunity Attacks: Disengage."), () => `cleared on the bar: "${status()}"`);
+    t.ok(!status().includes("This path provokes"), `no warning left: "${status()}"`);
+    await press(t, "done");
+    await until(() => getPlan(ft)?.avoid?.id === "disengage", () => `the pick saved with the plan: ${JSON.stringify(getPlan(ft))}`);
+  });
 }
 
 /**
@@ -534,6 +568,20 @@ export async function approvalSteps(t, h) {
     await until(() => !listed(route), () => `route gone: ${JSON.stringify(waiting())}`);
     t.equal(waitingCount(allMessages(), ft.uuid), open0, "back to the number before");
     t.equal(left(ft), 30, "nothing was granted");
+  });
+
+  await cleanStep("Route request: carries how it is travelled, what is used and the note; Waiting for you shows it (17g.4)", async () => {
+    const avoid = { id: "cunning", label: "Disengage (Cunning Action)", cost: "Bonus Action", kind: "disengage" };
+    await savePlan(ft, [{ waypoints: [east(3)] }], { avoid, note: "self-test note" });
+    const msg = await request([east(3)], "fpselftestr6");
+    const want = "Walk · Avoid: Disengage (Cunning Action), Bonus Action · Note: self-test note";
+    t.equal(msg?.getFlag(MODULE_ID, "how"), want, `card flag: ${JSON.stringify(msg?.flags?.[MODULE_ID])}`);
+    t.ok(msg.content.includes(`How: ${want}`), `card line: ${msg.content}`);
+    const line = waiting().find(w => w.id === msg.id);
+    t.equal(line?.text, `Route: Test Fighter. ${want}`, `Waiting for you: ${JSON.stringify(waiting())}`);
+    await answerWaiting(msg.id, "fp-route-no");
+    await until(() => !listed(msg), () => `route gone: ${JSON.stringify(waiting())}`);
+    t.equal(at(), "1,5", "not moved");
   });
 
   await cleanStep("Dash: the bar button and a sheet Dash add one Dash; a second sheet Dash adds; Remove Dash takes one back", async () => {

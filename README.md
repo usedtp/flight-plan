@@ -10,7 +10,7 @@ The bar is laid out by what each user does most.
 - **Now:** buttons that apply only at this moment (Next leg, Readied move now, Escape, Mount, What is beyond, accept a GM suggestion).
 - **GM:** **Move** (Plan path, Undo leg, suggestions), **Action** (Dash, Disengage, Hide, Ready, Drop prone), then **Goals** and **Fix** at the right. **Fix** opens Speed (+5 ft, -5 ft, Give a move, Jump multiplier, Override), Position (Forced move, Teleport, Swap, Carry, Compel) and Setup (Effects, Companion of..., Rider...). An open menu stays open.
 - **Player:** goal rows. Act on: Get next to, Get in range, Place an area. Survive: Break away, Retreat, Hide, Leave a hazard, Break free. Help, go: Protect, Go there. A goal opens the planner with its steps on the bar. **More** opens every other button (Plan path, Undo leg, Delete path, Disengage, Hide, More movement, Ask GM to allow).
-- **Planning:** travel picker, lower, raise, then Undo point, New leg, Start over, Drop prone here or Stand up here, Bring, Mount here, Dismount here, and **Done** last. Press Done before you select another token.
+- **Planning:** the How row (only what this creature has: Walk, Climb, Swim, Fly, Burrow, jumps, each teleport, Something else... for a note to the GM), lower, raise; the Avoid row (Disengage and only the features this creature has, each with its cost; spend the use on the sheet); then Undo point, New leg, Start over, Drop prone here or Stand up here, Bring, Mount here, Dismount here, and **Done** last. Press Done before you select another token.
 
 ## What it does
 
@@ -94,7 +94,7 @@ The bar is laid out by what each user does most.
 - Not checked: cover and obscurement, Naturally Stealthy. The GM judges them.
 
 **Teleporting**
-- In the movement picker choose **Teleport: (name)**, then click the destination. The circle shows the range. A dotted line marks it. No movement is used.
+- In the How row choose the teleport by name, then click the destination. The circle shows the range. A dotted line marks it. No movement is used.
 - Red: out of range, can't see the space (where the effect says "you can see"), occupied space, a region named **No teleport** (no way in or out) or **No teleport in** (no way in), or **Dimensional Shackles**. The GM override allows it.
 - Dimension Door into an occupied space fails: 4d6 Force to each creature teleporting. The GM applies it.
 - **Bring:** choose willing creatures, then click where each lands. A taken or too distant space uses the nearest free one.
@@ -209,7 +209,7 @@ Riding a steed is not handled yet.
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, the bar layout (Fix menu, creature picker, goals), a used Reaction, Free move, Allow, Disengage from Cunning Action, Patient Defense and Evasive Footwork, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, Haste, Withdraw, a readied move, Feather Fall, crossing walls, the Table Rules listing, the movement log file, and that every Test Bench scenario builds. The test's moves are recorded in the movement log like any other. The GM gets a whispered result. The steps live in one file per feature (scripts/selftest-*.mjs), called in a fixed order by scripts/selftest.mjs. Before a release, usedtp Logger's shared dry run runs the suite from a pushed commit through `dryRunSetup()`.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, the planning warning and the Avoid and How rows, hiding the bar, the bar layout (Fix menu, creature picker, goals), a used Reaction, Free move, Allow, Disengage from Cunning Action, Patient Defense and Evasive Footwork, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, Haste, Withdraw, a readied move, Feather Fall, crossing walls, the Table Rules listing, the movement log file, and that every Test Bench scenario builds. The test's moves are recorded in the movement log like any other. The GM gets a whispered result. The steps live in one file per feature (scripts/selftest-*.mjs), called in a fixed order by scripts/selftest.mjs. Before a release, usedtp Logger's shared dry run runs the suite from a pushed commit through `dryRunSetup()`.
 
 ## Test Bench scenarios
 

@@ -74,4 +74,93 @@ assert.equal(L.pointerdown.length, 0, "listeners removed");
   assert.equal(circles, 0, "no circle for walking");
   await P.stopPlanning(false);
 }
+// 17g: How row, Opportunity Attack warning, Avoid row (0.25.0).
+{
+  const AVM = await import("../scripts/avoid.mjs");
+  globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0 } };
+  Object.assign(canvas.grid, { type: 1, distance: 5,
+    getCenterPoint: o => ({ x: o.j * 100 + 50, y: o.i * 100 + 50 }),
+    measurePath: ([a, b]) => ({ distance: Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / 100 * 5 }) });
+  game.settings.get = () => false; // teleports off: the How row has no teleport
+  t.disposition = 1;
+  t.actor.items = [];
+  const gob = {
+    id: "g", name: "Test Goblin", disposition: -1, hidden: false, width: 1, height: 1, object: { isVisible: true },
+    _source: { x: 100, y: 0, elevation: 0, width: 1, height: 1, shape: 0 }, getFlag: () => undefined,
+    actor: { type: "npc", statuses: new Set(), system: { attributes: { hp: { value: 7 } } }, items: [{ type: "weapon", name: "Glaive", system: { range: { reach: 10 } } }] }
+  };
+  t.parent = { tokens: [t, gob] };
+  gob.parent = t.parent;
+  const names = () => P.oaWarning().names;
+  delete flags.plan;
+
+  // Player, enemy next to the start: leaving 5 ft provokes, marked at the start point.
+  P.startPlanning(t, () => {});
+  click(50, 350); // (0, 300): 15 ft from the goblin
+  assert.deepEqual(names(), ["Test Goblin"], `player warning: ${JSON.stringify(P.summary().preview)}`);
+  assert.equal(P.oaWarning().text, "This path provokes an Opportunity Attack: Test Goblin.");
+  assert.deepEqual(P.summary().preview[0].oa, [{ index: 0, names: ["Test Goblin"] }], "the point is marked");
+  // A path that stays within 5 ft: no warning (the same field, nothing happened).
+  P.undoPoint(); click(50, 150); // (0, 100): diagonal to the goblin, 5 ft
+  assert.deepEqual(names(), [], "staying in reach provokes nothing");
+  P.undoPoint(); click(50, 350);
+
+  // Avoid row: Disengage removes the warning; picking it again brings it back. Nothing is spent.
+  assert.deepEqual(AVM.avoidFor(t).map(a => a.id), ["disengage"], "a plain fighter can only Disengage");
+  P.setAvoid("disengage");
+  assert.deepEqual(names(), [], "Disengage picked: no warning");
+  assert.equal(P.oaWarning().why, "Disengage");
+  assert.equal(t.getFlag("flight-plan", "ledger"), undefined, "the module did not Disengage for them");
+  P.setAvoid("disengage");
+  assert.deepEqual(names(), ["Test Goblin"], "unpicked: warning back");
+  P.setAvoid("cunning");
+  assert.equal(P.session.avoid, null, "an option the creature does not have is ignored");
+
+  // Player assumes 5 ft: the goblin 10 ft away with a Glaive gives no warning. The GM sees its real reach.
+  gob._source.x = 200;
+  P.refreshPlanner();
+  assert.deepEqual(names(), [], "player: 10 ft away is out of an assumed 5 ft reach");
+  game.user.isGM = true;
+  P.refreshPlanner();
+  assert.deepEqual(names(), ["Test Goblin"], "GM: real 10 ft reach");
+  // Only enemies the player can see.
+  gob._source.x = 100; gob.object.isVisible = false;
+  P.refreshPlanner();
+  assert.deepEqual(names(), ["Test Goblin"], "GM sees an enemy the player cannot");
+  game.user.isGM = false;
+  P.refreshPlanner();
+  assert.deepEqual(names(), [], "player: an enemy they cannot see gives no warning");
+  gob.object.isVisible = true;
+  P.refreshPlanner();
+  assert.deepEqual(names(), ["Test Goblin"]);
+
+  // The pick and the note are saved with the plan and come back when planning again.
+  P.setAvoid("disengage");
+  P.setNote(" over the table ");
+  await P.stopPlanning(true);
+  assert.deepEqual(flags.plan.avoid, { id: "disengage", label: "Disengage", cost: "Action", kind: "disengage" }, JSON.stringify(flags.plan));
+  assert.equal(flags.plan.note, "over the table");
+  P.startPlanning(t, () => {});
+  assert.equal(P.session.avoid?.id, "disengage", "pick restored");
+  assert.equal(P.session.note, "over the table", "note restored");
+  await P.stopPlanning(false);
+
+  // Teleporting never provokes; Flyby: flying out of reach provokes nothing, walking out does (GM moving an NPC, 17g.5).
+  const from = { x: 0, y: 0, elevation: 0 };
+  assert.deepEqual(AVM.pathOAs(t, [from, { x: 0, y: 300, elevation: 0, action: "blink" }], 1, { gm: false }).list, [], "teleport");
+  assert.deepEqual(AVM.pathOAs(t, [from, { x: 0, y: 300, elevation: 0, action: "walk" }], 1, { gm: false }).list.map(o => o.names), [["Test Goblin"]], "walk");
+  gob.actor.items.push({ type: "feat", name: "Flyby" });
+  const g0 = { x: 100, y: 0, elevation: 0 };
+  assert.deepEqual(AVM.pathOAs(gob, [g0, { x: 100, y: 300, elevation: 0, action: "fly" }], 1, { gm: true }).list, [], "Flyby flying out");
+  assert.deepEqual(AVM.pathOAs(gob, [g0, { x: 100, y: 300, elevation: 0, action: "walk" }], 1, { gm: true }).list.map(o => o.names), [["Test Fighter"]], "Flyby walking out");
+  assert.deepEqual(AVM.avoidFor(gob).map(a => a.id), ["disengage", "flyby"], "the NPC's Avoid row");
+
+  // How row: only what this creature has.
+  const how = o => P.howChoices(t, o).map(c => c[0]);
+  assert.deepEqual(how({ jumping: false }), ["", "climb", "swim", "jump", "other"], "walk-only fighter");
+  t.actor.system.attributes.movement.speeds.fly = 30;
+  assert.deepEqual(how({ jumping: true, noJump: "Prone" }), ["", "climb", "swim", "fly", "longjump", "highjump", "other"], "Fly Speed, jumps on");
+  assert.equal(P.howChoices(t, { jumping: true, noJump: "Prone" }).find(c => c[0] === "highjump")[2], "Prone", "jump off while Prone");
+  delete t.actor.system.attributes.movement.speeds.fly;
+}
 console.log("planner smoke test passed");

@@ -30,7 +30,10 @@ export async function savePlan(tokenDoc, legs, extra = {}) {
   const prev = getPlan(tokenDoc);
   // Replace the whole object so stale legs never linger.
   await tokenDoc.unsetFlag(MODULE_ID, "plan");
-  return tokenDoc.setFlag(MODULE_ID, "plan", { legs: clean, armed: extra.armed ?? prev?.armed ?? false, by: prev?.by ?? game.user.id, t: Date.now() });
+  // 17g: the Avoid pick and the note for the GM go with the plan; kept when a later save does not name them.
+  const avoid = extra.avoid !== undefined ? extra.avoid : prev?.avoid ?? null;
+  const note = extra.note !== undefined ? extra.note : prev?.note ?? "";
+  return tokenDoc.setFlag(MODULE_ID, "plan", { legs: clean, armed: extra.armed ?? prev?.armed ?? false, by: prev?.by ?? game.user.id, t: Date.now(), avoid, note });
 }
 
 export async function setArmed(tokenDoc, armed) {

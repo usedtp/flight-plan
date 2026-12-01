@@ -597,7 +597,7 @@ const every = Object.keys(L.PLACE).filter(fp => L.PLACE[fp] !== "header").map(fp
 const where = (out, fp) => out.rows.filter(r => r.items.some(i => i.fp === fp));
 await test("layout: GM bar puts each button in one row; Fix and Goals are closed but in the page", () => {
   const out = L.layoutBar([...every, { fp: "hold0", place: "now" }, { fp: "reaction" }, { fp: "dismiss" }], { gm: true, planning: false });
-  for (const fp of Object.keys(L.PLACE).filter(f => !["travel", "edit", "finish", "header", "ask"].includes(L.PLACE[f]))) {
+  for (const fp of Object.keys(L.PLACE).filter(f => !["travel", "avoid", "edit", "finish", "header", "ask"].includes(L.PLACE[f]))) {
     assert.equal(where(out, fp).length, 1, `${fp} in ${where(out, fp).map(r => r.id)}`);
   }
   assert.deepEqual(out.header.map(i => i.fp), ["reaction", "dismiss"]);
@@ -610,7 +610,7 @@ await test("layout: GM bar puts each button in one row; Fix and Goals are closed
   assert.equal(where(out, "disengage")[0].hidden, false, "Action row open");
   assert.equal(where(out, "go")[0].id, "now");
   assert.deepEqual(out.toggles, ["goals", "fix"]);
-  assert.ok(!out.rows.some(r => ["travel", "edit", "finish", "ask"].includes(r.id) && r.items.length), "no planner or player rows");
+  assert.ok(!out.rows.some(r => ["travel", "avoid", "edit", "finish", "ask"].includes(r.id) && r.items.length), "no planner or player rows");
   const open = L.layoutBar(every, { gm: true, planning: false, fixOpen: true, goalsOpen: true });
   assert.equal(where(open, "plus")[0].hidden, false, "Fix open");
   assert.equal(where(open, "goal-hide")[0].hidden, false, "Goals open");
@@ -624,11 +624,13 @@ await test("layout: player bar shows goals; Move, Action and Ask GM stay in the 
   assert.deepEqual(out.toggles, ["more"]);
   assert.equal(where(L.layoutBar(every, { gm: false, planning: false, moreOpen: true }), "back")[0].hidden, false, "More open");
 });
-await test("layout: planning bar is Travel, Lower, Raise | Undo point ... | Done last", () => {
-  const planned = ["done", "undo", "action", "leg", "raise", "wipe", "lower", "drophere", "bring", "beyond"].map(fp => ({ fp }));
+await test("layout: planning bar is How, Lower, Raise | Avoid | Undo point ... | Done last", () => {
+  const planned = ["done", "undo", "how", "avoid", "leg", "raise", "wipe", "lower", "drophere", "bring", "beyond"].map(fp => ({ fp }));
   const out = L.layoutBar(planned, { gm: true, planning: true, fixOpen: true });
   assert.deepEqual(out.rows.map(r => `${r.id}:${r.items.map(i => i.fp).join(",")}`),
-    ["now:beyond", "travel:action,raise,lower", "edit:undo,leg,wipe,drophere,bring", "finish:done"]);
+    ["now:beyond", "travel:how,raise,lower", "avoid:avoid", "edit:undo,leg,wipe,drophere,bring", "finish:done"]);
+  assert.deepEqual(out.rows.map(r => r.label), ["Now", "How", "Avoid", "", ""], "row labels");
+  assert.ok(!/<option value="">Auto/.test(src("panel.mjs")), "the travel drop-down is gone (How row instead)");
   assert.ok(out.rows.every(r => !r.hidden), "nothing hidden while planning");
   assert.deepEqual(out.toggles, []);
 });
@@ -653,6 +655,41 @@ await test("17e: the bar is placed only after the Error and Unclear row is in", 
   L.finishBar({ id: "bar" }, slot, "report", () => { seen = [...slot.kids]; });
   assert.deepEqual(seen, ["report"], "report row in when placed");
   assert.ok(/finishBar\(/.test(src("panel.mjs")) && !/applyPos\(el\);\s*\n\s*el\.append\(reportBar/.test(src("panel.mjs")), "panel uses finishBar");
+});
+
+/* ---- 0.25.0 How row, Opportunity Attack warning, Avoid row (05 section 17g) ---- */
+const AV = await import("../scripts/avoid-core.mjs");
+await test("17g.3 Avoid row: only what the creature has, each with its cost; checked names only", () => {
+  const ids = c => AV.avoidOptions(c).map(a => a.id);
+  assert.deepEqual(ids({ names: [] }), ["disengage"], "everyone can Disengage");
+  assert.equal(AV.avoidOptions({}).find(a => a.id === "disengage").cost, "Action");
+  // Names that must not match: the Haste spell on the sheet (only the Haste effect counts), an Eagle beast, "Cunning".
+  assert.deepEqual(ids({ names: ["Cunning Action", "Haste", "Eagle", "Cunning"] }), ["disengage", "cunning"]);
+  assert.equal(AV.avoidOptions({ names: ["Cunning Action"] })[1].cost, "Bonus Action");
+  assert.deepEqual(ids({ names: ["Haste"], effects: ["Haste"] }), ["disengage", "haste"], "Haste effect counts");
+  assert.deepEqual(ids({ names: ["Patient Defense", "Step of the Wind", "Rage of the Wilds", "Evasive Footwork", "Boon of Speed"] }),
+    ["disengage", "patient", "wind", "eagle", "footwork", "escape"]);
+  assert.equal(AV.avoidOptions({ names: ["Evasive Footwork"] })[1].cost, "Bonus Action, 1 Superiority Die");
+  assert.deepEqual(ids({ effects: ["Conjure Woodland Beings"] }), ["disengage", "woodland"]);
+  // NPCs (17g.5): Nimble Escape, Flyby (a "(Bat)" suffix is the same trait), Agile Movement is not Flyby or anything.
+  assert.deepEqual(ids({ names: ["Nimble Escape", "Flyby (Bat)", "Agile Movement"] }), ["disengage", "nimble", "flyby"]);
+  const tp = AV.avoidOptions({ teleports: [{ id: "misty-step", name: "Misty Step", range: 30, cost: "Bonus Action, level 2 spell slot" }, { id: "x", name: "Odd Step", range: 15 }] });
+  assert.deepEqual(tp.slice(1), [
+    { id: "tp:misty-step", label: "Teleport: Misty Step (30 ft)", cost: "Bonus Action, level 2 spell slot", kind: "teleport", how: "tp:misty-step" },
+    { id: "tp:x", label: "Teleport: Odd Step (15 ft)", cost: "see the sheet", kind: "teleport", how: "tp:x" }]);
+  assert.equal(AV.activationCost("bonus", 2), "Bonus Action, level 2 spell slot");
+  assert.equal(AV.activationCost("action", 0), "Action");
+  assert.equal(AV.activationCost("none", 0), null);
+  for (const a of AV.AVOID) assert.ok(a.page && a.cost && a.label, `rule ${a.id} cites a page`);
+});
+await test("17g.2 and 17g.4: warning and route words", () => {
+  assert.equal(AV.PLAYER_REACH, 5, "players assume 5 ft reach");
+  assert.equal(AV.warningText(["Test Goblin", "Test Ally"]), "This path provokes an Opportunity Attack: Test Goblin, Test Ally.");
+  assert.equal(AV.warningText([]), "");
+  const pts = [{ action: "walk" }, { action: "walk" }, { action: "jump", fpJump: "high" }, { action: "blink", fpTeleport: { id: "misty-step" } }, { action: "blink", fpTeleport: { id: "y", name: "Shadow Step" } }];
+  assert.equal(AV.howText(pts, id => (id === "misty-step" ? "Misty Step" : "?")), "Walk, High Jump, Teleport: Misty Step, Teleport: Shadow Step");
+  assert.equal(AV.routeLine({ how: "Walk" }), "Walk");
+  assert.equal(AV.routeLine({ how: "Climb", avoid: { label: "Disengage", cost: "Action" }, note: "rope" }), "Climb · Avoid: Disengage, Action · Note: rope");
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

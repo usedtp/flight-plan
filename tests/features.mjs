@@ -605,6 +605,27 @@ await test("17b.2 answering from the bar closes the card (same handler as the ca
   assert.ok(H["fp-extra-yes"] && H["fp-back-yes"] && H["fp-allow-yes"] && H["fp-wall-answer"], "every Waiting kind has a handler outside main.mjs");
 });
 
+await test("17g.4 a route request carries how it is travelled and what is used; Waiting for you shows it", async () => {
+  reset();
+  const pc = makeToken({ id: "ap10", x: 0 });
+  turnOf(pc);
+  const avoid = { id: "cunning", label: "Disengage (Cunning Action)", cost: "Bonus Action", kind: "disengage" };
+  const waypoints = [{ x: 100, y: 0, action: "walk" }, { x: 300, y: 0, action: "blink", fpTeleport: { id: "misty-step" } }];
+  await P2.savePlan(pc, [{ waypoints }], { avoid, note: "over the table" });
+  assert.deepEqual(P2.getPlan(pc).avoid, avoid, "the Avoid pick is saved with the plan");
+  const m = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints, requestId: "r7", from: "p1" });
+  const want = "Walk, Teleport: Misty Step · Avoid: Disengage (Cunning Action), Bonus Action · Note: over the table";
+  assert.equal(m.flags["flight-plan"].how, want, `card flag: ${JSON.stringify(m.flags)}`);
+  assert.ok(m.content.includes(`How: ${want}`), `card line: ${m.content}`);
+  const line = A.waitingList([...chat.values()], () => "Test Fighter").find(w => w.id === m.id);
+  assert.equal(line?.text, `Route: Test Fighter. ${want}`, `Waiting for you: ${JSON.stringify(line)}`);
+  // A later save that does not name them keeps them; one that does replaces them.
+  await P2.savePlan(pc, [{ waypoints: [{ x: 200, y: 0, action: "walk" }] }]);
+  assert.equal(P2.getPlan(pc).note, "over the table", "kept by a save that does not name it");
+  await P2.savePlan(pc, [{ waypoints: [{ x: 200, y: 0, action: "walk" }] }], { avoid: null, note: "" });
+  assert.equal(A.routeHow(pc, [{ x: 200, y: 0, action: "climb" }]), "Climb", "nothing picked: only how");
+});
+
 await test("17b.3 Dash: button then sheet is one Dash; a second sheet Dash adds; Remove takes one back", async () => {
   reset();
   const pc = makeToken({ id: "ap9", x: 0 });

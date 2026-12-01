@@ -15,7 +15,8 @@ export const ROWS = {
   speed: "Speed",
   position: "Position",
   setup: "Setup",
-  travel: "",
+  travel: "How",
+  avoid: "Avoid",
   edit: "",
   finish: ""
 };
@@ -33,7 +34,7 @@ export const PLACE = {
   found: "now", noise: "now", climb: "now", obstacle: "now",
   // Move.
   plan: "move", arm: "move", back: "move", gmback: "move", clear: "move", send: "move", withdraw: "move",
-  // Action. (The planner's travel picker is the select data-fp "action"; it goes in the travel row below.)
+  // Action. (The planner's How row is the buttons data-fp "how" (17g.1, 0.25.0); it goes in the travel row below.)
   dash: "action", disengage: "action", hide: "action", ready: "action", drop: "action", stand: "action",
   retreat: "action", dismount: "action", mountdash: "action",
   // Ask GM (player).
@@ -42,8 +43,9 @@ export const PLACE = {
   plus: "speed", minus: "speed", extramove: "speed", jumpx: "speed", override: "speed",
   forced: "position", teleport: "position", swap: "position", compel: "position",
   effects: "setup", companion: "setup", accepts: "setup",
-  // Planning bar (17d): Travel picker, Lower, Raise | Undo point ... Dismount here | Done last.
-  action: "travel", lower: "travel", raise: "travel",
+  // Planning bar (17d, 17g): How row, Lower, Raise | Avoid row | Undo point ... Dismount here | Done last.
+  how: "travel", lower: "travel", raise: "travel",
+  avoid: "avoid",
   undo: "edit", leg: "edit", wipe: "edit", drophere: "edit", standhere: "edit", bring: "edit", mounthere: "edit", dismounthere: "edit",
   done: "finish"
 };
@@ -89,7 +91,7 @@ export function layoutBar(items, { gm, planning, fixOpen = false, goalsOpen = fa
   let rows;
   const toggles = [];
   if (planning) {
-    rows = [row("now"), row("travel"), row("edit"), row("finish")];
+    rows = [row("now"), row("travel"), row("avoid"), row("edit"), row("finish")];
   } else if (gm) {
     // GM (17a): Now, Move, Action with Goals and Fix at its right; goal rows and the Fix menu open below.
     rows = [row("now"), row("move"), row("action"),
