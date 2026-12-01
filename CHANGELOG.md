@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.1
+
+- Self-test only: the Goals bar step allows other melee items the test fighter already carries. No change to how the module works.
+
 ## 0.26.0
 
 - Goals light the squares that serve them. Get next to and Get in range first ask which weapon or spell (With) and which creature (Target), then light the squares within your movement: within reach for melee and touch spells; green within normal range, amber at long range or with an enemy within 5 ft (Disadvantage) for ranged weapons and spells. A spell needs a clear line to the target. You click the square; Flight Plan never picks it.

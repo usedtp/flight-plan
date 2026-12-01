@@ -779,7 +779,10 @@ export async function goalSteps(t, h) {
       await place(gt, 9, 5);
       await press(t, "goal-next");
       await until(() => document.querySelector(`${BAR} [data-fp="use"]`), () => `With row on the bar (bar shows: ${shown()})`);
-      t.equal(rowText("use"), "Longsword,Glaive", "With row, shown");
+      // Exactly the module's list (the fighter also keeps an earlier step's Shocking Grasp), with both new weapons first.
+      const listed = usesFor(ft, "next").map(u => u.name.split(" ")[0]).join(",");
+      t.equal(rowText("use"), listed, "With row, shown, the same as usesFor");
+      t.equal(listed.split(",").slice(0, 2).join(","), "Longsword,Glaive", `the step's weapons first: ${listed}`);
       t.ok(status().includes("Pick the weapon or spell"), `asks for the weapon: "${status()}"`);
       await press(t, "use", `[data-fp="use"][data-use="${useId("Longsword").id}"]`);
       await until(() => document.querySelector(`${BAR} [data-fp="aim"]`), () => `Target row (bar shows: ${shown()})`);
