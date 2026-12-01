@@ -422,13 +422,14 @@ export async function layoutSteps(t, h) {
 
   await layoutStep("Bar layout: Waiting for you shows a route request, and Approve on the bar runs it", async () => {
     await savePlan(ft, [{ waypoints: [h.east(3)] }]);
+    const before = waitingCount(allMessages(), ft.uuid);
     const msg = await onRouteRequest({ type: "routeRequest", tokenUuid: ft.uuid, waypoints: [h.east(3)], fromPlan: true, requestId: "fpselftestw1", from: game.user.id });
     const line = () => document.querySelector(`${BAR} .fp-wait[data-msg="${msg.id}"]`);
     await until(() => line(), () => `Waiting for you line on the bar, bar shows: ${shown()}`);
     t.ok(line().textContent.includes(ft.name), `line names the fighter: "${line().textContent}"`);
-    const n = waitingCount(allMessages(), ft.uuid);
+    const n = before + 1;
     const pickText = () => document.querySelector(`${BAR} [data-fp="pick"][data-token="${ft.id}"]`)?.textContent ?? "";
-    t.ok(n >= 1 && pickText().includes(`(${n})`), `picker shows ${n} open for the fighter: "${pickText()}"`);
+    await until(() => pickText().includes(`(${n})`), () => `picker shows ${n} open for the fighter: "${pickText()}"`);
     await press(t, "wait", `[data-fp="wait"][data-action="fp-route-yes"][data-msg="${msg.id}"]`);
     await until(() => ft._source.x === 3 * h.SQ, () => `fighter moved after Approve on the bar, at ${ft._source.x / h.SQ}`);
     await until(() => !line(), "Waiting for you line gone");
@@ -438,7 +439,9 @@ export async function layoutSteps(t, h) {
   await layoutStep("Bar layout: Dashed shows on the bar, and Remove Dash takes it back", async () => {
     await playerDashButton(ft);
     const barText = () => document.querySelector(`${BAR} .fp-left`)?.textContent ?? "";
-    await until(() => barText().includes("Dashed") && barText().includes("60"), () => `bar shows Dashed and 60 ft: "${barText()}"`);
+    const barFeet = () => document.querySelector(`${BAR} .fp-left b`)?.textContent;
+    await until(() => barFeet() === "60", () => `bar shows 60 ft: "${barFeet()}"`);
+    await until(() => barText().includes("Dashed"), () => `bar shows Dashed: "${barText()}"`);
     await press(t, "undash");
     await until(() => left(ft) === 30, () => `30 ft after Remove Dash, got ${left(ft)}`);
     await until(() => !barText().includes("Dashed"), () => `Dashed gone from the bar: "${barText()}"`);
@@ -541,11 +544,15 @@ export async function approvalSteps(t, h) {
     await onDashActivity(dash);
     await until(() => ledger(ft).dashes?.[0]?.sheet === true, () => `sheet Dash paired with the button: ${JSON.stringify(ledger(ft))}`);
     t.equal(left(ft), 60, "the same Dash from the sheet adds nothing");
+    // A name that must not match: Disengage from the same item adds no Dash (checked by the exact list below).
+    await onDashActivity({ name: "Disengage", item: { name: "Cunning Action" }, actor: fighter });
     await onDashActivity(dash);
     await until(() => left(ft) === 90, () => `90 ft after a second Dash, got ${left(ft)}, ledger ${JSON.stringify(ledger(ft))}`);
-    t.equal(ledger(ft).dashed, true, "marked Dashed");
+    const dashes = () => JSON.stringify(ledger(ft).dashes);
+    t.equal(dashes(), JSON.stringify([{ feet: 30, button: true, sheet: true }, { feet: 30, sheet: true }]), `two Dashes, the first paired, no Disengage: ${JSON.stringify(ledger(ft))}`);
     await onUndashMessage({ type: "undash", tokenUuid: ft.uuid, from: game.user.id });
     await until(() => left(ft) === 60, () => `60 ft after Remove Dash, got ${left(ft)}`);
-    t.equal(ledger(ft).dashes?.length, 1, `one Dash left: ${JSON.stringify(ledger(ft))}`);
+    t.equal(dashes(), JSON.stringify([{ feet: 30, button: true, sheet: true }]), `the last Dash removed: ${JSON.stringify(ledger(ft))}`);
+    t.equal(ledger(ft).dashed, true, `still Dashed: ${JSON.stringify(ledger(ft))}`);
   });
 }
