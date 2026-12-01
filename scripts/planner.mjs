@@ -6,7 +6,7 @@
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID, record } from "./movement-log.mjs";
-import { keep, speeds } from "./tokens.mjs";
+import { keep, remainingFor, speeds, tokenSpeed } from "./tokens.mjs";
 import { floorAt, pricePlan } from "./pricing.mjs";
 import { getPlan, legStart, savePlan } from "./plan.mjs";
 import { getOverride } from "./override.mjs";
@@ -18,6 +18,9 @@ import { accepts, askMount, mountOf, ridersOf, rideable } from "./mounts.mjs";
 import { eligible, freeSpot, landingOk, teleportOn, teleportsOf } from "./teleport.mjs";
 import { avoidFor, pathOAs } from "./avoid.mjs";
 import { warningText } from "./avoid-core.mjs";
+import { litGoal } from "./goal-core.mjs";
+import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
+import { goalById } from "./layout.mjs";
 
 /** The planning session, or null. */
 export let session = null;
@@ -29,6 +32,7 @@ const listeners = [];
 const OK = 0x3fbf5f;     // within movement left
 const OVER = 0xd9534f;   // beyond movement left, or blocked
 const AMBER = 0xf0ad4e;  // allowed, but against a suggestion or using too little
+const LIT = 0x5bc0de;    // a square that serves the goal (17i), no colour rule
 
 export const MOVE_ACTIONS = { walk: "Walk", fly: "Fly", climb: "Climb", swim: "Swim", burrow: "Burrow", crawl: "Crawl", jump: "Jump" };
 export const JUMPS = { long: "Long Jump", high: "High Jump" };
@@ -56,7 +60,11 @@ export function startPlanning(tokenDoc, onChange) {
     elevation: null,   // height of the next point; null: same as the last one
     pending: null,     // Drop prone or Stand up before the leg's first point
     avoid: !asProposal ? saved?.avoid ?? null : null, // Avoid row pick (17g.3): {id, label, cost, kind}
-    note: !asProposal ? saved?.note ?? "" : ""        // "Something else...": a note for the GM (17g.1)
+    note: !asProposal ? saved?.note ?? "" : "",       // "Something else...": a note for the GM (17g.1)
+    goal: null,        // goal id (17i), set by the bar's goal buttons
+    pick: { use: null, target: null, dash: false }, // 17i: weapon or spell id, target token id, Dash planned
+    lit: null,         // lit squares for the goal, or null when the goal lights none or is not picked yet
+    litKey: ""         // what the lit squares were computed for (recomputed only when it changes)
   };
   if (!session.legs.length) session.legs.push({ waypoints: [] });
   session.current = session.legs.length - 1;
@@ -104,7 +112,7 @@ export async function stopPlanning(save = true) {
   gfx?.clear(); labels?.removeChildren().forEach(c => c.destroy());
   if (save) {
     if (s.asProposal) await saveProposal(s.tokenDoc, s.legs, "draft");
-    else await savePlan(s.tokenDoc, s.legs, { avoid: s.avoid, note: s.note });
+    else await savePlan(s.tokenDoc, s.legs, { avoid: s.avoid, note: s.note, goal: goalWords(s) });
     record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
   }
   s.onChange?.();
@@ -224,6 +232,87 @@ export async function openNote() {
   });
   if (text === null || text === undefined || session !== s) return;
   setNote(text);
+}
+
+/* ---- 17i goals with lit squares (0.26.0) ---- */
+
+/** Start a goal on the open planner. Picks from an earlier goal are dropped. */
+export function setGoal(id) {
+  if (!session) return;
+  session.goal = id ?? null;
+  session.pick = { use: null, target: null, dash: false };
+  const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
+  if (uses.length === 1) session.pick.use = uses[0].id;
+  session.litKey = "";
+  record("planner.goal", { token: session.tokenDoc.uuid, goal: session.goal });
+  redraw(); session.onChange?.();
+}
+
+/** With row: the weapon or spell. Target row: the creature. Dash: lit squares within movement plus a Dash. */
+export function setGoalUse(id) { return pickGoal({ use: session?.pick.use === id ? null : id }); }
+export function setGoalTarget(id) { return pickGoal({ target: session?.pick.target === id ? null : id }); }
+export function toggleGoalDash() { return pickGoal({ dash: !session?.pick.dash }); }
+function pickGoal(change) {
+  if (!session) return;
+  Object.assign(session.pick, change);
+  record("planner.goalPick", { token: session.tokenDoc.uuid, goal: session.goal, ...session.pick });
+  redraw(); session.onChange?.();
+}
+
+/** What the bar shows for the goal: its rows' choices, the picks and the lit squares. */
+export function goalState() {
+  if (!session?.goal) return null;
+  const t = session.tokenDoc;
+  const rule = litGoal(session.goal);
+  return {
+    id: session.goal, rule,
+    uses: rule?.use ? usesFor(t, session.goal) : [],
+    targets: rule?.target ? targetsFor(t, session.goal) : [],
+    pick: { ...session.pick },
+    lit: session.lit
+  };
+}
+
+/** The goal as saved with the plan: names, so the GM reads it in words. */
+function goalWords(s) {
+  if (!s.goal) return undefined;
+  const g = goalById(s.goal);
+  const use = s.pick.use ? usesFor(s.tokenDoc, s.goal).find(u => u.id === s.pick.use)?.name ?? null : null;
+  const target = s.pick.target ? s.tokenDoc.parent?.tokens.get(s.pick.target)?.name ?? null : null;
+  return { id: s.goal, label: g?.label ?? s.goal, use, target };
+}
+
+/** Recompute the lit squares only when the goal, a pick or the current leg's points change. */
+function relight(t) {
+  const rule = litGoal(session.goal);
+  if (!rule) { session.lit = null; session.litKey = ""; return; }
+  const leg = session.legs[session.current];
+  const key = JSON.stringify([session.goal, session.pick, session.current, leg.waypoints.map(w => [w.x, w.y, w.elevation])]);
+  if (key === session.litKey) return;
+  session.litKey = key;
+  const use = rule.use ? usesFor(t, session.goal).find(u => u.id === session.pick.use) ?? null : null;
+  const target = rule.target ? t.parent?.tokens.get(session.pick.target) ?? null : null;
+  if ((rule.use && !use) || (rule.target && !target)) { session.lit = null; return; }
+  const earlier = (session.preview ?? []).slice(0, session.current).reduce((sum, p) => sum + (p?.cost ?? 0), 0);
+  const budget = remainingFor(t, ["walk"]) + (session.pick.dash ? tokenSpeed(t, ["walk"]) : 0) - earlier;
+  const from = session.current === 0 ? t : startingAt(t, legStart(t, session.legs, session.current), session.legs, session.current);
+  const constrain = plannerConstrain(t);
+  const t0 = performance.now();
+  session.lit = litSquares(from, { goal: session.goal, use, target, prior: leg.waypoints, budget, constrain, override: getOverride(t), current: session.current === 0 });
+  record("planner.lit", { token: t.uuid, goal: session.goal, squares: session.lit.length, ms: Math.round(performance.now() - t0) });
+}
+
+/** Draw the lit squares under the path. */
+function drawLit(size) {
+  if (!session.lit?.length) return;
+  const fill = { green: OK, amber: AMBER, lit: LIT };
+  for (const sq of session.lit) {
+    gfx.lineStyle({ width: 2, color: fill[sq.shade] ?? LIT, alpha: 0.8 });
+    gfx.beginFill(fill[sq.shade] ?? LIT, 0.22);
+    gfx.drawRect(sq.x + 3, sq.y + 3, size - 6, size - 6);
+    gfx.endFill();
+  }
+  gfx.lineStyle(0);
 }
 
 /** The Opportunity Attack warning for the bar (17g.2): names across the legs, and what removed it. */
@@ -425,6 +514,9 @@ function onPointerUp(ev) {
     session.action = null;
   }
   if (!leg.waypoints.length && session.pending) { point.fpBefore = session.pending; session.pending = null; }
+  // 17i: a lit square reached round a creature: its corner point goes in first, so the path drawn is the one priced.
+  const via = !point.fpTeleport && session.lit?.find(sq => sq.via && sq.x === point.x && sq.y === point.y)?.via;
+  if (via) leg.waypoints.push({ x: via.x, y: via.y, elevation: point.elevation, explicit: true, action: point.action });
   leg.waypoints.push(point);
   session.elevation = null;
   redraw(); session.onChange?.();
@@ -503,6 +595,8 @@ function redraw() {
     gfx.lineStyle({ width: 3, color: AMBER, alpha: 0.8 });
     gfx.drawCircle(c.x, c.y, (session.teleport.range / canvas.grid.distance) * size + size / 2);
   }
+  try { relight(t); } catch (err) { session.lit = null; log().warn("planner: could not light squares", { message: err.message }); }
+  drawLit(size);
   session.preview = [];
   session.legs.forEach((leg, li) => {
     if (!leg.waypoints.length) { session.preview.push({ cost: 0, over: false, blocked: false }); return; }

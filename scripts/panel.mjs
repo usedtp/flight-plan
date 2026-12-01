@@ -10,7 +10,8 @@ import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remaining
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint , bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint , bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState } from "./planner.mjs";
+import { litText } from "./goals.mjs";
 import { avoidFor } from "./avoid.mjs";
 import { openTeleportMenu } from "./teleport.mjs";
 import { constraintText } from "./constraints.mjs";
@@ -118,10 +119,10 @@ export async function pickCreature(tokenId) {
   return renderPanel();
 }
 
-/** A goal button: plan with that goal's steps on the bar (17i). Lit squares and mechanics come in B51. */
+/** A goal button: plan with that goal's steps on the bar (17i), and its With, Target and Dash rows and lit squares (0.26.0). */
 async function startGoal(tokenDoc, goal) {
   startPlanning(tokenDoc, () => renderPanel());
-  if (session) session.goal = goal;
+  setGoal(goal);
   record("goal", { token: tokenDoc.uuid, goal, who: game.user.name });
   return renderPanel();
 }
@@ -247,6 +248,27 @@ export const renderPanel = () => log().guard("panel", () => {
     for (const a of avoidFor(t)) {
       const on = session.avoid?.id === a.id || (a.kind === "teleport" && howNow() === a.how) || (a.kind === "fly" && howNow() === "fly");
       items.push({ fp: "avoid", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="avoid" data-avoid="${esc(a.id)}" aria-pressed="${on}" title="${esc(`${a.cost}. Spend it on the sheet; Flight Plan does not.`)}">${esc(a.label)} <small>${esc(a.cost)}</small></button>` });
+    }
+    // 17i: which weapon or spell, which creature, Dash; then the lit squares.
+    const g = goalState();
+    if (g?.rule) {
+      for (const u of g.uses) {
+        const on = g.pick.use === u.id;
+        const range = u.melee && g.id === "next" ? `${u.reach} ft reach` : u.normal ? `${u.normal}${u.long > u.normal ? `/${u.long}` : ""} ft` : "";
+        items.push({ fp: "use", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="use" data-use="${esc(u.id)}" aria-pressed="${on}" title="${esc(`Light the squares for ${u.name}${range ? ` (${range})` : ""}.`)}">${esc(u.name)}${range ? ` <small>${esc(range)}</small>` : ""}</button>` });
+      }
+      if (["next", "range", "retreat", "away"].includes(g.id)) {
+        items.push({ fp: "goaldash", html: `<button type="button" class="${g.pick.dash ? "fp-on" : ""}" data-fp="goaldash" aria-pressed="${g.pick.dash}" title="Light squares you could reach with a Dash too. Take the Dash on its own button or the sheet.">Dash</button>` });
+      }
+      for (const tk of g.targets) {
+        const on = g.pick.target === tk.id;
+        items.push({ fp: "aim", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="aim" data-token="${tk.id}" aria-pressed="${on}" title="${esc(`The goal is about ${tk.name}.`)}">${esc(tk.name)}</button>` });
+      }
+      let ask = "";
+      if (g.rule.use && !g.uses.length) ask = g.id === "next" ? "No melee weapon or touch spell to use. " : "No ranged weapon or spell to use. ";
+      else if (g.rule.use && !g.pick.use) ask = "Pick the weapon or spell (With). ";
+      else if (g.rule.target && !g.pick.target) ask = g.targets.length ? "Pick the creature (Target). " : "No creature you can see in the combat. ";
+      status = `${ask || `${litText(g.lit)} `}${status}`;
     }
     // 17g.2 the warning, and what removed it.
     const warn = oaWarning();
@@ -438,6 +460,8 @@ export const renderPanel = () => log().guard("panel", () => {
     b.addEventListener("click", () => log().guard("panel.how", () => (b.dataset.how === "other" ? openNote() : setAction(b.dataset.how))));
   }
   for (const b of el.querySelectorAll("[data-fp=avoid]")) b.addEventListener("click", () => log().guard("panel.avoid", () => setAvoid(b.dataset.avoid)));
+  for (const b of el.querySelectorAll("[data-fp=use]")) b.addEventListener("click", () => log().guard("panel.use", () => setGoalUse(b.dataset.use)));
+  for (const b of el.querySelectorAll("[data-fp=aim]")) b.addEventListener("click", () => log().guard("panel.aim", () => setGoalTarget(b.dataset.token)));
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));
   on("dismiss", () => hideBar());
   for (const id of layout.toggles) on(id, () => { menus[id] = !menus[id]; return renderPanel(); });
@@ -448,6 +472,7 @@ export const renderPanel = () => log().guard("panel", () => {
   for (const b of el.querySelectorAll("[data-fp=pick]")) {
     b.addEventListener("click", () => log().guard("panel.pick", () => pickCreature(b.dataset.token)));
   }
+  on("goaldash", () => toggleGoalDash());
   on("plan", () => startPlanning(t, () => renderPanel()));
   on("undo", () => undoPoint());
   on("leg", () => newLeg());

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.0
+
+- Goals light the squares that serve them. Get next to and Get in range first ask which weapon or spell (With) and which creature (Target), then light the squares within your movement: within reach for melee and touch spells; green within normal range, amber at long range or with an enemy within 5 ft (Disadvantage) for ranged weapons and spells. A spell needs a clear line to the target. You click the square; Flight Plan never picks it.
+- Sharpshooter, Crossbow Expert and Spell Sniper change the colours (no Disadvantage at long range or within 5 ft where the feat says so; Spell Sniper adds 60 ft to spell attacks). Cover is not worked out: the GM decides it.
+- Break away lights squares out of every enemy's reach, Retreat squares out of reach (green also out of sight), Hide squares out of every enemy's sight, Protect squares within 5 ft of the ally you pick. Players assume every enemy has 5 ft reach and see only enemies they can see.
+- A Dash button on the planning bar lights the squares you could reach with a Dash too. Take the Dash itself on its own button or the sheet.
+- The goal goes with the route: the GM reads, for example, "Goal: Get in range of Goblin with Longbow" on the card and in Waiting for you. The GM's Goals button gives NPCs the same goals and squares.
+
 ## 0.25.0
 
 - Planning: a How row replaces the travel drop-down. It shows only what this creature has: Walk, Climb, Swim, Fly and Burrow (with a Speed), the jumps, each teleport by name and range, and Something else... (a note for the GM, sent with the route).

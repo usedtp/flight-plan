@@ -15,6 +15,8 @@ export const ROWS = {
   speed: "Speed",
   position: "Position",
   setup: "Setup",
+  what: "With",
+  target: "Target",
   travel: "How",
   avoid: "Avoid",
   edit: "",
@@ -46,6 +48,8 @@ export const PLACE = {
   // Planning bar (17d, 17g): How row, Lower, Raise | Avoid row | Undo point ... Dismount here | Done last.
   how: "travel", lower: "travel", raise: "travel",
   avoid: "avoid",
+  // Goals with lit squares (17i, 0.26.0): which weapon or spell, the Dash toggle, which creature.
+  use: "what", goaldash: "what", aim: "target",
   undo: "edit", leg: "edit", wipe: "edit", drophere: "edit", standhere: "edit", bring: "edit", mounthere: "edit", dismounthere: "edit",
   done: "finish"
 };
@@ -54,7 +58,7 @@ export const placeOf = item => item.place ?? PLACE[item.fp] ?? null;
 /** Hold buttons: where each kind goes (17a). */
 export const HOLD_PLACE = { escape: "now", slip: "now", escapeArtist: "now", free: "now", drag: "action", letGo: "action", putDown: "action", carry: "position", over: "position", set: "setup" };
 
-/** The player's goals (17i): why you move, then how. Steps are text in 0.23.0; mechanics come in B51. */
+/** The player's goals (17i): why you move, then how. Lit squares and their rows: goal-core.mjs LIT_GOALS (0.26.0). */
 export const GOALS = [
   { id: "next", row: "act", label: "Get next to", steps: ["What: pick the melee weapon or touch spell, then the creature (enemy or ally).", "Stand: click a square within your reach of them.", "Then (optional): a second square to get back to."] },
   { id: "range", row: "act", label: "Get in range", steps: ["What: pick the ranged weapon or spell, then the target.", "Stand: click a square with a shot. Long range, or an enemy within 5 ft, gives Disadvantage.", "Then (optional): a second square to get back to, then Hide if you can."] },
@@ -91,7 +95,7 @@ export function layoutBar(items, { gm, planning, fixOpen = false, goalsOpen = fa
   let rows;
   const toggles = [];
   if (planning) {
-    rows = [row("now"), row("travel"), row("avoid"), row("edit"), row("finish")];
+    rows = [row("now"), row("what"), row("target"), row("travel"), row("avoid"), row("edit"), row("finish")];
   } else if (gm) {
     // GM (17a): Now, Move, Action with Goals and Fix at its right; goal rows and the Fix menu open below.
     rows = [row("now"), row("move"), row("action"),

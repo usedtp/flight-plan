@@ -17,16 +17,18 @@ import { getPlan, savePlan } from "./plan.mjs";
 import { saveProposal } from "./proposals.mjs";
 import { markDone } from "./requests.mjs";
 import { howText, routeLine } from "./avoid-core.mjs";
+import { goalLine } from "./goal-core.mjs";
 import { TELEPORTS } from "./teleport-core.mjs";
 
 /**
- * 17g.4: how the route is travelled and what is used, in words, from the points and the saved plan's Avoid pick and note.
+ * 17g.4: how the route is travelled and what is used, in words, from the points and the saved plan's Avoid pick and note;
+ * 17i: then the goal ("Goal: Get in range of Test Goblin with Longbow").
  * "Walk, Teleport: Misty Step · Avoid: Disengage (Cunning Action), Bonus Action · Note: over the table"
  */
 export function routeHow(tokenDoc, waypoints) {
   const plan = getPlan(tokenDoc);
   const name = id => TELEPORTS.find(t => t.id === id)?.name ?? id;
-  return routeLine({ how: howText(waypoints, name), avoid: plan?.avoid ?? null, note: plan?.note ?? "" });
+  return routeLine({ how: howText(waypoints, name), avoid: plan?.avoid ?? null, note: plan?.note ?? "", goal: goalLine(plan?.goal) });
 }
 
 const gm = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);

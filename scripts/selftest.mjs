@@ -20,7 +20,7 @@ import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep } from "./selftest-movement.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep, avoidSteps } from "./selftest-reactions.mjs";
-import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps } from "./selftest-bar.mjs";
+import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps, goalSteps } from "./selftest-bar.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
 import { jumpSteps, jumpUiSteps } from "./selftest-jumps.mjs";
@@ -400,6 +400,7 @@ export async function suite(t) {
   await plannerSteps(t, h);
   await layoutSteps(t, h);
   await approvalSteps(t, h);
+  await goalSteps(t, h);
   await hideUiSteps(t, h);
   await ranOutCardStep(t, h);
   await reactiveStrikeRuleStep(t, h);

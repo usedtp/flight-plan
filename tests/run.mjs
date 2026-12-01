@@ -597,7 +597,7 @@ const every = Object.keys(L.PLACE).filter(fp => L.PLACE[fp] !== "header").map(fp
 const where = (out, fp) => out.rows.filter(r => r.items.some(i => i.fp === fp));
 await test("layout: GM bar puts each button in one row; Fix and Goals are closed but in the page", () => {
   const out = L.layoutBar([...every, { fp: "hold0", place: "now" }, { fp: "reaction" }, { fp: "dismiss" }], { gm: true, planning: false });
-  for (const fp of Object.keys(L.PLACE).filter(f => !["travel", "avoid", "edit", "finish", "header", "ask"].includes(L.PLACE[f]))) {
+  for (const fp of Object.keys(L.PLACE).filter(f => !["what", "target", "travel", "avoid", "edit", "finish", "header", "ask"].includes(L.PLACE[f]))) {
     assert.equal(where(out, fp).length, 1, `${fp} in ${where(out, fp).map(r => r.id)}`);
   }
   assert.deepEqual(out.header.map(i => i.fp), ["reaction", "dismiss"]);
@@ -610,7 +610,7 @@ await test("layout: GM bar puts each button in one row; Fix and Goals are closed
   assert.equal(where(out, "disengage")[0].hidden, false, "Action row open");
   assert.equal(where(out, "go")[0].id, "now");
   assert.deepEqual(out.toggles, ["goals", "fix"]);
-  assert.ok(!out.rows.some(r => ["travel", "avoid", "edit", "finish", "ask"].includes(r.id) && r.items.length), "no planner or player rows");
+  assert.ok(!out.rows.some(r => ["what", "target", "travel", "avoid", "edit", "finish", "ask"].includes(r.id) && r.items.length), "no planner or player rows");
   const open = L.layoutBar(every, { gm: true, planning: false, fixOpen: true, goalsOpen: true });
   assert.equal(where(open, "plus")[0].hidden, false, "Fix open");
   assert.equal(where(open, "goal-hide")[0].hidden, false, "Goals open");
@@ -691,6 +691,92 @@ await test("17g.2 and 17g.4: warning and route words", () => {
   assert.equal(AV.howText(pts, id => (id === "misty-step" ? "Misty Step" : "?")), "Walk, High Jump, Teleport: Misty Step, Teleport: Shadow Step");
   assert.equal(AV.routeLine({ how: "Walk" }), "Walk");
   assert.equal(AV.routeLine({ how: "Climb", avoid: { label: "Disengage", cost: "Action" }, note: "rope" }), "Climb · Avoid: Disengage, Action · Note: rope");
+});
+
+// ---------- 17i lit squares (0.26.0, B51) ----------
+const GC = await import("../scripts/goal-core.mjs");
+const weapon = (name, type, range, extra = {}) => ({ id: name, name, type: "weapon", system: { equipped: true, type: { value: type, baseItem: extra.base }, range: { units: "ft", ...range }, activities: [] , ...extra.sys } });
+const spell = (name, range, { attack = false, template = "" } = {}) => ({ id: name, name, type: "spell", system: { range, target: { template: { type: template } }, activities: attack ? [{ type: "attack", attack: { type: { value: "ranged" } } }] : [{ type: "heal" }] } });
+const longbow = GC.useOf(weapon("Longbow", "martialR", { value: 150, long: 600 }));
+const handXbow = GC.useOf(weapon("Hand Crossbow", "simpleR", { value: 30, long: 120 }, { base: "handcrossbow" }));
+const fireBolt = GC.useOf(spell("Fire Bolt", { units: "ft", value: "120" }, { attack: true }));
+const cure = GC.useOf(spell("Cure Wounds", { units: "touch" }));
+await test("17i range rules: long range, enemy within 5 ft, and the three feats (PHB pp36, 276, 256, 262, 263)", () => {
+  const none = new Set();
+  const shade = (use, d, o = {}) => GC.shadeFor("range", { use, feet: d, ...o })?.shade ?? null;
+  assert.equal(shade(longbow, 100), "green");
+  assert.equal(shade(longbow, 300), "amber");
+  assert.equal(GC.shadeFor("range", { use: longbow, feet: 300 }).why, "long range: Disadvantage");
+  assert.equal(shade(longbow, 700), null);
+  assert.equal(shade(longbow, 100, { enemyNear: true }), "amber");
+  assert.equal(shade(longbow, 100, { clear: false }), null, "no line of sight: not lit");
+  const sharp = GC.featsOf(["Sharpshooter"]);
+  assert.equal(shade(longbow, 300, { feats: sharp }), "green", "Sharpshooter: long range");
+  assert.equal(shade(longbow, 100, { feats: sharp, enemyNear: true }), "green", "Sharpshooter: within 5 ft");
+  const xbow = GC.featsOf(["Crossbow Expert"]);
+  assert.equal(shade(handXbow, 20, { enemyNear: true }), "amber", "hand crossbow without the feat");
+  assert.equal(shade(handXbow, 20, { feats: xbow, enemyNear: true }), "green", "Crossbow Expert with a crossbow");
+  assert.equal(shade(longbow, 20, { feats: xbow, enemyNear: true }), "amber", "Crossbow Expert with a Longbow");
+  const sniper = GC.featsOf(["Spell Sniper"]);
+  assert.deepEqual(GC.rangeOf(fireBolt, "range", sniper), { max: 180, normal: null });
+  assert.deepEqual(GC.rangeOf(fireBolt, "range", none), { max: 120, normal: null });
+  assert.equal(shade(fireBolt, 10, { feats: sniper, enemyNear: true }), "green", "Spell Sniper: within 5 ft");
+  assert.deepEqual(GC.rangeOf(cure, "next", sniper), { max: 5, normal: null }, "touch stays 5 ft");
+  assert.equal(GC.featsOf(["Sharpshooter Training", "Spell Sniperish"]).size, 0, "names that must not match");
+  const healWord = GC.useOf(spell("Healing Word", { units: "ft", value: "60" }));
+  assert.equal(shade(healWord, 30, { enemyNear: true }), "green", "no attack roll: no Disadvantage within 5 ft");
+});
+await test("17i uses: melee and touch for Get next to, ranged for Get in range; unequipped and area left out", () => {
+  const items = [
+    weapon("Longsword", "martialM", { value: null, long: null, reach: 5 }), weapon("Longbow", "martialR", { value: 150, long: 600 }),
+    { ...weapon("Dagger", "simpleM", { value: 20, long: 60, reach: 5 }), system: { ...weapon("Dagger", "simpleM", { value: 20, long: 60, reach: 5 }).system, equipped: false } },
+    spell("Fire Bolt", { units: "ft", value: "120" }, { attack: true }), spell("Cure Wounds", { units: "touch" }),
+    spell("Fireball", { units: "ft", value: "150" }, { template: "sphere" }), spell("Shield", { units: "self" })
+  ];
+  const uses = items.map(i => GC.useOf(i, { character: true }));
+  assert.equal(GC.usesForGoal(uses, "next").map(u => u.name).join(", "), "Longsword, Cure Wounds");
+  assert.equal(GC.usesForGoal(uses, "range").map(u => u.name).join(", "), "Longbow, Fire Bolt");
+  const npcDagger = GC.useOf(items[2], { character: false });
+  assert.equal(npcDagger.melee && npcDagger.ranged, true, "an NPC's thrown dagger is both");
+  assert.equal(GC.useOf(weapon("Glaive", "martialM", { reach: 10 })).reach, 10);
+  const bite = { id: "b", name: "Bite", type: "weapon", system: { type: { value: "natural" }, range: { reach: 5 }, activities: [{ type: "attack", attack: { type: { value: "melee" } } }] } };
+  assert.equal(GC.useOf(bite, { character: false }).melee, true, "natural weapon read from its attack activity");
+});
+await test("17i other goals and the goal in words", () => {
+  assert.equal(GC.shadeFor("next", { use: { reach: 5 }, feet: 5 }).shade, "lit");
+  assert.equal(GC.shadeFor("next", { use: { reach: 5 }, feet: 10 }), null);
+  assert.equal(GC.shadeFor("away", { inReach: true }), null);
+  assert.equal(GC.shadeFor("away", { inReach: false }).shade, "lit");
+  assert.equal(GC.shadeFor("hide", { seen: true }), null);
+  assert.equal(GC.shadeFor("hide", { seen: false }).shade, "lit");
+  assert.equal(GC.shadeFor("retreat", { seen: true }).shade, "amber");
+  assert.equal(GC.shadeFor("retreat", { seen: false }).shade, "green");
+  assert.equal(GC.shadeFor("retreat", { inReach: true }), null);
+  assert.equal(GC.shadeFor("protect", { feet: 5 }).shade, "lit");
+  assert.equal(GC.shadeFor("protect", { feet: 10 }), null);
+  assert.equal(GC.shadeFor("there", {}), null, "Go there lights nothing");
+  assert.equal(GC.goalLine({ id: "range", label: "Get in range", use: "Longbow", target: "Test Goblin" }), "Goal: Get in range of Test Goblin with Longbow");
+  assert.equal(GC.goalLine({ id: "next", label: "Get next to", use: "Longsword", target: "Test Goblin" }), "Goal: Get next to Test Goblin with Longsword");
+  assert.equal(GC.goalLine({ id: "protect", label: "Protect", target: "Test Ally" }), "Goal: Protect Test Ally");
+  assert.equal(GC.goalLine({ id: "away", label: "Break away" }), "Goal: Break away");
+  assert.equal(GC.goalLine(null), "");
+  assert.equal(AV.routeLine({ how: "Walk", goal: "Goal: Break away" }), "Walk · Goal: Break away");
+  assert.deepEqual(Object.keys(GC.LIT_GOALS), ["next", "range", "away", "retreat", "hide", "protect"]);
+});
+await test("17i goals.mjs loads; the bar status for lit squares", async () => {
+  const GO = await import("../scripts/goals.mjs");
+  assert.equal(GO.litText(null), "");
+  assert.equal(GO.litText([{ shade: "lit" }]), "1 square lit. Click one.");
+  assert.equal(GO.litText([{ shade: "green" }, { shade: "amber", why: "long range: Disadvantage" }]), "2 squares lit (1 amber: long range: Disadvantage). Click one.");
+  assert.ok(GO.litText([]).startsWith("No square serves this goal"));
+  assert.deepEqual(GO.targetsFor({ parent: { tokens: [] } }, "away"), [], "a goal without a target lists nobody");
+});
+await test("17i bar names: With, Target and Dash each have one place", () => {
+  assert.equal(L.PLACE.use, "what");
+  assert.equal(L.PLACE.aim, "target");
+  assert.equal(L.PLACE.goaldash, "what");
+  const lay = L.layoutBar([{ fp: "use" }, { fp: "aim" }, { fp: "goaldash" }, { fp: "done" }], { gm: false, planning: true });
+  assert.deepEqual(lay.rows.map(r => r.id), ["what", "target", "finish"]);
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);
