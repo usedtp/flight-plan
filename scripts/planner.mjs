@@ -19,7 +19,7 @@ import { eligible, freeSpot, landingOk, teleportOn, teleportsOf } from "./telepo
 import { avoidFor, pathOAs } from "./avoid.mjs";
 import { warningText } from "./avoid-core.mjs";
 import { litGoal } from "./goal-core.mjs";
-import { litSquares, targetsFor, usesFor } from "./goals.mjs";
+import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalById } from "./layout.mjs";
 
 /** The planning session, or null. */
@@ -296,10 +296,7 @@ function relight(t) {
   const earlier = (session.preview ?? []).slice(0, session.current).reduce((sum, p) => sum + (p?.cost ?? 0), 0);
   const budget = remainingFor(t, ["walk"]) + (session.pick.dash ? tokenSpeed(t, ["walk"]) : 0) - earlier;
   const from = session.current === 0 ? t : startingAt(t, legStart(t, session.legs, session.current), session.legs, session.current);
-  const constrain = (steps, options = {}) => {
-    try { return t.object.constrainMovementPath(steps, { preview: true, ...options }); }
-    catch { return [steps, false]; }
-  };
+  const constrain = plannerConstrain(t);
   const t0 = performance.now();
   session.lit = litSquares(from, { goal: session.goal, use, target, prior: leg.waypoints, budget, constrain, override: getOverride(t), current: session.current === 0 });
   record("planner.lit", { token: t.uuid, goal: session.goal, squares: session.lit.length, ms: Math.round(performance.now() - t0) });

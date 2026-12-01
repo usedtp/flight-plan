@@ -23,7 +23,7 @@ import { getProposal, withdrawProposal } from "./proposals.mjs";
 import { onExtraRequest } from "./requests.mjs";
 import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs";
 import { ledger, remainingFor, tokenDistance } from "./tokens.mjs";
-import { litSquares, targetsFor, usesFor } from "./goals.mjs";
+import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 
 /** The bar can be hidden and comes back. */
 export async function hideBarStep(t, h) {
@@ -644,7 +644,8 @@ export async function approvalSteps(t, h) {
 export async function goalSteps(t, h) {
   const { BAR, SQ, cleanStep, clickMap, feat, fighter, ft, goblin, gt, place, press, shown, until, wallAt } = h;
   const key = s => `${s.x / SQ},${s.y / SQ}`;
-  const lit = (goal, o = {}) => litSquares(ft, { goal, budget: remainingFor(ft, ["walk"]) + (o.dash ? 30 : 0), gm: false, ...o });
+  // The planner's own wall and creature constraint, so these steps run the path the bar runs (reviewer, M14).
+  const lit = (goal, o = {}) => litSquares(ft, { goal, budget: remainingFor(ft, ["walk"]) + (o.dash ? 30 : 0), gm: false, constrain: plannerConstrain(ft), ...o });
   const keys = l => l.map(key).sort().join(" ");
   const shadeAt = (l, col, row) => l.find(s => key(s) === `${col},${row}`)?.shade ?? "none";
   const around = (c, r) => [-1, 0, 1].flatMap(dx => [-1, 0, 1].map(dy => [c + dx, r + dy])).filter(([x, y]) => x !== c || y !== r).map(([x, y]) => `${x},${y}`).sort().join(" ");

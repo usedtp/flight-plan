@@ -117,6 +117,14 @@ export function litSquares(from, { goal, use = null, target = null, prior = [], 
   return out;
 }
 
+/** The planner's wall and creature constraint for a token (the same one the drawn path uses). */
+export function plannerConstrain(t) {
+  return (steps, options = {}) => {
+    try { return t.object.constrainMovementPath(steps, { preview: true, ...options }); }
+    catch { return [steps, false]; /* no constraint info: the raw path */ }
+  };
+}
+
 /** Price one path; null when a wall, a creature's space or a rule stops it, or it costs more than the budget. */
 function priceOk(from, points, { override, constrain, current, budget }) {
   let priced;
@@ -135,7 +143,11 @@ function priceOk(from, points, { override, constrain, current, budget }) {
 export function cheapest(from, prior, p, o) {
   const straight = priceOk(from, [...prior, p], { ...o, budget: Infinity });
   if (straight && straight.cost <= o.budget + EPS) return { cost: straight.cost, via: null };
-  const steps = straight?.steps ?? [];
+  // Which creatures are in the way: priced without the constraint, which stops the path at a hostile creature
+  // (dnd5e module/canvas/token.mjs:84-120) and so would hide it.
+  let steps = [];
+  try { steps = pricePlan(from, [...prior, p], { override: o.override, current: o.current }).steps ?? []; }
+  catch (err) { log().warn("goals: could not find what is in the way", { message: err.message }); }
   const size = canvas.grid.size;
   const crossed = new Map();
   for (const s of steps.slice(1, -1)) { const who = occupantAt(from, s); if (who) crossed.set(who.id, who); }
