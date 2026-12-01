@@ -299,7 +299,7 @@ const picker = {
     {
       id: "rows",
       instruction: "Look at the top of the Flight Plan bar.",
-      expected: "Two rows: NPCs with Test Goblin, then PCs with Test Fighter (turn). Test Fighter is highlighted and the bar below is about Test Fighter.",
+      expected: "One row, NPCs: Test Fighter (turn) and Test Goblin (neither test creature has a player, so both are NPCs; player-owned creatures get a PCs row). Test Fighter is highlighted and the bar below is about Test Fighter.",
       prepare: (d, h) => reset(d, h),
       check: d => {
         const row = pickRow();
