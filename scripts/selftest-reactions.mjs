@@ -15,7 +15,7 @@ import { reactionUsed } from "./reaction.mjs";
 import { canSee } from "./sight.mjs";
 import { polearmReach } from "./strike-core.mjs";
 import { guardButton, isHalted, liftHalt, onStrikeMessage, polearmHolders } from "./strikes.mjs";
-import { origin, remainingFor, speedFor } from "./tokens.mjs";
+import { ledger, origin, remainingFor, speedFor } from "./tokens.mjs";
 
 /** Leaving reach pauses for the Opportunity Attack; Disengage does not. */
 export async function reachSteps(t, h) {
@@ -345,7 +345,9 @@ export async function cunningActionStep(t, h) {
       }]);
       try {
         await item.system.activities.get("fptestdisengage1").use({ subsequentActions: false, consume: false }, { configure: false });
-        if (grants) await until(() => isDisengaged(ft), `${itemName}: ${activityName} sets Disengaged`);
+        // The newest ledger note names this item, so a late Disengage left over from the use before cannot pass it.
+        const note = `Disengage (${itemName})`;
+        if (grants) await until(() => isDisengaged(ft) && ledger(ft).notes.at(-1) === note, () => `${itemName}: ${activityName} sets Disengaged with note "${note}", ledger: ${JSON.stringify(ledger(ft))}`);
         else { await pause(1000); t.equal(isDisengaged(ft), false, `${itemName}: ${activityName} does not set Disengaged`); }
       } finally {
         await setDisengaged(ft, false, "self-test");
