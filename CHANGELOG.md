@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.1
+
+- Self-test reorganised by feature (movement, reactions, bar, checks, holds, jumps, teleports, spells, mounts, walls). Same steps in the same order, now using usedtp Logger's shared test helpers. No change in play.
+- The self-test can be dry-run from a pushed commit with usedtp Logger's shared dry run (`dryRunSetup`).
+
 ## 0.22.0
 
 - With usedtp Test Bench active, Flight Plan lists 11 scenarios for the things that need eyes: path colours and areas, walls, teleport, jumps, hidden, the tracker Reaction marker, the check card, the bar, Override and Effects, companions and mounts.

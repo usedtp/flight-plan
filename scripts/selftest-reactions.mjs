@@ -1,0 +1,561 @@
+/*
+ * Flight Plan self-test: Opportunity Attacks and Reactions: reach, Disengage, blocks, sight, Hide, Sentinel, Polearm Master.
+ * Called by selftest.mjs in the run order; shared helpers come in `h` (built once in selftest.mjs).
+ */
+import { cantOpportunityAttack, cantReact, clearEffects } from "./blocks.mjs";
+import { accept, rollCheck } from "./checks.mjs";
+import { isDisengaged, setDisengaged } from "./disengage.mjs";
+import { executePlan, resolvePause, running } from "./execute.mjs";
+import { answerSpot } from "./features.mjs";
+import { forcedMove } from "./forced.mjs";
+import { allowHide, endHiding, hiddenState, hideOn, isHidden, onHideMessage, setHidden, spotStays } from "./hide.mjs";
+import { MODULE_ID } from "./movement-log.mjs";
+import { getPlan, savePlan } from "./plan.mjs";
+import { reactionUsed } from "./reaction.mjs";
+import { canSee } from "./sight.mjs";
+import { polearmReach } from "./strike-core.mjs";
+import { guardButton, isHalted, liftHalt, onStrikeMessage, polearmHolders } from "./strikes.mjs";
+import { origin, remainingFor, speedFor } from "./tokens.mjs";
+
+/** Leaving reach pauses for the Opportunity Attack; Disengage does not. */
+export async function reachSteps(t, h) {
+  const { SQ, atXY: at, card, fighter, ft, goblin, gt, run } = h;
+  await t.step("leaving a hostile's reach pauses for the Opportunity Attack, then continues", async () => {
+    await gt.update({ x: 5 * SQ, y: 3 * SQ }); // diagonal to the fighter: inside 5 ft reach
+    await t.waitFor(() => gt.x === 5 * SQ && gt.y === 3 * SQ, { message: "goblin next to the fighter" });
+    const done = run([{ x: 2 * SQ, y: 2 * SQ }]);
+    const msg = await t.waitFor(() => card("oa"), { timeout: 10000, message: "Opportunity Attack card" })
+      .catch(err => { throw new Error(`${err.message}; token at ${ft.x},${ft.y}, ${remainingFor(ft, ["walk"])} ft left`); });
+    t.ok(msg.content.includes("fp-continue") && msg.content.includes("fp-stop"), "card has Continue and Stop");
+    t.ok(at(4 * SQ, 2 * SQ), "token waits inside the goblin's reach");
+    const planId = msg.getFlag(MODULE_ID, "planId");
+    t.ok(running.has(planId), "plan is waiting for the GM");
+    t.ok(resolvePause(planId, "continue"), "Continue accepted");
+    await done;
+    await t.waitFor(() => at(2 * SQ, 2 * SQ), { timeout: 10000, message: "token finishes the path" });
+  });
+
+  await t.step("after Disengage, leaving reach does not pause", async () => {
+    await gt.update({ x: 3 * SQ, y: 3 * SQ });
+    await t.waitFor(() => gt.x === 3 * SQ, { message: "goblin next to the fighter again" });
+    await setDisengaged(ft, true, "self-test");
+    const before = game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa").length;
+    await run([{ x: 1 * SQ, y: 2 * SQ }]);
+    await t.waitFor(() => at(1 * SQ, 2 * SQ), { timeout: 10000, message: "token walks out of reach" });
+    const after = game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa").length;
+    t.equal(after, before, "no new Opportunity Attack card");
+  });
+}
+
+/** A used Reaction stops the pause. */
+export async function usedReactionStep(t, h) {
+  const { SQ, feat, fresh, goblin, gt, noPause, turnOf } = h;
+  await t.step("a used Reaction stops the Opportunity Attack pause until the creature's next turn", async () => {
+    if (!game.settings.get(MODULE_ID, "trackReactions")) return;
+    await fresh();
+    const [item] = await goblin.createEmbeddedDocuments("Item", [{
+      name: "Test Parry", type: "feat",
+      system: { activities: { fptestreaction01: { _id: "fptestreaction01", type: "utility", activation: { type: "reaction" } } } }
+    }]);
+    await item.system.activities.get("fptestreaction01").use({ subsequentActions: false, consume: false }, { configure: false });
+    await t.waitFor(() => reactionUsed(gt), { timeout: 10000, message: "goblin's Reaction marked used" });
+    await noPause([{ x: 4 * SQ, y: 5 * SQ }], 4, 5);
+    await turnOf(gt);
+    await t.waitFor(() => !reactionUsed(gt), { message: "Reaction back on the goblin's turn" });
+  });
+}
+
+/** On-hit and effect blocks: Shocking Grasp, Arms of Hadar. */
+export async function blockSteps(t, h) {
+  const { SQ, fighter, fresh, goblin, gt, noPause, turnOf } = h;
+  await t.step("a Shocking Grasp hit stops the Opportunity Attack until the goblin's next turn", async () => {
+    await fresh();
+    t.fixDice(0.53);
+    const [spell] = await t.items(fighter, "dnd5e.spells24", ["Shocking Grasp"]);
+    const activity = spell.system.activities.find(a => a.type === "attack");
+    t.target(gt);
+    await activity.rollAttack({}, { configure: false });
+    await t.waitFor(() => cantOpportunityAttack(gt), { timeout: 10000, message: "goblin blocked by the hit" });
+    await noPause([{ x: 4 * SQ, y: 5 * SQ }], 4, 5);
+    await turnOf(gt);
+    await t.waitFor(() => !cantOpportunityAttack(gt), { timeout: 10000, message: "block gone on the goblin's turn" });
+  });
+
+  await t.step("an Arms of Hadar effect stops Reactions", async () => {
+    const [effect] = await goblin.createEmbeddedDocuments("ActiveEffect", [{ name: "Arms of Hadar" }]);
+    try { t.equal(cantReact(gt), "Arms of Hadar", "goblin can't take Reactions"); } finally { await effect.delete(); }
+  });
+}
+
+/** Sight and Hide, Flyby and Agile (0.12.0). */
+export async function hideSteps(t, h) {
+  const { SQ, card, clear, east, feat, fighter, fresh, ft, goblin, gt, lastCard, noPause, place, run, setSpeeds: speeds, state, turnOf, unhide, wallAt } = h;
+  await t.step("Hide: the card says who can see the fighter, and behind a wall nobody can", async () => {
+    await clear();
+    const open = await onHideMessage({ tokenUuid: ft.uuid, from: game.user.id });
+    t.ok(open.content.includes("Test Goblin can see Test Fighter"), `in sight: ${open.content}`);
+    const wall = await wallAt(6, 0, 6, 10);
+    try {
+      await t.waitFor(() => canSee(gt, ft) === false, { message: "the wall blocks sight" });
+      const hidden = await onHideMessage({ tokenUuid: ft.uuid, from: game.user.id });
+      t.ok(hidden.content.includes("Test Goblin can't see Test Fighter"), `behind the wall: ${hidden.content}`);
+      // The runner rolls d20 = ceil((1 - n) * 20): 0.22 is a 16, 0.12 an 18.
+      t.fixDice(0.22);
+      const check = await allowHide(hidden);
+      await rollCheck(check, { dialog: { configure: false } });
+      await t.waitFor(() => state(check).result, { timeout: 10000, message: "Stealth rolled" });
+      t.ok(state(check).result.success, `Stealth succeeds, total ${state(check).result.total}`);
+      await accept(check);
+      await t.waitFor(() => isHidden(ft), { timeout: 10000, message: "Hiding" });
+      t.ok(fighter.statuses.has("invisible"), "Invisible");
+      t.equal(hiddenState(ft).dc, state(check).result.total, "the total is the DC to find it");
+    } finally {
+      await wall.delete();
+      await unhide();
+    }
+  });
+
+  await t.step("Hidden movement: coming into the goblin's sight pauses; Stays hidden walks on", async () => {
+    await turnOf(gt);
+    await place(ft, 2, 2);
+    await place(gt, 8, 2);
+    await savePlan(ft, []);
+    await turnOf(ft);
+    const wall = await wallAt(5, 0, 5, 5);
+    try {
+      await t.waitFor(() => canSee(gt, ft, { unhidden: true }) === false, { message: "the wall blocks sight" });
+      await setHidden(ft, 16);
+      const done = run([{ x: 2 * SQ, y: 8 * SQ }]);
+      const msg = await t.waitFor(() => lastCard("spot"), { timeout: 10000, message: "In sight card" });
+      t.ok(ft._source.y < 8 * SQ, "waiting on the way");
+      await answerSpot(msg, spotStays);
+      await done;
+      await t.waitFor(() => ft._source.y === 8 * SQ, { timeout: 15000, message: "walks on" });
+      t.ok(isHidden(ft) && hiddenState(ft).seen.includes(gt.id), "still hidden, goblin remembered");
+    } finally {
+      for (const planId of running.keys()) resolvePause(planId, "stop");
+      await wall.delete();
+      await unhide();
+      await savePlan(ft, []);
+    }
+  });
+
+  await t.step("a goblin's Perception 18 offers Found first, and an attack roll ends hiding", async () => {
+    await clear();
+    await setHidden(ft, 16);
+    try {
+      t.fixDice(0.12);
+      await goblin.rollSkill({ skill: "prc" }, { configure: false });
+      const find = await t.waitFor(() => lastCard("find"), { timeout: 10000, message: "Search card" });
+      t.ok(find.content.indexOf("fp-found") < find.content.indexOf("fp-notfound"), `Found first: ${find.content}`);
+      t.fixDice(0.53);
+      const spell = fighter.items.find(i => i.name === "Shocking Grasp") ?? (await t.items(fighter, "dnd5e.spells24", ["Shocking Grasp"]))[0];
+      t.target(gt);
+      await spell.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
+      await t.waitFor(() => !isHidden(ft), { timeout: 10000, message: "no longer hidden" });
+      await t.waitFor(() => lastCard("hideend"), { message: "Keep hidden card" });
+    } finally {
+      await unhide();
+      await clearEffects(gt);
+    }
+  });
+
+  await t.step("no Opportunity Attack on a hidden fighter, or from a Blinded goblin", async () => {
+    await fresh();
+    await setHidden(ft, 16);
+    try {
+      await noPause([east(4)], 4, 5);
+      await t.waitFor(() => lastCard("oaskip")?.content.includes("see them"), { message: "GM note" });
+    } finally { await unhide(); }
+    await fresh();
+    try {
+      await goblin.toggleStatusEffect("blinded", { active: true });
+      await noPause([east(4)], 4, 5);
+    } finally { await goblin.toggleStatusEffect("blinded", { active: false }); }
+  });
+
+  await t.step("Flyby when flying, and Agile, provoke nothing", async () => {
+    await fresh();
+    await speeds(fighter, { fly: 30 });
+    const flyby = await feat(fighter, "Flyby");
+    try { await noPause([east(4, 5, { action: "fly" })], 4, 5); }
+    finally { await flyby.delete(); await speeds(fighter, { fly: 0 }); }
+    await fresh();
+    const agile = await feat(fighter, "Agile");
+    try { await noPause([east(4)], 4, 5); }
+    finally { await agile.delete(); }
+  });
+}
+
+/** Sentinel and Polearm Master (0.13.0). */
+export async function strikeSteps(t, h) {
+  const { SQ, atXY: at, card, cardAbout, combat, east, feat, fighter, fresh, ft, goblin, gt, lastCard, place, run, spearFor, stab, turnOf, unhalt, view } = h;
+  await t.step("Sentinel: a Disengage within 5 ft offers the attack; its hit Halts until the turn ends", async () => {
+    await fresh();
+    await goblin.update({ "system.attributes.ac": { calc: "flat", flat: 5 } });
+    const sentinel = await feat(fighter, "Sentinel");
+    const spear = await spearFor(fighter);
+    try {
+      await setDisengaged(gt, true, "self-test");
+      const msg = await t.waitFor(() => lastCard("sentinel"), { message: "Sentinel card" });
+      await guardButton(msg);
+      t.ok(reactionUsed(ft), "Reaction used");
+      await stab(spear, gt);
+      await t.waitFor(() => isHalted(gt), { timeout: 10000, message: "goblin Halted" });
+      await t.waitFor(() => speedFor(goblin, ["walk"]) === 0, { message: "Speed 0" });
+      await turnOf(gt);
+      await t.waitFor(() => !isHalted(gt), { timeout: 10000, message: "Halt gone when the turn ends" });
+    } finally {
+      await unhalt();
+      await spear.delete();
+      await sentinel.delete();
+    }
+  });
+
+  await t.step("Sentinel: a hit from the paused Opportunity Attack Halts the mover and keeps the rest of the path", async () => {
+    await fresh();
+    const sentinel = await feat(goblin, "Sentinel");
+    const spear = await spearFor(goblin);
+    try {
+      const before = card("oa")?.id;
+      const done = run([east(4)]);
+      const msg = await t.waitFor(() => (card("oa")?.id !== before ? card("oa") : null), { timeout: 10000, message: "Opportunity Attack card" });
+      await stab(spear, ft);
+      await t.waitFor(() => isHalted(ft), { timeout: 10000, message: "fighter Halted" });
+      await t.waitFor(() => msg.content.includes("fp-unhalt"), { message: "Allow anyway on the card" });
+      t.ok(!msg.content.includes('data-action="fp-continue"'), "no Continue while Halted");
+      resolvePause(msg.getFlag(MODULE_ID, "planId"), "stop");
+      await done;
+      t.equal(remainingFor(ft, ["walk"]), 0, "no movement left");
+      t.equal(getPlan(ft)?.legs[0].waypoints.at(-1).x, 4 * SQ, "the rest is the next plan");
+    } finally {
+      for (const planId of running.keys()) resolvePause(planId, "stop");
+      await unhalt();
+      await spear.delete();
+      await sentinel.delete();
+      await savePlan(ft, []);
+    }
+  });
+
+  await t.step("Polearm Master: a move into reach pauses on the first square inside", async () => {
+    await fresh();
+    await place(gt, 5, 5);
+    const master = await feat(fighter, "Polearm Master");
+    const spear = await spearFor(fighter);
+    try {
+      await turnOf(gt);
+      await t.waitFor(() => !reactionUsed(ft), { message: "fighter's Reaction free" });
+      // The goblin was just moved to set up. Its whole Speed has to be back before it plans.
+      await gt.clearMovementHistory();
+      await t.waitFor(() => remainingFor(gt, ["walk"]) === 30, { timeout: 10000, message: "goblin has 30 ft" });
+      view();
+      const done = executePlan({ type: "submit", tokenUuid: gt.uuid, waypoints: [east(2), east(2, 3)], planId: foundry.utils.randomID(), from: game.user.id });
+      const msg = await t.waitFor(() => cardAbout("pam", gt), { timeout: 15000, message: "Reactive Strike card" });
+      t.equal(gt._source.x, 2 * SQ, "stopped just inside reach");
+      t.equal(gt._source.y, 5 * SQ, "stopped just inside reach");
+      t.ok(msg.content.includes("fp-continue"), `Continue on the card: ${msg.content}`);
+      t.ok(msg.content.includes("fp-strike"), `Grant on the card: ${msg.content}`);
+      await stab(spear, gt);
+      await t.waitFor(() => reactionUsed(ft)?.what === "Reactive Strike", { timeout: 10000, message: "Reaction used" });
+      resolvePause(msg.getFlag(MODULE_ID, "planId"), "continue");
+      await done;
+      await t.waitFor(() => gt._source.y === 3 * SQ, { timeout: 15000, message: "goblin finishes" });
+      t.equal(cardAbout("pam", gt).id, msg.id, "a planned move posts no second card");
+
+      // A push into reach can't be paused: the GM is told it is available.
+      await fresh();
+      await place(gt, 4, 5);
+      view();
+      await t.waitFor(() => !reactionUsed(ft), { timeout: 10000, message: "fighter's Reaction free again" });
+      const before = cardAbout("pam", gt)?.id;
+      // What the move hook saw, so a failure names its cause.
+      const seen = [];
+      const watch = Hooks.on("moveToken", (doc, movement, operation) => {
+        if (doc.id !== gt.id) return;
+        const pos = w => `${(w?.x ?? NaN) / SQ},${(w?.y ?? NaN) / SQ}`;
+        seen.push(`from ${pos(movement.origin)} via ${(movement.passed?.waypoints ?? []).map(pos).join(" ")} displaced=${!!operation?.[MODULE_ID]?.displaced} method=${movement.method}`);
+      });
+      let after;
+      try {
+        const moved = await forcedMove(gt, { feet: 10, direction: "w", noAsk: true });
+        after = await t.waitFor(() => (cardAbout("pam", gt)?.id !== before ? cardAbout("pam", gt) : null), { timeout: 10000, message: "Reactive Strike available card" })
+          .catch(err => {
+            throw new Error(`${err.message}; moved=${JSON.stringify(moved)} goblin=${gt._source.x / SQ},${gt._source.y / SQ} hooks=[${seen.join(" | ")}] testCombat=${game.combat?.id === combat.id} used=${JSON.stringify(reactionUsed(ft))} holders=${polearmHolders(gt).length} reach=${polearmReach(fighter)}`);
+          });
+      } finally { Hooks.off("moveToken", watch); }
+      t.ok(!after.content.includes('data-action="fp-continue"'), "nothing waits");
+    } finally {
+      for (const planId of running.keys()) resolvePause(planId, "stop");
+      await spear.delete();
+      await master.delete();
+      await savePlan(gt, []);
+    }
+  });
+}
+
+/** A dark scene: sight decides the Opportunity Attack. */
+export async function darkSteps(t, h) {
+  const { SQ, east, fresh, ft, goblin, gt, noPause, until, view } = h;
+  const scene = ft.parent;
+  const before = { tokenVision: scene.tokenVision, "environment.globalLight.enabled": true, "environment.darknessLevel": scene.environment.darknessLevel };
+  const senses = (key, range) => goblin.update({ [`system.attributes.senses.ranges.${key}`]: range });
+  await scene.update({ tokenVision: true, "environment.globalLight.enabled": false, "environment.darknessLevel": 1 });
+  try {
+    await t.step("Dark: a goblin without special senses sees nothing and gets no Opportunity Attack", async () => {
+      await fresh();
+      await until(() => canSee(gt, ft) === false, `goblin can't see, got ${canSee(gt, ft)}`);
+      await noPause([east(4)], 4, 5);
+    });
+    for (const [key, name] of [["darkvision", "Darkvision"], ["blindsight", "Blindsight"], ["truesight", "Truesight"]]) {
+      await t.step(`Dark: with ${name} the goblin sees and the move pauses`, async () => {
+        await fresh();
+        let done = null;
+        try {
+          await senses(key, 60);
+          await until(() => canSee(gt, ft) === true, `goblin sees with ${name}, got ${canSee(gt, ft)}`);
+          const last = () => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "oa" && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
+          const old = last()?.id;
+          view();
+          done = executePlan({ type: "submit", tokenUuid: ft.uuid, waypoints: [east(4)], planId: foundry.utils.randomID(), from: game.user.id });
+          const msg = await t.waitFor(() => (last()?.id !== old ? last() : null), { timeout: 10000, message: "Opportunity Attack card" });
+          t.ok(resolvePause(msg.getFlag(MODULE_ID, "planId"), "stop"), "stopped");
+          await done;
+          t.ok(ft._source.x < 4 * SQ, "stopped before the end");
+        } finally {
+          for (const planId of running.keys()) resolvePause(planId, "stop");
+          await senses(key, 0);
+          await savePlan(ft, []);
+        }
+      });
+    }
+  } finally {
+    await scene.update(before);
+  }
+}
+
+/** A Cunning Action Disengage activity is detected. */
+export async function cunningActionStep(t, h) {
+  const { feat, fighter, fresh, ft, until } = h;
+  await t.step("Disengage: a Cunning Action Disengage activity is detected", async () => {
+    await fresh();
+    const use = async (itemName, activityName) => {
+      const [item] = await fighter.createEmbeddedDocuments("Item", [{
+        name: itemName, type: "feat",
+        system: { activities: { fptestdisengage1: { _id: "fptestdisengage1", type: "utility", name: activityName, activation: { type: "bonus" } } } }
+      }]);
+      try {
+        await item.system.activities.get("fptestdisengage1").use({ subsequentActions: false, consume: false }, { configure: false });
+        await until(() => isDisengaged(ft), `${itemName} sets Disengaged`);
+      } finally {
+        await setDisengaged(ft, false, "self-test");
+        await item.delete();
+      }
+    };
+    await use("Cunning Action", "Disengage");
+  });
+}
+
+/** Hiding, Sentinel and Opportunity Attack cards through the map and cards. */
+export async function hideUiSteps(t, h) {
+  const { SQ, ally: at, cardButton, east, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, place, run, cleanStep: step, unplan, untarget, until, view, wallAt, whereLeft: where } = h;
+  await step("GM drag of a hidden creature into sight: In sight card, Found ends hiding", async () => {
+    await place(ft, 2, 2);
+    await place(gt, 8, 2);
+    const wall = await wallAt(5, 0, 5, 5);
+    try {
+      await setHidden(ft, 16);
+      const before = ids();
+      view();
+      await ft.move([{ x: 2 * SQ, y: 7 * SQ, action: "walk" }]);
+      const card = await newCard(before, "spot");
+      await cardButton(t, card, "fp-spot-found");
+      await until(() => !isHidden(ft), "found");
+    } finally {
+      await wall.delete();
+      await endHiding(ft, "self-test");
+    }
+  }, { on: hideOn() });
+
+  await step("A Verbal spell ends hiding, and Keep hidden restores it", async () => {
+    const [word] = await fighter.createEmbeddedDocuments("Item", [{
+      name: "Test Word", type: "spell",
+      system: { properties: ["vocal"], activities: { fptestverbal0001: { _id: "fptestverbal0001", type: "utility", activation: { type: "action" } } } }
+    }]);
+    try {
+      await setHidden(ft, 16);
+      const before = ids();
+      await word.system.activities.get("fptestverbal0001").use({ subsequentActions: false, consume: false }, { configure: false });
+      const card = await newCard(before, "hideend");
+      await until(() => !isHidden(ft), "no longer hidden");
+      await cardButton(t, card, "fp-hide-keep");
+      await until(() => isHidden(ft), "hidden again");
+    } finally {
+      await endHiding(ft, "self-test");
+      await word.delete();
+    }
+  }, { on: hideOn() });
+
+  await step("Skulker: a missed attack keeps hiding; without the feat it ends", async () => {
+    await place(gt, 2, 6);
+    const ac = goblin.system.attributes.ac.flat;
+    await goblin.update({ "system.attributes.ac": { calc: "flat", flat: 30 } });
+    const skulker = await feat(fighter, "Skulker");
+    const [spear] = await t.items(fighter, "dnd5e.equipment24", ["Spear"]);
+    const miss = async () => {
+      t.target(gt);
+      await spear.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
+    };
+    try {
+      await setHidden(ft, 16);
+      await miss();
+      await pause(1500);
+      t.ok(isHidden(ft), "still hidden after the miss");
+      await skulker.delete();
+      await miss();
+      await until(() => !isHidden(ft), "hiding ended without Skulker");
+    } finally {
+      await endHiding(ft, "self-test");
+      if (fighter.items.get(skulker.id)) await skulker.delete();
+      await spear.delete();
+      await goblin.update({ "system.attributes.ac": { calc: "flat", flat: ac ?? 12 } });
+    }
+  }, { on: hideOn() });
+
+  await step("Nimble Escape card: Hide posts the goblin's Hide card", async () => {
+    const [item] = await goblin.createEmbeddedDocuments("Item", [{
+      name: "Nimble Escape", type: "feat",
+      system: { activities: { fptestnimble0001: { _id: "fptestnimble0001", type: "utility", activation: { type: "bonus" } } } }
+    }]);
+    try {
+      const before = ids();
+      await item.system.activities.get("fptestnimble0001").use({ subsequentActions: false, consume: false }, { configure: false });
+      const nimble = await newCard(before, "nimble", m => m.getFlag(MODULE_ID, "tokenUuid") === gt.uuid);
+      const middle = ids();
+      await cardButton(t, nimble, "fp-hide");
+      const hide = await newCard(middle, "hide", m => m.getFlag(MODULE_ID, "tokenUuid") === gt.uuid);
+      await cardButton(t, hide, "fp-hide-no");
+      await until(() => hide.content.includes("GM: can"), "card says the GM refused");
+    } finally { await item.delete(); }
+  }, { on: hideOn() });
+
+  await step("NPC leaving reach unseen: no attack offered, Allow anyway grants it", async () => {
+    await place(gt, 2, 6);
+    await fighter.toggleStatusEffect("blinded", { active: true });
+    try {
+      const before = ids();
+      view();
+      await gt.move([{ x: 6 * SQ, y: 6 * SQ, action: "walk" }]);
+      const card = await newCard(before, "npcoa", m => m.getFlag(MODULE_ID, "npc") === gt.uuid);
+      t.ok(card.content.includes("Allow anyway: grant to Test Fighter"), `card: ${card.content}`);
+      await cardButton(t, card, "fp-grant");
+      await until(() => reactionUsed(ft), "fighter's Reaction used");
+    } finally { await fighter.toggleStatusEffect("blinded", { active: false }); }
+  }, { on: hideOn() });
+
+  await step("Sentinel cards: Hit: Halt, Move it back, Allow anyway", async () => {
+    await place(gt, 2, 6);
+    const sentinel = await feat(fighter, "Sentinel");
+    try {
+      let before = ids();
+      view();
+      await gt.move([{ x: 6 * SQ, y: 6 * SQ, action: "walk" }]);
+      const card = await newCard(before, "npcoa", m => m.getFlag(MODULE_ID, "npc") === gt.uuid);
+      await cardButton(t, card, "fp-grant");
+      await until(() => reactionUsed(ft), "Reaction used");
+      // An attack roll with nobody targeted: the GM says whether it hit.
+      untarget();
+      const [spear] = await t.items(fighter, "dnd5e.equipment24", ["Spear"]);
+      try {
+        await spear.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
+        await until(() => card.content.includes('data-action="fp-halt"'), () => `Hit: Halt on the card: ${card.content}`);
+      } finally { await spear.delete(); }
+      await cardButton(t, card, "fp-halt");
+      await until(() => isHalted(gt), "goblin Halted");
+      await until(() => card.content.includes("fp-halt-back"), () => `Move it back on the card: ${card.content}`);
+      const away = gt._source.x;
+      await cardButton(t, card, "fp-halt-back");
+      await until(() => gt._source.x < away, () => where(gt));
+      await cardButton(t, card, "fp-unhalt");
+      await until(() => !isHalted(gt), "Halt lifted");
+    } finally {
+      if (isHalted(gt)) await liftHalt(gt);
+      await sentinel.delete();
+    }
+  });
+
+  await step("Sentinel Guardian: a hit on someone else within 5 ft offers the attack; a miss does not", async () => {
+    await place(gt, 2, 6);
+    await place(at, 3, 6);
+    const sentinel = await feat(fighter, "Sentinel");
+    try {
+      let before = ids();
+      await onStrikeMessage({ actorUuid: goblin.uuid, targets: [at.uuid], hit: false, from: game.user.id });
+      await pause(500);
+      t.ok(!messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "sentinel"), "no card on a miss");
+      const [spear] = await t.items(goblin, "dnd5e.equipment24", ["Spear"]);
+      try {
+        before = ids();
+        t.fixDice(0.22);
+        t.target(at);
+        await spear.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
+        const card = await newCard(before, "sentinel", m => m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
+        t.ok(card.content.includes("hit someone else"), `card: ${card.content}`);
+        await cardButton(t, card, "fp-guard-skip");
+        await until(() => card.content.includes("Skipped."), "skipped");
+      } finally { await spear.delete(); }
+    } finally {
+      await sentinel.delete();
+      await parkAlly();
+    }
+  });
+
+  await step("An NPC holder's sheet opens when a move pauses for its Opportunity Attack", async () => {
+    await place(gt, 2, 6);
+    await goblin.sheet.close();
+    const before = ids();
+    const done = run([east(4)]);
+    try {
+      const card = await newCard(before, "oa", m => m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
+      await until(() => goblin.sheet.rendered, "goblin's sheet open");
+      resolvePause(card.getFlag(MODULE_ID, "planId"), "stop");
+      await done;
+    } finally {
+      await unplan();
+      await goblin.sheet.close();
+    }
+  });
+}
+
+/** Reactive Strike house rule 'own movement only'. */
+export async function reactiveStrikeRuleStep(t, h) {
+  const { SQ, feat, fighter, gt, ids, messages, newCard, pause, place, cleanStep: step, until, view, whereLeft: where } = h;
+  await step("Reactive Strike house rule 'own movement only': a push into reach posts nothing", async () => {
+    const master = await feat(fighter, "Polearm Master");
+    const [spear] = await t.items(fighter, "dnd5e.equipment24", ["Spear"]);
+    await spear.update({ "system.equipped": true });
+    const was = { homebrew: game.settings.get(MODULE_ID, "homebrew"), pamTrigger: game.settings.get(MODULE_ID, "pamTrigger") };
+    try {
+      await game.settings.set(MODULE_ID, "homebrew", true);
+      await game.settings.set(MODULE_ID, "pamTrigger", "ownMove");
+      await place(gt, 4, 5);
+      await until(() => polearmHolders(gt).length === 1, "fighter holds the polearm");
+      let before = ids();
+      view();
+      await forcedMove(gt, { feet: 10, direction: "w", noAsk: true });
+      await until(() => gt._source.x === 2 * SQ, () => where(gt));
+      await pause(800);
+      t.ok(!messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "pam"), "no card for a push");
+      await game.settings.set(MODULE_ID, "pamTrigger", "raw");
+      await place(gt, 4, 5);
+      before = ids();
+      view();
+      await forcedMove(gt, { feet: 10, direction: "w", noAsk: true });
+      await newCard(before, "pam");
+    } finally {
+      await game.settings.set(MODULE_ID, "homebrew", was.homebrew);
+      await game.settings.set(MODULE_ID, "pamTrigger", was.pamTrigger);
+      await spear.delete();
+      await master.delete();
+    }
+  });
+}

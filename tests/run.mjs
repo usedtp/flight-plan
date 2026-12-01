@@ -532,8 +532,18 @@ await test("reach uses where a moving hostile ends up, not where it is drawn (Fo
 });
 
 await test("live self-test suite is a function usedtp Logger can register", async () => {
-  const { suite } = await import("../scripts/selftest.mjs");
+  const { suite, dryRunSetup } = await import("../scripts/selftest.mjs");
   assert.equal(typeof suite, "function");
+  assert.equal(typeof dryRunSetup, "function", "the shared dry run (usedtp Logger 1.3.0) needs dryRunSetup");
+});
+
+await test("a second dry run in the same page is refused: the first one's hooks are still listening", async () => {
+  const { dryRunSetup } = await import("../scripts/selftest.mjs");
+  globalThis.flightPlanDryRunHooks = true;
+  try {
+    await assert.rejects(() => dryRunSetup(), /reload/i);
+    assert.equal(globalThis.flightPlanDryRun, undefined, "nothing was set up");
+  } finally { delete globalThis.flightPlanDryRunHooks; }
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);
