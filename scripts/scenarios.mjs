@@ -1,7 +1,14 @@
 /*
- * Test Bench scenarios (backlog B41): the things that need eyes. Registered only when usedtp Test Bench is active.
- * Each scenario builds its own hidden scene with Test Bench's sandbox helpers. A step's prepare() puts the scene
- * back to a known state, so Reset step works. check() reads state; looks are judged by the GM.
+ * Test Bench scenarios (backlog B41, rebuilt on the 0.23.0 to 0.26.x bar): the things that need eyes. Registered only
+ * when usedtp Test Bench is active. Each scenario builds its own hidden scene with Test Bench's sandbox helpers.
+ *
+ * Prepare drives, the GM only looks (M18): every step's prepare() puts the scene back to a known state, picks the
+ * creature with the bar's own picker (that selects it and centres the view), presses the bar, clicks the map and fills
+ * windows, so Reset step works and nobody has to know the bar. check() confirms what prepare left on screen; the
+ * self-test runs every prepare and needs every check to pass. The instruction says where to look; expected says what.
+ *
+ * The bar and map drivers here (pressBar, mapClick, keyPress, fillWindow...) are shared with the self-test (selftest.mjs).
+ * They work through the page, so in a dry run they drive the installed bar on screen, as a person would.
  */
 import { MODULE_ID } from "./movement-log.mjs";
 import { log } from "./diag.mjs";
@@ -19,13 +26,87 @@ import { postCheckCard } from "./checks.mjs";
 import { setCompanion } from "./companions.mjs";
 import { companionInfo } from "./companion-core.mjs";
 import { doMount, mountOf, setAccepts, unlink } from "./mounts.mjs";
+import { usesFor } from "./goals.mjs";
+import { getRequest, isOpen, onRouteRequest } from "./approval.mjs";
 
 const BENCH = "usedtp-testbench";
 const SQ = 100; // one square is 5 ft
+const BAR = "#flight-plan-panel";
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const on = (...keys) => [{ key: "enabled", value: true }, { key: "barHidden", value: null }, ...keys.map(key => ({ key, value: true }))];
 const at = (col, row, extra = {}) => ({ x: col * SQ, y: row * SQ, action: "walk", explicit: true, ...extra });
 const result = (ok, detail) => ({ ok: !!ok, detail });
+
+/* -------------------------------------------- */
+/*  Bar and map drivers (shared with selftest)  */
+/* -------------------------------------------- */
+
+/** Every bar button by name, "(hidden)" when not shown: for failure messages. */
+export const barShows = () => [...document.querySelectorAll(`${BAR} [data-fp]`)].map(b => `${b.dataset.fp}${b.offsetParent ? "" : " (hidden)"}`).join(", ") || "nothing";
+
+/**
+ * Click a bar button: visible and enabled only (M10). A button in a closed menu (Fix, Goals; 0.23.0) is reached
+ * the way a person does: press the menu's own button first. Open menus stay open across redraws.
+ */
+export async function pressBar(t, name, sel = `[data-fp="${name}"]`) {
+  const menuOf = () => document.querySelector(`${BAR} ${sel}`)?.closest("[data-fp-menu]");
+  const menu = menuOf();
+  if (menu?.hidden) {
+    const id = menu.dataset.fpMenu;
+    await t.press(`${BAR} [data-fp="${id}"]`, { label: `bar menu "${id}" for "${name}" (bar shows: ${barShows()})` });
+    await t.until(() => !menuOf()?.hidden, `menu "${id}" open for "${name}" (bar shows: ${barShows()})`);
+  }
+  return t.press(`${BAR} ${sel}`, { label: `bar button "${name}" (bar shows: ${barShows()})` });
+}
+
+/** A left (0) or right (2) click on the middle of a square, as the planner hears it. */
+export async function mapClick(col, row, button = 0) {
+  const where = canvas.clientCoordinatesFromCanvas({ x: (col + 0.5) * SQ, y: (row + 0.5) * SQ });
+  const data = { bubbles: true, cancelable: true, clientX: where.x, clientY: where.y, button, pointerId: 1, pointerType: "mouse", isPrimary: true };
+  canvas.app.view.dispatchEvent(new PointerEvent("pointerdown", data));
+  canvas.app.view.dispatchEvent(new PointerEvent("pointerup", data));
+  await sleep(100);
+}
+
+/** A key as the planner hears it ([, ], Backspace, Enter, Escape). */
+export async function keyPress(key, init = {}) {
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+  await sleep(100);
+}
+
+export const barStatus = () => document.querySelector(`${BAR} .fp-status`)?.textContent ?? "";
+
+/** Every text the planner draws on the map (point labels, warnings). */
+export function mapTexts() {
+  const texts = [];
+  const walk = node => { if (typeof node.text === "string") texts.push(node.text); (node.children ?? []).forEach(walk); };
+  if (canvas.interface) walk(canvas.interface);
+  return texts;
+}
+
+/** An open window whose title starts with this. */
+export const openWindow = title => [...foundry.applications.instances.values()].find(a => a.rendered && a.element && String(a.title ?? "").startsWith(title)) ?? null;
+
+/** Wait for a window, fill its named fields and press one of its buttons. */
+export async function fillWindow(t, { title = null, button = "ok", fields = {} } = {}) {
+  const wanted = () => [...foundry.applications.instances.values()].find(a => a.rendered && a.element
+    && (title ? String(a.title ?? "").startsWith(title) : a.element.querySelector(`button[data-action="${button}"]`)));
+  const app = await t.waitFor(wanted, { message: `window ${title ?? `with a "${button}" button`}` });
+  try {
+    for (const [name, value] of Object.entries(fields)) {
+      const field = app.element.querySelector(`[name="${name}"]`);
+      t.ok(field, `${app.title}: no field "${name}"`);
+      if (field.type === "checkbox") field.checked = !!value;
+      else field.value = String(value);
+      if (field.tagName === "SELECT") t.equal(field.value, String(value), `${app.title}: "${name}" has no option "${value}"`);
+    }
+    await t.press(`button[data-action="${button}"]`, { root: app.element, label: `${app.title}: button "${button}"` });
+    await t.waitFor(() => !app.rendered, { message: `${app.title} closed` });
+  } finally {
+    if (app.rendered) await app.close();
+  }
+}
 
 /* -------------------------------------------- */
 /*  Setup                                       */
@@ -46,42 +127,155 @@ async function base(t, { fighterAt = [1, 5], goblinAt = [12, 8], system = {}, mo
   const gt = await t.token(goblin, { x: goblinAt[0] * SQ, y: goblinAt[1] * SQ });
   const extra = more ? await more(t) : {};
   const combat = await t.combat([ft, gt, ...(extra.token ? [extra.token] : [])]);
-  return { fighter, goblin, ft, gt, combat, homes: new Map([[ft.id, fighterAt], [gt.id, goblinAt]]), ...extra };
+  const homes = new Map([[ft.id, fighterAt], [gt.id, goblinAt], ...(extra.token ? [[extra.token.id, extra.home]] : [])]);
+  return { fighter, goblin, ft, gt, combat, homes, ...extra };
 }
 
 /** A second creature that shares the combat. */
 const creature = (name, col, row, options = {}) => async t => {
   const actor = await person(t, name, "npc", CONST.TOKEN_DISPOSITIONS.FRIENDLY, options);
   const token = await t.token(actor, { x: col * SQ, y: row * SQ });
-  return { other: actor, token };
+  return { other: actor, token, home: [col, row] };
 };
-
-/** Select a token, so the GM's bar is about it. */
-function select(h, token) {
-  canvas.tokens?.activate?.();
-  h.control(token);
-}
 
 async function put(token, [col, row]) {
   await token.update({ x: col * SQ, y: row * SQ, elevation: 0 }, { animate: false });
 }
 
-/** Back to a known state: not planning, no pause waiting, tokens home, no plans, full movement, bar on the fighter. */
-async function reset(d, h) {
-  await stopPlanning(false);
-  for (const planId of running.keys()) resolvePause(planId, "stop");
-  if (game.combat?.id !== d.combat.id) ui.combat?.initialize?.({ combat: d.combat, render: false });
-  for (const token of [d.ft, d.gt]) {
-    await put(token, d.homes.get(token.id));
-    await savePlan(token, []);
-    await token.clearMovementHistory?.();
+const tokensOf = d => [d.ft, d.gt, ...(d.token ? [d.token] : [])];
+const barName = () => document.querySelector(`${BAR} .fp-name`)?.textContent ?? "";
+const planning = () => !!document.querySelector(`${BAR} [data-fp=done]`);
+const keep = d => { if (game.combat?.id !== d.combat.id) ui.combat?.initialize?.({ combat: d.combat, render: false }); };
+const spot = token => `${token._source.x / SQ},${token._source.y / SQ}`;
+const labels = () => mapTexts().filter(s => s.trim()).join(" / ") || "no map labels";
+const tab = name => { try { ui.sidebar?.changeTab?.(name, "primary"); } catch { /* the tab is a convenience */ } };
+
+/** Windows a scenario may leave open; closed before the next step. */
+const WINDOWS = ["Override", "Effects", "What is beyond", "Companion", "Rider", "Mount", "Wall answers"];
+
+/** The bar's own Shift+F action (registered by the installed module), for bringing back a hidden bar. */
+const toggleAction = () => game.keybindings?.actions?.get?.(`${MODULE_ID}.toggleBar`);
+
+/**
+ * Select and centre on a creature the way the GM does: its button in the bar's creature picker (17h). Before the
+ * picker is drawn (no bar yet) the token is selected on the map and the view centred by hand.
+ */
+async function focus(d, h, token) {
+  keep(d);
+  if (canvas.scene?.id !== token.parent.id) await token.parent.view();
+  await h.t.until(() => canvas.ready && canvas.scene?.id === token.parent.id, "scenario scene on the canvas");
+  canvas.tokens.activate();
+  const sel = `[data-fp="pick"][data-token="${token.id}"]`;
+  if (document.querySelector(`${BAR} ${sel}`)) await pressBar(h.t, "pick", sel);
+  else {
+    canvas.tokens.releaseAll();
+    h.control(token);
+    if (token.object) canvas.animatePan({ x: token.object.center.x, y: token.object.center.y, duration: 0 });
   }
-  select(h, d.ft);
+  await h.t.until(() => barName().startsWith(token.name) && token.object?.controlled,
+    () => `bar about ${token.name}: "${barName()}", selected ${!!token.object?.controlled} (bar shows: ${barShows()})`);
+  await sleep(150);
 }
+
+/** Open the planner for a creature and click squares; leaves it open for the GM to look. */
+async function planOn(d, h, token, ...clicks) {
+  await focus(d, h, token);
+  await pressBar(h.t, "plan");
+  await h.t.until(planning, () => `planner open (bar shows: ${barShows()})`);
+  for (const [col, row] of clicks) await mapClick(col, row);
+}
+
+/** The How row (17g.1): press one way of moving and wait until it is marked. */
+async function how(h, value) {
+  const sel = `[data-fp="how"][data-how="${value}"]`;
+  await pressBar(h.t, "how", sel);
+  await h.t.until(() => document.querySelector(`${BAR} ${sel}`)?.getAttribute("aria-pressed") === "true", `How "${value}" marked on the bar`);
+}
+
+/** A chat card's button, clicked in the chat log (the installed listeners answer it, as for a person). */
+async function cardPress(h, message, action) {
+  tab("chat");
+  await h.t.cardButton(message, action);
+}
+
+/** Stop any run still waiting for an answer: this build's, and (in a dry run) the installed one's, by its card. */
+async function stopRuns(d) {
+  for (const planId of running.keys()) resolvePause(planId, "stop");
+  const ours = new Set(tokensOf(d).map(x => x.uuid));
+  for (const m of game.messages.contents) {
+    if (!ours.has(m.getFlag(MODULE_ID, "tokenUuid")) || !m.content.includes('data-action="fp-stop"')) continue;
+    document.querySelector(`[data-message-id="${m.id}"] button[data-action="fp-stop"]`)?.click();
+  }
+}
+
+/** Request cards about these tokens that nobody answered: removed, so Waiting for you starts empty. */
+async function closeRequests(d) {
+  const ours = new Set(tokensOf(d).map(x => x.uuid));
+  const open = game.messages.contents.filter(m => ours.has(m.getFlag(MODULE_ID, "tokenUuid")) && isOpen(m)).map(m => m.id);
+  if (open.length) await ChatMessage.deleteDocuments(open);
+  for (const token of tokensOf(d)) if (getRequest(token)) await token.unsetFlag(MODULE_ID, "request");
+}
+
+/**
+ * Back to a known state: windows and sheets closed, not planning, no run waiting, bar shown, tokens home with no plans
+ * and full movement, the bar about `token` (the fighter by default).
+ */
+async function reset(d, h, token = d.ft) {
+  for (const app of [...foundry.applications.instances.values()]) {
+    if (app.rendered && WINDOWS.some(w => String(app.title ?? "").startsWith(w))) await app.close();
+  }
+  for (const doc of tokensOf(d)) if (doc.actor?.sheet?.rendered) await doc.actor.sheet.close();
+  if (planning()) await keyPress("Escape");
+  await stopPlanning(false);
+  await stopRuns(d);
+  await closeRequests(d);
+  keep(d);
+  if (game.settings.get(MODULE_ID, "barHidden")) {
+    toggleAction()?.onDown?.({});
+    await h.t.until(() => document.querySelector(BAR), "bar shown again");
+  }
+  if (d.wall) { await d.wall.delete(); d.wall = null; }
+  for (const doc of tokensOf(d)) {
+    await put(doc, d.homes.get(doc.id));
+    await savePlan(doc, []);
+    await doc.clearMovementHistory?.();
+  }
+  await focus(d, h, token);
+}
+
+/** A prepare that runs another step's prepare first: Reset step on a later step rebuilds the earlier ones. */
+const thenDo = (first, then) => async (d, h) => { await first(d, h); await then(d, h); };
 
 /* -------------------------------------------- */
 /*  Scenarios                                   */
 /* -------------------------------------------- */
+
+const pickRow = () => [...document.querySelectorAll(`${BAR} [data-fp="pick"]`)].map(b => b.textContent.trim()).join(", ");
+
+const picker = {
+  id: "picker", title: "Creature picker", summary: "The rows of creatures at the top of the GM's bar (17h).",
+  settings: on(),
+  setup: t => base(t, { fighterAt: [2, 5], goblinAt: [8, 5] }),
+  steps: [
+    {
+      id: "rows",
+      instruction: "Look at the top of the Flight Plan bar.",
+      expected: "Two rows: NPCs with Test Goblin, then PCs with Test Fighter (turn). Test Fighter is highlighted and the bar below is about Test Fighter.",
+      prepare: (d, h) => reset(d, h),
+      check: () => {
+        const row = pickRow();
+        return result(row.includes("Test Goblin") && row.includes("Test Fighter (turn)") && barName().startsWith("Test Fighter"), `picker: ${row || "none"}; bar about ${barName()}`);
+      }
+    },
+    {
+      id: "goblin",
+      instruction: "Look at the bar and the map after Test Goblin was picked in the picker.",
+      expected: "The bar is about Test Goblin and its button is highlighted. The goblin is selected on the map and the view is centred on it. Test Fighter still shows (turn).",
+      prepare: async (d, h) => { await reset(d, h); await focus(d, h, d.gt); },
+      check: d => result(barName().startsWith("Test Goblin") && d.gt.object?.controlled, `bar about ${barName()}, goblin selected ${!!d.gt.object?.controlled}`)
+    }
+  ]
+};
 
 const paths = {
   id: "paths", title: "Path colours and areas", summary: "Green, red and amber paths, and a Spirit Guardians area.",
@@ -90,30 +284,50 @@ const paths = {
   steps: [
     {
       id: "green-red",
-      instruction: "Bar: Plan path. Click 4 squares east of Test Fighter, then 4 more. Look at the line, then press Done.",
-      expected: "The line is green for 30 ft (6 squares) and red for the last 2 squares. Each clicked point shows its running cost.",
-      prepare: async (d, h) => { await setCompelled(d.ft, null); await reset(d, h); }
+      instruction: "Look at the path planned 8 squares east of Test Fighter.",
+      expected: "The line is green for 30 ft (6 squares) and red for the last 2 squares. Each clicked point shows its running cost: 20 ft, then 40 ft.",
+      prepare: async (d, h) => { await setCompelled(d.ft, null); await reset(d, h); await planOn(d, h, d.ft, [5, 5], [9, 5]); },
+      check: () => result(planning() && mapTexts().some(s => s.startsWith("40 ft")), labels())
     },
     {
       id: "amber",
-      instruction: "Test Fighter is now told to move toward the east (a Suggestion). Plan path, click 1 square WEST. Then press Done.",
+      instruction: "Look at the path planned 1 square west. Test Fighter is told to move toward the east (a Suggestion).",
       expected: "The line to the west is amber, with a warning at its end. Amber means allowed, but against the suggestion.",
       prepare: async (d, h) => {
+        await setCompelled(d.ft, null);
         await reset(d, h);
         await put(d.ft, [3, 5]);
+        await d.ft.clearMovementHistory?.();
         await setCompelled(d.ft, { kind: "toward", amber: true, point: { x: 12 * SQ, y: 5 * SQ } });
-      }
+        await planOn(d, h, d.ft, [2, 5]);
+      },
+      check: () => result(planning() && mapTexts().some(s => s.trim() && !/^\d+ ft/.test(s)), labels())
     },
     {
       id: "spirit-guardians",
-      instruction: "Test Goblin, 25 ft east, has Spirit Guardians (15 ft). Plan path, click 4 squares east. Press Done, then Next.",
-      expected: "Planning: green for 3 squares, red for the 4th. Next: the token stops after 3 squares with 0 ft left. The card title still reads Movement ran out (known, B33).",
+      instruction: "Look at the path planned 4 squares east, toward Test Goblin. The goblin has Spirit Guardians (15 ft).",
+      expected: "Green for 3 squares, red for the 4th: entering the area stops the move.",
       prepare: async (d, h) => {
         await setCompelled(d.ft, null);
         await reset(d, h);
         await put(d.gt, [6, 5]);
         await setAura(d.gt, "spirit-guardians", []);
-      }
+        await planOn(d, h, d.ft, [5, 5]);
+      },
+      check: () => result(planning() && mapTexts().some(s => s.startsWith("20 ft")), labels())
+    },
+    {
+      id: "spirit-run",
+      instruction: "Look at Test Fighter after that path was run (Done, then Next).",
+      expected: "The token stopped after 3 squares with 0 ft left on the bar. The card title still reads Movement ran out (known, B33).",
+      prepare: async (d, h) => {
+        await paths.steps[2].prepare(d, h);
+        await pressBar(h.t, "done");
+        await h.t.until(() => !planning(), "planner closed");
+        await pressBar(h.t, "go");
+        await h.t.until(() => spot(d.ft) === "4,5", () => `fighter stopped at 4,5: at ${spot(d.ft)}`, { timeout: 15000 });
+      },
+      check: d => result(spot(d.ft) === "4,5", `fighter at ${spot(d.ft)}; bar: ${document.querySelector(`${BAR} .fp-left`)?.textContent ?? "none"}`)
     }
   ]
 };
@@ -134,27 +348,40 @@ const walls = {
   steps: [
     {
       id: "marker",
-      instruction: "The wall next to Test Fighter is a real wall. Plan path, click 5 squares east, past it. Press Done.",
+      instruction: "Look at the path planned 5 squares east, past the wall next to Test Fighter. That wall is answered: a real wall.",
       expected: "The path is cut at the wall with a red Wall marker. No window opens.",
       prepare: async (d, h) => {
         await reset(d, h);
         await forgetAll(d.ft.parent);
         await setAnswer(d.ft.parent, d.real.id, wallSide(d.real), { type: "real" });
-      }
+        await planOn(d, h, d.ft, [6, 5]);
+      },
+      check: () => result(mapTexts().some(s => s.split("\n").includes("Wall")) && !openWindow("What is beyond"), labels())
     },
     {
       id: "beyond",
-      instruction: "Test Fighter now faces the top wall. Plan path, click 5 squares east. In the window pick Water: swim, press Answer.",
-      expected: "The window What is beyond the wall? opens at once and the wall is highlighted orange. After Answer the highlight goes and the path past the wall is priced as swimming.",
+      instruction: "Look at the window and the top wall after a path was planned 5 squares east through it. Nobody has answered that wall.",
+      expected: "The window What is beyond the wall? is open and the wall is highlighted orange.",
       prepare: async (d, h) => {
         await reset(d, h);
         await forgetAll(d.ft.parent);
         await put(d.ft, [1, 1]);
-        select(h, d.ft);
+        await d.ft.clearMovementHistory?.();
+        await planOn(d, h, d.ft, [6, 1]);
+        await h.t.until(() => openWindow("What is beyond"), "What is beyond window open");
       },
+      check: () => result(openWindow("What is beyond"), openWindow("What is beyond") ? "window open" : "no window")
+    },
+    {
+      id: "answered",
+      instruction: "Look at the path after the window was answered Water: swim.",
+      expected: "The window and the highlight are gone. The path past the wall is priced as swimming (the cost after the wall goes up twice as fast).",
+      prepare: thenDo(async (d, h) => walls.steps[1].prepare(d, h), async (d, h) => {
+        await fillWindow(h.t, { title: "What is beyond", fields: { type: "swim" } });
+      }),
       check: d => {
         const answer = d.open.parent.walls.get(d.open.id)?.getFlag(MODULE_ID, "ground")?.[wallSide(d.open)];
-        return result(answer?.type === "swim", `answer on the top wall: ${answer?.type ?? "none"}`);
+        return result(answer?.type === "swim" && !openWindow("What is beyond"), `answer on the top wall: ${answer?.type ?? "none"}`);
       }
     }
   ]
@@ -168,13 +395,32 @@ const teleport = {
     await d.fighter.createEmbeddedDocuments("Item", [{ name: "Cloud's Jaunt", type: "feat" }]);
     return d;
   },
-  steps: [{
-    id: "circle",
-    instruction: "Plan path. In the bar's movement picker choose Teleport: Cloud's Jaunt (30 ft). Look, then click 5 squares east. Press Done.",
-    expected: "An amber circle of 30 ft around Test Fighter while you choose. After the click: a dashed line to the space, labelled as a teleport, and no circle.",
-    prepare: reset
-  }]
+  steps: [
+    {
+      id: "circle",
+      instruction: "Look at the map after Teleport: Cloud's Jaunt was chosen in the How row.",
+      expected: "An amber circle of 30 ft around Test Fighter. Cloud's Jaunt is highlighted in the How row.",
+      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, "tp:clouds-jaunt"); },
+      check: () => {
+        const b = document.querySelector(`${BAR} [data-fp="how"][data-how="tp:clouds-jaunt"]`);
+        return result(planning() && b?.getAttribute("aria-pressed") === "true", `Cloud's Jaunt pressed: ${b?.getAttribute("aria-pressed") ?? "no button"}`);
+      }
+    },
+    {
+      id: "line",
+      instruction: "Look at the map after a square 5 squares east was clicked.",
+      expected: "A dashed line to that space, labelled as a teleport, and no circle.",
+      prepare: thenDo(async (d, h) => teleport.steps[0].prepare(d, h), async () => { await mapClick(6, 5); }),
+      check: () => result(planning() && mapTexts().length > 0, labels())
+    }
+  ]
 };
+
+/** Press ] until the bar says the next point is this high. */
+async function raiseTo(h, feet) {
+  for (let i = 0; i < 12 && !barStatus().includes(`Next point: ${feet} ft up`); i++) await keyPress("]");
+  await h.t.until(() => barStatus().includes(`Next point: ${feet} ft up`), () => `${feet} ft up: "${barStatus()}"`);
+}
 
 const jumps = {
   id: "jumps", title: "Jumps: limits, [ and ], ledge", summary: "Jump limits on the bar, point height, catching a ledge.",
@@ -183,21 +429,38 @@ const jumps = {
   steps: [
     {
       id: "long",
-      instruction: "Plan path. Pick Walk, click 2 squares east. Pick Long Jump, click 3 squares further. Then press Backspace and click 4 squares further instead. Press Done.",
-      expected: "With Long Jump picked the bar reads: 16 ft after 10 ft of movement, 8 ft standing. 3 squares (15 ft) is green. 4 squares (20 ft) is red with limit 16 ft.",
-      prepare: reset
+      instruction: "Look at the bar and the path: Walk 2 squares east, then a Long Jump 3 squares further.",
+      expected: "The bar reads Long Jump: 16 ft after 10 ft of movement, 8 ft standing. The 3-square jump (15 ft) is green.",
+      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapClick(3, 5); await how(h, "longjump"); await mapClick(6, 5); },
+      check: () => result(/Long Jump/.test(barStatus()) && !mapTexts().some(s => s.includes("limit")), `bar: "${barStatus()}"; ${labels()}`)
+    },
+    {
+      id: "too-far",
+      instruction: "Look at the path: the same, but the Long Jump goes 4 squares (20 ft).",
+      expected: "The jump is red, with limit 16 ft at its end.",
+      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapClick(3, 5); await how(h, "longjump"); await mapClick(7, 5); },
+      check: () => result(mapTexts().some(s => s.includes("limit 16 ft")), labels())
     },
     {
       id: "height",
-      instruction: "Plan path. Press ] twice, then [ once. Watch the bar text. Press Esc.",
-      expected: "Next point: 5 ft up, then 10 ft up, then back to 5 ft up.",
-      prepare: reset
+      instruction: "Look at the bar text after ] was pressed twice and [ once.",
+      expected: "Next point: 5 ft up.",
+      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await keyPress("]"); await keyPress("]"); await keyPress("["); },
+      check: () => result(barStatus().includes("Next point: 5 ft up"), `bar: "${barStatus()}"`)
+    },
+    {
+      id: "high",
+      instruction: "Look at the bar and the path: Walk 2 squares east, then a High Jump 1 square further, 10 ft up.",
+      expected: "The bar reads High Jump: 6 ft after 10 ft of movement, 3 ft standing. The jump point reads 10 ft up.",
+      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapClick(3, 5); await how(h, "highjump"); await raiseTo(h, 10); await mapClick(4, 5); },
+      check: () => result(/High Jump: 6 ft/.test(barStatus()) && mapTexts().some(s => s.includes("10 ft up")), `bar: "${barStatus()}"; ${labels()}`)
     },
     {
       id: "ledge",
-      instruction: "Plan path. Pick Walk, click 2 squares east. Pick High Jump, press ] four times, click 1 square east. Read it. Then pick Climb, click 1 more square east. Press Done.",
-      expected: "High Jump reads 6 ft up, then 10 ft up after ]. The jump alone is red: High Jump 10 ft: limit 6 ft. With the Climb point after it the ledge is caught and that red limit goes away.",
-      prepare: reset
+      instruction: "Look at the path after a Climb point 1 more square east was added.",
+      expected: "The ledge is caught: the path stays green, with no limit warning on the jump.",
+      prepare: thenDo(async (d, h) => jumps.steps[3].prepare(d, h), async (d, h) => { await how(h, "climb"); await mapClick(5, 5); }),
+      check: () => result(planning() && !mapTexts().some(s => s.includes("limit")), labels())
     }
   ]
 };
@@ -213,35 +476,69 @@ const hidden = {
   },
   steps: [{
     id: "seen",
-    instruction: "Test Fighter is Hidden behind a wall that blocks sight. Plan path, click 3 squares south, then 3 more south. Press Done.",
+    instruction: "Look at the bar and the path planned 3 squares south, then 3 more. Test Fighter is Hidden behind a wall that blocks sight.",
     expected: "The bar shows Hidden (DC 16). The first point has no warning. The second is amber and reads in sight of Test Goblin.",
-    prepare: async (d, h) => { await endHiding(d.ft, "scenario"); await reset(d, h); await setHidden(d.ft, 16); }
+    prepare: async (d, h) => { await endHiding(d.ft, "scenario"); await reset(d, h); await setHidden(d.ft, 16); await planOn(d, h, d.ft, [2, 5], [2, 8]); },
+    check: () => result(mapTexts().some(s => s.includes("in sight of Test Goblin")) && document.querySelector(`${BAR} .fp-left`)?.textContent.includes("Hidden (DC 16)"), labels())
   }]
 };
 
+const oaCard = d => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "oa" && m.getFlag(MODULE_ID, "tokenUuid") === d.ft.uuid);
+
 const reaction = {
-  id: "reaction", title: "Opportunity Attack: tracker Reaction marker", summary: "The marker on the combat tracker after an attack roll.",
+  id: "reaction", title: "Opportunity Attack: tracker Reaction marker", summary: "The pause, the card, and the marker on the combat tracker after an attack roll.",
   settings: [...on("trackReactions"), { key: "gmProposals", value: false }],
   async setup(t) {
     const d = await base(t, { fighterAt: [2, 5], goblinAt: [3, 6] });
     const [spear] = await t.items(d.goblin, "dnd5e.equipment24", ["Spear"]);
     await spear.update({ "system.equipped": true });
-    return d;
+    // Opportunity Attacks pause only for player-owned movers. Pretend, for this token only, without giving anyone access.
+    Object.defineProperty(d.ft, "hasPlayerOwner", { get: () => true, configurable: true });
+    return { ...d, spear };
   },
-  steps: [{
-    id: "marker",
-    instruction: "Open the Combat tracker tab. On the bar press Next. On the Opportunity Attack card wait, roll the Spear attack from the goblin sheet that opened (Normal; type any number if asked for a die), then press Continue movement.",
-    expected: "The token pauses, the card and the goblin sheet open. After the attack roll a small reply arrow shows beside Test Goblin on the tracker. Continue movement finishes the path.",
-    prepare: async (d, h) => {
-      await reset(d, h);
-      // Opportunity Attacks pause only for player-owned movers. Pretend, for this token only, without giving anyone access.
-      Object.defineProperty(d.ft, "hasPlayerOwner", { get: () => true, configurable: true });
-      await clearReaction(combatantOf(d.gt));
-      await savePlan(d.ft, [{ waypoints: [at(1, 5)] }]);
+  steps: [
+    {
+      id: "pause",
+      instruction: "Look at the map, the chat and the goblin sheet after Test Fighter's planned step west was run (Next).",
+      expected: "The token paused leaving the goblin's reach. An Opportunity Attack card is in chat and the goblin's sheet opened.",
+      prepare: async (d, h) => {
+        await reset(d, h);
+        await clearReaction(combatantOf(d.gt));
+        await savePlan(d.ft, [{ waypoints: [at(1, 5)] }]);
+        await focus(d, h, d.ft);
+        tab("chat");
+        const before = oaCard(d)?.id;
+        await pressBar(h.t, "go");
+        await h.t.until(() => oaCard(d) && oaCard(d).id !== before, "Opportunity Attack card", { timeout: 15000 });
+      },
+      check: d => result(oaCard(d) && spot(d.ft) !== "1,5", `card ${oaCard(d)?.id ?? "none"}, fighter at ${spot(d.ft)}`)
     },
-    check: d => result(reactionUsed(d.gt), `goblin's Reaction: ${reactionUsed(d.gt)?.what ?? "free"}`)
-  }]
+    {
+      id: "marker",
+      instruction: "Look at Test Goblin on the Combat tracker after the goblin rolled its Spear attack.",
+      expected: "A small reply arrow shows beside Test Goblin on the tracker: its Reaction is used.",
+      prepare: thenDo(async (d, h) => reaction.steps[0].prepare(d, h), async (d, h) => {
+        h.t.target(d.ft);
+        await d.spear.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
+        await h.t.until(() => reactionUsed(d.gt), "goblin's Reaction used");
+        tab("combat");
+      }),
+      check: d => result(reactionUsed(d.gt), `goblin's Reaction: ${reactionUsed(d.gt)?.what ?? "free"}`)
+    },
+    {
+      id: "continue",
+      instruction: "Look at Test Fighter after Continue movement was pressed on the card.",
+      expected: "The path finished: Test Fighter is one square west of where it started.",
+      prepare: thenDo(async (d, h) => reaction.steps[1].prepare(d, h), async (d, h) => {
+        await cardPress(h, oaCard(d), "fp-continue");
+        await h.t.until(() => spot(d.ft) === "1,5", () => `fighter at 1,5: at ${spot(d.ft)}`, { timeout: 15000 });
+      }),
+      check: d => result(spot(d.ft) === "1,5", `fighter at ${spot(d.ft)}`)
+    }
+  ]
 };
+
+const checkCardOf = d => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "check") && m.getFlag(MODULE_ID, "tokenUuid") === d.ft.uuid);
 
 const checkCard = {
   id: "check-card", title: "Check card with roll options", summary: "Card layout and the reroll buttons.",
@@ -251,52 +548,116 @@ const checkCard = {
     await d.fighter.createEmbeddedDocuments("Item", [{ name: "Indomitable", type: "feat", system: { uses: { max: "1", spent: 0 } } }]);
     return d;
   },
-  steps: [{
-    id: "options",
-    instruction: "Find the new Test check card in chat. Press Roll, then Normal (type any number if asked for a die). Look at the card.",
-    expected: "Before: Roll, Advantage, Disadvantage, Success, Failure. After: the total and Failure, plus Use Heroic Inspiration: reroll, Indomitable: reroll, Accept and Resolve. Nothing is cut off.",
-    prepare: async (d, h) => {
-      await reset(d, h);
-      await d.fighter.update({ "system.attributes.inspiration": true });
-      await postCheckCard(d.ft, { roll: { type: "save", key: "str" }, dc: 30, title: "Test check" });
+  steps: [
+    {
+      id: "before",
+      instruction: "Look at the new Test check card in chat.",
+      expected: "Buttons: Roll, Advantage, Disadvantage, Success, Failure. Nothing is cut off.",
+      prepare: async (d, h) => {
+        await reset(d, h);
+        await d.fighter.update({ "system.attributes.inspiration": true });
+        tab("chat");
+        await postCheckCard(d.ft, { roll: { type: "save", key: "str" }, dc: 30, title: "Test check" });
+      },
+      check: d => result(checkCardOf(d) && !checkCardOf(d).getFlag(MODULE_ID, "check")?.result, checkCardOf(d) ? "card posted, not rolled" : "no card")
     },
-    check: d => {
-      const made = game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "check") && m.getFlag(MODULE_ID, "tokenUuid") === d.ft.uuid);
-      const rolled = made?.getFlag(MODULE_ID, "check")?.result;
-      return result(rolled, rolled ? `rolled ${rolled.total}` : "not rolled yet");
+    {
+      id: "after",
+      instruction: "Look at the card after Roll was pressed and rolled Normal.",
+      expected: "The total and Failure (DC 30), plus Use Heroic Inspiration: reroll, Indomitable: reroll, Accept and Resolve. Nothing is cut off.",
+      prepare: thenDo(async (d, h) => checkCard.steps[0].prepare(d, h), async (d, h) => {
+        await cardPress(h, checkCardOf(d), "fp-check-roll");
+        await fillWindow(h.t, { button: "normal" });
+        await h.t.until(() => checkCardOf(d)?.getFlag(MODULE_ID, "check")?.result, "check rolled");
+      }),
+      check: d => {
+        const rolled = checkCardOf(d)?.getFlag(MODULE_ID, "check")?.result;
+        return result(rolled, rolled ? `rolled ${rolled.total}` : "not rolled yet");
+      }
     }
-  }]
+  ]
 };
 
 const bar = {
   id: "bar", title: "Bar: X and Shift+F", summary: "Hide the bar and bring it back.",
   settings: on(),
   setup: t => base(t),
-  steps: [{
-    id: "hide-show",
-    instruction: "Press the X at the right end of the Flight Plan bar. Then press Shift+F.",
-    expected: "X: the bar goes and a notice says how to get it back. Shift+F: the bar returns.",
-    prepare: reset
-  }]
+  steps: [
+    {
+      id: "hidden",
+      instruction: "Look at the screen after the X at the right end of the Flight Plan bar was pressed.",
+      expected: "The bar is gone and a notice says how to get it back (Shift+F).",
+      prepare: async (d, h) => {
+        await reset(d, h);
+        await pressBar(h.t, "dismiss");
+        await h.t.until(() => !document.querySelector(BAR), "bar hidden");
+      },
+      check: () => result(!document.querySelector(BAR), document.querySelector(BAR) ? "bar still on screen" : "bar hidden")
+    },
+    {
+      id: "back",
+      instruction: "Look at the screen after Shift+F.",
+      expected: "The bar is back, about Test Fighter.",
+      prepare: thenDo(async (d, h) => bar.steps[0].prepare(d, h), async (d, h) => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "F", code: "KeyF", shiftKey: true, bubbles: true, cancelable: true }));
+        window.dispatchEvent(new KeyboardEvent("keyup", { key: "F", code: "KeyF", shiftKey: true, bubbles: true, cancelable: true }));
+        d.key = "Shift+F";
+        try { await h.t.until(() => document.querySelector(BAR), "bar back after Shift+F", { timeout: 2000 }); }
+        catch {
+          // The page may not hear a made-up key press: run the key's own action instead, and say so in the check.
+          d.key = "the Shift+F action (the made-up key press was not heard)";
+          toggleAction()?.onDown?.({});
+          await h.t.until(() => document.querySelector(BAR), "bar back after the Shift+F action");
+        }
+      }),
+      check: d => result(document.querySelector(BAR) && barName().startsWith("Test Fighter"), `bar ${document.querySelector(BAR) ? "back" : "hidden"} after ${d.key ?? "nothing"}`)
+    }
+  ]
 };
 
 const overrides = {
-  id: "override-effects", title: "Override and Effects windows", summary: "The two GM windows.",
+  id: "override-effects", title: "Override and Effects windows", summary: "The two GM windows in the Fix menu.",
   settings: on("movementEffects"),
   setup: t => base(t),
   steps: [
     {
       id: "override",
-      instruction: "On the bar press Override. Look at the window, tick Free move, press Apply.",
-      expected: "The window lists Allow this plan, Free move, No pauses, Ignore terrain, Until end of turn, Set movement left and a Wall answers button. After Apply the bar reads GM override.",
-      prepare: async (d, h) => { await reset(d, h); await clearOverride(d.ft); },
+      instruction: "Look at the Override window, opened from the bar's Fix menu.",
+      expected: "The window lists Allow this plan, Free move, No pauses, Ignore terrain, Until end of turn, Set movement left and a Wall answers button. Nothing is cut off.",
+      prepare: async (d, h) => { await clearOverride(d.ft); await reset(d, h); await pressBar(h.t, "override"); await h.t.until(() => openWindow("Override"), "Override window"); },
+      check: () => result(openWindow("Override"), openWindow("Override") ? "window open" : "no window")
+    },
+    {
+      id: "free",
+      instruction: "Look at the bar after Free move was ticked and applied.",
+      expected: "The bar reads GM override.",
+      prepare: thenDo(async (d, h) => overrides.steps[0].prepare(d, h), async (d, h) => {
+        await fillWindow(h.t, { title: "Override", fields: { free: true } });
+        await h.t.until(() => document.querySelector(`${BAR} .fp-left`)?.textContent.includes("GM override"), "bar reads GM override");
+      }),
       check: d => result(getOverride(d.ft)?.free, getOverride(d.ft)?.free ? "Free move is set" : "no Free move")
     },
     {
       id: "effects",
-      instruction: "Test Goblin is selected. Press Effects, leave Do on No Opportunity Attacks, press Apply.",
-      expected: "The window is readable with nothing cut off. After Apply the goblin's bar reads Can't make Opportunity Attacks (GM).",
-      prepare: async (d, h) => { await reset(d, h); await clearOverride(d.ft); await clearEffects(d.gt); select(h, d.gt); },
+      instruction: "Look at the Effects window for Test Goblin, opened from the bar's Fix menu.",
+      expected: "The window is readable with nothing cut off.",
+      prepare: async (d, h) => {
+        await clearOverride(d.ft);
+        await clearEffects(d.gt);
+        await reset(d, h, d.gt);
+        await pressBar(h.t, "effects");
+        await h.t.until(() => openWindow("Effects"), "Effects window");
+      },
+      check: () => result(openWindow("Effects"), openWindow("Effects") ? "window open" : "no window")
+    },
+    {
+      id: "no-oa",
+      instruction: "Look at the goblin's bar after No Opportunity Attacks was applied.",
+      expected: "The bar reads Can't make Opportunity Attacks (GM).",
+      prepare: thenDo(async (d, h) => overrides.steps[2].prepare(d, h), async (d, h) => {
+        await fillWindow(h.t, { title: "Effects", fields: { what: "oa", until: "removed" } });
+        await h.t.until(() => cantOpportunityAttack(d.gt), "goblin can't make Opportunity Attacks");
+      }),
       check: d => result(cantOpportunityAttack(d.gt), cantOpportunityAttack(d.gt) ?? "not blocked")
     }
   ]
@@ -306,26 +667,41 @@ const companion = {
   id: "companion", title: "Companion of... window", summary: "Mark a companion and see the tracker.",
   settings: on("companions"),
   setup: t => base(t, { more: creature("Test Wolf", 3, 3) }),
-  steps: [{
-    id: "mark",
-    instruction: "Open the Combat tracker tab: Test Wolf is last. It is selected on the map. Press Companion of..., Type: Beast companion, Owner: Test Fighter, press Apply.",
-    expected: "The wolf moves to right after Test Fighter on the tracker. Its bar shows the Primal Companion note. On the fighter's turn the picker at the top of the bar lists both.",
-    prepare: async (d, h) => { await reset(d, h); await setCompanion(d.token, null, ""); select(h, d.token); },
-    check: d => result(companionInfo(d.token)?.type === "beast", `companion type: ${companionInfo(d.token)?.type ?? "none"}`)
-  }]
+  steps: [
+    {
+      id: "window",
+      instruction: "Look at the Companion window for Test Wolf, opened from the bar's Fix menu, and at the Combat tracker.",
+      expected: "The window has Type and Owner. On the tracker Test Wolf is last.",
+      prepare: async (d, h) => {
+        await setCompanion(d.token, null, "");
+        await reset(d, h, d.token);
+        tab("combat");
+        await pressBar(h.t, "companion");
+        await h.t.until(() => openWindow("Companion"), "Companion window");
+      },
+      check: () => result(openWindow("Companion"), openWindow("Companion") ? "window open" : "no window")
+    },
+    {
+      id: "mark",
+      instruction: "Look at the Combat tracker and the bar after Beast companion of Test Fighter was applied.",
+      expected: "The wolf moved to right after Test Fighter on the tracker. Its bar shows the Primal Companion note.",
+      prepare: thenDo(async (d, h) => companion.steps[0].prepare(d, h), async (d, h) => {
+        await fillWindow(h.t, { title: "Companion", fields: { type: "beast", owner: d.fighter.uuid } });
+        await h.t.until(() => companionInfo(d.token)?.type === "beast", "wolf marked a beast companion");
+      }),
+      check: d => result(companionInfo(d.token)?.type === "beast", `companion type: ${companionInfo(d.token)?.type ?? "none"}`)
+    }
+  ]
 };
 
 const horseHome = [3, 4];
-const stable = async (d, h) => {
+const stable = async (d, h, token) => {
   if (mountOf(d.ft)) await unlink(d.ft, "scenario");
-  await reset(d, h);
-  await put(d.token, horseHome);
-  await savePlan(d.token, []);
-  await d.token.clearMovementHistory?.();
+  await reset(d, h, token);
 };
 
 const mounts = {
-  id: "mounts", title: "Rider... window, mounting, rider follows", summary: "Mount a horse and watch the rider follow.",
+  id: "mounts", title: "Rider... window, mounting, rider follows", summary: "Mark a horse, mount it and watch the rider follow.",
   settings: on("mounts"),
   setup: t => base(t, {
     fighterAt: [2, 4],
@@ -333,36 +709,205 @@ const mounts = {
   }),
   steps: [
     {
+      id: "rider-window",
+      instruction: "Look at the Rider window for Test Horse, opened from the bar's Fix menu.",
+      expected: "A window titled Rider: Test Horse with three choices.",
+      prepare: async (d, h) => {
+        await setAccepts(d.token, "no");
+        await stable(d, h, d.token);
+        await pressBar(h.t, "accepts");
+        await h.t.until(() => openWindow("Rider"), "Rider window");
+      },
+      check: () => result(openWindow("Rider"), openWindow("Rider") ? "window open" : "no window")
+    },
+    {
       id: "accepts",
-      instruction: "Test Horse is selected. Press Rider..., pick Accepts a rider: Trained, press Save.",
-      expected: "A window titled Rider: Test Horse with three choices. After Save the Rider... button on the bar is highlighted.",
-      prepare: async (d, h) => { await stable(d, h); await setAccepts(d.token, "no"); select(h, d.token); },
+      instruction: "Look at the bar after Accepts a rider: Trained was saved.",
+      expected: "The Rider... button in the Fix menu is highlighted.",
+      prepare: thenDo(async (d, h) => mounts.steps[0].prepare(d, h), async (d, h) => {
+        await fillWindow(h.t, { title: "Rider", fields: { v: "trained" } });
+        await h.t.until(() => d.other.getFlag(MODULE_ID, "mount")?.trained, "horse marked Trained");
+      }),
       check: d => result(d.other.getFlag(MODULE_ID, "mount")?.trained, d.other.getFlag(MODULE_ID, "mount")?.trained ? "trained" : "not marked trained")
     },
     {
       id: "mount",
-      instruction: "Test Fighter is selected. Press Mount now. Choose Test Horse and Controlled if asked.",
-      expected: "The fighter token jumps to the middle of the horse, drawn on top. The bar changes to the horse and names the rider.",
-      prepare: async (d, h) => { await stable(d, h); await setAccepts(d.token, "trained"); select(h, d.ft); },
+      instruction: "Look at the map and the bar after Mount now, Controlled, for Test Fighter.",
+      expected: "The fighter token jumped to the middle of the horse, drawn on top. The bar changed to the horse and names the rider.",
+      prepare: async (d, h) => {
+        await stable(d, h, d.ft);
+        await setAccepts(d.token, "trained");
+        await focus(d, h, d.ft);
+        await pressBar(h.t, "mount");
+        await fillWindow(h.t, { title: "Mount", fields: { v: "controlled" } });
+        await h.t.until(() => mountOf(d.ft)?.id === d.token.id, "fighter mounted");
+      },
       check: d => result(mountOf(d.ft)?.id === d.token.id, mountOf(d.ft) ? "mounted" : "not mounted")
     },
     {
       id: "follows",
-      instruction: "Pick the horse in the bar's picker. Plan path, click 4 squares east, press Done, then Next.",
-      expected: "The horse walks and the rider goes with it, staying centred and on top. No Falling.",
+      instruction: "Look at the horse and rider after the horse's path 4 squares east was run (Done, then Next).",
+      expected: "The horse walked and the rider went with it, staying centred and on top. No Falling.",
       prepare: async (d, h) => {
-        await stable(d, h);
+        await stable(d, h, d.token);
         await setAccepts(d.token, "trained");
         await doMount(d.ft, d.token, { control: "controlled", free: true });
-        select(h, d.token);
+        await planOn(d, h, d.token, [8, 5]);
+        await pressBar(h.t, "done");
+        await h.t.until(() => !planning(), "planner closed");
+        await pressBar(h.t, "go");
+        await h.t.until(() => d.token._source.x >= 6 * SQ && d.ft._source.x > 5 * SQ, () => `horse ${spot(d.token)}, rider ${spot(d.ft)}`, { timeout: 15000 });
       },
       check: d => result(mountOf(d.ft)?.id === d.token.id && d.ft._source.x > 5 * SQ,
-        `rider at column ${d.ft._source.x / SQ}, ${mountOf(d.ft) ? "mounted" : "not mounted"}`)
+        `rider at ${spot(d.ft)}, horse at ${spot(d.token)}, ${mountOf(d.ft) ? "mounted" : "not mounted"}`)
     }
   ]
 };
 
-export const scenarios = [paths, walls, teleport, jumps, hidden, reaction, checkCard, bar, overrides, companion, mounts];
+/** The goal rows (17i): open a goal, pick the weapon or spell and the creature, wait for the lit squares. */
+async function goal(d, h, id, { use = null, target = null, dash = false } = {}) {
+  await pressBar(h.t, `goal-${id}`);
+  if (use) {
+    const kind = id === "next" ? "next" : "range";
+    const u = usesFor(d.ft, kind).find(x => x.name === use);
+    if (!u) throw new Error(`${use} is not offered for ${kind}: ${usesFor(d.ft, kind).map(x => x.name)}`);
+    await pressBar(h.t, "use", `[data-fp="use"][data-use="${u.id}"]`);
+  }
+  if (target) await pressBar(h.t, "aim", `[data-fp="aim"][data-token="${target.id}"]`);
+  if (dash) await pressBar(h.t, "goaldash");
+  await h.t.until(() => /squares? lit|No square serves/.test(barStatus()), () => `lit squares counted on the bar: "${barStatus()}"`);
+}
+
+const litCount = () => Number(barStatus().match(/(\d+) squares? lit/)?.[1] ?? 0);
+
+const goals = {
+  id: "goals", title: "Goals: lit squares", summary: "Get next to, Dash, Get in range and Hide light the squares that serve the goal (17i).",
+  settings: on("hide"),
+  async setup(t) {
+    const d = await base(t, { goblinAt: [6, 5] });
+    const made = await t.items(d.fighter, "dnd5e.equipment24", ["Longsword", "Sling"]);
+    for (const i of made) await i.update({ "system.equipped": true });
+    return d;
+  },
+  steps: [
+    {
+      id: "next",
+      instruction: "Look at the bar and the map: Goals, Get next to, With Longsword, Target Test Goblin.",
+      expected: "The bar shows Get next to with its steps, Longsword and Test Goblin highlighted. The 8 squares around Test Goblin are lit. The bar says 8 squares lit.",
+      prepare: async (d, h) => { await reset(d, h); await goal(d, h, "next", { use: "Longsword", target: d.gt }); },
+      check: () => result(litCount() === 8, `bar: "${barStatus()}"`)
+    },
+    {
+      id: "dash",
+      instruction: "Look at the bar and the map: the goblin is 8 squares away; Get next to with Longsword, then Dash.",
+      expected: "Dash is highlighted and the 8 squares around Test Goblin are lit. Without Dash none were (No square serves this goal).",
+      prepare: async (d, h) => { await reset(d, h); await put(d.gt, [9, 5]); await goal(d, h, "next", { use: "Longsword", target: d.gt, dash: true }); },
+      check: () => result(litCount() === 8 && document.querySelector(`${BAR} [data-fp="goaldash"]`)?.getAttribute("aria-pressed") === "true", `bar: "${barStatus()}"`)
+    },
+    {
+      id: "range",
+      instruction: "Look at the map: Get in range with the Sling (30/120 ft) of Test Goblin, 7 squares east.",
+      expected: "Squares within 30 ft of the goblin are green, farther ones amber (long range). The squares next to the goblin are amber (an enemy within 5 ft). Nothing beyond Test Fighter's 30 ft of movement is lit.",
+      prepare: async (d, h) => { await reset(d, h); await put(d.gt, [8, 5]); await goal(d, h, "range", { use: "Sling", target: d.gt }); },
+      check: () => result(litCount() > 8, `bar: "${barStatus()}"`)
+    },
+    {
+      id: "hide",
+      instruction: "Look at the map: Hide, with a wall between Test Fighter and Test Goblin.",
+      expected: "Only squares behind the wall, out of the goblin's sight, are lit. Squares in the open are not.",
+      prepare: async (d, h) => {
+        await reset(d, h);
+        await put(d.gt, [8, 5]);
+        [d.wall] = await d.ft.parent.createEmbeddedDocuments("Wall", [{ c: [7 * SQ, 4 * SQ, 7 * SQ, 7 * SQ] }]);
+        await goal(d, h, "hide");
+      },
+      check: () => result(litCount() > 0, `bar: "${barStatus()}"`)
+    }
+  ]
+};
+
+const avoid = {
+  id: "avoid", title: "How row and Opportunity Attack warning", summary: "The planner's How and Avoid rows and the warning when a path leaves a reach (17g).",
+  settings: [...on(), { key: "gmProposals", value: false }],
+  setup: t => base(t, { goblinAt: [2, 6] }),
+  steps: [
+    {
+      id: "how",
+      instruction: "Look at the planning bar for Test Fighter.",
+      expected: "A How row with Walk (highlighted), Climb, Swim, the jumps and Something else.... An Avoid row with Disengage.",
+      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); },
+      check: () => {
+        const ways = [...document.querySelectorAll(`${BAR} [data-fp="how"]`)].map(b => b.dataset.how);
+        return result(["", "climb", "swim"].every(w => ways.includes(w)), `How row: ${ways.map(w => w || "walk").join(", ") || "none"}`);
+      }
+    },
+    {
+      id: "warn",
+      instruction: "Look at the bar and the map after a path 3 squares east, out of the goblin's reach.",
+      expected: "The bar warns: This path provokes an Opportunity Attack: Test Goblin. A red ring on the map where the path leaves the reach, labelled Opportunity Attack: Test Goblin.",
+      prepare: thenDo(async (d, h) => avoid.steps[0].prepare(d, h), async () => { await mapClick(4, 5); }),
+      check: () => result(mapTexts().includes("Opportunity Attack: Test Goblin"), labels())
+    },
+    {
+      id: "disengage",
+      instruction: "Look at the bar and the map after Disengage was chosen in the Avoid row.",
+      expected: "The bar reads No Opportunity Attacks: Disengage. The red ring and its label are gone.",
+      prepare: thenDo(async (d, h) => avoid.steps[1].prepare(d, h), async (d, h) => {
+        await pressBar(h.t, "avoid", `[data-fp="avoid"][data-avoid="disengage"]`);
+        await h.t.until(() => barStatus().includes("No Opportunity Attacks"), () => `bar: "${barStatus()}"`);
+      }),
+      check: () => result(barStatus().includes("No Opportunity Attacks: Disengage.") && !mapTexts().includes("Opportunity Attack: Test Goblin"), `bar: "${barStatus()}"; ${labels()}`)
+    }
+  ]
+};
+
+const waitRow = () => [...document.querySelectorAll(`${BAR} .fp-wait`)].map(r => r.querySelector(".fp-wait-text")?.textContent ?? "").join(" / ");
+
+const waiting = {
+  id: "waiting", title: "Waiting for you: route approval", summary: "A player's route request on the GM's bar: Show and Approve (17b).",
+  settings: [...on("routeApproval"), { key: "gmProposals", value: false }],
+  setup: t => base(t, { goblinAt: [8, 8] }),
+  steps: [
+    {
+      id: "line",
+      instruction: "Look at the top of the bar and at chat after Test Fighter's player asked to move 3 squares east.",
+      expected: "A line Waiting for you: Route: Test Fighter, with Show, Approve, Change and Refuse. The Route request card in chat has the same buttons.",
+      prepare: async (d, h) => {
+        await reset(d, h);
+        tab("chat");
+        await onRouteRequest({ type: "routeRequest", tokenUuid: d.ft.uuid, waypoints: [at(4, 5)], fromPlan: false, requestId: `fpbench${foundry.utils.randomID(6)}`, from: game.user.id });
+        // The bar redraws on the new card; pick the fighter again if it has not yet.
+        try { await h.t.until(() => waitRow().includes("Test Fighter"), "Waiting for you line", { timeout: 3000 }); }
+        catch { await focus(d, h, d.ft); }
+        await h.t.until(() => waitRow().includes("Test Fighter"), () => `Waiting for you line: "${waitRow()}" (bar shows: ${barShows()})`);
+      },
+      check: () => result(waitRow().includes("Route: Test Fighter"), `waiting: "${waitRow() || "none"}"`)
+    },
+    {
+      id: "show",
+      instruction: "Look at the map after Show on that line (the goblin was picked first).",
+      expected: "The view centred on Test Fighter and it is selected. The line stays.",
+      prepare: thenDo(async (d, h) => waiting.steps[0].prepare(d, h), async (d, h) => {
+        await focus(d, h, d.gt);
+        await pressBar(h.t, "wait", `[data-fp="wait"][data-action="fp-route-show"]`);
+        await h.t.until(() => d.ft.object?.controlled, "fighter selected by Show");
+      }),
+      check: d => result(d.ft.object?.controlled && waitRow().includes("Test Fighter"), `fighter selected ${!!d.ft.object?.controlled}; waiting: "${waitRow() || "none"}"`)
+    },
+    {
+      id: "approve",
+      instruction: "Look at the map, the bar and the card after Approve on that line.",
+      expected: "Test Fighter moved 3 squares east. The line is gone and the card reads Approved.",
+      prepare: thenDo(async (d, h) => waiting.steps[0].prepare(d, h), async (d, h) => {
+        await pressBar(h.t, "wait", `[data-fp="wait"][data-action="fp-route-yes"]`);
+        await h.t.until(() => spot(d.ft) === "4,5", () => `fighter at 4,5: at ${spot(d.ft)}`, { timeout: 15000 });
+      }),
+      check: d => result(spot(d.ft) === "4,5" && !waitRow().includes("Test Fighter"), `fighter at ${spot(d.ft)}; waiting: "${waitRow() || "none"}"`)
+    }
+  ]
+};
+
+export const scenarios = [picker, paths, goals, avoid, waiting, walls, teleport, jumps, hidden, reaction, checkCard, bar, overrides, companion, mounts];
 
 /* -------------------------------------------- */
 /*  Registration                                */
