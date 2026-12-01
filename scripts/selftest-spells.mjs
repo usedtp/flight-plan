@@ -262,7 +262,7 @@ export async function companionSteps(t, h) {
 
 /** Spells, features and companions through the bar, cards and windows. */
 export async function spellUiSteps(t, h) {
-  const { BAR, SQ, ally: at, barStep, cardButton, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, useActivity, view, whereLeft: where } = h;
+  const { BAR, SQ, ally: at, barStep, cardButton, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, pickCreature, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, useActivity, view, whereLeft: where } = h;
   /* ---- Spells and features (0.16.0) ---- */
 
   await barStep("Bar: Extra move menu, then the card's Skip", async () => {
@@ -483,7 +483,7 @@ export async function spellUiSteps(t, h) {
     }
   }, { on: companionsOn() });
 
-  await barStep("Companion types: steed gets Switch to and Run on my turn; summon is placed; own is not moved", async () => {
+  await barStep("Companion types: steed is in the picker and gets Run on my turn; summon is placed; own is not moved", async () => {
     await place(at, 5, 3);
     const [cb] = await combat.createEmbeddedDocuments("Combatant", [{ tokenId: at.id, sceneId: scene.id, actorId: at.actorId, initiative: 1 }]);
     const after = () => combat.turns.findIndex(c => c.id === cb.id) === combat.turns.findIndex(c => c.tokenId === ft.id) + 1;
@@ -496,7 +496,7 @@ export async function spellUiSteps(t, h) {
       await until(after, () => `summon right after, ${order()}`);
       await setCompanion(at, fighter.uuid, "steed");
       await select(ft);
-      await press(t, "switch0");
+      await pickCreature(t, at);
       await until(() => at.object.controlled, "ally selected");
       await savePlan(at, [{ waypoints: [east(6, 3)] }]);
       await at.setFlag(MODULE_ID, "plan", { ...getPlan(at), armed: true });

@@ -16,7 +16,7 @@ import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep } from "./selftest-movement.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep } from "./selftest-reactions.mjs";
-import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps } from "./selftest-bar.mjs";
+import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps, layoutSteps } from "./selftest-bar.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
 import { jumpSteps, jumpUiSteps } from "./selftest-jumps.mjs";
@@ -208,10 +208,29 @@ export async function suite(t) {
     token.object.control({ releaseOthers: true });
     await pause();
   };
-  /** Click a bar button: visible and enabled only (M10). */
-  const press = (t, name) => t.press(`${BAR} [data-fp="${name}"]`, {
-    label: `bar button "${name}" (bar shows: ${[...document.querySelectorAll(`${BAR} [data-fp]`)].map(b => b.dataset.fp).join(", ") || "nothing"})`
-  });
+  /**
+   * Click a bar button: visible and enabled only (M10). A button in a closed menu (Fix, Goals, More; 0.23.0) is reached
+   * the way a person does: press the menu's own button first. Open menus stay open across redraws.
+   */
+  const shown = () => [...document.querySelectorAll(`${BAR} [data-fp]`)].map(b => `${b.dataset.fp}${b.offsetParent ? "" : " (hidden)"}`).join(", ") || "nothing";
+  const press = async (t, name, sel = `[data-fp="${name}"]`) => {
+    const menuOf = () => document.querySelector(`${BAR} ${sel}`)?.closest("[data-fp-menu]");
+    const menu = menuOf();
+    if (menu?.hidden) {
+      const id = menu.dataset.fpMenu;
+      await t.press(`${BAR} [data-fp="${id}"]`, { label: `bar menu "${id}" for "${name}" (bar shows: ${shown()})` });
+      await until(() => !menuOf()?.hidden, `menu "${id}" open for "${name}" (bar shows: ${shown()})`);
+    }
+    return t.press(`${BAR} ${sel}`, { label: `bar button "${name}" (bar shows: ${shown()})` });
+  };
+  /**
+   * The creature picker (17h): its button for this token. The installed bar in a dry run may predate the picker
+   * (0.22.x): then the token is selected directly, so the picker itself is checked only by the installed run.
+   */
+  const pickCreature = async (t, token) => {
+    if (dry() && !document.querySelector(`${BAR} [data-fp="pick"]`)) return selectToken(token);
+    return press(t, "pick", `[data-fp="pick"][data-token="${token.id}"]`);
+  };
   /**
    * Click a button on a chat card. Does not wait for what the button does. In a dry run the card listeners on screen
    * belong to the installed module, so this build's handler runs on the real button.
@@ -316,7 +335,7 @@ export async function suite(t) {
     feat, state, offered, checkFor, east, clear, effectOn, setSpeeds, upright, sits, grappled, held, drop, side,
     lastCard, wallAt, unhide, spearFor, stab, cardAbout, unhalt,
     newest, cardWith, lastWith, left, square, scene, until, pause, whereLeft, messages, ids, newCard, dropEffects,
-    useActivity, untarget, unplan, selectToken, press, cardButton, dialog, clientOf, clickMap, key, shiftWheel,
+    useActivity, untarget, unplan, selectToken, press, pickCreature, cardButton, dialog, clientOf, clickMap, key, shiftWheel,
     statusText, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, ally: null
   };
 
@@ -358,6 +377,7 @@ export async function suite(t) {
   h.ally = await t.token(allyActor, { x: 13 * SQ, y: 0 });
 
   await plannerSteps(t, h);
+  await layoutSteps(t, h);
   await hideUiSteps(t, h);
   await ranOutCardStep(t, h);
   await reactiveStrikeRuleStep(t, h);

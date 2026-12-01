@@ -1,5 +1,6 @@
 /*
- * Flight Plan self-test: The bar: hiding it, drawing it, its buttons and windows, card buttons, the planner's clicks and keys.
+ * Flight Plan self-test: The bar: hiding it, drawing it, its buttons and windows, card buttons, the planner's clicks and keys,
+ * and the 0.23.0 layout (Fix menu, creature picker, goals).
  * Called by selftest.mjs in the run order; shared helpers come in `h` (built once in selftest.mjs).
  */
 import { ON_HIT } from "./block-traits.mjs";
@@ -351,4 +352,75 @@ export async function plannerSteps(t, h) {
       t.equal(saved()[0].waypoints[0].action, "blink", "a blink point");
     } finally { await jaunt.delete(); }
   }, { on: teleportOn() });
+}
+
+/**
+ * 0.23.0 layout (05 section 17a, 17h, 17i). The dry run has the installed bar on screen, which may predate this
+ * layout, so these steps return at once in a dry run and are checked by the installed run.
+ */
+export async function layoutSteps(t, h) {
+  const { BAR, barStep, clickMap, ft, gt, key, left, pickCreature, plan, press, saved, until } = h;
+  const get = fp => document.querySelector(`${BAR} [data-fp="${fp}"]`);
+  const visible = fp => !!get(fp)?.offsetParent;
+  const name = () => document.querySelector(`${BAR} .fp-name`)?.textContent ?? "";
+  /** Close any open menu, so the next step starts with the bar as a person first sees it. */
+  const closeMenus = async () => {
+    for (const id of ["fix", "goals", "more"]) {
+      if (get(id)?.getAttribute("aria-expanded") === "true") {
+        await t.press(`${BAR} [data-fp="${id}"]`, { label: `close menu "${id}"` });
+        await until(() => get(id)?.getAttribute("aria-expanded") === "false", `menu "${id}" closed`);
+      }
+    }
+  };
+  const layoutStep = (title, fn) => barStep(title, async () => {
+    if (globalThis.flightPlanDryRun) return;
+    await closeMenus();
+    try { await fn(); } finally { await closeMenus(); }
+  });
+
+  await layoutStep("Bar layout: 5 ft is hidden until Fix opens, and Fix stays open after a redraw", async () => {
+    t.ok(get("plus"), `5 ft button in the page, bar shows: ${document.querySelector(BAR)?.innerHTML.length ?? 0} chars`);
+    t.equal(visible("plus"), false, "5 ft hidden while Fix is closed");
+    t.equal(visible("disengage"), true, "Disengage shown in the Action row");
+    await t.press(`${BAR} [data-fp="fix"]`, { label: "Fix" });
+    await until(() => visible("plus"), "5 ft shown after Fix");
+    await t.press(`${BAR} [data-fp="plus"]`, { label: "5 ft" });
+    await until(() => left(ft) === 35, `35 ft, got ${left(ft)}`);
+    // The ledger change redrew the bar: Fix must still be open.
+    t.equal(visible("plus"), true, "5 ft still shown after the redraw");
+    t.equal(get("fix")?.getAttribute("aria-expanded"), "true", "Fix still marked open");
+    await t.press(`${BAR} [data-fp="fix"]`, { label: "Fix again" });
+    await until(() => !visible("plus") && !!get("plus"), "5 ft hidden again, still in the page");
+  });
+
+  await layoutStep("Bar layout: the picker makes the bar about another creature and selects it", async () => {
+    t.equal(name(), ft.name, "bar starts on the fighter");
+    t.ok(get("pick"), "picker drawn");
+    t.equal(document.querySelectorAll(`${BAR} [data-fp="switch0"]`).length, 0, "no Switch to button");
+    await pickCreature(t, gt);
+    await until(() => name() === gt.name && gt.object?.controlled, () => `bar on ${gt.name}, got "${name()}", goblin selected ${!!gt.object?.controlled}`);
+    t.equal(document.querySelector(`${BAR} [data-fp="pick"][data-token="${gt.id}"]`)?.getAttribute("aria-pressed"), "true", "goblin marked in the picker");
+    await pickCreature(t, ft);
+    await until(() => name() === ft.name && ft.object?.controlled, () => `bar back on ${ft.name}, got "${name()}"`);
+  });
+
+  await layoutStep("Bar layout: picking while planning saves the path first", async () => {
+    await plan();
+    await clickMap(3, 5);
+    await pickCreature(t, gt);
+    await until(() => name() === gt.name && !get("done"), () => `bar on ${gt.name} with the planner closed, got "${name()}", Done ${!!get("done")}`);
+    t.equal(saved()[0]?.waypoints.length, 1, `the fighter's path was saved: ${JSON.stringify(saved())}`);
+    await pickCreature(t, ft);
+  });
+
+  await layoutStep("Bar layout: Goals opens the goal rows, and a goal opens the planner with its steps", async () => {
+    t.equal(visible("goal-away"), false, "goal rows hidden while Goals is closed");
+    await press(t, "goal-away");
+    await until(() => visible("done"), "planner open (Done on the bar)");
+    const box = () => document.querySelector(`${BAR} .fp-goal`)?.textContent ?? "";
+    t.ok(box().includes("Break away") && box().includes("Disengage"), `goal steps on the bar: "${box()}"`);
+    t.ok(/Press Done before you select another token/.test(document.querySelector(`${BAR} .fp-status`)?.textContent ?? ""), "planning status starts with the Done reminder");
+    await key("Escape");
+    await until(() => !get("done") && !document.querySelector(`${BAR} .fp-goal`), "planner and goal steps closed");
+  });
 }
