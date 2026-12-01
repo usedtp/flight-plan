@@ -204,16 +204,20 @@ async function cardPress(h, message, action) {
 
 /**
  * Stop any run still waiting for an answer: this build's, and (in a dry run) the installed one's, by pressing Stop on
- * its Opportunity Attack card. Only cards whose run has not ended (the token's lastMove is another plan) are pressed,
- * and each run is waited on until it has ended, so its late plan save cannot land after reset.
+ * its Opportunity Attack card. Only the token's newest card, and only when its run has not ended (newer than the
+ * token's lastMove and another plan), is pressed; the run is waited on until it has ended, so its late plan save cannot
+ * land after reset.
  */
 export async function stopRuns(d, t) {
   for (const planId of running.keys()) resolvePause(planId, "stop");
   if (!d) return;
   for (const token of tokensOf(d)) {
     const ended = () => token.getFlag(MODULE_ID, "lastMove")?.planId;
-    const waiting = game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa" && m.getFlag(MODULE_ID, "tokenUuid") === token.uuid
-      && m.content.includes('data-action="fp-stop"') && m.getFlag(MODULE_ID, "planId") !== ended());
+    // Only the newest card can still be waiting, and only when it is newer than the last run that ended (lastMove.t).
+    // Older cards keep their Stop button after their run ends.
+    const newest = game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "oa" && m.getFlag(MODULE_ID, "tokenUuid") === token.uuid);
+    const waiting = newest && newest.content.includes('data-action="fp-stop"') && newest.getFlag(MODULE_ID, "planId") !== ended()
+      && newest.timestamp > (token.getFlag(MODULE_ID, "lastMove")?.t ?? 0) ? [newest] : [];
     for (const m of waiting) {
       tab("chat");
       await t.cardButton(m, "fp-stop");

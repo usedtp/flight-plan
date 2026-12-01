@@ -401,6 +401,7 @@ export async function suite(t) {
       const before = [];
       let at = "settings";
       let data = null;
+      let failed = false;
       try {
         for (const s of scenario.settings ?? []) {
           before.push([s.key, game.settings.get(MODULE_ID, s.key)]);
@@ -416,11 +417,15 @@ export async function suite(t) {
           t.ok(r?.ok === true, `${scenario.id}/${step.id}: what the GM looks at is on screen after prepare: ${JSON.stringify(r)}`);
         }
       } catch (err) {
+        failed = true;
         throw new Error(`${scenario.id}/${at}: ${err.message} (bar shows: ${barShows()}; status "${barStatus()}")`);
       } finally {
-        // Windows, planner and paused runs (this build's and, in a dry run, the installed one's).
-        await endScenario(data, t);
+        // Windows, planner and paused runs (this build's and, in a dry run, the installed one's). Settings are restored
+        // even when this fails; its error is reported only when the step itself did not fail.
+        let cleanup = null;
+        try { await endScenario(data, t); } catch (err) { cleanup = err; }
         for (const [key, value] of before.reverse()) await game.settings.set(MODULE_ID, key, value);
+        if (cleanup && !failed) throw new Error(`${scenario.id}: end of scenario: ${cleanup.message}`);
       }
     });
   }
