@@ -464,7 +464,7 @@ export async function layoutSteps(t, h) {
  * Send to GM run in player browsers, so they are Node tests (tests/features.mjs "17b.1").
  */
 export async function approvalSteps(t, h) {
-  const { SQ, cardButton, cleanStep, east, fighter, ft, left, until } = h;
+  const { SQ, cardButton, cleanStep, east, fighter, ft, left, pause, until } = h;
   const at = () => `${ft._source.x / SQ},${ft._source.y / SQ}`;
   const request = (waypoints, requestId) => onRouteRequest({ type: "routeRequest", tokenUuid: ft.uuid, waypoints, fromPlan: true, requestId, from: game.user.id });
   const waiting = () => waitingList(allMessages());
@@ -546,6 +546,7 @@ export async function approvalSteps(t, h) {
     t.equal(left(ft), 60, "the same Dash from the sheet adds nothing");
     // A name that must not match: Disengage from the same item adds no Dash (checked by the exact list below).
     await onDashActivity({ name: "Disengage", item: { name: "Cunning Action" }, actor: fighter });
+    await pause(300);
     await onDashActivity(dash);
     await until(() => left(ft) === 90, () => `90 ft after a second Dash, got ${left(ft)}, ledger ${JSON.stringify(ledger(ft))}`);
     const dashes = () => JSON.stringify(ledger(ft).dashes);
