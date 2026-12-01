@@ -9,6 +9,7 @@ import { dnd5eTeleporting } from "./teleport.mjs";
 import { log } from "./diag.mjs";
 import { MODULE_ID, CHANNEL, record } from "./movement-log.mjs";
 import { inCombat, isTurnOf, keep, origin, strip } from "./tokens.mjs";
+import { getRequest, needsApproval, sendRoute } from "./approval.mjs";
 
 function enabled() {
   try { return game.settings.get(MODULE_ID, "enabled"); } catch { return false; }
@@ -66,16 +67,30 @@ export function onPreMoveToken(tokenDoc, movement) {
   // dnd5e's Teleport button is not a drag.
   if (!waypoints.length || dnd5eTeleporting(tokenDoc)) return;
   record("plan.drawn", { token: tokenDoc.uuid, method: movement.method, count: waypoints.length, turn: isTurnOf(tokenDoc) });
-  if (isTurnOf(tokenDoc)) sendMove(tokenDoc, waypoints, false);
-  else savePlan(tokenDoc, [{ waypoints }]);
+  if (!isTurnOf(tokenDoc)) savePlan(tokenDoc, [{ waypoints }]);
+  // Route approval (17b.1): the drag becomes the plan and a request to the GM.
+  else if (needsApproval()) askFor(tokenDoc, waypoints);
+  else sendMove(tokenDoc, waypoints, false);
   return false;
 }
 
-/** Execute: run the first leg of the saved plan. */
+/** Execute: run the first leg of the saved plan, or with route approval on, send it to the GM. */
 export function submit(tokenDoc) {
   const plan = getPlan(tokenDoc);
   if (!plan) return ui.notifications.warn("Flight Plan: no plan yet. Press Plan path and click the map.");
+  if (needsApproval()) {
+    if (getRequest(tokenDoc)) return ui.notifications.info("Flight Plan: the GM has your route already.");
+    return sendRoute(tokenDoc, plan.legs[0].waypoints, true);
+  }
   return sendMove(tokenDoc, plan.legs[0].waypoints, true);
+}
+
+async function askFor(tokenDoc, waypoints) {
+  try {
+    if (getRequest(tokenDoc)) return ui.notifications.info("Flight Plan: the GM has a route of yours already. Take it back first.");
+    await savePlan(tokenDoc, [{ waypoints }]);
+    await sendRoute(tokenDoc, waypoints, true);
+  } catch (err) { log().error("route request", err, { token: tokenDoc.uuid }); }
 }
 
 /** Send a move to the GM's browser, which runs it. */

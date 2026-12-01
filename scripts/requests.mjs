@@ -7,7 +7,7 @@
 import { log } from "./diag.mjs";
 import { MODULE_ID, CHANNEL, record, sendToGM } from "./movement-log.mjs";
 import { label, turnKey, updateLedger } from "./tokens.mjs";
-import { postCard } from "./cards.mjs";
+import { gmOnly, handlers, postCard } from "./cards.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 
 const gm = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -67,7 +67,7 @@ export async function onExtraRequest(msg) {
   const tokenDoc = await fromUuid(msg.tokenUuid);
   if (!tokenDoc) return;
   const user = game.users.get(msg.from);
-  await postCard({
+  return postCard({
     kind: "extra",
     whisper: gm(),
     title: "Extra movement request",
@@ -182,4 +182,20 @@ export async function undoLastLeg(tokenDoc) {
 export async function markDone(message, text) {
   const html = message.content.replace(/<div class="fp-buttons">[\s\S]*?<\/div>/, `<p class="fp-line"><b>${text}</b></p>`);
   await message.update({ content: html });
+}
+
+/** Card buttons for these requests. Registered by main.mjs and by the dry run (Waiting for you answers through them). */
+export function registerRequestButtons() {
+  handlers["fp-extra-yes"] = gmOnly(m => approveExtra(m));
+  handlers["fp-extra-no"] = gmOnly(m => denyExtra(m));
+  handlers["fp-back-yes"] = gmOnly(async m => {
+    const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
+    if (t) await undoLastLeg(t);
+    await markDone(m, "Undo allowed");
+  });
+  handlers["fp-back-no"] = gmOnly(async m => {
+    const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
+    if (t) notify(t, "The GM kept your last move.");
+    await markDone(m, "Undo refused");
+  });
 }

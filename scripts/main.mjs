@@ -8,7 +8,8 @@ import { MODULE_ID, CHANNEL, record, receiveLog, flush, setLocalHandler } from "
 import { onPreMoveToken, drawPlans, getPlan } from "./plan.mjs";
 import { refreshPlanner } from "./planner.mjs";
 import { executePlan, resolvePause, rollback } from "./execute.mjs";
-import { handlers, registerCardHooks } from "./cards.mjs";
+import { gmOnly, handlers, registerCardHooks } from "./cards.mjs";
+import { registerApprovalButtons, registerApprovalSetting, runArmed } from "./approval.mjs";
 import { renderPanel, onToggleKey, showBar } from "./panel.mjs";
 import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
 import { label } from "./tokens.mjs";
@@ -16,7 +17,7 @@ import { onProposalReply } from "./proposals.mjs";
 import { suite } from "./selftest.mjs";
 import { registerScenarios } from "./scenarios.mjs";
 import { onActivityUsed, onDisengage, setDisengaged } from "./disengage.mjs";
-import { onExtraRequest, approveExtra, denyExtra, onBack, undoLastLeg, markDone } from "./requests.mjs";
+import { onExtraRequest, onBack, markDone, registerRequestButtons } from "./requests.mjs";
 import { registerDragSetting } from "./drag.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantOpportunityAttack } from "./blocks.mjs";
@@ -38,6 +39,7 @@ Hooks.once("init", () => {
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => renderPanel()
   });
+  registerApprovalSetting(() => renderPanel());
   ensureHaltStatus();
   registerDragSetting();
   registerDismissSetting();
@@ -109,9 +111,9 @@ hook("combatTurnChange", async (combat, prior, current) => {
     const plan = getPlan(t);
     if (!plan) continue;
     // "Run on my turn": the GM's browser starts the first leg as the turn begins.
+    // With route approval on, a player's plan is sent to the GM instead (17b.1).
     if (plan.armed && game.user.isActiveGM) {
-      record("plan.autoRun", { token: t.uuid });
-      await executePlan({ type: "submit", tokenUuid: t.uuid, waypoints: plan.legs[0].waypoints, fromPlan: true, planId: foundry.utils.randomID(), from: plan.by });
+      await runArmed(t, plan);
       continue;
     }
     if (!plan.armed && t.isOwner && !game.user.isGM) {
@@ -120,6 +122,11 @@ hook("combatTurnChange", async (combat, prior, current) => {
   }
 });
 hook("updateActor", () => renderPanel());
+// Waiting for you (17b.2) lists the open request cards: redraw the GM's bar when cards change.
+const onCard = message => { if (game.user.isGM && message?.flags?.[MODULE_ID]?.kind) renderPanel(); };
+hook("createChatMessage", onCard);
+hook("updateChatMessage", onCard);
+hook("deleteChatMessage", onCard);
 
 /* -------------------------------------------- */
 /*  Socket                                      */
@@ -153,10 +160,6 @@ async function onSocket(msg) {
 /* -------------------------------------------- */
 
 function registerButtons() {
-  const gmOnly = fn => async (...args) => {
-    if (!game.user.isGM) return ui.notifications.warn("Flight Plan: only the GM can use this button.");
-    return fn(...args);
-  };
   handlers["fp-continue"] = gmOnly(m => resolvePause(m.getFlag(MODULE_ID, "planId"), "continue"));
   handlers["fp-stop"] = gmOnly(m => resolvePause(m.getFlag(MODULE_ID, "planId"), "stop"));
   handlers["fp-rollback"] = gmOnly(m => rollback(m.getFlag(MODULE_ID, "tokenUuid"), m.getFlag(MODULE_ID, "movementIds"), m.getFlag(MODULE_ID, "original"), m.getFlag(MODULE_ID, "laterLegs")));
@@ -172,18 +175,8 @@ function registerButtons() {
     if (t) await setDisengaged(t, true, "Nimble Escape");
     await markDone(m, "Disengage");
   });
-  handlers["fp-extra-yes"] = gmOnly(m => approveExtra(m));
-  handlers["fp-extra-no"] = gmOnly(m => denyExtra(m));
-  handlers["fp-back-yes"] = gmOnly(async m => {
-    const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
-    if (t) await undoLastLeg(t);
-    await markDone(m, "Undo allowed");
-  });
-  handlers["fp-back-no"] = gmOnly(async m => {
-    const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
-    if (t) game.socket.emit(CHANNEL, { type: "notify", tokenUuid: t.uuid, text: "The GM kept your last move." });
-    await markDone(m, "Undo refused");
-  });
+  registerRequestButtons();
+  registerApprovalButtons();
   handlers["fp-grant"] = gmOnly(async (m, button) => {
     const pc = await fromUuid(button.dataset.value);
     const npc = await fromUuid(m.getFlag(MODULE_ID, "npc"));

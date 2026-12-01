@@ -54,6 +54,12 @@ export async function markAllowed(message, actions, text) {
   await message.update({ content: html });
 }
 
+/** Wrap a card button handler: only the GM may press it. */
+export const gmOnly = fn => async (...args) => {
+  if (!game.user.isGM) return ui.notifications.warn("Flight Plan: only the GM can use this button.");
+  return fn(...args);
+};
+
 /** Button handlers, registered by main.mjs and features.mjs. Each gets (message, button, cardRoot, event). */
 export const handlers = {};
 

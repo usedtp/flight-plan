@@ -22,9 +22,12 @@ The bar is laid out by what each user does most.
   - **New leg:** start the next move, for move, act, move again. Legs after the first are shown fainter.
   - **Done** or Esc saves the plan. Only you and the GM see it.
 - **Next** (your turn): moves along the next leg only. Click Next again for the following leg, after your action.
+- **Send to GM** (route approval on, the default): replaces Next. The GM approves, changes or refuses the leg; the bar says Waiting for the GM, with **Take it back**. A drag on your turn is sent the same way.
+- **Dash:** adds your Speed at once. Using Dash on your sheet too does not add it twice. The bar shows Dashed, with **Remove Dash**.
 - **Undo leg** (your turn): undoes your last leg this turn and puts it back in your plan. If that leg involved the GM (an Opportunity Attack, or movement ran out), the GM approves the undo first.
 - **More movement:** ask the GM for more movement. Enter feet, a reason (Dash, Longstrider, Step of the Wind) and how long (this turn, rounds, minutes, or until removed). The GM approves or denies. Approved for this turn adds to your movement left; longer adds a movement bonus effect to your character with that duration.
-- **Run on my turn** (not your turn yet): tick it and the first leg runs as soon as your turn starts.
+- **Run on my turn** (not your turn yet): tick it and the first leg runs as soon as your turn starts. With route approval on it is **Send on my turn**: the leg goes to the GM then.
+- **GM: Waiting for you** (top of the bar): one line per open request from any token, with the same buttons as its chat card. Answering either place closes both.
 - **Edit plan** reopens the planner. **Delete path** deletes the plan.
 - Dragging still works: on your turn it moves now, before your turn it becomes a one-leg plan.
 - **Disengage** (your turn): your movement this turn provokes no Opportunity Attacks. Also set automatically when you use Cunning Action: Disengage, the Disengage action, Patient Defense, Evasive Footwork or Step of the Wind with a Focus Point. Escape Artist (Boon of Speed) counts too.
@@ -218,6 +221,7 @@ With usedtp Test Bench active, the GM can walk 11 Flight Plan scenarios (about 2
 |---|---|---|
 | Enable Flight Plan | On | Turns plan capture on or off |
 | GM can propose paths | On | GM paths for player characters go to the player to accept |
+| Player routes need GM approval | On | A player's route waits for the GM to approve, change or refuse it. Off: routes run at once |
 | Track Reactions | On | One Reaction per round |
 | Check card roll options | On | Rerolls, added dice and set results on check cards |
 | Movement effects | On | Blocks, Speed effects, Spirit Guardians, Freedom of Movement |

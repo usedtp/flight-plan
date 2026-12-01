@@ -195,20 +195,74 @@ export async function onRetreat(tokenDoc) {
   if (speed && sendToGM({ type: "dash", tokenUuid: tokenDoc.uuid, speed, retreat: true }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
 }
 
+/**
+ * One Dash must never be added twice (17b.3): the player may press Dash on the bar and also use Dash on the sheet.
+ * Each Dash added this turn is an entry; a button Dash and a sheet Dash pair up once. A GM fix Dash never pairs.
+ * Pure: returns whether to add the movement, and the new list.
+ */
+export function dashPair(dashes, source, feet) {
+  const other = { button: "sheet", sheet: "button" }[source];
+  const i = other ? dashes.findIndex(d => d[other] && !d[source] && !d.gm) : -1;
+  if (i >= 0) return { add: false, dashes: dashes.map((d, k) => (k === i ? { ...d, [source]: true } : d)) };
+  return { add: true, dashes: [...dashes, { feet, [source]: true }] };
+}
+
+/** GM side: a player's Dash, from the bar button or the sheet. Adds the movement at once unless it pairs. */
+async function playerDash(t, source, speed = "walk") {
+  if (!isTurnOf(t)) return;
+  const base = Number(speeds(t.actor)[speed]) || 0;
+  const charger = featureMovesOn() && itemNamed(t.actor, "Charger") ? 10 : 0;
+  const l = ledger(t);
+  const { add, dashes } = dashPair(l.dashes ?? [], source, base + charger);
+  if (!add) {
+    await updateLedger(t, { set: { dashes } });
+    return record("dash.paired", { token: t.uuid, source });
+  }
+  await updateLedger(t, { bonus: base + charger, note: `Dash${charger ? " (Charger +10)" : ""}`, set: { dashes, dashed: true } });
+  record("dash.player", { token: t.uuid, source, feet: base + charger });
+  await markDashed(t);
+}
+
+/** GM side: Remove Dash takes back the last one added this turn. */
+export async function onUndashMessage(msg) {
+  const t = await fromUuid(msg.tokenUuid);
+  if (!allowed(t, msg.from)) return;
+  const l = ledger(t);
+  const dashes = [...(l.dashes ?? [])];
+  const last = dashes.pop();
+  if (!last) return;
+  await updateLedger(t, { bonus: -last.feet, note: "Dash removed", set: { dashes, dashed: dashes.length > 0 } });
+  record("dash.removed", { token: t.uuid, feet: last.feet });
+}
+
+/** Player bar: Dash. Adds at once (17b.3). */
+export async function playerDashButton(tokenDoc, actions) {
+  const speed = await pickDashSpeed(tokenDoc, actions);
+  if (speed && sendToGM({ type: "dash", tokenUuid: tokenDoc.uuid, speed, source: "button" }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
+}
+
 export async function onDashMessage(msg) {
   const t = await fromUuid(msg.tokenUuid);
-  if (!allowed(t, msg.from) || !featureMovesOn()) return;
+  if (!allowed(t, msg.from)) return;
+  if (msg.source === "button" || (msg.source === "sheet" && t.hasPlayerOwner)) return playerDash(t, msg.source, msg.speed);
+  if (!featureMovesOn()) return;
   if (!msg.retreat) return markDashed(t);
   if (!isTurnOf(t) || !retreating(t.actor) || ledger(t).retreatDash) return;
   await updateLedger(t, { set: { retreatDash: true } });
   await dash(t, msg.speed, "Dash (Expeditious Retreat)");
 }
 
-/** dnd5e.postUseActivity: something named Dash was used. The movement itself is still the GM's Dash button. */
-export function onDashActivity(activity) {
-  if (!featureMovesOn() || !/\bdash\b|step of the wind/i.test(`${activity?.name ?? ""} | ${activity?.item?.name ?? ""}`)) return;
+/**
+ * dnd5e.postUseActivity: something named Dash was used. For a player's creature this adds the movement (17b.3),
+ * paired with a Dash button press so it is never added twice. For an NPC it only marks the Dash.
+ */
+export async function onDashActivity(activity) {
+  if (!/\bdash\b|step of the wind/i.test(`${activity?.name ?? ""} | ${activity?.item?.name ?? ""}`)) return;
   const t = tokenOfActor(activity.actor);
-  if (t) sendToGM({ type: "dash", tokenUuid: t.uuid });
+  if (!t) return;
+  if (!t.hasPlayerOwner) return featureMovesOn() ? sendToGM({ type: "dash", tokenUuid: t.uuid }) : undefined;
+  const speed = await pickDashSpeed(t);
+  if (speed) sendToGM({ type: "dash", tokenUuid: t.uuid, speed, source: "sheet" });
 }
 
 /* -------------------------------------------- */

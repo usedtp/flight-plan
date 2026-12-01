@@ -29,7 +29,7 @@ export const PLACE = {
   reaction: "header", dismiss: "header",
   // Now: only when it applies.
   go: "now", readied: "now", skipextra: "now", mount: "now", influence: "now", beyond: "now", amberok: "now",
-  accept: "now", edit: "now", decline: "now", choosestand: "now", choosecrawl: "now",
+  accept: "now", edit: "now", decline: "now", choosestand: "now", choosecrawl: "now", takeback: "now", undash: "now",
   found: "now", noise: "now", climb: "now", obstacle: "now",
   // Move.
   plan: "move", arm: "move", back: "move", gmback: "move", clear: "move", send: "move", withdraw: "move",
