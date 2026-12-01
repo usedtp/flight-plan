@@ -39,7 +39,7 @@ export async function mountSteps(t, h) {
       return executePlan({ type: "submit", tokenUuid: hs.uuid, waypoints, planId: foundry.utils.randomID(), from: game.user.id });
     };
     // The fighter's turn, off any mount, with the horse ahead of it.
-    const stable = async () => {
+    const offMountAndReady = async () => {
       if (mounted()) await unlink(ft, "self-test");
       await place(hs, 12, 0);
       await clear();
@@ -48,7 +48,7 @@ export async function mountSteps(t, h) {
     };
 
     await t.step("Mount here at the end of a path costs 15 ft; the horse goes right after the rider", async () => {
-      await stable();
+      await offMountAndReady();
       await setAccepts(hs, "trained");
       await run([east(2, 5, { fpMount: { id: hs.id, control: "controlled" } })]);
       await t.waitFor(() => mounted()?.id === hs.id, { timeout: 15000, message: "mounted" });
@@ -85,7 +85,7 @@ export async function mountSteps(t, h) {
     });
 
     await t.step("mounting is refused while Prone and with under 15 ft left", async () => {
-      await stable();
+      await offMountAndReady();
       await place(hs, 2, 4);
       await fighter.toggleStatusEffect("prone", { active: true });
       t.equal(mountBlock(ft, hs), "Prone: stand up first", "Prone");
@@ -97,7 +97,7 @@ export async function mountSteps(t, h) {
     });
 
     await t.step("a horse knocked Prone asks for a Dex save; failing it unseats the rider Prone", async () => {
-      await stable();
+      await offMountAndReady();
       await place(hs, 2, 4);
       await doMount(ft, hs, { free: true });
       await horse.actor.toggleStatusEffect("prone", { active: true });
@@ -114,7 +114,7 @@ export async function mountSteps(t, h) {
     const ogre = await big("Test Ogre", CONST.TOKEN_DISPOSITIONS.NEUTRAL);
     await t.step("Influence: a failed try blocks another; a success mounts for half Speed", async () => {
       const og = ogre.token;
-      await stable();
+      await offMountAndReady();
       await place(hs, 12, 0);
       await place(og, 2, 4);
       const before = game.messages.contents.length;
@@ -153,12 +153,12 @@ export async function mountUiSteps(t, h) {
       prototypeToken: { actorLink: true, width: 2, height: 2, disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY }
     });
     const hs = await t.token(horseActor, { x: 11 * SQ, y: 0 });
-    const stable = async () => {
+    const parkHorseReady = async () => {
       if (mountOf(ft)) await unlink(ft, "self-test");
       await place(ft, 1, 5);
       await place(hs, 2, 4);
     };
-    const unstable = async () => {
+    const parkHorseAway = async () => {
       if (mountOf(ft)) await unlink(ft, "self-test");
       const entries = combat.combatants.filter(c => c.tokenId === hs.id).map(c => c.id);
       if (entries.length) await combat.deleteEmbeddedDocuments("Combatant", entries);
@@ -168,8 +168,8 @@ export async function mountUiSteps(t, h) {
       view();
     };
     const mountStep = (name, fn) => barStep(name, async () => {
-      await stable();
-      try { await fn(); } finally { await unstable(); }
+      await parkHorseReady();
+      try { await fn(); } finally { await parkHorseAway(); }
     });
 
     await mountStep("Bar: Rider..., Mount now, Mount Dash, Dismount now with a map click", async () => {
@@ -242,7 +242,7 @@ export async function mountUiSteps(t, h) {
     });
 
     await barStep("Planner: Mount here button marks the last point", async () => {
-      await stable();
+      await parkHorseReady();
       await setAccepts(hs, "trained");
       try {
         await plan();
@@ -251,7 +251,7 @@ export async function mountUiSteps(t, h) {
         await dialog(t, { title: "Mount", fields: { v: "controlled" } });
         await press(t, "done");
         await until(() => saved()[0]?.waypoints.at(-1)?.fpMount?.id === hs.id, () => JSON.stringify(saved()));
-      } finally { await unstable(); }
+      } finally { await parkHorseAway(); }
     });
   }
 }

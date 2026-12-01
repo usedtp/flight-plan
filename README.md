@@ -2,22 +2,32 @@
 
 Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movement (any movement type and height) and submit it on their turn with one click. The token walks the path, movement is priced by dnd5e, and the GM steps in only for Opportunity Attacks or when movement runs out.
 
+## The bar (0.23.0)
+
+The bar is laid out by what each user does most.
+- **Top: the creature picker.** GM: two rows, NPCs and PCs, in initiative order; the creature whose turn it is is marked "(turn)". Player: "You run", every creature in the combat you own (shown when there is more than one). Picking one makes the bar about it, selects it and centres on it. Picking while you plan saves the path first. Same names are numbered; defeated NPCs are left out. Only creatures in the combat are listed.
+- **Header:** name, feet left, state, the GM's **Reaction** chip, **Error**, **Unclear** and **X**.
+- **Now:** buttons that apply only at this moment (Next leg, Readied move now, Escape, Mount, What is beyond, accept a GM suggestion).
+- **GM:** **Move** (Plan path, Undo leg, suggestions), **Action** (Dash, Disengage, Hide, Ready, Drop prone), then **Goals** and **Fix** at the right. **Fix** opens Speed (+5 ft, -5 ft, Give a move, Jump multiplier, Override), Position (Forced move, Teleport, Swap, Carry, Compel) and Setup (Effects, Companion of..., Rider...). An open menu stays open.
+- **Player:** goal rows. Act on: Get next to, Get in range, Place an area. Survive: Break away, Retreat, Hide, Leave a hazard, Break free. Help, go: Protect, Go there. A goal opens the planner with its steps on the bar. **More** opens every other button (Plan path, Undo leg, Delete path, Disengage, Hide, More movement, Ask GM to allow).
+- **Planning:** travel picker, lower, raise, then Undo point, New leg, Start over, Drop prone here or Stand up here, Bring, Mount here, Dismount here, and **Done** last. Press Done before you select another token.
+
 ## What it does
 
 **Players** (all from the Flight Plan bar at the bottom of the screen, once combat has started)
 - **Plan path:** click the map to place each turn of your path. Each point shows the running cost in feet. Green is within your movement this turn, red is beyond it. "Wall" marks where a wall stops the path.
   - Works with a mouse or a trackpad, on Mac and PC. Click or tap to add a point.
-  - Remove the last point: right-click, two-finger tap, Ctrl+click (Mac), Backspace, or **Undo**. **Start over** clears it.
+  - Remove the last point: right-click, two-finger tap, Ctrl+click (Mac), Backspace, or **Undo point**. **Start over** clears it.
   - Enter, Esc or **Done** saves.
   - **New leg:** start the next move, for move, act, move again. Legs after the first are shown fainter.
   - **Done** or Esc saves the plan. Only you and the GM see it.
 - **Next** (your turn): moves along the next leg only. Click Next again for the following leg, after your action.
-- **Back** (your turn): undoes your last leg this turn and puts it back in your plan. If that leg involved the GM (an Opportunity Attack, or movement ran out), the GM approves the undo first.
-- **Extra movement:** ask the GM for more movement. Enter feet, a reason (Dash, Longstrider, Step of the Wind) and how long (this turn, rounds, minutes, or until removed). The GM approves or denies. Approved for this turn adds to your movement left; longer adds a movement bonus effect to your character with that duration.
+- **Undo leg** (your turn): undoes your last leg this turn and puts it back in your plan. If that leg involved the GM (an Opportunity Attack, or movement ran out), the GM approves the undo first.
+- **More movement:** ask the GM for more movement. Enter feet, a reason (Dash, Longstrider, Step of the Wind) and how long (this turn, rounds, minutes, or until removed). The GM approves or denies. Approved for this turn adds to your movement left; longer adds a movement bonus effect to your character with that duration.
 - **Run on my turn** (not your turn yet): tick it and the first leg runs as soon as your turn starts.
-- **Edit plan** reopens the planner. **Clear** deletes the plan.
+- **Edit plan** reopens the planner. **Delete path** deletes the plan.
 - Dragging still works: on your turn it moves now, before your turn it becomes a one-leg plan.
-- **Disengage** (your turn): your movement this turn provokes no Opportunity Attacks. Also set automatically when you use Cunning Action: Disengage, the Disengage action or Step of the Wind. Escape Artist (Boon of Speed) counts too.
+- **Disengage** (your turn): your movement this turn provokes no Opportunity Attacks. Also set automatically when you use Cunning Action: Disengage, the Disengage action, Patient Defense, Evasive Footwork or Step of the Wind with a Focus Point. Escape Artist (Boon of Speed) counts too.
 - **Hide** (your turn): asks the GM. If allowed, a DC 15 Stealth check card. The button says what it costs (Action, or Bonus Action with Cunning Action or Nimble Escape).
 - **Ask GM to allow:** shown when your next leg is longer than your movement left.
 - **Reaction used** shows on the bar and the combat tracker until your next turn.
@@ -41,9 +51,9 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - The height comes from the sheet's Height field, otherwise the creature's size.
 - A Long Jump that lands in Difficult Terrain posts a DC 10 Acrobatics card. On a failure: Prone.
 - Step of the Wind (Focus Point) doubles the distance; Peerless Athlete adds 10 ft. The Jump spell and Boots of Striding and Springing give one 30 ft jump a turn for 10 ft. Boots also ignore the 5 ft Over capacity cap.
-- GM bar: **Jump x** multiplies the distance until the turn ends. **Obstacle check** asks DC 10 Athletics.
+- GM bar (Fix): **Jump multiplier** multiplies the distance until the turn ends. **Obstacle check** asks DC 10 Athletics.
 - A red jump: **Ask GM to allow**, or the GM's **Override > Allow this plan**.
-- Not covered: monster Leap and Standing Leap traits (use **Jump x** or Allow). A path saved mid-way loses its running start.
+- Not covered: monster Leap and Standing Leap traits (use **Jump multiplier** or Allow). A path saved mid-way loses its running start.
 
 **Falling, fear and compulsion**
 - Falling: the GM gets **Drop now** and **Into water** (DC 15 check, halves the damage).
@@ -118,8 +128,8 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 - **Movement ran out:** a card with **Roll back this move**, which undoes the move and restores the full plan.
 - **NPC leaves a character's reach:** a GM-only card with **Grant** buttons. Players see nothing unless you click; the player then gets a notice and their sheet opens.
 - **Flight Plan bar (GM only):** shows the combatant token you have selected, or whoever's turn it is.
-  - **Plan path**, **Next** and **Back** work for NPCs the same way as for players, with no approvals. NPC moves never pause for Opportunity Attacks; if an NPC leaves a character's reach you get the hidden **Grant** card.
-  - **Disengage** (toggle for this turn), **Dash** (adds their Speed), **+5 ft**, **-5 ft**. Players never see Dash or +/-5.
+  - **Plan path**, **Next** and **Undo leg** work for NPCs the same way as for players, with no approvals. NPC moves never pause for Opportunity Attacks; if an NPC leaves a character's reach you get the hidden **Grant** card.
+  - **Disengage** (toggle for this turn), **Dash** (adds their Speed), **+5 ft**, **-5 ft** (under Fix). Players never see Dash or +/-5.
 - **Reactions:** one per round. A creature that used its Reaction is not offered an Opportunity Attack and is listed greyed on the card. **Reaction** on the bar marks or clears it.
 - **Override** (bar): Allow this plan, Free move, No pauses, Ignore terrain, Set movement left. One move, or until end of turn. **Movement ran out** also has **Allow anyway**.
 - **Heroic Inspiration:** cards about a player character have **Give Heroic Inspiration**.
@@ -153,7 +163,7 @@ A wall on the map may be a wall, a cliff or a water's edge. When a path reaches 
 
 ## Spells, items and features
 
-- **Extra moves** use no movement. A card appears when the feature is used (or the GM presses **Extra move** on the bar). Press **Plan the move**, click the path, then **Next**. It lasts until the turn changes.
+- **Extra moves** use no movement. A card appears when the feature is used (or the GM presses **Give a move** under Fix on the bar). Press **Plan the move**, click the path, then **Next**. It lasts until the turn changes.
 - Offered: Tactical Shift (on Second Wind), Withdraw, Remarkable Athlete (on a Critical Hit), Instinctive Pounce (on Rage), Forceful Blow, Relentless Avenger (on an attack off your turn), Inspiring Movement, Mantle of Inspiration (target the creatures first), Maneuvering Attack. Features are found by name.
 - **Ready move:** on your turn, plan the path and press **Ready move**. When the trigger happens, press **Readied move now**.
 - **Feather Fall:** the fall card shows a button for each caster within 60 ft. Then the GM presses **Descend 60 ft** once; later turns descend on their own.
@@ -196,7 +206,7 @@ Riding a steed is not handled yet.
 
 ## Self-test
 
-On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, a used Reaction, Free move, Allow, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, Haste, Withdraw, a readied move, Feather Fall, crossing walls, the Table Rules listing, the movement log file, and that every Test Bench scenario builds. The test's moves are recorded in the movement log like any other. The GM gets a whispered result. The steps live in one file per feature (scripts/selftest-*.mjs), called in a fixed order by scripts/selftest.mjs. Before a release, usedtp Logger's shared dry run runs the suite from a pushed commit through `dryRunSetup()`.
+On the first load of each new version, usedtp Logger runs a self-test in a hidden combat: move within speed, run out of movement, roll back, Opportunity Attack pause and continue, hiding the bar, the bar layout (Fix menu, creature picker, goals), a used Reaction, Free move, Allow, Disengage from Cunning Action, Patient Defense and Evasive Footwork, a check card with Heroic Inspiration, roll options, blocked Reactions, Speed effects, Spirit Guardians, movement types, speed switching, Prone, falls, creature spaces, Frightened, compelled movement, forced movement, swapping, grapple escape and automatic end, dragging, restraints, Hide, hidden movement, finding, what ends hiding, sight for Opportunity Attacks, Flyby and Agile, Sentinel, Polearm Master, jumping, teleporting, Haste, Withdraw, a readied move, Feather Fall, crossing walls, the Table Rules listing, the movement log file, and that every Test Bench scenario builds. The test's moves are recorded in the movement log like any other. The GM gets a whispered result. The steps live in one file per feature (scripts/selftest-*.mjs), called in a fixed order by scripts/selftest.mjs. Before a release, usedtp Logger's shared dry run runs the suite from a pushed commit through `dryRunSetup()`.
 
 ## Test Bench scenarios
 

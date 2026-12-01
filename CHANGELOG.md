@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.0
+
+- New bar layout, by what each user does most. A creature picker at the top replaces the Switch to buttons: the GM sees NPCs and PCs in initiative order, a player sees every creature they run. Picking one selects it and centres on it; picking while planning saves the path first.
+- GM: Move and Action rows, with Goals and Fix at the right. Fix holds the speed, position and setup tools (+5 ft, -5 ft, Give a move, Jump multiplier, Override, Forced move, Teleport, Swap, Carry, Compel, Effects, Companion of..., Rider...). An open menu stays open across redraws. The Reaction chip is in the header.
+- Player: goal rows (Act on, Survive, Help, go). A goal opens the planner with its steps on the bar. More opens every other button.
+- Planning bar in a fixed order, Done last. The status starts with "Press Done before you select another token."
+- Renamed: Back is Undo leg, Clear is Delete path, Undo is Undo point, Extra move is Give a move, Extra movement is More movement, Jump x is Jump multiplier.
+- Fixed: Patient Defense and Evasive Footwork now set Disengaged.
+- Fixed: a bar dragged to the bottom edge could push the Error and Unclear row off screen (the bar was placed before that row was added).
+
 ## 0.22.1
 
 - Self-test reorganised by feature (movement, reactions, bar, checks, holds, jumps, teleports, spells, mounts, walls). Same steps in the same order, now using usedtp Logger's shared test helpers. No change in play.

@@ -309,7 +309,7 @@ const companion = {
   steps: [{
     id: "mark",
     instruction: "Open the Combat tracker tab: Test Wolf is last. It is selected on the map. Press Companion of..., Type: Beast companion, Owner: Test Fighter, press Apply.",
-    expected: "The wolf moves to right after Test Fighter on the tracker. Its bar shows the Primal Companion note. On the fighter's turn its bar offers Switch to.",
+    expected: "The wolf moves to right after Test Fighter on the tracker. Its bar shows the Primal Companion note. On the fighter's turn the picker at the top of the bar lists both.",
     prepare: async (d, h) => { await reset(d, h); await setCompanion(d.token, null, ""); select(h, d.token); },
     check: d => result(companionInfo(d.token)?.type === "beast", `companion type: ${companionInfo(d.token)?.type ?? "none"}`)
   }]
@@ -348,7 +348,7 @@ const mounts = {
     },
     {
       id: "follows",
-      instruction: "Click the horse. Plan path, click 4 squares east, press Done, then Next.",
+      instruction: "Pick the horse in the bar's picker. Plan path, click 4 squares east, press Done, then Next.",
       expected: "The horse walks and the rider goes with it, staying centred and on top. No Falling.",
       prepare: async (d, h) => {
         await stable(d, h);
