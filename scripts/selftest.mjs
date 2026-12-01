@@ -1,4 +1,6 @@
 import { clearEffects } from "./blocks.mjs";
+import { log } from "./diag.mjs";
+import { onActivityUsed, onDisengage } from "./disengage.mjs";
 import { handlers } from "./cards.mjs";
 import { openOptions, postCheckCard, rollCheck } from "./checks.mjs";
 import { registerCompanionHooks } from "./companions.mjs";
@@ -461,6 +463,8 @@ export async function dryRunSetup() {
   registerFeatureButtons();
   registerHouseRules();
   registerCompanionHooks();
-  setLocalHandler(msg => onFeatureMessage(msg));
+  // main.mjs registers these itself; without them the branch never sees an activity used (B47 Patient Defense).
+  Hooks.on("dnd5e.postUseActivity", (...args) => log().guard("dnd5e.postUseActivity", () => onActivityUsed(...args)));
+  setLocalHandler(async msg => (await onFeatureMessage(msg)) || (msg?.type === "disengage" ? onDisengage(msg) : false));
   return { suite, title: "Flight Plan", cleanup: () => { delete globalThis.flightPlanDryRun; } };
 }

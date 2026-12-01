@@ -438,5 +438,38 @@ await test("PHB: penalties apply by themselves, Starry Dragon covers Int and Wis
   assert.equal(RO.floorFor({ roll: { type: "save", key: "wis" } }, dragon), null);
 });
 
+// Last on purpose: dryRunSetup replaces the local message handler and adds a second set of hooks.
+await test("dry run: the branch copy hears dnd5e.postUseActivity and records Disengage from Patient Defense (B47)", async () => {
+  reset();
+  const ft = makeToken({ id: "dfit", x: 0 });
+  combat.combatant = combat.combatants[0];
+  const before = (hooks.get("dnd5e.postUseActivity") ?? []).length;
+  const counts = new Map([...hooks].map(([n, fns]) => [n, fns.length]));
+  const { dryRunSetup } = await import("../scripts/selftest.mjs");
+  try {
+    await dryRunSetup();
+    // Every hook main.mjs registers is either registered by dryRunSetup or listed here with the reason it is not.
+    const NOT_IN_DRY_RUN = {
+      init: "startup", setup: "startup", ready: "startup",
+      canvasReady: "redraws the bar (never draw a second bar)", updateToken: "redraws the bar", controlToken: "redraws the bar",
+      updateCombat: "redraws the bar", deleteCombat: "redraws the bar", updateActor: "redraws the bar",
+      preMoveToken: "runs the move: a second copy would move twice; the installed self-test covers it",
+      combatTurnChange: "turn start runs plans: a second copy would run them twice; the installed self-test covers it"
+    };
+    const { readFileSync } = await import("node:fs");
+    const main = readFileSync(new URL("../scripts/main.mjs", import.meta.url), "utf8");
+    const inMain = [...new Set([...main.matchAll(/\b(?:hook|Hooks\.on|Hooks\.once)\("([^"]+)"/g)].map(m => m[1]))];
+    const addedNames = new Set([...hooks].filter(([n, fns]) => fns.length > (counts.get(n) ?? 0)).map(([n]) => n));
+    const missing = inMain.filter(n => !addedNames.has(n) && !NOT_IN_DRY_RUN[n]);
+    assert.deepEqual(missing, [], "hooks main.mjs registers that dryRunSetup neither registers nor lists with a reason");
+    const added = (hooks.get("dnd5e.postUseActivity") ?? []).slice(before);
+    assert.ok(added.length > 0, "dryRunSetup registers dnd5e.postUseActivity handlers");
+    const activity = { name: "Patient Defense", item: { name: "Monk's Focus" }, actor: ft.actor, consumption: { targets: [] } };
+    for (const fn of added) await fn(activity);
+    for (let i = 0; i < 5; i++) await tick();
+    assert.equal(T.ledger(ft).disengaged, true, `Patient Defense sets disengaged, ledger: ${JSON.stringify(T.ledger(ft))}, errors: ${JSON.stringify(errors)}`);
+  } finally { delete globalThis.flightPlanDryRunHooks; delete globalThis.flightPlanDryRun; }
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
