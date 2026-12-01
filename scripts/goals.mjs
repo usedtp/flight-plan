@@ -110,14 +110,51 @@ export function litSquares(from, { goal, use = null, target = null, prior = [], 
     const shade = shadeFor(goal, facts);
     if (!shade) continue;
     if (occupantAt(from, p)) continue;
-    let priced;
-    try { priced = pricePlan(from, [...prior, { ...p, action: action ?? "walk" }], { override, constrain, current }); }
-    catch (err) { log().warn("goals: could not price a square", { message: err.message }); continue; }
-    if (priced.wall || priced.walls?.stop || priced.occupied || (priced.why && priced.why !== "movement")) continue;
-    if ((priced.cost ?? Infinity) > budget + EPS) continue;
-    out.push({ x: p.x, y: p.y, shade: shade.shade, why: shade.why });
+    const best = cheapest(from, prior, { ...p, action: action ?? "walk" }, { override, constrain, current, budget });
+    if (!best) continue;
+    out.push({ x: p.x, y: p.y, shade: shade.shade, why: shade.why, ...(best.via ? { via: best.via } : {}) });
   }
   return out;
+}
+
+/** Price one path; null when a wall, a creature's space or a rule stops it, or it costs more than the budget. */
+function priceOk(from, points, { override, constrain, current, budget }) {
+  let priced;
+  try { priced = pricePlan(from, points, { override, constrain, current }); }
+  catch (err) { log().warn("goals: could not price a square", { message: err.message }); return null; }
+  if (priced.wall || priced.walls?.stop || priced.occupied || (priced.why && priced.why !== "movement")) return null;
+  return (priced.cost ?? Infinity) <= budget + EPS ? priced : null;
+}
+
+/**
+ * The cheapest way to a square: straight, or around a creature in the way. dnd5e prices a creature's space as
+ * Difficult Terrain (dnd5e module/canvas/token.mjs:62-82), so a straight line through the target can cost more than
+ * walking round it. Then each free square next to a creature on the straight path is tried as a corner.
+ * @returns {{cost: number, via: object|null}|null}
+ */
+export function cheapest(from, prior, p, o) {
+  const straight = priceOk(from, [...prior, p], { ...o, budget: Infinity });
+  if (straight && straight.cost <= o.budget + EPS) return { cost: straight.cost, via: null };
+  const steps = straight?.steps ?? [];
+  const size = canvas.grid.size;
+  const crossed = new Map();
+  for (const s of steps.slice(1, -1)) { const who = occupantAt(from, s); if (who) crossed.set(who.id, who); }
+  let best = null;
+  const tried = new Set();
+  for (const who of crossed.values()) {
+    const at = origin(who);
+    for (let dx = -1; dx <= (who.width ?? 1); dx++) {
+      for (let dy = -1; dy <= (who.height ?? 1); dy++) {
+        const via = { x: at.x + dx * size, y: at.y + dy * size, elevation: p.elevation, action: p.action, explicit: true };
+        const k = `${via.x},${via.y}`;
+        if (tried.has(k) || occupantAt(from, via)) continue;
+        tried.add(k);
+        const priced = priceOk(from, [...prior, via, p], o);
+        if (priced && (!best || priced.cost < best.cost)) best = { cost: priced.cost, via };
+      }
+    }
+  }
+  return best;
 }
 
 /** "8 squares lit (3 amber: long range: Disadvantage)." for the bar's status. */

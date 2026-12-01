@@ -517,6 +517,9 @@ function onPointerUp(ev) {
     session.action = null;
   }
   if (!leg.waypoints.length && session.pending) { point.fpBefore = session.pending; session.pending = null; }
+  // 17i: a lit square reached round a creature: its corner point goes in first, so the path drawn is the one priced.
+  const via = !point.fpTeleport && session.lit?.find(sq => sq.via && sq.x === point.x && sq.y === point.y)?.via;
+  if (via) leg.waypoints.push({ x: via.x, y: via.y, elevation: point.elevation, explicit: true, action: point.action });
   leg.waypoints.push(point);
   session.elevation = null;
   redraw(); session.onChange?.();

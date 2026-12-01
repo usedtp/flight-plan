@@ -714,6 +714,7 @@ await test("17i range rules: long range, enemy within 5 ft, and the three feats 
   assert.equal(shade(longbow, 300, { feats: sharp }), "green", "Sharpshooter: long range");
   assert.equal(shade(longbow, 100, { feats: sharp, enemyNear: true }), "green", "Sharpshooter: within 5 ft");
   const xbow = GC.featsOf(["Crossbow Expert"]);
+  assert.equal(shade(handXbow, 20, { enemyNear: true }), "amber", "hand crossbow without the feat");
   assert.equal(shade(handXbow, 20, { feats: xbow, enemyNear: true }), "green", "Crossbow Expert with a crossbow");
   assert.equal(shade(longbow, 20, { feats: xbow, enemyNear: true }), "amber", "Crossbow Expert with a Longbow");
   const sniper = GC.featsOf(["Spell Sniper"]);
