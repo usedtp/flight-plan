@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.27.5
+- Self-test only: each area (movement, reactions, bar, checks, spells, holds, jumps, teleports, walls, mounts, scenarios) can run alone after a change, because every area first puts the test creatures back as they were set up. Needs usedtp Logger 1.4.0.
+
 ## 0.27.4
 
 - Test Bench walls scenario: the "answered" step now waits until the answer is saved on the wall before it checks it. It failed now and then on a slow server (0.27.3 installed run, 199/1). No change to how the module works.

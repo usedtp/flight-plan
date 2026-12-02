@@ -671,6 +671,30 @@ await test("17b.3 Dash used on the sheet sends a sheet Dash with the Speed; Dise
   });
 });
 
+await test("B80: every feature file's calls sit in one t.feature that starts with the reset step", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../scripts/selftest.mjs", import.meta.url), "utf8");
+  const ids = ["movement", "reactions", "bar", "checks", "holds", "jumps", "teleports", "spells", "mounts", "walls"];
+  const blocks = new Map([...src.matchAll(/^  await t\.feature\("([^"]+)", async \(\) => \{\n([\s\S]*?)^  \}\);$/gm)].map(m => [m[1], m[2]]));
+  assert.deepEqual([...blocks.keys()].sort(), [...ids, "scenarios"].sort(), "one block per feature file, plus the scenario builds");
+  assert.equal((src.match(/t\.feature\(/g) ?? []).length, ids.length + 1, "no second block for a feature");
+  for (const id of ids) assert.ok(blocks.get(id).startsWith(`    await h.resetStep("${id}");\n`), `${id} starts with its reset step: ${blocks.get(id).slice(0, 80)}`);
+  let calls = 0;
+  for (const id of ids) {
+    const imported = src.match(new RegExp(`import \\{([^}]*)\\} from "\\./selftest-${id}\\.mjs"`))?.[1].split(",").map(x => x.trim()) ?? [];
+    assert.ok(imported.length, `selftest-${id}.mjs imported`);
+    for (const fn of imported) {
+      const call = `await ${fn}(t, h);`;
+      assert.equal(src.split(call).length - 1, 1, `${fn} called once`);
+      assert.ok(blocks.get(id).includes(call), `${fn} is called inside t.feature("${id}")`);
+      calls++;
+    }
+  }
+  assert.ok(calls >= 35, `calls checked: ${calls}`);
+  assert.ok(blocks.get("scenarios").includes("Scenario builds:"), "the scenario builds are their own feature, so a single-feature run skips them");
+  assert.ok(src.indexOf("h.ally = await t.token") < src.indexOf('t.feature('), "the ally is made at setup, not by a feature");
+});
+
 // Last on purpose: dryRunSetup replaces the local message handler and adds a second set of hooks.
 await test("dry run: the branch copy hears dnd5e.postUseActivity and records Disengage from Patient Defense (B47)", async () => {
   reset();
