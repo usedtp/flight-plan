@@ -412,9 +412,9 @@ export async function suite(t) {
       await turnOf(gt);
       // A Fly Speed, so 10 ft up is no fall (a fall card would clear the plan under test).
       await setSpeeds(fighter, { fly: 30 });
+      await setSpeeds(goblin, { fly: 30 });
       await ft.update({ x: 4 * SQ, y: 4 * SQ, elevation: 10 }, { animate: false });
       await gt.update({ x: 8 * SQ, y: 6 * SQ, elevation: 5 }, { animate: false });
-      await setSpeeds(goblin, { fly: 30 });
       await t.waitFor(() => ft._source.x === 4 * SQ && ft._source.elevation === 10 && gt._source.x === 8 * SQ, { message: "both moved" });
       for (const actor of [fighter, goblin]) await actor._falling;
       await fighter.toggleStatusEffect("prone", { active: true });
