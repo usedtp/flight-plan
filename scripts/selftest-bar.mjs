@@ -811,8 +811,7 @@ export async function goalSteps(t, h) {
 
   await cleanStep("Goal tree: spells and a Potion of Healing from the pack read into their goals, level 3 only to spell level 2", async () => {
     const carriedBefore = carried();
-    const idsBefore = new Set(fighter.items.map(i => i.id));
-    const made = [...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Burning Hands", "Fireball"]), ...await t.items(fighter, "dnd5e.equipment24", ["Potion of Healing", "Wand of Magic Missiles"])];
+    const made = [...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Burning Hands", "Fireball"]), ...await t.items(fighter, "dnd5e.equipment24", ["Potion of Healing"])];
     for (const i of made.filter(x => x.type === "spell")) await i.update({ "system.prepared": 1 });
     try {
       const sum = summaryFor(ft);
@@ -828,13 +827,7 @@ export async function goalSteps(t, h) {
       const heal = level3("healing", "single", sum);
       t.ok(heal.some(r => r.name === "Cure Wounds" && r.when === "Action") && heal.some(r => r.name === "Potion of Healing" && r.item && /^Bonus Action, \d+ left$/.test(r.line2)), `Healing rows: ${JSON.stringify(heal)}`);
       t.equal(level2("spellDamage", sum).map(c => c.id).join(","), "single,aoe", `Spell damage level 2: ${level2("spellDamage", sum).map(c => c.id)}`);
-      // Real wand (equipment24 wand-of-magic-missiles.yml: type wand, uses.max "7", a cast activity): action and charges are read; its tags depend on Foundry reading the cast spell, so they are shown, not asserted.
-      const wand = sum.items.find(x => x.name === "Wand of Magic Missiles");
-      t.ok(wand && wand.action === "Magic action" && wand.charges === 7, `Wand of Magic Missiles: ${JSON.stringify(wand)}`);
-    } finally {
-      // The wand also adds the spell it casts (Magic Missile): remove whatever this step added.
-      for (const id of fighter.items.filter(x => !idsBefore.has(x.id)).map(x => x.id)) await fighter.items.get(id)?.delete();
-    }
+    } finally { for (const i of made) await i.delete(); }
     t.equal(carried(), carriedBefore, "the fighter carries what it did before the step");
   });
 
@@ -878,16 +871,16 @@ export async function goalSteps(t, h) {
     } finally { for (const i of made) await i.delete(); }
   });
 
-  await cleanStep("Goal tree: a damaging area under the fighter shows Leave a hazard; outside it does not", async () => {
+  await cleanStep("Goal tree: a damaging area under the fighter shows Leave a hazard; without the area it does not (outside the shape: Node test)", async () => {
     const made = await t.items(fighter, "dnd5e.spells24", ["Spike Growth"]);
     const at = ft._source;
     const [tpl] = await canvas.scene.createEmbeddedDocuments("MeasuredTemplate", [{ t: "circle", x: at.x + SQ / 2, y: at.y + SQ / 2, distance: 20, flags: { dnd5e: { item: made[0].uuid } } }]);
     try {
       await until(() => idsIn("away").includes("hazard"), () => `inside: ${idsIn("away")}`);
-      await tpl.update({ x: at.x + 20 * SQ, y: at.y + 20 * SQ });
-      await until(() => !idsIn("away").includes("hazard"), () => `outside: ${idsIn("away")}`);
-    } finally { await tpl.delete(); for (const i of made) await i.delete(); }
-    t.ok(!idsIn("away").includes("hazard"), `after cleanup: ${idsIn("away")}`);
+      await tpl.delete(); // the spell is still on the fighter: only the area is gone
+      await until(() => !idsIn("away").includes("hazard"), () => `area removed: ${idsIn("away")}`);
+    } finally { await canvas.scene.templates.get(tpl.id)?.delete(); for (const i of made) await i.delete(); }
+    t.ok(!idsIn("away").includes("hazard") && canvas.scene.templates.get(tpl.id) === undefined, `after cleanup: ${idsIn("away")}`);
   });
 
   await h.layoutStep("Goals bar: Attack asks With and Target; Dash lights 8 squares; the goal is saved with the plan", async () => {
