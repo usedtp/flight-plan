@@ -939,14 +939,28 @@ await test("goal-scene.mjs loads and reads a token with no scene facts: nothing 
   const calm = { system: { activities: [{ damage: { parts: [] } }] } };
   globalThis.fromUuidSync = u => ({ "Item.spike": spike, "Item.calm": calm })[u] ?? null;
   const tokenAt = { _source: { x: 0, y: 0 }, width: 1, height: 1 };
-  const tpl = (item, inside = true) => ({ x: 0, y: 0, flags: { dnd5e: { item, origin: `${item}.Activity.a` } }, object: { shape: { contains: () => inside } } });
+  // Grid: 100 px a square, 5 ft a square, so 20 px a foot. The token's centre is (50, 50).
+  const tpl = (item, o = {}) => ({ t: "circle", x: 50, y: 50, distance: 20, flags: { dnd5e: { item, origin: `${item}.Activity.a` } }, ...o });
   try {
     assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike")] } }), true, "inside a damaging area");
-    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike", false)] } }), false, "outside it");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike", { x: 2050, y: 50 })] } }), false, "outside it");
     assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.calm")] } }), false, "inside an area that does not hurt");
-    const viaPoint = (inside) => ({ ...tpl("Item.spike"), object: { testPoint: p => (p.x === 50 && p.y === 50) === inside } });
-    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [viaPoint(true)] } }), true, "testPoint is given the token centre as a canvas point");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [{ ...tpl("Item.spike"), flags: { dnd5e: { origin: "Item.spike.Activity.a" } } }] } }), false, "no item uuid: the activity uuid is not read");
   } finally { delete globalThis.fromUuidSync; }
+  const px = 20;
+  const hit = (o, x, y) => GS.templateHit({ x: 0, y: 0, ...o }, { x, y }, px);
+  assert.equal(hit({ t: "circle", distance: 20 }, 300, 300), false); // 424 px out of 400
+  assert.equal(hit({ t: "circle", distance: 20 }, 280, 280), true);
+  assert.equal(hit({ t: "cone", distance: 15, direction: 0, angle: 90 }, 200, 100), true, "cone: ahead and inside the angle");
+  assert.equal(hit({ t: "cone", distance: 15, direction: 0, angle: 90 }, 100, 250), false, "cone: outside the angle");
+  assert.equal(hit({ t: "cone", distance: 15, direction: 0, angle: 90 }, 400, 0), false, "cone: too far");
+  assert.equal(hit({ t: "cone", distance: 15, direction: 90, angle: 90 }, 0, 200), true, "cone pointing down (direction 90)");
+  assert.equal(hit({ t: "ray", distance: 30, direction: 0, width: 5 }, 400, 40), true);
+  assert.equal(hit({ t: "ray", distance: 30, direction: 0, width: 5 }, 400, 60), false, "ray: wider than half its width off the line");
+  assert.equal(hit({ t: "rect", distance: 10, direction: 45 }, 100, 100), true, "rect: the box under a 45 degree diagonal");
+  assert.equal(hit({ t: "rect", distance: 10, direction: 45 }, -10, 100), false);
+  assert.equal(hit({ t: "wall" }, 0, 0), false, "an unknown shape is not a hazard");
+
   const tok = { id: "t1", disposition: 1, actor: { name: "Test Fighter", type: "character", items: [], statuses: new Set(["prone"]), effects: [] }, parent: { tokens: [], templates: [] }, _source: { x: 0, y: 0 }, width: 1, height: 1, getFlag: () => undefined };
   const sum = GS.summaryFor(tok);
   assert.deepEqual(sum.conditions, ["prone"]);

@@ -833,7 +833,7 @@ export async function goalSteps(t, h) {
       t.ok(wand && wand.action === "Magic action" && wand.charges === 7, `Wand of Magic Missiles: ${JSON.stringify(wand)}`);
     } finally {
       // The wand also adds the spell it casts (Magic Missile): remove whatever this step added.
-      for (const i of fighter.items.filter(x => !idsBefore.has(x.id))) await i.delete();
+      for (const id of fighter.items.filter(x => !idsBefore.has(x.id)).map(x => x.id)) await fighter.items.get(id)?.delete();
     }
     t.equal(carried(), carriedBefore, "the fighter carries what it did before the step");
   });
@@ -883,10 +883,9 @@ export async function goalSteps(t, h) {
     const at = ft._source;
     const [tpl] = await canvas.scene.createEmbeddedDocuments("MeasuredTemplate", [{ t: "circle", x: at.x + SQ / 2, y: at.y + SQ / 2, distance: 20, flags: { dnd5e: { item: made[0].uuid } } }]);
     try {
-      await until(() => typeof tpl.object?.testPoint === "function", () => `template drawn (object: ${!!tpl.object}, template scene ${tpl.parent?.id}, canvas scene ${canvas.scene?.id}, shape ${!!tpl.object?.shape})`);
       await until(() => idsIn("away").includes("hazard"), () => `inside: ${idsIn("away")}`);
       await tpl.update({ x: at.x + 20 * SQ, y: at.y + 20 * SQ });
-      await until(() => typeof tpl.object?.testPoint === "function" && !idsIn("away").includes("hazard"), () => `outside: ${idsIn("away")}`);
+      await until(() => !idsIn("away").includes("hazard"), () => `outside: ${idsIn("away")}`);
     } finally { await tpl.delete(); for (const i of made) await i.delete(); }
     t.ok(!idsIn("away").includes("hazard"), `after cleanup: ${idsIn("away")}`);
   });
