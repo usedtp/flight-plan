@@ -360,7 +360,6 @@ export async function suite(t) {
       await flagsOff(s.doc.actor);
       await removeAll(s.doc.actor, "Item", Array.from(s.doc.actor.items, i => i.id).filter(id => !s.items.has(id)));
       await dropEffects(s.doc.actor, e => !s.effects.has(e.id));
-      await s.doc.actor.update({ system: copy(s.system) }, { recursive: false, diff: false });
     }
     // Moved on the goblin's turn, so the fighter's movement is not used.
     await turnOf(gt);
@@ -369,6 +368,14 @@ export async function suite(t) {
       if (Object.entries(back).some(([k, v]) => (s.doc._source[k] ?? 0) !== v)) await s.doc.update(back, { animate: false });
       await t.waitFor(() => s.doc._source.x === s.x && s.doc._source.y === s.y && (s.doc._source.elevation ?? 0) === s.elevation,
         { timeout: 10000, message: `${s.doc.name} back on its setup square` });
+    }
+    // The actor's own numbers (HP, Speeds) go back once it stands on its setup square.
+    for (const s of cast) await s.doc.actor.update({ system: copy(s.system) }, { recursive: false, diff: false });
+    // A creature that was in the air: dnd5e may still be setting or clearing Falling. Wait, then clear what it added.
+    for (const s of cast) {
+      await s.doc.actor._falling;
+      await dropEffects(s.doc.actor, e => !s.effects.has(e.id));
+      await t.waitFor(() => !s.doc.actor.statuses.has("falling"), { timeout: 5000, message: `${s.doc.name} not Falling` });
     }
     await turnOf(ft);
     for (const s of cast) {
@@ -401,21 +408,31 @@ export async function suite(t) {
 
   await t.feature("movement", async () => {
     await h.resetStep("movement");
-    await t.step("reset really resets: a moved, Prone, hurt fighter with an item and a plan, on the goblin's turn", async () => {
+    await t.step("reset really resets: both moved, hurt, with a new effect, item and plan, the fighter in the air", async () => {
       await turnOf(gt);
-      await ft.update({ x: 4 * SQ, y: 2 * SQ, elevation: 10 }, { animate: false });
-      await t.waitFor(() => ft._source.x === 4 * SQ && ft._source.elevation === 10, { message: "fighter moved 2 squares and 10 ft up" });
+      // A Fly Speed, so 10 ft up is no fall (a fall card would clear the plan under test).
+      await setSpeeds(fighter, { fly: 30 });
+      await ft.update({ x: 4 * SQ, y: 4 * SQ, elevation: 10 }, { animate: false });
+      await gt.update({ x: 8 * SQ, y: 6 * SQ, elevation: 5 }, { animate: false });
+      await setSpeeds(goblin, { fly: 30 });
+      await t.waitFor(() => ft._source.x === 4 * SQ && ft._source.elevation === 10 && gt._source.x === 8 * SQ, { message: "both moved" });
+      for (const actor of [fighter, goblin]) await actor._falling;
       await fighter.toggleStatusEffect("prone", { active: true });
-      await fighter.update({ "system.attributes.hp.value": fighter.system.attributes.hp.max - 3 });
-      await feat(fighter, "Reset Probe");
-      await savePlan(ft, [{ waypoints: [east(6, 2)] }]);
-      const s = cast[0], hp = fighter.system.attributes.hp;
-      t.ok(ft._source.x !== s.x, `x changed: ${ft._source.x}`);
-      t.ok(ft._source.elevation !== s.elevation, `elevation changed: ${ft._source.elevation}`);
-      t.ok(hp.value === hp.max - 3, `HP changed: ${hp.value} of ${hp.max}`);
-      t.ok(namesOf(fighter.effects) !== s.effectNames, `effects changed: ${namesOf(fighter.effects)}`);
-      t.ok(namesOf(fighter.items) !== s.itemNames, `items changed: ${namesOf(fighter.items)}`);
-      t.ok(getPlan(ft), "a plan is saved");
+      await effectOn(goblin, { name: "Reset Probe Mark", img: "icons/svg/aura.svg" });
+      for (const actor of [fighter, goblin]) {
+        await actor.update({ "system.attributes.hp.value": actor.system.attributes.hp.max - 3 });
+        await feat(actor, "Reset Probe");
+      }
+      await savePlan(ft, [{ waypoints: [east(6, 4)] }]);
+      await savePlan(gt, [{ waypoints: [east(9, 6)] }]);
+      for (const s of cast.slice(0, 2)) {
+        const d = s.doc, hp = d.actor.system.attributes.hp;
+        for (const [k, v] of [["x", s.x], ["y", s.y], ["elevation", s.elevation]]) t.ok((d._source[k] ?? 0) !== v, `${d.name} ${k} changed: ${d._source[k]}`);
+        t.equal(hp.value, hp.max - 3, `${d.name} HP changed`);
+        t.ok(namesOf(d.actor.effects) !== s.effectNames, `${d.name} effects changed: ${namesOf(d.actor.effects)}`);
+        t.ok(namesOf(d.actor.items) !== s.itemNames, `${d.name} items changed: ${namesOf(d.actor.items)}`);
+        t.ok(getPlan(d), `${d.name} has a plan`);
+      }
       t.ok(combat.turn !== setupTurn, `turn changed: ${combat.turn}`);
       await h.reset();
       h.asSetUp();

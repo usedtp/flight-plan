@@ -21,8 +21,13 @@ import { avoidFor, pathOAs } from "./avoid.mjs";
 
 /** Leaving reach pauses for the Opportunity Attack; Disengage does not. */
 export async function reachSteps(t, h) {
-  const { SQ, atXY: at, card, fighter, ft, goblin, gt, run } = h;
+  const { SQ, atXY: at, card, fighter, ft, goblin, gt, place, run, turnOf } = h;
   await t.step("leaving a hostile's reach pauses for the Opportunity Attack, then continues", async () => {
+    // Placed on the goblin's turn, so this step starts at 4,2 with all 30 ft whatever ran before (B80).
+    await turnOf(gt);
+    await place(ft, 4, 2);
+    await turnOf(ft);
+    await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: "30 ft at the start of the turn" });
     await gt.update({ x: 5 * SQ, y: 3 * SQ }); // diagonal to the fighter: inside 5 ft reach
     await t.waitFor(() => gt.x === 5 * SQ && gt.y === 3 * SQ, { message: "goblin next to the fighter" });
     const done = run([{ x: 2 * SQ, y: 2 * SQ }]);
