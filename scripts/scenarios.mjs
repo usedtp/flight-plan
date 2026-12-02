@@ -875,6 +875,7 @@ const goals = {
       prepare: async (d, h) => {
         // First with the goblin far away (no reach in the way), to count what Retreat lights without it.
         await reset(d, h);
+        await put(d.gt, [12, 8]);
         await goal(d, h, "retreat");
         d.farCount = litCount();
         await reset(d, h);
