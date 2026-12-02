@@ -934,6 +934,17 @@ await test("goal-scene.mjs loads and reads a token with no scene facts: nothing 
   const GS = await import("../scripts/goal-scene.mjs");
   assert.equal(typeof GS.summaryFor, "function");
   assert.equal(GS.inHazard({ _source: { x: 0, y: 0 }, width: 1, height: 1, parent: { templates: [] } }), false);
+  // A template whose shape holds the token's centre and whose item (flags.dnd5e.item) has a damage activity is a hazard; the activity uuid (origin) is not what is read.
+  const spike = { system: { activities: [{ damage: { parts: [{}] } }] } };
+  const calm = { system: { activities: [{ damage: { parts: [] } }] } };
+  globalThis.fromUuidSync = u => ({ "Item.spike": spike, "Item.calm": calm })[u] ?? null;
+  const tokenAt = { _source: { x: 0, y: 0 }, width: 1, height: 1 };
+  const tpl = (item, inside = true) => ({ x: 0, y: 0, flags: { dnd5e: { item, origin: `${item}.Activity.a` } }, object: { shape: { contains: () => inside } } });
+  try {
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike")] } }), true, "inside a damaging area");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike", false)] } }), false, "outside it");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.calm")] } }), false, "inside an area that does not hurt");
+  } finally { delete globalThis.fromUuidSync; }
   const tok = { id: "t1", disposition: 1, actor: { name: "Test Fighter", type: "character", items: [], statuses: new Set(["prone"]), effects: [] }, parent: { tokens: [], templates: [] }, _source: { x: 0, y: 0 }, width: 1, height: 1, getFlag: () => undefined };
   const sum = GS.summaryFor(tok);
   assert.deepEqual(sum.conditions, ["prone"]);
@@ -973,7 +984,7 @@ await test("goal-tree.mjs summarise: one summary from plain actor data (conditio
   assert.equal(wand.charges, 5, "7 charges, 2 spent");
   assert.deepEqual(wand.tags, [], "the cast spell cannot be read here: no tag, so no row until B60 reads it");
   globalThis.fromUuidSync = () => ({ system: { activities: [{ type: "save", damage: { parts: [{}] } }] } });
-  try { assert.deepEqual(GT.summarise(actor, {}).items.find(i => i.name === "Wand of Magic Missiles").tags, ["damage"], "the spell it casts counts"); } finally { delete globalThis.fromUuidSync; }
+  try { assert.deepEqual(GT.summarise(actor, {}).items.find(i => i.name === "Wand of Magic Missiles").tags, ["damage"], "when Foundry can read the spell it casts, its tags count (a compendium uuid may give only an index entry live: checked in the self-test)"); } finally { delete globalThis.fromUuidSync; }
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

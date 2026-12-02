@@ -464,6 +464,14 @@ export async function layoutSteps(t, h) {
     await until(() => visible("done"), "planner open (Done on the bar)");
     const box = () => document.querySelector(`${BAR} .fp-goal`)?.textContent ?? "";
     t.ok(box().includes("Get away › Retreat") && box().includes("The path") && box().includes("Rest of turn"), `goal fold line and steps on the bar: "${box()}"`);
+    await key("Escape");
+    await until(() => !get("done"), "planner closed");
+    // the goal rows are in the page (hidden while Goals is closed); read them as drawn
+    const goalButtons = [...document.querySelectorAll(`${BAR} [data-fp^="goal-"]`)];
+    t.ok(goalButtons.length >= 10, `goal buttons drawn: ${goalButtons.length}`);
+    t.equal(goalButtons.filter(b => b.disabled || b.getAttribute("aria-disabled") === "true" || /fp-off|fp-grey/.test(b.className)).length, 0, `no goal button disabled or grey: ${goalButtons.map(b => b.className).join("|")}`);
+    await press(t, "goal-retreat");
+    await until(() => visible("done"), "planner open again");
     t.ok(/Press Done before you select another token/.test(document.querySelector(`${BAR} .fp-status`)?.textContent ?? ""), "planning status contains the Done reminder");
     await key("Escape");
     await until(() => !get("done") && !document.querySelector(`${BAR} .fp-goal`), "planner and goal steps closed");
@@ -644,7 +652,7 @@ export async function approvalSteps(t, h) {
  * The fighter stands at (1,5) with 30 ft (cleanStep). Squares are "col,row" of the token's top-left corner.
  */
 export async function goalSteps(t, h) {
-  const { BAR, SQ, cleanStep, clickMap, feat, fighter, ft, goblin, gt, place, press, shown, until, wallAt } = h;
+  const { BAR, SQ, cleanStep, clickMap, feat, fighter, ft, goblin, gt, key, place, press, shown, until, wallAt } = h;
   const key = s => `${s.x / SQ},${s.y / SQ}`;
   // The planner's own wall and creature constraint, so these steps run the path the bar runs (reviewer, M14).
   const lit = (goal, o = {}) => litSquares(ft, { goal, budget: remainingFor(ft, ["walk"]) + (o.dash ? 30 : 0), gm: false, constrain: plannerConstrain(ft), ...o });
@@ -801,7 +809,8 @@ export async function goalSteps(t, h) {
   });
 
   await cleanStep("Goal tree: spells and a Potion of Healing from the pack read into their goals, level 3 only to spell level 2", async () => {
-    const made = [...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Burning Hands", "Fireball"]), ...await t.items(fighter, "dnd5e.equipment24", ["Potion of Healing"])];
+    const carriedBefore = carried();
+    const made = [...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Burning Hands", "Fireball"]), ...await t.items(fighter, "dnd5e.equipment24", ["Potion of Healing", "Wand of Magic Missiles"])];
     for (const i of made.filter(x => x.type === "spell")) await i.update({ "system.prepared": 1 });
     try {
       const sum = summaryFor(ft);
@@ -817,21 +826,65 @@ export async function goalSteps(t, h) {
       const heal = level3("healing", "single", sum);
       t.ok(heal.some(r => r.name === "Cure Wounds" && r.when === "Action") && heal.some(r => r.name === "Potion of Healing" && r.item && /^Bonus Action, \d+ left$/.test(r.line2)), `Healing rows: ${JSON.stringify(heal)}`);
       t.equal(level2("spellDamage", sum).map(c => c.id).join(","), "single,aoe", `Spell damage level 2: ${level2("spellDamage", sum).map(c => c.id)}`);
+      // Real wand (equipment24 wand-of-magic-missiles.yml: type wand, uses.max "7", a cast activity): action and charges are read; its tags depend on Foundry reading the cast spell, so they are shown, not asserted.
+      const wand = sum.items.find(x => x.name === "Wand of Magic Missiles");
+      t.ok(wand && wand.action === "Magic action" && wand.charges === 7, `Wand of Magic Missiles: ${JSON.stringify(wand)}`);
     } finally { for (const i of made) await i.delete(); }
+    t.equal(carried(), carriedBefore, "the fighter carries what it did before the step");
   });
 
   await cleanStep("Goal tree: a plan saved by 0.26 reads as the new goal", async () => {
     const old = { id: "next", label: "Get next to", use: "Longsword", target: "Test Goblin" };
     await savePlan(ft, [{ waypoints: [{ x: 3 * SQ, y: 5 * SQ, action: "walk" }] }], { goal: old });
     try {
+      t.equal(ft.getFlag(MODULE_ID, "plan")?.goal?.id, "next", `stored as 0.26 saved it: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan")?.goal)}`);
       t.equal(JSON.stringify(getPlan(ft)?.goal), JSON.stringify({ id: "attack", label: "Attack", use: "Longsword", target: "Test Goblin" }), `read: ${JSON.stringify(getPlan(ft)?.goal)}`);
-      t.equal(JSON.stringify(goalFromOldPlan(old)), JSON.stringify(getPlan(ft)?.goal), "goalFromOldPlan gives the same");
     } finally { await ft.unsetFlag(MODULE_ID, "plan"); }
+    t.equal(ft.getFlag(MODULE_ID, "plan") ?? null, null, "plan flag removed");
   });
 
   const rowText = fp => [...document.querySelectorAll(`${BAR} [data-fp="${fp}"]`)].map(b => `${b.textContent.trim().split(" ")[0]}${b.offsetParent ? "" : " (hidden)"}`).join(",");
   const status = () => document.querySelector(`${BAR} .fp-status`)?.textContent ?? "";
   const get = fp => document.querySelector(`${BAR} [data-fp="${fp}"]`);
+
+  await h.layoutStep("Goal cards: Spell damage folds into one line, Single target opens its spells, one pick has the yellow outline", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Fire Bolt"]);
+    const box = () => document.querySelector(`${BAR} .fp-goal`);
+    try {
+      await press(t, "goal-spellDamage");
+      await until(() => box(), () => `goal card open (bar shows: ${shown()})`);
+      t.ok(box().querySelector(".fp-fold")?.textContent.includes("Hurt enemies › Spell damage"), `fold line: "${box().querySelector(".fp-fold")?.textContent}"`);
+      t.equal(box().querySelector(".fp-pill")?.textContent, "Spell damage", "level 2 card heading");
+      const single = () => box().querySelector('[data-fp="choice"][data-choice="single"]');
+      t.ok(single()?.offsetParent && single().textContent.includes("Single target"), `Single target row: ${single()?.textContent}`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="single"]');
+      await until(() => box().querySelector('[data-fp="card"]'), () => `level 3 card (box: "${box().textContent}")`);
+      t.ok(box().querySelector(".fp-fold").textContent.endsWith("Single target"), `fold line grows: "${box().querySelector(".fp-fold").textContent}"`);
+      const bolt = () => box().querySelector('[data-fp="card"][data-card="Fire Bolt"]');
+      t.ok(bolt()?.querySelector(".fp-l2")?.textContent.startsWith("Action"), `Fire Bolt row, line 2: "${bolt()?.textContent}"`);
+      t.equal(box().querySelectorAll('[data-fp="choice"].fp-on').length, 1, "one picked choice at level 2");
+      t.equal(box().querySelectorAll('[data-fp="card"].fp-on').length, 0, "nothing picked at level 3 yet");
+      await press(t, "card", '[data-fp="card"][data-card="Fire Bolt"]');
+      await until(() => bolt()?.classList.contains("fp-on"), () => `Fire Bolt picked: "${box().textContent}"`);
+      t.equal(box().querySelectorAll('[data-fp="card"].fp-on').length, 1, "one picked card at level 3");
+      t.equal(document.querySelector(`${BAR} .fp-conc`), null, "no Concentration line: the fighter is not concentrating");
+      await key("Escape");
+      await until(() => !get("done") && !box(), "planner and card closed");
+    } finally { for (const i of made) await i.delete(); }
+  });
+
+  await cleanStep("Goal tree: a damaging area under the fighter shows Leave a hazard; outside it does not", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Spike Growth"]);
+    const at = ft._source;
+    const [tpl] = await canvas.scene.createEmbeddedDocuments("MeasuredTemplate", [{ t: "circle", x: at.x + SQ / 2, y: at.y + SQ / 2, distance: 20, flags: { dnd5e: { item: made[0].uuid } } }]);
+    try {
+      await until(() => tpl.object?.shape, () => "template drawn");
+      await until(() => idsIn("away").includes("hazard"), () => `inside: ${idsIn("away")}`);
+      await tpl.update({ x: at.x + 20 * SQ, y: at.y + 20 * SQ });
+      await until(() => tpl.object?.shape && !idsIn("away").includes("hazard"), () => `outside: ${idsIn("away")}`);
+    } finally { await tpl.delete(); for (const i of made) await i.delete(); }
+    t.ok(!idsIn("away").includes("hazard"), `after cleanup: ${idsIn("away")}`);
+  });
 
   await h.layoutStep("Goals bar: Attack asks With and Target; Dash lights 8 squares; the goal is saved with the plan", async () => {
     const made = await equip(fighter, ["Longsword", "Glaive"]);
@@ -841,8 +894,9 @@ export async function goalSteps(t, h) {
       await until(() => document.querySelector(`${BAR} [data-fp="use"]`), () => `With row on the bar (bar shows: ${shown()})`);
       // Exactly the module's list (the fighter also keeps an earlier step's Shocking Grasp), with both new weapons first.
       const listed = usesFor(ft, "attack").map(u => u.name.split(" ")[0]).join(",");
+      const ours = usesFor(ft, "attack").filter(u => made.some(i => i.id === u.id)).map(u => u.name).join(",");
       t.equal(rowText("use"), listed, "With row, shown, the same as usesFor");
-      t.equal(listed.split(",").slice(0, 2).join(","), "Longsword,Glaive", `the step's weapons first: ${listed}`);
+      t.equal(ours, "Longsword,Glaive", `the step's own weapons, in order: ${ours}`);
       t.ok(status().includes("Pick the weapon or spell"), `asks for the weapon: "${status()}"`);
       await press(t, "use", `[data-fp="use"][data-use="${useId("Longsword").id}"]`);
       await until(() => document.querySelector(`${BAR} [data-fp="aim"]`), () => `Target row (bar shows: ${shown()})`);

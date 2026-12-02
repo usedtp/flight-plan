@@ -19,8 +19,9 @@ export function inHazard(tokenDoc) {
     return Array.from(tokenDoc.parent?.templates ?? []).some(tpl => {
       const shape = tpl.object?.shape;
       if (!shape?.contains || !shape.contains(at.x - tpl.x, at.y - tpl.y)) return false;
-      const origin = tpl.flags?.dnd5e?.origin;
-      const item = origin ? fromUuidSync(origin) : null;
+      // dnd5e ability-template.mjs:90-91: flags.dnd5e.item is the item's uuid; origin is the activity's.
+      const uuid = tpl.flags?.dnd5e?.item;
+      const item = uuid ? fromUuidSync(uuid) : null;
       return Array.from(item?.system?.activities ?? []).some(a => Array.from(a.damage?.parts ?? []).length);
     });
   } catch (err) {
