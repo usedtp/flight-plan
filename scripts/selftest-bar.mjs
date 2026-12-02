@@ -891,9 +891,9 @@ export async function goalSteps(t, h) {
       await until(() => document.querySelector(`${BAR} [data-fp="use"]`), () => `With row on the bar (bar shows: ${shown()})`);
       // Exactly the module's list (the fighter also keeps an earlier step's Shocking Grasp), with both new weapons first.
       const listed = usesFor(ft, "attack").map(u => u.name.split(" ")[0]).join(",");
-      const ours = usesFor(ft, "attack").filter(u => made.some(i => i.id === u.id)).map(u => u.name).join(",");
+      const ours = usesFor(ft, "attack").filter(u => made.some(i => i.id === u.id)).map(u => u.name).sort().join(","); // the list follows the actor's item order, which the pack gives
       t.equal(rowText("use"), listed, "With row, shown, the same as usesFor");
-      t.equal(ours, "Longsword,Glaive", `the step's own weapons, in order: ${ours}`);
+      t.equal(ours, "Glaive,Longsword", `the step's own weapons (both listed): ${ours}`);
       t.ok(status().includes("Pick the weapon or spell"), `asks for the weapon: "${status()}"`);
       await press(t, "use", `[data-fp="use"][data-use="${useId("Longsword").id}"]`);
       await until(() => document.querySelector(`${BAR} [data-fp="aim"]`), () => `Target row (bar shows: ${shown()})`);
