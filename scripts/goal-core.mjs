@@ -122,6 +122,8 @@ export function shadeFor(goal, { use = null, feats = new Set(), feet: d = Infini
 export const LIT_GOALS = { attack: { use: true, target: "any" }, retreat: {}, hide: {}, protect: { target: "ally" } };
 /** The 0.26 modes shadeFor and litSquares work in: the mode, not the goal, decides a square's shade. */
 const MODES = { next: { use: true, target: "any" }, range: { use: true, target: "any" }, away: {} };
+/** Goals that get the Dash toggle: the squares they light depend on how far you can move (17i). */
+export const DASH_GOALS = ["attack", "retreat"];
 export const litGoal = id => LIT_GOALS[id] ?? MODES[id] ?? null;
 /** The mode a goal lights squares in. Attack: melee (reach) or ranged (range rings) by the picked weapon or spell; null until one is picked. */
 export function modeOf(goal, use = null) {

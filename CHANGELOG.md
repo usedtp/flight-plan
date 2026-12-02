@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.1
+
+- Fix: the Dash button was missing on the planning bar for Attack (it still looked for the old Get next to and Get in range goals).
+
 ## 0.27.0
 
 - The goal rows are now a goal tree (05b 18.0, 18.1): goals grouped by intent (Hurt enemies, Hinder enemies, Help allies, Get away, Stay safe, Get somewhere, Exploration, Social interaction). Only goals this creature has now are shown, never greyed: Stand up when Prone, Mount or Dismount, Escape (Grappled) when Grappled, Leave a hazard inside a damaging area, Spell damage and Healing from a spell or item, Bonus Action attack from Martial Arts or a second Light weapon.
