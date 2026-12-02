@@ -47,6 +47,20 @@
 #flight-plan-panel .fp-head .fp-report { margin-top: 0; }
 #flight-plan-panel .fp-goal { margin-top: 4px; border: 1px solid #ffd27f; border-radius: 6px; padding: 4px 8px; background: rgba(42, 34, 15, 0.9); }
 #flight-plan-panel .fp-goal ol { margin: 2px 0 0; padding-left: 18px; }
+/* 05b 18.0: goal cards. Blue pill heading, full-width rows, grey line 2, one yellow outline per level, magic items blue. */
+#flight-plan-panel .fp-row[data-row^="g-"] .fp-k { width: 110px; }
+#flight-plan-panel .fp-conc { margin-top: 4px; font-style: italic; color: #9fd0ff; }
+#flight-plan-panel .fp-fold { font-weight: bold; }
+#flight-plan-panel .fp-card { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+#flight-plan-panel .fp-pill { align-self: flex-start; background: #2f6fb0; color: #fff; border-radius: 10px; padding: 0 8px; font-size: 11px; }
+#flight-plan-panel .fp-opt { display: block; width: 100%; text-align: left; border: 1px solid transparent; }
+#flight-plan-panel .fp-opt.fp-on { background: inherit; color: inherit; border: 2px solid #ffd27f; }
+#flight-plan-panel .fp-opt.fp-item { border: 1px solid #4a90d9; }
+#flight-plan-panel .fp-opt.fp-item.fp-on { border: 2px solid #ffd27f; }
+#flight-plan-panel .fp-l1 { display: block; }
+#flight-plan-panel .fp-l2 { display: block; color: #aeb1b8; font-size: 10px; }
+#flight-plan-panel .fp-when { font-size: 10px; text-transform: uppercase; color: #aeb1b8; }
+#flight-plan-panel .fp-warn { color: #ffb86b; font-size: 11px; padding-left: 8px; }
 /* 17b.2 Waiting for you (GM) */
 #flight-plan-panel .fp-wait { background: rgba(255, 170, 0, 0.15); border-left: 3px solid #fa0; padding: 2px 4px; }
 #flight-plan-panel .fp-wait-text { margin-right: 4px; }

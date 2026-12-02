@@ -10,6 +10,7 @@ import { log } from "./diag.mjs";
 import { MODULE_ID, CHANNEL, record } from "./movement-log.mjs";
 import { inCombat, isTurnOf, keep, origin, strip } from "./tokens.mjs";
 import { getRequest, needsApproval, sendRoute } from "./approval.mjs";
+import { goalFromOldPlan } from "./goal-tree.mjs";
 
 function enabled() {
   try { return game.settings.get(MODULE_ID, "enabled"); } catch { return false; }
@@ -21,7 +22,8 @@ export function getPlan(tokenDoc) {
   if (!p) return null;
   const legs = p.legs ?? (p.waypoints?.length ? [{ waypoints: p.waypoints }] : []);
   const clean = legs.filter(l => l?.waypoints?.length);
-  return clean.length ? { ...p, legs: clean, armed: !!p.armed } : null;
+  // 0.26 goals (Get next to, Break away...) read as the 0.27 tree's goals (05b 18.1).
+  return clean.length ? { ...p, legs: clean, armed: !!p.armed, ...(p.goal ? { goal: goalFromOldPlan(p.goal) } : {}) } : null;
 }
 
 export async function savePlan(tokenDoc, legs, extra = {}) {

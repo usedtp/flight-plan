@@ -1,5 +1,7 @@
+import { GROUPS } from "./goal-tree.mjs";
+
 /**
- * Where every bar button goes (05 section 17a, 17d, 17h, 17i). Pure: no Foundry calls, so Node tests can check that
+ * Where every bar button goes (05 section 17a, 17d, 17h; goal rows 05b 18.1). Pure: no Foundry calls, so Node tests can check that
  * each data-fp name has exactly one place and that closed menus keep their buttons in the page (hidden).
  */
 
@@ -9,9 +11,8 @@ export const ROWS = {
   move: "Move",
   action: "Action",
   ask: "Ask GM",
-  act: "Act on",
-  survive: "Survive",
-  help: "Help, go",
+  // Goal groups (05b 18.1), one row each, filled by the goal items' own place "g-<group>".
+  ...Object.fromEntries(GROUPS.map(g => [`g-${g.id}`, g.label])),
   speed: "Speed",
   position: "Position",
   setup: "Setup",
@@ -22,6 +23,8 @@ export const ROWS = {
   edit: "",
   finish: ""
 };
+
+const GROUP_ROWS = GROUPS.map(g => `g-${g.id}`);
 
 /** The menu a row belongs to: closed menus stay in the page, hidden (17b.4). */
 const MENU = { speed: "fix", position: "fix", setup: "fix" };
@@ -58,21 +61,6 @@ export const placeOf = item => item.place ?? PLACE[item.fp] ?? null;
 /** Hold buttons: where each kind goes (17a). */
 export const HOLD_PLACE = { escape: "now", slip: "now", escapeArtist: "now", free: "now", drag: "action", letGo: "action", putDown: "action", carry: "position", over: "position", set: "setup" };
 
-/** The player's goals (17i): why you move, then how. Lit squares and their rows: goal-core.mjs LIT_GOALS (0.26.0). */
-export const GOALS = [
-  { id: "next", row: "act", label: "Get next to", steps: ["What: pick the melee weapon or touch spell, then the creature (enemy or ally).", "Stand: click a square within your reach of them.", "Then (optional): a second square to get back to."] },
-  { id: "range", row: "act", label: "Get in range", steps: ["What: pick the ranged weapon or spell, then the target.", "Stand: click a square with a shot. Long range, or an enemy within 5 ft, gives Disadvantage.", "Then (optional): a second square to get back to, then Hide if you can."] },
-  { id: "area", row: "act", label: "Place an area", steps: ["What: pick the cone, line, burst or aura.", "Stand: click a square, aim it, see who is inside."] },
-  { id: "away", row: "survive", label: "Break away", steps: ["Who holds you: the enemies whose reach you are in.", "Way out: Disengage or a teleport, if you have one.", "Go: click where to keep fighting from."] },
-  { id: "retreat", row: "survive", label: "Retreat", steps: ["Way out: Dash, Disengage, a teleport or Dodge.", "Go: click a square far from enemies, or out of their sight."] },
-  { id: "hide", row: "survive", label: "Hide", steps: ["Spot: click a square out of every enemy's sight.", "Cover: the GM confirms it.", "Roll: DC 15 Stealth."] },
-  { id: "hazard", row: "survive", label: "Leave a hazard", steps: ["What hurts you: the area you are in.", "Go: click a square outside it (Dash, jump or teleport if needed)."] },
-  { id: "free", row: "survive", label: "Break free", steps: ["Pick one: escape a grapple, escape a restraint, or stand up."] },
-  { id: "protect", row: "help", label: "Protect", steps: ["Ally: pick who you protect.", "Stand: click a square within 5 ft of them, or in the way.", "Guard: Dodge, Protection, Interception, Sentinel or a readied move."] },
-  { id: "there", row: "help", label: "Go there", steps: ["Path: click the place, door or object.", "How: walk, climb, swim, jump, fly or teleport; Dash or drop prone if needed."] }
-];
-export const goalById = id => GOALS.find(g => g.id === id) ?? null;
-
 /**
  * Sections of the bar, in drawing order.
  * @param {{fp: string, place?: string}[]} items  buttons the bar would show now
@@ -88,8 +76,6 @@ export function layoutBar(items, { gm, planning, fixOpen = false, goalsOpen = fa
     if (place === "header") header.push(item);
     else if (by.has(place)) by.get(place).push(item);
   }
-  const goals = GOALS.map(g => ({ fp: `goal-${g.id}`, goal: g.id, row: g.row, label: g.label }));
-  for (const g of goals) by.get(g.row).push(g);
 
   const row = (id, menu = null, open = true) => ({ id, label: ROWS[id], items: by.get(id), menu, hidden: !!menu && !open });
   let rows;
@@ -97,14 +83,14 @@ export function layoutBar(items, { gm, planning, fixOpen = false, goalsOpen = fa
   if (planning) {
     rows = [row("now"), row("what"), row("target"), row("travel"), row("avoid"), row("edit"), row("finish")];
   } else if (gm) {
-    // GM (17a): Now, Move, Action with Goals and Fix at its right; goal rows and the Fix menu open below.
+    // GM (17a): Now, Move, Action with Goals and Fix at its right; goal rows (05b 18.1) and the Fix menu open below.
     rows = [row("now"), row("move"), row("action"),
-      row("act", "goals", goalsOpen), row("survive", "goals", goalsOpen), row("help", "goals", goalsOpen),
+      ...GROUP_ROWS.map(id => row(id, "goals", goalsOpen)),
       row("speed", MENU.speed, fixOpen), row("position", MENU.position, fixOpen), row("setup", MENU.setup, fixOpen)];
     toggles.push("goals", "fix");
   } else {
-    // Player (17a, 17i): goal rows replace Move, Action and Ask GM, which stay in the page under More.
-    rows = [row("now"), row("act"), row("survive"), row("help"),
+    // Player (17a, 05b 18.1): goal rows replace Move, Action and Ask GM, which stay in the page under More.
+    rows = [row("now"), ...GROUP_ROWS.map(id => row(id)),
       row("move", "more", moreOpen), row("action", "more", moreOpen), row("ask", "more", moreOpen)];
     toggles.push("more");
   }

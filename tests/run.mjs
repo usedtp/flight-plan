@@ -541,7 +541,7 @@ await test("the bar draws for a token that has a saved plan", async () => {
   // 0.23.0 GM bar: Move and Action rows open; goal rows and the Fix menu in the page, hidden; Reaction chip in the header.
   const flat = html.replace(/\s+/g, " ");
   assert.ok(/data-row="move"(?! data-fp-menu)[^>]*>[\s\S]*?data-fp="plan"/.test(flat), `Plan path in the open Move row: ${flat.slice(0, 2500)}`);
-  assert.ok(/data-row="act" data-fp-menu="goals" hidden[^>]*>[\s\S]*?data-fp="goal-next"/.test(flat), "goal rows hidden under Goals");
+  assert.ok(/data-row="g-hurt" data-fp-menu="goals" hidden[^>]*>[\s\S]*?data-fp="goal-attack"/.test(flat), "goal rows hidden under Goals");
   assert.ok(/data-row="speed" data-fp-menu="fix" hidden[^>]*>[\s\S]*?data-fp="plus"/.test(flat), "5 ft in the hidden Fix menu");
   assert.ok(/fp-head">[\s\S]*?data-fp="reaction"/.test(flat), "Reaction chip in the header");
   assert.ok(flat.includes('data-fp="goals"') && flat.includes('data-fp="fix"') && !flat.includes('data-fp="more"'), "GM toggles: Goals and Fix");
@@ -577,12 +577,13 @@ await test("a second dry run in the same page is refused: the first one's hooks 
 
 /* ---- 0.23.0 bar layout (05 section 17a, 17d, 17e, 17h, 17i) ---- */
 const L = await import("../scripts/layout.mjs");
+const GT = await import("../scripts/goal-tree.mjs");
 const { readFileSync } = await import("node:fs");
 const src = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
 await test("layout: every data-fp the bar draws has one place", () => {
   const panel = src("panel.mjs");
   const names = new Set([...panel.matchAll(/\baddButton\(\s*"([a-z]+)"/g), ...panel.matchAll(/data-fp="([a-z]+)"/g)].map(m => m[1]));
-  for (const drawnByLayout of ["pick", "wait"]) names.delete(drawnByLayout);
+  for (const drawnByLayout of ["pick", "wait", "choice", "card"]) names.delete(drawnByLayout); // choice and card sit in the goal cards (05b 18.0), not in a layout row
   assert.ok(names.size > 50, `found ${names.size} names`);
   const missing = [...names].filter(n => !L.PLACE[n]);
   assert.deepEqual(missing, [], "names with no place");
@@ -591,9 +592,11 @@ await test("layout: every data-fp the bar draws has one place", () => {
   assert.equal(kinds.length, 10, `hold kinds: ${kinds}`);
   assert.deepEqual(kinds.filter(k => !L.HOLD_PLACE[k]), [], "hold kinds with no place");
   for (const id of ["fix", "goals", "more"]) assert.ok(!L.PLACE[id], `menu toggle ${id} is drawn by the layout, not placed`);
-  for (const g of L.GOALS) assert.ok(L.ROWS[g.row] && g.steps.length, `goal ${g.id}`);
+  assert.equal(L.GOALS, undefined, "the 17i goal list is gone (05b 18.0): goals come from goal-tree.mjs");
+  for (const g of GT.GROUPS) assert.ok(L.ROWS[`g-${g.id}`] === g.label, `group row ${g.id} has its label`);
 });
-const every = Object.keys(L.PLACE).filter(fp => L.PLACE[fp] !== "header").map(fp => ({ fp, html: fp }));
+const baseSummary = { name: "Test Fighter", kind: "character", conditions: [], spells: [], items: [{ name: "Longsword", kind: "weapon" }], features: [], concentratingOn: null, mount: { near: false, mounted: false }, hazard: false, bonusAttacks: [], allyConditions: [], gear: true, objectNear: false };
+const every = [...Object.keys(L.PLACE).filter(fp => L.PLACE[fp] !== "header").map(fp => ({ fp, html: fp })), ...GT.goalItems(GT.goalTree(baseSummary))];
 const where = (out, fp) => out.rows.filter(r => r.items.some(i => i.fp === fp));
 await test("layout: GM bar puts each button in one row; Fix and Goals are closed but in the page", () => {
   const out = L.layoutBar([...every, { fp: "hold0", place: "now" }, { fp: "reaction" }, { fp: "dismiss" }], { gm: true, planning: false });
@@ -606,7 +609,8 @@ await test("layout: GM bar puts each button in one row; Fix and Goals are closed
   assert.equal(plus.id, "speed"); assert.equal(plus.menu, "fix"); assert.equal(plus.hidden, true, "Fix closed");
   assert.equal(where(out, "teleport")[0].id, "position");
   assert.equal(where(out, "effects")[0].id, "setup");
-  assert.equal(where(out, "goal-next")[0].hidden, true, "Goals closed");
+  assert.equal(where(out, "goal-attack")[0].hidden, true, "Goals closed");
+  assert.equal(where(out, "goal-attack")[0].id, "g-hurt");
   assert.equal(where(out, "disengage")[0].hidden, false, "Action row open");
   assert.equal(where(out, "go")[0].id, "now");
   assert.deepEqual(out.toggles, ["goals", "fix"]);
@@ -614,13 +618,15 @@ await test("layout: GM bar puts each button in one row; Fix and Goals are closed
   const open = L.layoutBar(every, { gm: true, planning: false, fixOpen: true, goalsOpen: true });
   assert.equal(where(open, "plus")[0].hidden, false, "Fix open");
   assert.equal(where(open, "goal-hide")[0].hidden, false, "Goals open");
+  assert.equal(where(open, "goal-hide")[0].id, "g-safe");
 });
 await test("layout: player bar shows goals; Move, Action and Ask GM stay in the page under More", () => {
   const out = L.layoutBar(every, { gm: false, planning: false });
-  assert.deepEqual(out.rows.filter(r => !r.hidden).map(r => r.id), ["now", "act", "survive", "help"]);
+  assert.deepEqual(out.rows.filter(r => !r.hidden).map(r => r.id), ["now", "g-hurt", "g-hinder", "g-help", "g-away", "g-safe", "g-somewhere", "g-explore", "g-social"]);
   assert.deepEqual(out.rows.filter(r => r.hidden).map(r => `${r.id}:${r.menu}`), ["move:more", "action:more", "ask:more"]);
-  assert.equal(where(out, "goal-there")[0].id, "help");
-  assert.equal(out.rows.filter(r => r.id === "act")[0].items.map(i => i.label).join(", "), "Get next to, Get in range, Place an area");
+  assert.equal(where(out, "goal-movement")[0].id, "g-somewhere");
+  assert.equal(out.rows.filter(r => r.id === "g-hurt")[0].items.map(i => i.label).join(", "), "Attack");
+  assert.equal(out.rows.filter(r => r.id === "g-hurt")[0].label, "Hurt enemies");
   assert.deepEqual(out.toggles, ["more"]);
   assert.equal(where(L.layoutBar(every, { gm: false, planning: false, moreOpen: true }), "back")[0].hidden, false, "More open");
 });
@@ -755,13 +761,19 @@ await test("17i other goals and the goal in words", () => {
   assert.equal(GC.shadeFor("protect", { feet: 5 }).shade, "lit");
   assert.equal(GC.shadeFor("protect", { feet: 10 }), null);
   assert.equal(GC.shadeFor("there", {}), null, "Go there lights nothing");
-  assert.equal(GC.goalLine({ id: "range", label: "Get in range", use: "Longbow", target: "Test Goblin" }), "Goal: Get in range of Test Goblin with Longbow");
-  assert.equal(GC.goalLine({ id: "next", label: "Get next to", use: "Longsword", target: "Test Goblin" }), "Goal: Get next to Test Goblin with Longsword");
-  assert.equal(GC.goalLine({ id: "protect", label: "Protect", target: "Test Ally" }), "Goal: Protect Test Ally");
-  assert.equal(GC.goalLine({ id: "away", label: "Break away" }), "Goal: Break away");
+  assert.equal(GC.goalLine({ id: "attack", label: "Attack", use: "Longbow", target: "Test Goblin" }), "Goal: Attack Test Goblin with Longbow");
+  assert.equal(GC.goalLine({ id: "protect", label: "Protect an ally", target: "Test Ally" }), "Goal: Protect an ally: Test Ally");
+  assert.equal(GC.goalLine({ id: "retreat", label: "Retreat" }), "Goal: Retreat");
+  assert.equal(GC.goalLine({ id: "next", label: "Get next to", use: "Longsword", target: "Test Goblin" }), "Goal: Get next to Test Goblin with Longsword", "a plan saved by 0.26 still reads");
   assert.equal(GC.goalLine(null), "");
   assert.equal(AV.routeLine({ how: "Walk", goal: "Goal: Break away" }), "Walk · Goal: Break away");
-  assert.deepEqual(Object.keys(GC.LIT_GOALS), ["next", "range", "away", "retreat", "hide", "protect"]);
+  assert.deepEqual(Object.keys(GC.LIT_GOALS), ["attack", "retreat", "hide", "protect"]);
+  assert.equal(GC.modeOf("attack", { melee: true, ranged: false }), "next");
+  assert.equal(GC.modeOf("attack", { melee: false, ranged: true }), "range");
+  assert.equal(GC.modeOf("attack", { melee: true, ranged: true }), "next", "thrown melee weapon: reach first");
+  assert.equal(GC.modeOf("retreat"), "retreat");
+  assert.equal(GC.modeOf("movement"), null, "Movement lights nothing");
+  assert.equal(GC.modeOf("attack", null), null, "Attack lights nothing until a weapon is picked");
 });
 await test("17i goals.mjs loads; the bar status for lit squares", async () => {
   const GO = await import("../scripts/goals.mjs");
@@ -777,6 +789,218 @@ await test("17i bar names: With, Target and Dash each have one place", () => {
   assert.equal(L.PLACE.goaldash, "what");
   const lay = L.layoutBar([{ fp: "use" }, { fp: "aim" }, { fp: "goaldash" }, { fp: "done" }], { gm: false, planning: true });
   assert.deepEqual(lay.rows.map(r => r.id), ["what", "target", "finish"]);
+});
+
+// ---------- 05b section 18.0 and 18.1: the goal tree (0.27.0, B74) ----------
+const mk = (o = {}) => ({ ...baseSummary, ...o });
+const groupOf = (tree, id) => tree.groups.find(g => g.id === id);
+const labels = (tree, id) => (groupOf(tree, id)?.goals ?? []).map(g => g.label);
+const ids = (tree, id) => (groupOf(tree, id)?.goals ?? []).map(g => g.id);
+const allGoals = tree => tree.groups.flatMap(g => g.goals);
+const spellOf = (name, level, o = {}) => ({ name, level, tags: ["damage"], scopes: ["single"], action: "Action", concentration: false, effect: "", ...o });
+await test("18.0 frame shape: groups in order, every goal has id, label, group; nothing disabled or grey", () => {
+  const tree = GT.goalTree(mk());
+  assert.deepEqual(tree.groups.map(g => g.id), ["hurt", "hinder", "help", "away", "safe", "somewhere", "explore", "social"]);
+  assert.deepEqual(tree.groups.map(g => g.label), ["Hurt enemies", "Hinder enemies", "Help allies", "Get away", "Stay safe", "Get somewhere", "Exploration", "Social interaction"]);
+  for (const g of allGoals(tree)) {
+    assert.ok(g.id && g.label && g.group, `goal has id, label and group: ${JSON.stringify(g)}`);
+    assert.ok(!("disabled" in g) && !("grey" in g) && !("greyed" in g), `${g.id} has no disabled or grey field`);
+    assert.equal(groupOf(tree, g.group).goals.includes(g), true, `${g.id} sits in its own group`);
+  }
+  assert.equal(tree.concentration, null);
+});
+await test("18.0 not shown, not grey: a fighter with a Longsword and no spells", () => {
+  const tree = GT.goalTree(mk());
+  const have = allGoals(tree).map(g => g.id);
+  for (const gone of ["spellDamage", "control", "debuff", "illusion", "summon", "buff", "healing", "baAttack", "endCondition", "hazard", "escape", "standUp", "mount", "dismount"]) assert.ok(!have.includes(gone), `${gone} not shown (${have})`);
+  assert.deepEqual(labels(tree, "hurt"), ["Attack"]);
+  assert.deepEqual(labels(tree, "hinder"), ["Grapple", "Shove"]);
+  assert.deepEqual(labels(tree, "help"), ["Help", "Protect an ally"]);
+  assert.deepEqual(labels(tree, "away"), ["Retreat", "Sneak away"]);
+  assert.deepEqual(labels(tree, "safe"), ["Dodge", "Take cover", "Hide", "Drop prone"]);
+  assert.deepEqual(labels(tree, "explore"), ["Search", "Study", "Utilize"]);
+  assert.deepEqual(labels(tree, "social"), ["Influence"]);
+});
+await test("18.0 spell goals appear with a spell or item for them, in 18.1 order", () => {
+  const caster = mk({ spells: [spellOf("Fire Bolt", 0), spellOf("Cure Wounds", 1, { tags: ["healing"] }), spellOf("Hold Person", 2, { tags: ["control"] }), spellOf("Bane", 1, { tags: ["debuff"], concentration: true }), spellOf("Bless", 1, { tags: ["buff"], concentration: true }), spellOf("Silent Image", 1, { tags: ["illusion"] }), spellOf("Find Familiar", 1, { tags: ["summon"] })] });
+  const tree = GT.goalTree(caster);
+  assert.deepEqual(ids(tree, "hurt"), ["attack", "spellDamage"]);
+  assert.deepEqual(ids(tree, "hinder"), ["grapple", "shove", "control", "debuff", "illusion"]);
+  assert.deepEqual(ids(tree, "help"), ["healing", "buff", "help", "protect", "summon"]);
+  const bonus = GT.goalTree(mk({ bonusAttacks: ["Martial Arts"] }));
+  assert.deepEqual(ids(bonus, "hurt"), ["attack", "baAttack"]);
+  assert.deepEqual(ids(GT.goalTree(mk({ items: [{ name: "Potion of Healing", kind: "magic", tags: ["healing"], scopes: ["single"], action: "Bonus Action", quantity: 1 }] })), "help"), ["healing", "help", "protect"], "an item counts as a source");
+});
+await test("18.0 Concentration line and the warning under a picked spell", () => {
+  const cleric = mk({ concentratingOn: "Bless", spells: [spellOf("Shield of Faith", 1, { tags: ["buff"], concentration: true, effect: "+2 AC" }), spellOf("Cure Wounds", 1, { tags: ["healing"] })] });
+  assert.equal(GT.goalTree(cleric).concentration, "Concentrating on Bless");
+  const sof = GT.spellRow(cleric.spells[0], cleric);
+  assert.equal(sof.warning, "Bless will end");
+  assert.equal(sof.concentration, true);
+  assert.equal(GT.spellRow(cleric.spells[1], cleric).warning, null, "a spell that needs no Concentration does not end it");
+  assert.equal(GT.spellRow(cleric.spells[0], mk()).warning, null, "nothing to end when not concentrating");
+});
+await test("18.0 magic item rows: potion and wand sit in the goal they serve, line 2 names the action and what is left", () => {
+  const cleric = mk({ items: [
+    { name: "Potion of Healing", kind: "magic", tags: ["healing"], scopes: ["single"], action: "Bonus Action", quantity: 2 },
+    { name: "Wand of Magic Missiles", kind: "magic", tags: ["damage"], scopes: ["single", "multiple"], action: "Magic action", charges: 5 }
+  ], spells: [spellOf("Cure Wounds", 1, { tags: ["healing"] })] });
+  const heal = GT.level3("healing", "single", cleric);
+  const potion = heal.find(r => r.name === "Potion of Healing");
+  assert.equal(potion.line2, "Bonus Action, 2 left");
+  assert.equal(potion.item, true, "magic item flag (blue outline)");
+  assert.equal(potion.when, "Bonus Action");
+  const wand = GT.level3("spellDamage", "multiple", cleric).find(r => r.name === "Wand of Magic Missiles");
+  assert.equal(wand.line2, "Magic action, 5 charges");
+  assert.equal(wand.item, true);
+  assert.equal(wand.when, "Action", "a Magic action sits under Action");
+  assert.equal(GT.level3("spellDamage", "aoe", cleric).some(r => r.name === "Wand of Magic Missiles"), false, "the wand is not an AoE source");
+  assert.equal(heal.find(r => r.name === "Cure Wounds").item, false);
+  assert.deepEqual(heal.map(r => r.when), ["Action", "Bonus Action"], "Action rows before Bonus Action rows");
+});
+await test("18.0 spell scope: cantrips and spell levels 1 and 2 only", () => {
+  const wiz = mk({ spells: [spellOf("Burning Hands", 1, { scopes: ["aoe"] }), spellOf("Fireball", 3, { scopes: ["aoe"] }), spellOf("Shatter", 2, { scopes: ["aoe"] }), spellOf("Fire Bolt", 0)] });
+  assert.deepEqual(GT.level3("spellDamage", "aoe", wiz).map(r => r.name), ["Burning Hands", "Shatter"]);
+  assert.deepEqual(GT.level3("spellDamage", "single", wiz).map(r => r.name), ["Fire Bolt"]);
+  assert.deepEqual(GT.level2("spellDamage", wiz).map(c => c.id), ["single", "aoe"], "Multiple target is not shown: no spell for it");
+  assert.deepEqual(GT.level2("spellDamage", wiz).map(c => c.label), ["Single target", "AoE"]);
+  assert.deepEqual(GT.level2("attack", wiz), [], "Attack has no level 2 (18.2)");
+});
+await test("18.1 Get somewhere is contextual: Movement alone, then Stand up when Prone", () => {
+  assert.deepEqual(labels(GT.goalTree(mk()), "somewhere"), ["Movement"]);
+  const prone = GT.goalTree(mk({ conditions: ["prone"] }));
+  assert.deepEqual(labels(prone, "somewhere"), ["Movement", "Stand up"]);
+  assert.ok(!labels(prone, "safe").includes("Drop prone"), "Drop prone not when Prone");
+  assert.ok(labels(GT.goalTree(mk()), "safe").includes("Drop prone"));
+});
+await test("18.1 Mount: a willing creature within 5 ft; Dismount when mounted", () => {
+  assert.deepEqual(labels(GT.goalTree(mk({ mount: { near: true, mounted: false } })), "somewhere"), ["Movement", "Mount"]);
+  assert.deepEqual(labels(GT.goalTree(mk({ mount: { near: true, mounted: true } })), "somewhere"), ["Movement", "Dismount"], "mounted: Dismount, not Mount");
+  assert.deepEqual(labels(GT.goalTree(mk({ mount: { near: false, mounted: false } })), "somewhere"), ["Movement"]);
+});
+await test("18.1 Grappled shows Escape (Grappled); a hazard shows Leave a hazard", () => {
+  assert.deepEqual(labels(GT.goalTree(mk({ conditions: ["grappled"] })), "away"), ["Retreat", "Sneak away", "Escape (Grappled)"]);
+  assert.ok(!labels(GT.goalTree(mk()), "away").includes("Escape (Grappled)"));
+  assert.deepEqual(labels(GT.goalTree(mk({ hazard: true })), "away"), ["Retreat", "Sneak away", "Leave a hazard"]);
+  assert.ok(!labels(GT.goalTree(mk({ hazard: false })), "away").includes("Leave a hazard"), "outside the area: not shown");
+});
+await test("18.1 End a condition needs an ally with one and a way; Utilize needs gear or an object", () => {
+  const cleric = mk({ allyConditions: ["poisoned"], spells: [spellOf("Lesser Restoration", 2, { tags: ["buff"], cures: ["poisoned"] })] });
+  assert.ok(ids(GT.goalTree(cleric), "help").includes("endCondition"));
+  assert.ok(!ids(GT.goalTree(mk({ allyConditions: ["poisoned"] })), "help").includes("endCondition"), "an ally is poisoned but this fighter has no way");
+  assert.ok(!ids(GT.goalTree({ ...cleric, allyConditions: [] }), "help").includes("endCondition"), "no ally has a condition now");
+  assert.ok(ids(GT.goalTree(mk({ allyConditions: ["unconscious"] })), "help").includes("endCondition"), "anyone can shake an ally awake (18.4)");
+  assert.deepEqual(labels(GT.goalTree(mk({ gear: false, objectNear: false })), "explore"), ["Search", "Study"]);
+  assert.deepEqual(labels(GT.goalTree(mk({ gear: false, objectNear: true })), "explore"), ["Search", "Study", "Utilize"]);
+});
+await test("18.1 old plan goals map to the new ids (goalFromOld)", () => {
+  const map = { next: "attack", range: "attack", area: "spellDamage", away: "retreat", free: "escape", protect: "protect", there: "movement", retreat: "retreat", hide: "hide", hazard: "hazard" };
+  for (const [old, now] of Object.entries(map)) assert.equal(GT.goalFromOld(old), now, `${old} -> ${now}`);
+  assert.equal(GT.goalFromOld("attack"), "attack", "a new id stays");
+  assert.equal(GT.goalFromOld("nonsense"), null);
+  assert.equal(GT.goalFromOld(null), null);
+  assert.deepEqual(GT.goalFromOldPlan({ id: "next", label: "Get next to", use: "Longsword", target: "Test Goblin" }), { id: "attack", label: "Attack", use: "Longsword", target: "Test Goblin" });
+  assert.equal(GT.goalFromOldPlan({ id: "attack", label: "Attack" }).label, "Attack");
+  assert.equal(GT.goalFromOldPlan(null), null);
+  assert.equal(GT.goalLabel("standUp"), "Stand up");
+  assert.equal(GT.goalLabel("escape"), "Escape (Grappled)");
+});
+await test("18.1 stepsFor: the steps each goal asks (18.2), and a lit goal keeps its lit squares", () => {
+  assert.deepEqual(GT.stepsFor("attack").map(s => s.id), ["who", "with", "where", "how", "after"]);
+  assert.deepEqual(GT.stepsFor("spellDamage", "aoe").map(s => s.id), ["mustHit", "you", "allies", "spots", "path", "rest"]);
+  assert.deepEqual(GT.stepsFor("spellDamage", "single").map(s => s.id), ["targets", "range", "movement", "rest"]);
+  assert.deepEqual(GT.stepsFor("dodge").map(s => s.id), ["rest"]);
+  assert.ok(GT.stepsFor("retreat").map(s => s.id).includes("path") && GT.stepsFor("retreat").at(-1).id === "rest", "every move goal ends with The path, then Rest of turn (18.0)");
+  assert.deepEqual(GT.stepsFor("nonsense"), []);
+  for (const id of ["attack", "retreat", "hide", "protect"]) assert.ok(GC.litGoal(id), `${id} lights squares`);
+  assert.equal(GC.litGoal("movement"), null);
+});
+await test("18.2 Bonus Action attack list: only what the creature has", () => {
+  assert.deepEqual(GT.level2("baAttack", mk({ bonusAttacks: ["Second Light weapon"] })).map(c => c.label), ["Second Light weapon"]);
+  assert.deepEqual(GT.level2("baAttack", mk({ bonusAttacks: ["Martial Arts"] })).map(c => c.label), ["Martial Arts"]);
+  assert.ok(!allGoals(GT.goalTree(mk())).some(g => g.id === "baAttack"), "a fighter with only a Longsword has none");
+});
+await test("goal-tree.mjs: every goal id in the tree has a label and a group, and goalItems places each in its group row", () => {
+  const tree = GT.goalTree(mk({ conditions: ["prone", "grappled"], hazard: true, mount: { near: true, mounted: false }, bonusAttacks: ["Martial Arts"], allyConditions: ["unconscious"], spells: [spellOf("Fire Bolt", 0)] }));
+  const items = GT.goalItems(tree);
+  assert.equal(items.length, allGoals(tree).length);
+  for (const it of items) {
+    assert.match(it.fp, /^goal-[A-Za-z]+$/);
+    assert.equal(it.place, `g-${GT.goalById(it.goal).group}`);
+    assert.equal(GT.goalLabel(it.goal), it.label);
+  }
+});
+await test("goal-scene.mjs loads and reads a token with no scene facts: nothing mounted, no hazard, no ally conditions", async () => {
+  const GS = await import("../scripts/goal-scene.mjs");
+  assert.equal(typeof GS.summaryFor, "function");
+  assert.equal(GS.inHazard({ _source: { x: 0, y: 0 }, width: 1, height: 1, parent: { templates: [] } }), false);
+  // A template whose shape holds the token's centre and whose item (flags.dnd5e.item) has a damage activity is a hazard; the activity uuid (origin) is not what is read.
+  const spike = { system: { activities: [{ damage: { parts: [{}] } }] } };
+  const calm = { system: { activities: [{ damage: { parts: [] } }] } };
+  globalThis.fromUuidSync = u => ({ "Item.spike": spike, "Item.calm": calm })[u] ?? null;
+  const tokenAt = { _source: { x: 0, y: 0 }, width: 1, height: 1 };
+  // Grid: 100 px a square, 5 ft a square, so 20 px a foot. The token's centre is (50, 50).
+  const tpl = (item, o = {}) => ({ t: "circle", x: 50, y: 50, distance: 20, flags: { dnd5e: { item, origin: `${item}.Activity.a` } }, ...o });
+  try {
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike")] } }), true, "inside a damaging area");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike", { x: 2050, y: 50 })] } }), false, "outside it");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.calm")] } }), false, "inside an area that does not hurt");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [{ ...tpl("Item.spike"), flags: { dnd5e: { origin: "Item.spike.Activity.a" } } }] } }), false, "no item uuid: the activity uuid is not read");
+  } finally { delete globalThis.fromUuidSync; }
+  const px = 20;
+  const hit = (o, x, y) => GS.templateHit({ x: 0, y: 0, ...o }, { x, y }, px);
+  assert.equal(hit({ t: "circle", distance: 20 }, 300, 300), false); // 424 px out of 400
+  assert.equal(hit({ t: "circle", distance: 20 }, 280, 280), true);
+  assert.equal(hit({ t: "cone", distance: 15, direction: 0, angle: 90 }, 200, 100), true, "cone: ahead and inside the angle");
+  assert.equal(hit({ t: "cone", distance: 15, direction: 0, angle: 90 }, 100, 250), false, "cone: outside the angle");
+  assert.equal(hit({ t: "cone", distance: 15, direction: 0, angle: 90 }, 400, 0), false, "cone: too far");
+  assert.equal(hit({ t: "cone", distance: 15, direction: 90, angle: 90 }, 0, 200), true, "cone pointing down (direction 90)");
+  assert.equal(hit({ t: "ray", distance: 30, direction: 0, width: 5 }, 400, 40), true);
+  assert.equal(hit({ t: "ray", distance: 30, direction: 0, width: 5 }, 400, 60), false, "ray: wider than half its width off the line");
+  assert.equal(hit({ t: "rect", distance: 10, direction: 45 }, 100, 100), true, "rect: the box under a 45 degree diagonal");
+  assert.equal(hit({ t: "rect", distance: 10, direction: 45 }, -10, 100), false);
+  assert.equal(hit({ t: "wall" }, 0, 0), false, "an unknown shape is not a hazard");
+
+  const tok = { id: "t1", disposition: 1, actor: { name: "Test Fighter", type: "character", items: [], statuses: new Set(["prone"]), effects: [] }, parent: { tokens: [], templates: [] }, _source: { x: 0, y: 0 }, width: 1, height: 1, getFlag: () => undefined };
+  const sum = GS.summaryFor(tok);
+  assert.deepEqual(sum.conditions, ["prone"]);
+  assert.deepEqual(sum.mount, { near: false, mounted: false });
+  assert.equal(sum.hazard, false);
+  assert.deepEqual(sum.allyConditions, []);
+});
+await test("goal-tree.mjs summarise: one summary from plain actor data (conditions, spells, items, Concentration)", () => {
+  const actor = {
+    type: "character", statuses: new Set(["prone"]),
+    items: [
+      { name: "Longsword", type: "weapon", system: { equipped: true, type: { value: "martialM" } } },
+      { name: "Fire Bolt", type: "spell", system: { level: 0, activities: [{ type: "attack", damage: { parts: [{}] } }], properties: [] } },
+      { name: "Cure Wounds", type: "spell", system: { level: 1, activities: [{ type: "heal" }], properties: [] } },
+      { name: "Burning Hands", type: "spell", system: { level: 1, target: { template: { type: "cone" } }, activities: [{ type: "save", damage: { parts: [{}] } }], properties: ["concentration"] } },
+      { name: "Fireball", type: "spell", system: { level: 3, target: { template: { type: "sphere" } }, activities: [{ type: "save", damage: { parts: [{}] } }], properties: [] } },
+      { name: "Potion of Healing", type: "consumable", system: { quantity: 2, type: { value: "potion" }, activities: [{ type: "heal", activation: { type: "bonus" } }], rarity: "common" } },
+      // Real pack data (equipment24 wand-of-magic-missiles.yml): an equipment item of type wand with a "cast" activity, uses.max "7".
+      { name: "Wand of Magic Missiles", type: "equipment", system: { type: { value: "wand" }, uses: { max: "7", spent: 2 }, activities: [{ type: "cast", activation: { type: "action" }, spell: { uuid: "Compendium.dnd5e.spells24.Item.phbsplMagicMissi" } }] } }
+    ],
+    effects: [{ name: "Concentrating: Bless", statuses: new Set(["concentrating"]) }]
+  };
+  const s = GT.summarise(actor, {});
+  assert.deepEqual(s.conditions, ["prone"]);
+  assert.equal(s.concentratingOn, "Bless");
+  const byName = n => s.spells.find(x => x.name === n);
+  assert.deepEqual(byName("Fire Bolt").tags, ["damage"]);
+  assert.deepEqual(byName("Fire Bolt").scopes, ["single"]);
+  assert.deepEqual(byName("Cure Wounds").tags, ["healing"]);
+  assert.deepEqual(byName("Burning Hands").scopes, ["aoe"]);
+  assert.equal(byName("Burning Hands").concentration, true);
+  assert.equal(byName("Fireball").level, 3);
+  assert.equal(s.items.find(i => i.name === "Potion of Healing").quantity, 2);
+  assert.equal(s.items.find(i => i.name === "Potion of Healing").action, "Bonus Action");
+  const wand = s.items.find(i => i.name === "Wand of Magic Missiles");
+  assert.equal(wand.action, "Magic action");
+  assert.equal(wand.charges, 5, "7 charges, 2 spent");
+  assert.deepEqual(wand.tags, [], "the cast spell cannot be read here: no tag, so no row until B60 reads it");
+  globalThis.fromUuidSync = () => ({ system: { activities: [{ type: "save", damage: { parts: [{}] } }] } });
+  try { assert.deepEqual(GT.summarise(actor, {}).items.find(i => i.name === "Wand of Magic Missiles").tags, ["damage"], "when Foundry can read the spell it casts, its tags count (a compendium uuid may give only an index entry live: checked in the self-test)"); } finally { delete globalThis.fromUuidSync; }
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);
