@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.2
+
+- Self-test only: the Attack bar step no longer expects the weapons in the order they were added. No change to how the module works.
+
 ## 0.27.1
 
 - Fix: the Dash button was missing on the planning bar for Attack (it still looked for the old Get next to and Get in range goals).
