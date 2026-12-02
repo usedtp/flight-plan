@@ -71,6 +71,37 @@ await test("the bar and map drivers are shared with the self-test, not copied", 
   assert.ok(!/const clickMap = async/.test(self) && !/const press = async/.test(self) && !/const dialog = async/.test(self), "selftest.mjs imports the drivers");
 });
 
+// B41 (installed 0.27.3 run, and the f9b9e0c dry run): "What is beyond" closes first and saves the answer on the wall
+// after a server round trip. fillWindow returned on close, so walls/answered read the wall too early (M13).
+await test("fillWindow waits for what the window saves, not only for it to close", async () => {
+  let saved = null;
+  const field = { type: "select-one", tagName: "SELECT", value: "" };
+  const app = {
+    rendered: true, title: "What is beyond the wall?",
+    element: { querySelector: sel => (sel === '[name="type"]' ? field : sel.startsWith("button") ? { click: () => { app.rendered = false; setTimeout(() => { saved = field.value; }, 50); } } : null) },
+    close: async () => { app.rendered = false; }
+  };
+  globalThis.foundry ??= {};
+  globalThis.foundry.applications ??= {};
+  const before = globalThis.foundry.applications.instances;
+  globalThis.foundry.applications.instances = new Map([["a", app]]);
+  const t = {
+    ok: (v, m) => assert.ok(v, m), equal: (a, b, m) => assert.equal(a, b, m),
+    press: async (sel, { root }) => root.querySelector(sel).click(),
+    waitFor: async (fn, { message, timeout = 1000 } = {}) => {
+      for (const end = Date.now() + timeout; Date.now() < end; await new Promise(r => setTimeout(r, 5))) { const v = fn(); if (v) return v; }
+      throw new Error(`timed out waiting for ${message}`);
+    }
+  };
+  try {
+    await S.fillWindow(t, { title: "What is beyond", fields: { type: "swim" }, done: () => saved === "swim", saved: "the answer on the wall" });
+    assert.equal(saved, "swim", "fillWindow returned before the answer was saved");
+  } finally { globalThis.foundry.applications.instances = before; }
+  const code = fs.readFileSync(new URL("../scripts/scenarios.mjs", import.meta.url), "utf8");
+  const answered = code.slice(code.indexOf('id: "answered"'), code.indexOf("const teleport"));
+  assert.match(answered, /fillWindow\([^)]*done:/, "walls/answered waits for the saved answer");
+});
+
 await test("nothing is registered without Test Bench, or for a player", () => {
   assert.equal(S.registerScenarios(), false);
   benchActive = true;

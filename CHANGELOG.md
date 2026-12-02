@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.4
+
+- Test Bench walls scenario: the "answered" step now waits until the answer is saved on the wall before it checks it. It failed now and then on a slow server (0.27.3 installed run, 199/1). No change to how the module works.
+
 ## 0.27.3
 
 - Test Bench scenarios only: the goals scenario now walks the new goal bar (Attack, Dash, ranged Attack, Retreat, Hide, Protect an ally), the avoid scenario starts from Retreat, and every step is worded in plain words. No change to how the module works.
