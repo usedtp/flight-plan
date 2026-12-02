@@ -12,6 +12,7 @@ import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
 import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint , bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState } from "./planner.mjs";
 import { litText } from "./goals.mjs";
+import { DASH_GOALS } from "./goal-core.mjs";
 import { avoidFor } from "./avoid.mjs";
 import { openTeleportMenu } from "./teleport.mjs";
 import { constraintText } from "./constraints.mjs";
@@ -285,7 +286,7 @@ export const renderPanel = () => log().guard("panel", () => {
         const range = u.melee && g.id === "next" ? `${u.reach} ft reach` : u.normal ? `${u.normal}${u.long > u.normal ? `/${u.long}` : ""} ft` : "";
         items.push({ fp: "use", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="use" data-use="${esc(u.id)}" aria-pressed="${on}" title="${esc(`Light the squares for ${u.name}${range ? ` (${range})` : ""}.`)}">${esc(u.name)}${range ? ` <small>${esc(range)}</small>` : ""}</button>` });
       }
-      if (["next", "range", "retreat", "away"].includes(g.id)) {
+      if (DASH_GOALS.includes(g.id)) {
         items.push({ fp: "goaldash", html: `<button type="button" class="${g.pick.dash ? "fp-on" : ""}" data-fp="goaldash" aria-pressed="${g.pick.dash}" title="Light squares you could reach with a Dash too. Take the Dash on its own button or the sheet.">Dash</button>` });
       }
       for (const tk of g.targets) {

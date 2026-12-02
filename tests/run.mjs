@@ -772,6 +772,8 @@ await test("17i other goals and the goal in words", () => {
   assert.equal(GC.modeOf("attack", { melee: false, ranged: true }), "range");
   assert.equal(GC.modeOf("attack", { melee: true, ranged: true }), "next", "thrown melee weapon: reach first");
   assert.equal(GC.modeOf("retreat"), "retreat");
+  assert.deepEqual(GC.DASH_GOALS, ["attack", "retreat"], "the Dash toggle goes with the goals that light squares by movement (17i): Attack and Retreat");
+  assert.ok(src("panel.mjs").includes("DASH_GOALS.includes(g.id)"), "the bar uses that list");
   assert.equal(GC.modeOf("movement"), null, "Movement lights nothing");
   assert.equal(GC.modeOf("attack", null), null, "Attack lights nothing until a weapon is picked");
 });
