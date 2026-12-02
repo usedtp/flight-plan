@@ -34,10 +34,12 @@ import { NO_CLIMB_CHECK } from "./movement-traits.mjs";
 import { dashButton, featureMovesOn, hasted, onRetreat, playerDashButton, retreating } from "./spells.mjs";
 import { allMessages, answerWaiting, getRequest, needsApproval, takeBack, waitingCount, waitingList } from "./approval.mjs";
 import { openCompanionMenu, switchTo } from "./companions.mjs";
-import { finishBar, goalById, layoutBar, pickerRows } from "./layout.mjs";
+import { finishBar, layoutBar, pickerRows } from "./layout.mjs";
+import { goalById, goalItems, goalTree, GROUPS, level2, level3, stepsFor } from "./goal-tree.mjs";
+import { summaryFor } from "./goal-scene.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
 import { mountCost } from "./mounts-core.mjs";
-import { dismountHere, lastPoint, mountable, mountHere } from "./planner.mjs";
+import { dismountHere, lastPoint, mountable, mountHere, setGoalCard, setGoalChoice } from "./planner.mjs";
 import { openExtraMenu, readyMove, readyOf, requestReadied, skipExtra } from "./extra.mjs";
 import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
@@ -119,12 +121,38 @@ export async function pickCreature(tokenId) {
   return renderPanel();
 }
 
-/** A goal button: plan with that goal's steps on the bar (17i), and its With, Target and Dash rows and lit squares (0.26.0). */
+/** A goal button: plan with that goal's cards and steps on the bar (05b 18), and its With, Target and Dash rows and lit squares (17i). */
 async function startGoal(tokenDoc, goal) {
   startPlanning(tokenDoc, () => renderPanel());
   setGoal(goal);
   record("goal", { token: tokenDoc.uuid, goal, who: game.user.name });
   return renderPanel();
+}
+
+/**
+ * The goal's cards (05b 18.0): finished levels fold into one line, then level 2 and level 3 as cards. Each card has a
+ * blue pill heading; choices are full-width rows (name, then a small grey line 2); one picked choice per level has a
+ * yellow outline; magic items have a blue outline; nothing is greyed. The steps follow.
+ */
+function goalCards(goal, summary, state) {
+  const group = GROUPS.find(g => g.id === goal.group);
+  const choices = summary ? level2(goal.id, summary) : [];
+  const pickedChoice = choices.find(c => c.id === state?.choice) ?? null;
+  const fold = [group?.label, goal.label, pickedChoice?.label].filter(Boolean).map(esc).join(" › ");
+  const row = (fp, data, r, on) => `<button type="button" class="fp-opt${on ? " fp-on" : ""}${r.item ? " fp-item" : ""}" data-fp="${fp}" ${data} aria-pressed="${on}">`
+    + `<span class="fp-l1">${esc(r.label ?? r.name)}</span>${r.line2 ? `<small class="fp-l2">${esc(r.line2)}</small>` : ""}</button>${on && r.warning ? `<div class="fp-warn">${esc(r.warning)}</div>` : ""}`;
+  let cards = "";
+  if (choices.length) cards += `<div class="fp-card"><span class="fp-pill">${esc(goal.label)}</span>${choices.map(c => row("choice", `data-choice="${esc(c.id)}"`, c, c.id === state?.choice)).join("")}</div>`;
+  if (pickedChoice && goal.id !== "baAttack") {
+    const rows = level3(goal.id, pickedChoice.id, summary);
+    if (rows.length) {
+      let when = "";
+      const body = rows.map(r => { const head = r.when !== when ? `<div class="fp-when">${esc(r.when)}</div>` : ""; when = r.when; return head + row("card", `data-card="${esc(r.name)}"`, r, r.name === state?.pick?.card); }).join("");
+      cards += `<div class="fp-card"><span class="fp-pill">${esc(pickedChoice.label)}</span>${body}</div>`;
+    }
+  }
+  const steps = stepsFor(goal.id, state?.choice ?? null);
+  return `<div class="fp-goal" data-goal="${esc(goal.id)}"><div class="fp-fold">${fold}</div>${cards}${steps.length ? `<ol>${steps.map(x => `<li>${esc(x.label)}</li>`).join("")}</ol>` : ""}</div>`;
 }
 
 const btn = (fp, icon, text, title = "", cls = "") =>
@@ -417,15 +445,19 @@ export const renderPanel = () => log().guard("panel", () => {
   addButton("dismiss", "fa-solid fa-xmark", "", "Hide this bar.", "fp-dismiss");
 
   const gm = game.user.isGM;
+  // 05b 18.1: level 1, the goals this creature has now, grouped by intent; level 2 and 3 are cards under the picked goal.
+  const mine = t.actor ? summaryFor(t) : null;
+  const tree = mine ? goalTree(mine) : { concentration: null, groups: [] };
+  if (!planning) items.push(...goalItems(tree));
   const goal = planning ? goalById(session?.goal) : null;
   const layout = layoutBar(items, { gm, planning, fixOpen: menus.fix, goalsOpen: menus.goals, moreOpen: menus.more });
-  const itemHtml = i => i.html ?? `<button type="button" data-fp="${i.fp}" title="${esc(`Plan with this goal: ${goalById(i.goal).steps[0]}`)}">${esc(i.label)}</button>`;
+  const itemHtml = i => i.html ?? `<button type="button" data-fp="${i.fp}" title="${esc(`Plan with this goal: ${i.label}. ${stepsFor(i.goal)[0]?.label ?? ""}`)}">${esc(i.label)}</button>`;
   const toggle = id => {
     const [icon, text, title] = TOGGLES[id];
     return `<button type="button" class="fp-toggle${menus[id] ? " fp-on" : ""}" data-fp="${id}" aria-expanded="${!!menus[id]}" title="${esc(title)}"><i class="${icon}"></i> ${esc(text)}</button>`;
   };
   // Menu buttons sit at the right of the GM's Action row and the player's last goal row.
-  const toggleRow = gm ? "action" : "help";
+  const toggleRow = gm ? "action" : "g-social";
   const rowHtml = r => `<div class="fp-row" data-row="${r.id}"${r.menu ? ` data-fp-menu="${r.menu}"` : ""}${r.hidden ? " hidden" : ""}>`
     + `${r.label ? `<span class="fp-k">${esc(r.label)}</span>` : ""}${r.items.map(itemHtml).join("")}`
     + `${r.id === toggleRow && layout.toggles.length ? `<span class="fp-right">${layout.toggles.map(toggle).join("")}</span>` : ""}</div>`;
@@ -439,7 +471,8 @@ export const renderPanel = () => log().guard("panel", () => {
   const waiting = gm ? waitingList(allMessages()) : [];
   const waitHtml = waiting.map(w => `<div class="fp-row fp-wait" data-row="wait" data-msg="${w.id}"><span class="fp-k">Waiting for you</span><span class="fp-wait-text">${esc(w.text)}</span>`
     + w.buttons.map(b => `<button type="button" data-fp="wait" data-action="${b.action}" data-msg="${w.id}">${esc(b.label)}</button>`).join("") + `</div>`).join("");
-  const goalBox = goal ? `<div class="fp-goal"><b>${esc(goal.label)}</b><ol>${goal.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>` : "";
+  const goalBox = goal ? goalCards(goal, mine, goalState()) : "";
+  const concentration = !planning && tree.concentration ? `<div class="fp-conc" data-fp-conc>${esc(tree.concentration)}</div>` : "";
 
   el.innerHTML = `
     ${waitHtml}
@@ -449,7 +482,7 @@ export const renderPanel = () => log().guard("panel", () => {
       <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${dashes.length ? ` · Dashed${dashes.length > 1 ? ` x${dashes.length}` : ""}` : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
       <span class="fp-right fp-head">${head("reaction")}<span class="fp-report-slot"></span>${head("dismiss")}</span>
     </div>
-    ${goalBox}
+    ${concentration}${goalBox}
     <div class="fp-rows">${rows}</div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
   addGrip(el);
@@ -460,6 +493,8 @@ export const renderPanel = () => log().guard("panel", () => {
     b.addEventListener("click", () => log().guard("panel.how", () => (b.dataset.how === "other" ? openNote() : setAction(b.dataset.how))));
   }
   for (const b of el.querySelectorAll("[data-fp=avoid]")) b.addEventListener("click", () => log().guard("panel.avoid", () => setAvoid(b.dataset.avoid)));
+  for (const b of el.querySelectorAll("[data-fp=choice]")) b.addEventListener("click", () => log().guard("panel.choice", () => setGoalChoice(b.dataset.choice)));
+  for (const b of el.querySelectorAll("[data-fp=card]")) b.addEventListener("click", () => log().guard("panel.card", () => setGoalCard(b.dataset.card)));
   for (const b of el.querySelectorAll("[data-fp=use]")) b.addEventListener("click", () => log().guard("panel.use", () => setGoalUse(b.dataset.use)));
   for (const b of el.querySelectorAll("[data-fp=aim]")) b.addEventListener("click", () => log().guard("panel.aim", () => setGoalTarget(b.dataset.token)));
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));

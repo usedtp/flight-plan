@@ -18,9 +18,9 @@ import { accepts, askMount, mountOf, ridersOf, rideable } from "./mounts.mjs";
 import { eligible, freeSpot, landingOk, teleportOn, teleportsOf } from "./teleport.mjs";
 import { avoidFor, pathOAs } from "./avoid.mjs";
 import { warningText } from "./avoid-core.mjs";
-import { litGoal } from "./goal-core.mjs";
+import { litGoal, modeOf } from "./goal-core.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
-import { goalById } from "./layout.mjs";
+import { goalById } from "./goal-tree.mjs";
 
 /** The planning session, or null. */
 export let session = null;
@@ -62,7 +62,8 @@ export function startPlanning(tokenDoc, onChange) {
     avoid: !asProposal ? saved?.avoid ?? null : null, // Avoid row pick (17g.3): {id, label, cost, kind}
     note: !asProposal ? saved?.note ?? "" : "",       // "Something else...": a note for the GM (17g.1)
     goal: null,        // goal id (17i), set by the bar's goal buttons
-    pick: { use: null, target: null, dash: false }, // 17i: weapon or spell id, target token id, Dash planned
+    choice: null,      // level 2 of the goal tree (05b 18.0)
+    pick: { use: null, target: null, dash: false, card: null }, // 17i: weapon or spell id, target token id, Dash planned; level 3 card
     lit: null,         // lit squares for the goal, or null when the goal lights none or is not picked yet
     litKey: ""         // what the lit squares were computed for (recomputed only when it changes)
   };
@@ -240,7 +241,8 @@ export async function openNote() {
 export function setGoal(id) {
   if (!session) return;
   session.goal = id ?? null;
-  session.pick = { use: null, target: null, dash: false };
+  session.choice = null; // level 2 (05b 18.0)
+  session.pick = { use: null, target: null, dash: false, card: null }; // card: the level 3 spell or item picked (B60 builds on it)
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
   session.litKey = "";
@@ -252,6 +254,16 @@ export function setGoal(id) {
 export function setGoalUse(id) { return pickGoal({ use: session?.pick.use === id ? null : id }); }
 export function setGoalTarget(id) { return pickGoal({ target: session?.pick.target === id ? null : id }); }
 export function toggleGoalDash() { return pickGoal({ dash: !session?.pick.dash }); }
+/** Level 2 (Single target, Multiple target, AoE, ...): one picked; a new one drops the level 3 pick. */
+export function setGoalChoice(id) {
+  if (!session) return;
+  session.choice = session.choice === id ? null : id;
+  session.pick.card = null;
+  record("planner.goalChoice", { token: session.tokenDoc.uuid, goal: session.goal, choice: session.choice });
+  redraw(); session.onChange?.();
+}
+/** Level 3 card (a spell or item): one picked. */
+export function setGoalCard(name) { return pickGoal({ card: session?.pick.card === name ? null : name }); }
 function pickGoal(change) {
   if (!session) return;
   Object.assign(session.pick, change);
@@ -264,8 +276,9 @@ export function goalState() {
   if (!session?.goal) return null;
   const t = session.tokenDoc;
   const rule = litGoal(session.goal);
+  const use = rule?.use ? usesFor(t, session.goal).find(u => u.id === session.pick.use) ?? null : null;
   return {
-    id: session.goal, rule,
+    id: session.goal, rule, choice: session.choice ?? null, mode: modeOf(session.goal, use),
     uses: rule?.use ? usesFor(t, session.goal) : [],
     targets: rule?.target ? targetsFor(t, session.goal) : [],
     pick: { ...session.pick },
@@ -279,7 +292,7 @@ function goalWords(s) {
   const g = goalById(s.goal);
   const use = s.pick.use ? usesFor(s.tokenDoc, s.goal).find(u => u.id === s.pick.use)?.name ?? null : null;
   const target = s.pick.target ? s.tokenDoc.parent?.tokens.get(s.pick.target)?.name ?? null : null;
-  return { id: s.goal, label: g?.label ?? s.goal, use, target };
+  return { id: s.goal, label: g?.label ?? s.goal, use, target, ...(s.choice ? { choice: s.choice } : {}), ...(s.pick.card ? { card: s.pick.card } : {}) };
 }
 
 /** Recompute the lit squares only when the goal, a pick or the current leg's points change. */
@@ -293,13 +306,14 @@ function relight(t) {
   const use = rule.use ? usesFor(t, session.goal).find(u => u.id === session.pick.use) ?? null : null;
   const target = rule.target ? t.parent?.tokens.get(session.pick.target) ?? null : null;
   if ((rule.use && !use) || (rule.target && !target)) { session.lit = null; return; }
+  const mode = modeOf(session.goal, use);
   const earlier = (session.preview ?? []).slice(0, session.current).reduce((sum, p) => sum + (p?.cost ?? 0), 0);
   const budget = remainingFor(t, ["walk"]) + (session.pick.dash ? tokenSpeed(t, ["walk"]) : 0) - earlier;
   const from = session.current === 0 ? t : startingAt(t, legStart(t, session.legs, session.current), session.legs, session.current);
   const constrain = plannerConstrain(t);
   const t0 = performance.now();
-  session.lit = litSquares(from, { goal: session.goal, use, target, prior: leg.waypoints, budget, constrain, override: getOverride(t), current: session.current === 0 });
-  record("planner.lit", { token: t.uuid, goal: session.goal, squares: session.lit.length, ms: Math.round(performance.now() - t0) });
+  session.lit = litSquares(from, { goal: mode, use, target, prior: leg.waypoints, budget, constrain, override: getOverride(t), current: session.current === 0 });
+  record("planner.lit", { token: t.uuid, goal: session.goal, mode, squares: session.lit.length, ms: Math.round(performance.now() - t0) });
 }
 
 /** Draw the lit squares under the path. */

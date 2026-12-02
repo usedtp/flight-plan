@@ -62,9 +62,9 @@ export function useOf(item, { character = true } = {}) {
   return null;
 }
 
-/** The uses a goal asks about: Get next to takes melee weapons and touch spells; Get in range ranged ones. */
+/** The uses a goal asks about: Attack takes melee and ranged weapons and spells (05b 18.2); "next" only melee and touch spells, "range" only ranged ones. */
 export function usesForGoal(uses, goal) {
-  const pick = goal === "next" ? u => u.melee : goal === "range" ? u => u.ranged : () => false;
+  const pick = goal === "attack" ? u => u.melee || u.ranged : goal === "next" ? u => u.melee : goal === "range" ? u => u.ranged : () => false;
   const kindOrder = u => (u.kind === "weapon" ? 0 : 1);
   return uses.filter(Boolean).filter(pick).sort((a, b) => kindOrder(a) - kindOrder(b));
 }
@@ -118,14 +118,21 @@ export function shadeFor(goal, { use = null, feats = new Set(), feet: d = Infini
   return null;
 }
 
-/** Goals that light squares, and what they ask for first. */
-export const LIT_GOALS = { next: { use: true, target: "any" }, range: { use: true, target: "any" }, away: {}, retreat: {}, hide: {}, protect: { target: "ally" } };
-export const litGoal = id => LIT_GOALS[id] ?? null;
+/** Goals of the tree (05b 18.1) that light squares, and what they ask for first. Attack, Retreat, Hide, Protect an ally reuse the 0.26 rules. */
+export const LIT_GOALS = { attack: { use: true, target: "any" }, retreat: {}, hide: {}, protect: { target: "ally" } };
+/** The 0.26 modes shadeFor and litSquares work in: the mode, not the goal, decides a square's shade. */
+const MODES = { next: { use: true, target: "any" }, range: { use: true, target: "any" }, away: {} };
+export const litGoal = id => LIT_GOALS[id] ?? MODES[id] ?? null;
+/** The mode a goal lights squares in. Attack: melee (reach) or ranged (range rings) by the picked weapon or spell; null until one is picked. */
+export function modeOf(goal, use = null) {
+  if (goal === "attack") return use ? (use.melee ? "next" : "range") : null;
+  return LIT_GOALS[goal] ? goal : null;
+}
 
 /** The goal in words for the GM (17i: "the GM sees the goal in words"). */
 export function goalLine(goal) {
   if (!goal?.label) return "";
-  const target = goal.target ? (goal.id === "next" ? ` ${goal.target}` : goal.id === "range" ? ` of ${goal.target}` : ` ${goal.target}`) : "";
+  const target = goal.target ? (goal.id === "range" ? ` of ${goal.target}` : goal.id === "attack" || goal.id === "next" ? ` ${goal.target}` : `: ${goal.target}`) : "";
   const verb = goal.id === "next" ? "Get next to" : goal.label;
   const use = goal.use ? ` with ${goal.use}` : "";
   return `Goal: ${verb}${target}${use}`;

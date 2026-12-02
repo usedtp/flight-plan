@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.0
+
+- The goal rows are now a goal tree (05b 18.0, 18.1): goals grouped by intent (Hurt enemies, Hinder enemies, Help allies, Get away, Stay safe, Get somewhere, Exploration, Social interaction). Only goals this creature has now are shown, never greyed: Stand up when Prone, Mount or Dismount, Escape (Grappled) when Grappled, Leave a hazard inside a damaging area, Spell damage and Healing from a spell or item, Bonus Action attack from Martial Arts or a second Light weapon.
+- A picked goal folds into one line (for example Hurt enemies > Spell damage > AoE) with cards under it: level 2 (Single target, Multiple target, AoE), level 3 (spells and magic items under Action, Bonus Action, Reaction; the one picked has a yellow outline, magic items a blue one). A line on top says "Concentrating on X", and a spell that needs Concentration warns "X will end".
+- Attack replaces Get next to and Get in range: pick a weapon or spell, a target, and the squares light within reach or at range as before. Retreat replaces Break away, Protect an ally replaces Protect, Movement replaces Go there. Old plans and the GM's route card read with the new names.
+- Spell damage, Healing and the other new goals show their cards and steps; their squares and AoE spots arrive in 0.28.0 and later.
+
 ## 0.26.1
 
 - Self-test only: the Goals bar step allows other melee items the test fighter already carries. No change to how the module works.
