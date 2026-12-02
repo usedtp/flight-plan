@@ -811,6 +811,7 @@ export async function goalSteps(t, h) {
 
   await cleanStep("Goal tree: spells and a Potion of Healing from the pack read into their goals, level 3 only to spell level 2", async () => {
     const carriedBefore = carried();
+    const idsBefore = new Set(fighter.items.map(i => i.id));
     const made = [...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Burning Hands", "Fireball"]), ...await t.items(fighter, "dnd5e.equipment24", ["Potion of Healing", "Wand of Magic Missiles"])];
     for (const i of made.filter(x => x.type === "spell")) await i.update({ "system.prepared": 1 });
     try {
@@ -830,7 +831,10 @@ export async function goalSteps(t, h) {
       // Real wand (equipment24 wand-of-magic-missiles.yml: type wand, uses.max "7", a cast activity): action and charges are read; its tags depend on Foundry reading the cast spell, so they are shown, not asserted.
       const wand = sum.items.find(x => x.name === "Wand of Magic Missiles");
       t.ok(wand && wand.action === "Magic action" && wand.charges === 7, `Wand of Magic Missiles: ${JSON.stringify(wand)}`);
-    } finally { for (const i of made) await i.delete(); }
+    } finally {
+      // The wand also adds the spell it casts (Magic Missile): remove whatever this step added.
+      for (const i of fighter.items.filter(x => !idsBefore.has(x.id))) await i.delete();
+    }
     t.equal(carried(), carriedBefore, "the fighter carries what it did before the step");
   });
 
@@ -879,10 +883,10 @@ export async function goalSteps(t, h) {
     const at = ft._source;
     const [tpl] = await canvas.scene.createEmbeddedDocuments("MeasuredTemplate", [{ t: "circle", x: at.x + SQ / 2, y: at.y + SQ / 2, distance: 20, flags: { dnd5e: { item: made[0].uuid } } }]);
     try {
-      await until(() => tpl.object?.shape, () => "template drawn");
+      await until(() => typeof tpl.object?.testPoint === "function", () => `template drawn (object: ${!!tpl.object}, template scene ${tpl.parent?.id}, canvas scene ${canvas.scene?.id}, shape ${!!tpl.object?.shape})`);
       await until(() => idsIn("away").includes("hazard"), () => `inside: ${idsIn("away")}`);
       await tpl.update({ x: at.x + 20 * SQ, y: at.y + 20 * SQ });
-      await until(() => tpl.object?.shape && !idsIn("away").includes("hazard"), () => `outside: ${idsIn("away")}`);
+      await until(() => typeof tpl.object?.testPoint === "function" && !idsIn("away").includes("hazard"), () => `outside: ${idsIn("away")}`);
     } finally { await tpl.delete(); for (const i of made) await i.delete(); }
     t.ok(!idsIn("away").includes("hazard"), `after cleanup: ${idsIn("away")}`);
   });

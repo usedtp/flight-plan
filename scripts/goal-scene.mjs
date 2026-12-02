@@ -17,8 +17,10 @@ export function inHazard(tokenDoc) {
     const pos = tokenDoc._source; // the saved square: doc.x follows the animation
     const at = { x: pos.x + (tokenDoc.width * canvas.grid.size) / 2, y: pos.y + (tokenDoc.height * canvas.grid.size) / 2 };
     return Array.from(tokenDoc.parent?.templates ?? []).some(tpl => {
-      const shape = tpl.object?.shape;
-      if (!shape?.contains || !shape.contains(at.x - tpl.x, at.y - tpl.y)) return false;
+      // The placeable tests a canvas point (foundry-types 14.370 template.d.mts:194); its shape is relative to the template.
+      const obj = tpl.object;
+      const hit = typeof obj?.testPoint === "function" ? obj.testPoint(at) : obj?.shape?.contains?.(at.x - tpl.x, at.y - tpl.y);
+      if (!hit) return false;
       // dnd5e ability-template.mjs:90-91: flags.dnd5e.item is the item's uuid; origin is the activity's.
       const uuid = tpl.flags?.dnd5e?.item;
       const item = uuid ? fromUuidSync(uuid) : null;

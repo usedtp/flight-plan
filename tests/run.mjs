@@ -944,6 +944,8 @@ await test("goal-scene.mjs loads and reads a token with no scene facts: nothing 
     assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike")] } }), true, "inside a damaging area");
     assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike", false)] } }), false, "outside it");
     assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.calm")] } }), false, "inside an area that does not hurt");
+    const viaPoint = (inside) => ({ ...tpl("Item.spike"), object: { testPoint: p => (p.x === 50 && p.y === 50) === inside } });
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [viaPoint(true)] } }), true, "testPoint is given the token centre as a canvas point");
   } finally { delete globalThis.fromUuidSync; }
   const tok = { id: "t1", disposition: 1, actor: { name: "Test Fighter", type: "character", items: [], statuses: new Set(["prone"]), effects: [] }, parent: { tokens: [], templates: [] }, _source: { x: 0, y: 0 }, width: 1, height: 1, getFlag: () => undefined };
   const sum = GS.summaryFor(tok);
