@@ -15,7 +15,7 @@ import { stopPlanning } from "./planner.mjs";
 import { getProposal } from "./proposals.mjs";
 import { registerApprovalButtons, registerApprovalSetting } from "./approval.mjs";
 import { registerRequestButtons } from "./requests.mjs";
-import { scenarios } from "./scenarios.mjs";
+import { barShows, barStatus, endScenario, fillWindow, keyPress, mapClick, mapTexts, pressBar, scenarios } from "./scenarios.mjs";
 import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep } from "./selftest-movement.mjs";
@@ -216,17 +216,8 @@ export async function suite(t) {
    * Click a bar button: visible and enabled only (M10). A button in a closed menu (Fix, Goals, More; 0.23.0) is reached
    * the way a person does: press the menu's own button first. Open menus stay open across redraws.
    */
-  const shown = () => [...document.querySelectorAll(`${BAR} [data-fp]`)].map(b => `${b.dataset.fp}${b.offsetParent ? "" : " (hidden)"}`).join(", ") || "nothing";
-  const press = async (t, name, sel = `[data-fp="${name}"]`) => {
-    const menuOf = () => document.querySelector(`${BAR} ${sel}`)?.closest("[data-fp-menu]");
-    const menu = menuOf();
-    if (menu?.hidden) {
-      const id = menu.dataset.fpMenu;
-      await t.press(`${BAR} [data-fp="${id}"]`, { label: `bar menu "${id}" for "${name}" (bar shows: ${shown()})` });
-      await until(() => !menuOf()?.hidden, `menu "${id}" open for "${name}" (bar shows: ${shown()})`);
-    }
-    return t.press(`${BAR} ${sel}`, { label: `bar button "${name}" (bar shows: ${shown()})` });
-  };
+  const shown = barShows;
+  const press = pressBar;
   /**
    * The creature picker (17h): its button for this token. The installed bar in a dry run may predate the picker
    * (0.22.x): then the token is selected directly, so the picker itself is checked only by the installed run.
@@ -246,52 +237,19 @@ export async function suite(t) {
     const button = await t.until(() => document.querySelector(`[data-message-id="${message.id}"] button[data-action="${action}"]`), `card button "${action}"`);
     Promise.resolve(fn(message, button, button.closest(".flight-plan-card"), new MouseEvent("click")));
   };
-  /** Wait for a window, fill its named fields and press one of its buttons. */
-  const dialog = async (t, { title = null, button = "ok", fields = {} } = {}) => {
-    const wanted = () => [...foundry.applications.instances.values()].find(a => a.rendered && a.element
-      && (title ? String(a.title ?? "").startsWith(title) : a.element.querySelector(`button[data-action="${button}"]`)));
-    const app = await t.waitFor(wanted, { message: `window ${title ?? `with a "${button}" button`}` });
-    try {
-      for (const [name, value] of Object.entries(fields)) {
-        const field = app.element.querySelector(`[name="${name}"]`);
-        t.ok(field, `${app.title}: no field "${name}"`);
-        if (field.type === "checkbox") field.checked = !!value;
-        else field.value = String(value);
-        if (field.tagName === "SELECT") t.equal(field.value, String(value), `${app.title}: "${name}" has no option "${value}"`);
-      }
-      await t.press(`button[data-action="${button}"]`, { root: app.element, label: `${app.title}: button "${button}"` });
-      await t.waitFor(() => !app.rendered, { message: `${app.title} closed` });
-    } finally {
-      if (app.rendered) await app.close();
-    }
-  };
+  const dialog = fillWindow;
 
   /* ---- The map: clicks and keys as the planner hears them. ---- */
 
   const clientOf = (col, row) => canvas.clientCoordinatesFromCanvas({ x: (col + 0.5) * SQ, y: (row + 0.5) * SQ });
-  const clickMap = async (col, row, button = 0) => {
-    const at = clientOf(col, row);
-    const data = { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, button, pointerId: 1, pointerType: "mouse", isPrimary: true };
-    canvas.app.view.dispatchEvent(new PointerEvent("pointerdown", data));
-    canvas.app.view.dispatchEvent(new PointerEvent("pointerup", data));
-    await pause(100);
-  };
-  const key = async name => {
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
-    await pause(100);
-  };
+  const clickMap = mapClick;
+  const key = keyPress;
   const shiftWheel = async deltaY => {
     canvas.app.view.dispatchEvent(new WheelEvent("wheel", { deltaY, shiftKey: true, bubbles: true, cancelable: true }));
     await pause(100);
   };
-  const statusText = () => document.querySelector(`${BAR} .fp-status`)?.textContent ?? "";
-  /** Every text the planner draws on the map (point labels, warnings). */
-  const mapLabels = () => {
-    const texts = [];
-    const walk = node => { if (typeof node.text === "string") texts.push(node.text); (node.children ?? []).forEach(walk); };
-    walk(canvas.interface);
-    return texts;
-  };
+  const statusText = barStatus;
+  const mapLabels = mapTexts;
   /**
    * The How row (17g.1, 0.25.0): press its button. The installed bar in a dry run may predate it and still have the
    * travel drop-down (the only select on the planning bar): then the drop-down is set, as 0.24.0 did.
@@ -435,34 +393,39 @@ export async function suite(t) {
     });
   }
 
-  // Test Bench scenarios (0.22.0): every setup and step preparation builds, and no check passes before the GM acts.
-  // Last, because each one makes and shows its own scene.
+  // Test Bench scenarios (0.22.0, rebuilt B41): every setup builds, and every step's prepare drives the bar to what the
+  // GM is asked to look at; its check confirms it (prepare drives, the GM judges: M18). Last: each makes its own scene.
   const helpers = { t, control: token => token.object?.control({ releaseOthers: true }) };
   for (const scenario of scenarios) {
     await t.step(`Scenario builds: ${scenario.title}`, async () => {
       const before = [];
       let at = "settings";
+      let data = null;
+      let failed = false;
       try {
         for (const s of scenario.settings ?? []) {
           before.push([s.key, game.settings.get(MODULE_ID, s.key)]);
           await game.settings.set(MODULE_ID, s.key, s.value);
         }
         at = "setup";
-        const data = await scenario.setup(t);
+        data = await scenario.setup(t);
         for (const step of scenario.steps) {
           at = `${step.id} prepare`;
-          await step.prepare?.(data, helpers);
-          if (!step.check) continue;
+          await step.prepare(data, helpers);
           at = `${step.id} check`;
           const r = await step.check(data, helpers);
-          t.ok(r && r.ok === false, `${step.id}: check should fail before the GM acts: ${JSON.stringify(r)}`);
+          t.ok(r?.ok === true, `${scenario.id}/${step.id}: what the GM looks at is on screen after prepare: ${JSON.stringify(r)}`);
         }
       } catch (err) {
-        throw new Error(`${at}: ${err.message}`);
+        failed = true;
+        throw new Error(`${scenario.id}/${at}: ${err.message} (bar shows: ${barShows()}; status "${barStatus()}")`);
       } finally {
-        await stopPlanning(false);
-        for (const planId of running.keys()) resolvePause(planId, "stop");
+        // Windows, planner and paused runs (this build's and, in a dry run, the installed one's). Settings are restored
+        // even when this fails; its error is reported only when the step itself did not fail.
+        let cleanup = null;
+        try { await endScenario(data, t); } catch (err) { cleanup = err; }
         for (const [key, value] of before.reverse()) await game.settings.set(MODULE_ID, key, value);
+        if (cleanup && !failed) throw new Error(`${scenario.id}: end of scenario: ${cleanup.message}`);
       }
     });
   }

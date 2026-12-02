@@ -1,4 +1,4 @@
-// Test Bench scenarios (0.22.0): shape, registration, test cards. Run: node tests/scenarios.mjs
+// Test Bench scenarios (0.22.0, rebuilt B41): shape, driven steps, registration, test cards. Run: node tests/scenarios.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
 let pass = 0, failN = 0;
@@ -33,6 +33,42 @@ await test("every scenario has what Test Bench requires, with unique ids", () =>
     for (const step of s.steps) assert.ok(step.id && step.instruction && step.expected, `${s.id}/${step.id}`);
     assert.ok(s.settings.some(x => x.key === "enabled" && x.value === true), `${s.id}: module on`);
   }
+});
+
+// B41 rebuild (M18): prepare drives the bar, Mick only looks. Every step's check confirms what prepare left on screen.
+await test("every step is driven by prepare and confirmed by check", () => {
+  for (const s of S.scenarios) for (const step of s.steps) {
+    assert.equal(typeof step.prepare, "function", `${s.id}/${step.id}: prepare`);
+    assert.equal(typeof step.check, "function", `${s.id}/${step.id}: check`);
+  }
+});
+
+await test("no instruction asks the GM to select, click, press, pick or type", () => {
+  const verbs = /\b(select|click|press|pick|choose|type|tick|drag|plan path|open the)\b/i;
+  for (const s of S.scenarios) for (const step of s.steps) {
+    assert.ok(!verbs.test(step.instruction), `${s.id}/${step.id}: "${step.instruction}"`);
+    assert.ok(/^Look/.test(step.instruction), `${s.id}/${step.id}: starts with Look: "${step.instruction}"`);
+  }
+});
+
+await test("the new bar is covered: picker, goals with lit squares, How and Avoid rows, Waiting for you", () => {
+  const ids = S.scenarios.map(s => s.id);
+  for (const id of ["picker", "goals", "avoid", "waiting"]) assert.ok(ids.includes(id), `scenario ${id}: ${ids}`);
+});
+
+await test("every bar button a scenario presses is one the layout places", async () => {
+  const { PLACE } = await import("../scripts/layout.mjs");
+  const code = fs.readFileSync(new URL("../scripts/scenarios.mjs", import.meta.url), "utf8");
+  const pressed = [...code.matchAll(/pressBar\(\w+(?:\.t)?, "([\w-]+)"/g)].map(m => m[1]);
+  assert.ok(pressed.length >= 10, `found ${pressed.length} presses`);
+  const extra = new Set(["pick", "wait", "plan", "fix", "goals"]);
+  for (const name of pressed) assert.ok(PLACE[name] || extra.has(name) || /^goal-(attack|retreat|hide|protect|movement)$/.test(name), `"${name}" has no place on the bar`);
+});
+
+await test("the bar and map drivers are shared with the self-test, not copied", () => {
+  for (const fn of ["mapClick", "keyPress", "pressBar", "barShows", "barStatus", "mapTexts", "fillWindow"]) assert.equal(typeof S[fn], "function", fn);
+  const self = fs.readFileSync(new URL("../scripts/selftest.mjs", import.meta.url), "utf8");
+  assert.ok(!/const clickMap = async/.test(self) && !/const press = async/.test(self) && !/const dialog = async/.test(self), "selftest.mjs imports the drivers");
 });
 
 await test("nothing is registered without Test Bench, or for a player", () => {
