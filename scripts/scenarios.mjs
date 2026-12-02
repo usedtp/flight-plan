@@ -26,7 +26,7 @@ import { postCheckCard } from "./checks.mjs";
 import { setCompanion } from "./companions.mjs";
 import { companionInfo } from "./companion-core.mjs";
 import { doMount, mountOf, setAccepts, unlink } from "./mounts.mjs";
-import { usesFor } from "./goals.mjs";
+import { usesFor, litSquares, plannerConstrain } from "./goals.mjs";
 import { getRequest, isOpen, onRouteRequest } from "./approval.mjs";
 
 const BENCH = "usedtp-testbench";
@@ -833,6 +833,12 @@ async function goal(d, h, id, { use = null, target = null, dash = false } = {}) 
 }
 
 const litCount = () => Number(barStatus().match(/(\d+) squares? lit/)?.[1] ?? 0);
+/** The squares Retreat lights for a token with its full 30 ft, and those of them within 5 ft of (col, row). */
+function retreatLit(from, col, row) {
+  const all = litSquares(from, { goal: "retreat", budget: 30, constrain: plannerConstrain(from) });
+  const near = all.filter(s => Math.abs(s.x / SQ - col) <= 1 && Math.abs(s.y / SQ - row) <= 1);
+  return { all: all.length, near: near.map(s => `${s.x / SQ},${s.y / SQ}`) };
+}
 /** The one line the bar folds the finished choices into, such as "Hurt enemies > Attack". */
 const foldLine = () => (document.querySelector(`${BAR} .fp-goal .fp-fold`)?.textContent ?? "").replaceAll("\u203a", ">").replace(/\s+/g, " ").trim();
 
@@ -873,17 +879,20 @@ const goals = {
       instruction: "Look at the map: Test Goblin stands 2 squares from Test Fighter. Goals, Retreat.",
       expected: "The bar says Get away > Retreat. Squares out of the goblin's reach are lit. Squares within 5 ft of the goblin are not.",
       prepare: async (d, h) => {
-        // First with the goblin far away (no reach in the way), to count what Retreat lights without it.
+        // First with the goblin far away (no reach in the way): the squares where it will stand must light then.
         await reset(d, h);
         await put(d.gt, [12, 8]);
         await goal(d, h, "retreat");
-        d.farCount = litCount();
+        d.farNear = retreatLit(d.ft, 3, 5).near;
         await reset(d, h);
         await put(d.gt, [3, 5]);
         await goal(d, h, "retreat");
       },
-      check: d => result(litCount() > 0 && litCount() < d.farCount && foldLine().includes("Get away > Retreat"),
-        `bar: "${barStatus()}" (${d.farCount} squares lit with the goblin far away), goal line: "${foldLine()}"`)
+      check: d => {
+        const l = retreatLit(d.ft, 3, 5);
+        return result(l.all > 0 && l.all === litCount() && d.farNear.length > 0 && l.near.length === 0 && foldLine().includes("Get away > Retreat"),
+          `bar: "${barStatus()}", ${l.all} squares by the rule; lit within the goblin's reach: [${l.near.join(" ")}]; same squares with the goblin far away: [${d.farNear.join(" ")}]; goal line: "${foldLine()}"`);
+      }
     },
     {
       id: "hide",
