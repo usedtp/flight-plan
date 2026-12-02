@@ -856,7 +856,7 @@ const goals = {
     {
       id: "dash",
       instruction: "Look at the bar and the map: Test Goblin is 8 squares away, Attack with the Longsword, then Dash.",
-      expected: "Dash is marked and the 8 squares around Test Goblin are lit. Without Dash none are lit: the bar says No square serves this goal.",
+      expected: "Dash is marked and the 8 squares around Test Goblin are lit.",
       prepare: async (d, h) => { await reset(d, h); await put(d.gt, [9, 5]); await goal(d, h, "attack", { use: "Longsword", target: d.gt, dash: true }); },
       check: () => result(litCount() === 8 && document.querySelector(`${BAR} [data-fp="goaldash"]`)?.getAttribute("aria-pressed") === "true", `bar: "${barStatus()}"`)
     },
@@ -865,20 +865,35 @@ const goals = {
       instruction: "Look at the map: Attack with the Sling (30/120 ft) at Test Goblin, 7 squares east.",
       expected: "Squares within 30 ft of the goblin are green. Squares farther away, up to 120 ft, are amber: long range gives Disadvantage. The squares next to the goblin are amber too: an enemy within 5 ft gives Disadvantage. Nothing past Test Fighter's 30 ft of movement is lit.",
       prepare: async (d, h) => { await reset(d, h); await put(d.gt, [8, 5]); await goal(d, h, "attack", { use: "Sling", target: d.gt }); },
-      check: () => result(litCount() > 8, `bar: "${barStatus()}"`)
+      check: () => result(litCount() > 8 && /amber/.test(barStatus()) && barStatus().includes("long range: Disadvantage") && barStatus().includes("an enemy within 5 ft: Disadvantage"),
+        `bar: "${barStatus()}"`)
     },
     {
       id: "retreat",
       instruction: "Look at the map: Test Goblin stands 2 squares from Test Fighter. Goals, Retreat.",
       expected: "The bar says Get away > Retreat. Squares out of the goblin's reach are lit. Squares within 5 ft of the goblin are not.",
-      prepare: async (d, h) => { await reset(d, h); await put(d.gt, [3, 5]); await goal(d, h, "retreat"); },
-      check: () => result(litCount() > 0 && foldLine().includes("Get away > Retreat"), `bar: "${barStatus()}", goal line: "${foldLine()}"`)
+      prepare: async (d, h) => {
+        // First with the goblin far away (no reach in the way), to count what Retreat lights without it.
+        await reset(d, h);
+        await goal(d, h, "retreat");
+        d.farCount = litCount();
+        await reset(d, h);
+        await put(d.gt, [3, 5]);
+        await goal(d, h, "retreat");
+      },
+      check: d => result(litCount() > 0 && litCount() < d.farCount && foldLine().includes("Get away > Retreat"),
+        `bar: "${barStatus()}" (${d.farCount} squares lit with the goblin far away), goal line: "${foldLine()}"`)
     },
     {
       id: "hide",
       instruction: "Look at the map: Goals, Hide, with a wall between Test Fighter and Test Goblin.",
       expected: "The bar says Stay safe > Hide. Only squares behind the wall, where the goblin cannot see, are lit. Squares in the open are not.",
       prepare: async (d, h) => {
+        // First without the wall: the goblin sees every square, so none may be lit. Then the wall must be what lights squares.
+        await reset(d, h);
+        await put(d.gt, [8, 5]);
+        await goal(d, h, "hide");
+        if (!/No square serves/.test(barStatus())) throw new Error(`Hide without a wall should light nothing: "${barStatus()}"`);
         await reset(d, h);
         await put(d.gt, [8, 5]);
         [d.wall] = await d.ft.parent.createEmbeddedDocuments("Wall", [{ c: [7 * SQ, 4 * SQ, 7 * SQ, 7 * SQ] }]);
@@ -891,7 +906,7 @@ const goals = {
       instruction: "Look at the map: Goals, Protect an ally, Target Test Ally.",
       expected: "The bar says Help allies > Protect an ally, with Test Ally marked. Squares within 5 ft of Test Ally are lit.",
       prepare: async (d, h) => { await reset(d, h); await goal(d, h, "protect", { target: d.token }); },
-      check: () => result(litCount() > 0 && foldLine().includes("Help allies > Protect an ally"), `bar: "${barStatus()}", goal line: "${foldLine()}"`)
+      check: () => result(litCount() === 8 && foldLine().includes("Help allies > Protect an ally"), `bar: "${barStatus()}", goal line: "${foldLine()}"`)
     }
   ]
 };
@@ -915,7 +930,10 @@ const avoid = {
       prepare: async (d, h) => { await reset(d, h); await retreatOn(d, h, d.ft); },
       check: () => {
         const ways = [...document.querySelectorAll(`${BAR} [data-fp="how"]`)].map(b => b.dataset.how);
-        return result(["", "climb", "swim"].every(w => ways.includes(w)), `How row: ${ways.map(w => w || "walk").join(", ") || "none"}`);
+        const walk = document.querySelector(`${BAR} [data-fp="how"][data-how=""]`);
+        const dis = document.querySelector(`${BAR} [data-fp="avoid"][data-avoid="disengage"]`);
+        return result(["", "climb", "swim"].every(w => ways.includes(w)) && walk?.getAttribute("aria-pressed") === "true" && !!dis?.offsetParent,
+          `How row: ${ways.map(w => w || "walk").join(", ") || "none"}; Walk marked ${walk?.getAttribute("aria-pressed")}; Disengage ${dis?.offsetParent ? "shown" : "missing"}`);
       }
     },
     {
