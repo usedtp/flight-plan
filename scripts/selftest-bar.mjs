@@ -652,7 +652,8 @@ export async function approvalSteps(t, h) {
  * The fighter stands at (1,5) with 30 ft (cleanStep). Squares are "col,row" of the token's top-left corner.
  */
 export async function goalSteps(t, h) {
-  const { BAR, SQ, cleanStep, clickMap, feat, fighter, ft, goblin, gt, key, place, press, shown, until, wallAt } = h;
+  const { BAR, SQ, cleanStep, clickMap, feat, fighter, ft, goblin, gt, place, press, shown, until, wallAt } = h;
+  const pressKey = h.key;
   const key = s => `${s.x / SQ},${s.y / SQ}`;
   // The planner's own wall and creature constraint, so these steps run the path the bar runs (reviewer, M14).
   const lit = (goal, o = {}) => litSquares(ft, { goal, budget: remainingFor(ft, ["walk"]) + (o.dash ? 30 : 0), gm: false, constrain: plannerConstrain(ft), ...o });
@@ -868,7 +869,7 @@ export async function goalSteps(t, h) {
       await until(() => bolt()?.classList.contains("fp-on"), () => `Fire Bolt picked: "${box().textContent}"`);
       t.equal(box().querySelectorAll('[data-fp="card"].fp-on').length, 1, "one picked card at level 3");
       t.equal(document.querySelector(`${BAR} .fp-conc`), null, "no Concentration line: the fighter is not concentrating");
-      await key("Escape");
+      await pressKey("Escape");
       await until(() => !get("done") && !box(), "planner and card closed");
     } finally { for (const i of made) await i.delete(); }
   });
