@@ -89,7 +89,11 @@ export function mapTexts() {
 export const openWindow = title => [...foundry.applications.instances.values()].find(a => a.rendered && a.element && String(a.title ?? "").startsWith(title)) ?? null;
 
 /** Wait for a window, fill its named fields and press one of its buttons. */
-export async function fillWindow(t, { title = null, button = "ok", fields = {} } = {}) {
+/**
+ * Fill a window's fields and press its button. A window that saves after it closes (What is beyond writes the wall
+ * after a server round trip) passes done(): fillWindow then also waits for it, so a check reads the saved state (M13).
+ */
+export async function fillWindow(t, { title = null, button = "ok", fields = {}, done = null, saved = "what the window saves" } = {}) {
   const wanted = () => [...foundry.applications.instances.values()].find(a => a.rendered && a.element
     && (title ? String(a.title ?? "").startsWith(title) : a.element.querySelector(`button[data-action="${button}"]`)));
   const app = await t.waitFor(wanted, { message: `window ${title ?? `with a "${button}" button`}` });
@@ -106,6 +110,7 @@ export async function fillWindow(t, { title = null, button = "ok", fields = {} }
   } finally {
     if (app.rendered) await app.close();
   }
+  if (done) await t.waitFor(done, { message: `${app.title}: ${saved}` });
 }
 
 /* -------------------------------------------- */
@@ -416,7 +421,8 @@ const walls = {
       instruction: "Look at the path after the window was answered Water: swim.",
       expected: "The window and the highlight are gone. The path past the wall costs as swimming: every foot after the wall costs double.",
       prepare: thenDo(async (d, h) => walls.steps[1].prepare(d, h), async (d, h) => {
-        await fillWindow(h.t, { title: "What is beyond", fields: { type: "swim" } });
+        await fillWindow(h.t, { title: "What is beyond", fields: { type: "swim" }, saved: "the answer on the top wall",
+          done: () => d.open.parent.walls.get(d.open.id)?.getFlag(MODULE_ID, "ground")?.[wallSide(d.open)]?.type === "swim" });
       }),
       check: d => {
         const answer = d.open.parent.walls.get(d.open.id)?.getFlag(MODULE_ID, "ground")?.[wallSide(d.open)];
