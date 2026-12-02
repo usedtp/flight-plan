@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.3
+
+- Test Bench scenarios only: the goals scenario now walks the new goal bar (Attack, Dash, ranged Attack, Retreat, Hide, Protect an ally), the avoid scenario starts from Retreat, and every step is worded in plain words. No change to how the module works.
+
 ## 0.27.2
 
 - Self-test only: the Attack bar step no longer expects the weapons in the order they were added. No change to how the module works.

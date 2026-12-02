@@ -1,5 +1,5 @@
 /*
- * Test Bench scenarios (backlog B41, rebuilt on the 0.23.0 to 0.26.x bar): the things that need eyes. Registered only
+ * Test Bench scenarios (backlog B41, rebuilt on the 0.27.x goal bar): the things that need eyes. Registered only
  * when usedtp Test Bench is active. Each scenario builds its own hidden scene with Test Bench's sandbox helpers.
  *
  * Prepare drives, the GM only looks (M18): every step's prepare() puts the scene back to a known state, picks the
@@ -292,14 +292,14 @@ const thenDo = (first, then) => async (d, h) => { await first(d, h); await then(
 /* -------------------------------------------- */
 
 const picker = {
-  id: "picker", title: "Creature picker", summary: "The rows of creatures at the top of the GM's bar (17h).",
+  id: "picker", title: "Creature picker", summary: "The rows of creatures at the top of the GM's bar.",
   settings: on(),
   setup: t => base(t, { fighterAt: [2, 5], goblinAt: [8, 5] }),
   steps: [
     {
       id: "rows",
       instruction: "Look at the top of the Flight Plan bar.",
-      expected: "One row, NPCs: Test Fighter (turn) and Test Goblin (neither test creature has a player, so both are NPCs; player-owned creatures get a PCs row). Test Fighter is highlighted and the bar below is about Test Fighter.",
+      expected: "One row called NPCs, with Test Fighter (turn) and Test Goblin. Neither has a player, so there is no PCs row. Test Fighter is marked, and the bar below is about Test Fighter.",
       prepare: (d, h) => reset(d, h),
       check: d => {
         const row = pickRow();
@@ -309,7 +309,7 @@ const picker = {
     {
       id: "goblin",
       instruction: "Look at the bar and the map after Test Goblin was picked in the picker.",
-      expected: "The bar is about Test Goblin and its button is highlighted. The goblin is selected on the map and the view is centred on it. Test Fighter still shows (turn).",
+      expected: "The bar is about Test Goblin and its button is marked. The goblin is selected on the map and the view is centred on it. Test Fighter still shows (turn).",
       prepare: async (d, h) => { await reset(d, h); await focus(d, h, d.gt); },
       check: d => result(barName().startsWith("Test Goblin") && picked(d.gt) && d.gt.object?.controlled, `bar about ${barName()}, goblin pressed ${picked(d.gt)}, selected ${!!d.gt.object?.controlled}`)
     }
@@ -330,8 +330,8 @@ const paths = {
     },
     {
       id: "amber",
-      instruction: "Look at the path planned 1 square west. Test Fighter is told to move toward the east (a Suggestion).",
-      expected: "The line to the west is amber, with a warning at its end. Amber means allowed, but against the suggestion.",
+      instruction: "Look at the path planned 1 square west. The GM suggested that Test Fighter go east.",
+      expected: "The line to the west is amber, with a warning at its end. Amber means the move is allowed, but it goes against the suggestion.",
       prepare: async (d, h) => {
         await setCompelled(d.ft, null);
         await reset(d, h);
@@ -345,7 +345,7 @@ const paths = {
     {
       id: "spirit-guardians",
       instruction: "Look at the path planned 4 squares east, toward Test Goblin. The goblin has Spirit Guardians (15 ft).",
-      expected: "Green for 3 squares, red for the 4th. Inside the area Speed is halved, so the bar says Leg 1 is longer than the 30 ft left, although the path is 20 ft.",
+      expected: "Green for 3 squares, red for the 4th. Inside the area Test Fighter's Speed is halved, so the bar says the first part of the path is longer than the 30 ft left, although the path is only 20 ft long.",
       prepare: async (d, h) => {
         await setCompelled(d.ft, null);
         await reset(d, h);
@@ -357,8 +357,8 @@ const paths = {
     },
     {
       id: "spirit-run",
-      instruction: "Look at Test Fighter after that path was run (Done, then Next).",
-      expected: "The token stopped after 3 squares with 0 ft left on the bar. The card title still reads Movement ran out (known, B33).",
+      instruction: "Look at Test Fighter after that path was walked (Done, then Next).",
+      expected: "The token stopped after 3 squares, with 0 ft left on the bar. The card in chat is titled Movement ran out. That title is a known wording problem (it should name the area).",
       prepare: async (d, h) => {
         await paths.steps[2].prepare(d, h);
         await pressBar(h.t, "done");
@@ -388,7 +388,7 @@ const walls = {
     {
       id: "marker",
       instruction: "Look at the path planned 5 squares east, past the wall next to Test Fighter. That wall is answered: a real wall.",
-      expected: "The path is cut at the wall with a red Wall marker. No window opens.",
+      expected: "The path stops at the wall, with a red Wall marker. No window opens.",
       prepare: async (d, h) => {
         await reset(d, h);
         await forgetAll(d.ft.parent);
@@ -414,7 +414,7 @@ const walls = {
     {
       id: "answered",
       instruction: "Look at the path after the window was answered Water: swim.",
-      expected: "The window and the highlight are gone. The path past the wall is priced as swimming (the cost after the wall goes up twice as fast).",
+      expected: "The window and the highlight are gone. The path past the wall costs as swimming: every foot after the wall costs double.",
       prepare: thenDo(async (d, h) => walls.steps[1].prepare(d, h), async (d, h) => {
         await fillWindow(h.t, { title: "What is beyond", fields: { type: "swim" } });
       }),
@@ -462,7 +462,7 @@ async function raiseTo(h, feet) {
 }
 
 const jumps = {
-  id: "jumps", title: "Jumps: limits, [ and ], ledge", summary: "Jump limits on the bar, point height, catching a ledge.",
+  id: "jumps", title: "Jumps: limits, height keys, ledge", summary: "Jump limits on the bar, the height of a point, catching a ledge.",
   settings: on("jumping"),
   setup: t => base(t, { system: { abilities: { str: { value: 16 } } } }),
   steps: [
@@ -482,7 +482,7 @@ const jumps = {
     },
     {
       id: "height",
-      instruction: "Look at the bar text after ] was pressed twice and [ once.",
+      instruction: "Look at the bar text after the ] key was pressed twice and the [ key once.",
       expected: "Next point: 5 ft up.",
       prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await keyPress("]"); await keyPress("]"); await keyPress("["); },
       check: () => result(barStatus().includes("Next point: 5 ft up"), `bar: "${barStatus()}"`)
@@ -636,7 +636,7 @@ const bar = {
     {
       id: "back",
       instruction: "Look at the screen after Shift+F.",
-      expected: "The bar is back, about Test Fighter. (If the page did not hear the made-up key press, the key's own action was run; Check says which.)",
+      expected: "The bar is back, about Test Fighter. (If the page did not hear the key press, the bar's own Shift+F action was run instead; Check says which.)",
       prepare: thenDo(async (d, h) => bar.steps[0].prepare(d, h), async (d, h) => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "F", code: "KeyF", shiftKey: true, bubbles: true, cancelable: true }));
         window.dispatchEvent(new KeyboardEvent("keyup", { key: "F", code: "KeyF", shiftKey: true, bubbles: true, cancelable: true }));
@@ -814,13 +814,15 @@ async function choose(h, name, sel) {
   await h.t.until(on, () => `${name} chosen: ${sel} (bar shows: ${barShows()}; status "${barStatus()}")`);
 }
 
-/** The goal rows (17i): open a goal, pick the weapon or spell and the creature, wait for the lit squares. */
+/**
+ * A goal on the bar (05b 18): open Goals, press the goal, then the weapon or spell (With) and the creature (Target)
+ * when the goal asks for them, and wait for the lit squares.
+ */
 async function goal(d, h, id, { use = null, target = null, dash = false } = {}) {
   await pressBar(h.t, `goal-${id}`);
   if (use) {
-    const kind = id === "next" ? "next" : "range";
-    const u = usesFor(d.ft, kind).find(x => x.name === use);
-    if (!u) throw new Error(`${use} is not offered for ${kind}: ${usesFor(d.ft, kind).map(x => x.name)}`);
+    const u = usesFor(d.ft, "attack").find(x => x.name === use);
+    if (!u) throw new Error(`${use} is not offered for Attack: ${usesFor(d.ft, "attack").map(x => x.name)}`);
     await choose(h, "use", `[data-fp="use"][data-use="${u.id}"]`);
   }
   if (target) await choose(h, "aim", `[data-fp="aim"][data-token="${target.id}"]`);
@@ -831,63 +833,86 @@ async function goal(d, h, id, { use = null, target = null, dash = false } = {}) 
 }
 
 const litCount = () => Number(barStatus().match(/(\d+) squares? lit/)?.[1] ?? 0);
+/** The one line the bar folds the finished choices into, such as "Hurt enemies > Attack". */
+const foldLine = () => (document.querySelector(`${BAR} .fp-goal .fp-fold`)?.textContent ?? "").replaceAll("\u203a", ">").replace(/\s+/g, " ").trim();
 
 const goals = {
-  id: "goals", title: "Goals: lit squares", summary: "Get next to, Dash, Get in range and Hide light the squares that serve the goal (17i).",
+  id: "goals", title: "Goals: lit squares", summary: "Attack, Retreat, Hide and Protect an ally light the squares that fit the goal.",
   settings: on("hide"),
   async setup(t) {
-    const d = await base(t, { goblinAt: [6, 5] });
+    const d = await base(t, { goblinAt: [6, 5], more: creature("Test Ally", 3, 8) });
     const made = await t.items(d.fighter, "dnd5e.equipment24", ["Longsword", "Sling"]);
     for (const i of made) await i.update({ "system.equipped": true });
     return d;
   },
   steps: [
     {
-      id: "next",
-      instruction: "Look at the bar and the map: Goals, Get next to, With Longsword, Target Test Goblin.",
-      expected: "The bar shows Get next to with its steps, Longsword and Test Goblin highlighted. The 8 squares around Test Goblin are lit. The bar says 8 squares lit.",
-      prepare: async (d, h) => { await reset(d, h); await goal(d, h, "next", { use: "Longsword", target: d.gt }); },
-      check: () => result(litCount() === 8, `bar: "${barStatus()}"`)
+      id: "attack",
+      instruction: "Look at the bar and the map: Goals, Attack, With Longsword, Target Test Goblin.",
+      expected: "The bar says Hurt enemies > Attack, with Longsword and Test Goblin marked. The 8 squares around Test Goblin are lit, and the bar says 8 squares lit.",
+      prepare: async (d, h) => { await reset(d, h); await goal(d, h, "attack", { use: "Longsword", target: d.gt }); },
+      check: () => result(litCount() === 8 && foldLine().includes("Hurt enemies > Attack"), `bar: "${barStatus()}", goal line: "${foldLine()}"`)
     },
     {
       id: "dash",
-      instruction: "Look at the bar and the map: the goblin is 8 squares away; Get next to with Longsword, then Dash.",
-      expected: "Dash is highlighted and the 8 squares around Test Goblin are lit. Without Dash none were (No square serves this goal).",
-      prepare: async (d, h) => { await reset(d, h); await put(d.gt, [9, 5]); await goal(d, h, "next", { use: "Longsword", target: d.gt, dash: true }); },
+      instruction: "Look at the bar and the map: Test Goblin is 8 squares away, Attack with the Longsword, then Dash.",
+      expected: "Dash is marked and the 8 squares around Test Goblin are lit. Without Dash none are lit: the bar says No square serves this goal.",
+      prepare: async (d, h) => { await reset(d, h); await put(d.gt, [9, 5]); await goal(d, h, "attack", { use: "Longsword", target: d.gt, dash: true }); },
       check: () => result(litCount() === 8 && document.querySelector(`${BAR} [data-fp="goaldash"]`)?.getAttribute("aria-pressed") === "true", `bar: "${barStatus()}"`)
     },
     {
-      id: "range",
-      instruction: "Look at the map: Get in range with the Sling (30/120 ft) of Test Goblin, 7 squares east.",
-      expected: "Squares within 30 ft of the goblin are green, farther ones amber (long range). The squares next to the goblin are amber (an enemy within 5 ft). Nothing beyond Test Fighter's 30 ft of movement is lit.",
-      prepare: async (d, h) => { await reset(d, h); await put(d.gt, [8, 5]); await goal(d, h, "range", { use: "Sling", target: d.gt }); },
+      id: "ranged",
+      instruction: "Look at the map: Attack with the Sling (30/120 ft) at Test Goblin, 7 squares east.",
+      expected: "Squares within 30 ft of the goblin are green. Squares farther away, up to 120 ft, are amber: long range gives Disadvantage. The squares next to the goblin are amber too: an enemy within 5 ft gives Disadvantage. Nothing past Test Fighter's 30 ft of movement is lit.",
+      prepare: async (d, h) => { await reset(d, h); await put(d.gt, [8, 5]); await goal(d, h, "attack", { use: "Sling", target: d.gt }); },
       check: () => result(litCount() > 8, `bar: "${barStatus()}"`)
     },
     {
+      id: "retreat",
+      instruction: "Look at the map: Test Goblin stands 2 squares from Test Fighter. Goals, Retreat.",
+      expected: "The bar says Get away > Retreat. Squares out of the goblin's reach are lit. Squares within 5 ft of the goblin are not.",
+      prepare: async (d, h) => { await reset(d, h); await put(d.gt, [3, 5]); await goal(d, h, "retreat"); },
+      check: () => result(litCount() > 0 && foldLine().includes("Get away > Retreat"), `bar: "${barStatus()}", goal line: "${foldLine()}"`)
+    },
+    {
       id: "hide",
-      instruction: "Look at the map: Hide, with a wall between Test Fighter and Test Goblin.",
-      expected: "Only squares behind the wall, out of the goblin's sight, are lit. Squares in the open are not.",
+      instruction: "Look at the map: Goals, Hide, with a wall between Test Fighter and Test Goblin.",
+      expected: "The bar says Stay safe > Hide. Only squares behind the wall, where the goblin cannot see, are lit. Squares in the open are not.",
       prepare: async (d, h) => {
         await reset(d, h);
         await put(d.gt, [8, 5]);
         [d.wall] = await d.ft.parent.createEmbeddedDocuments("Wall", [{ c: [7 * SQ, 4 * SQ, 7 * SQ, 7 * SQ] }]);
         await goal(d, h, "hide");
       },
-      check: () => result(litCount() > 0, `bar: "${barStatus()}"`)
+      check: () => result(litCount() > 0 && foldLine().includes("Stay safe > Hide"), `bar: "${barStatus()}", goal line: "${foldLine()}"`)
+    },
+    {
+      id: "protect",
+      instruction: "Look at the map: Goals, Protect an ally, Target Test Ally.",
+      expected: "The bar says Help allies > Protect an ally, with Test Ally marked. Squares within 5 ft of Test Ally are lit.",
+      prepare: async (d, h) => { await reset(d, h); await goal(d, h, "protect", { target: d.token }); },
+      check: () => result(litCount() > 0 && foldLine().includes("Help allies > Protect an ally"), `bar: "${barStatus()}", goal line: "${foldLine()}"`)
     }
   ]
 };
 
+/** Start the planner the way a person does now: Goals, Retreat. The How and Avoid rows are on that bar. */
+async function retreatOn(d, h, token) {
+  await focus(d, h, token);
+  await pressBar(h.t, "goal-retreat");
+  await h.t.until(planning, () => `planner open (bar shows: ${barShows()})`);
+}
+
 const avoid = {
-  id: "avoid", title: "How row and Opportunity Attack warning", summary: "The planner's How and Avoid rows and the warning when a path leaves a reach (17g).",
+  id: "avoid", title: "Retreat: How row, Avoid row and Opportunity Attack warning", summary: "The How and Avoid rows on the planning bar, and the warning when a path leaves an enemy's reach.",
   settings: [...on(), { key: "gmProposals", value: false }],
   setup: t => base(t, { goblinAt: [2, 6] }),
   steps: [
     {
       id: "how",
-      instruction: "Look at the planning bar for Test Fighter.",
-      expected: "A How row with Walk (highlighted), Climb, Swim, the jumps and Something else.... An Avoid row with Disengage.",
-      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); },
+      instruction: "Look at the planning bar for Test Fighter after Goals, Retreat.",
+      expected: "A How row with Walk (marked), Climb, Swim, the jumps and Something else.... An Avoid row with Disengage.",
+      prepare: async (d, h) => { await reset(d, h); await retreatOn(d, h, d.ft); },
       check: () => {
         const ways = [...document.querySelectorAll(`${BAR} [data-fp="how"]`)].map(b => b.dataset.how);
         return result(["", "climb", "swim"].every(w => ways.includes(w)), `How row: ${ways.map(w => w || "walk").join(", ") || "none"}`);
@@ -895,14 +920,14 @@ const avoid = {
     },
     {
       id: "warn",
-      instruction: "Look at the bar and the map after a path 3 squares east, out of the goblin's reach.",
-      expected: "The bar warns: This path provokes an Opportunity Attack: Test Goblin. A red ring on the map where the path leaves the reach, labelled Opportunity Attack: Test Goblin.",
+      instruction: "Look at the bar and the map after a path 3 squares east was planned: it leaves Test Goblin's reach.",
+      expected: "The bar warns: This path provokes an Opportunity Attack: Test Goblin. A red ring on the map where the path leaves the reach, with the label Opportunity Attack: Test Goblin.",
       prepare: thenDo(async (d, h) => avoid.steps[0].prepare(d, h), async () => { await mapClick(4, 5); }),
       check: () => result(mapTexts().includes("Opportunity Attack: Test Goblin"), labels())
     },
     {
       id: "disengage",
-      instruction: "Look at the bar and the map after Disengage was chosen in the Avoid row.",
+      instruction: "Look at the bar and the map after Disengage was chosen in the Avoid row of that path.",
       expected: "The bar reads No Opportunity Attacks: Disengage. The red ring and its label are gone.",
       prepare: thenDo(async (d, h) => avoid.steps[1].prepare(d, h), async (d, h) => {
         await pressBar(h.t, "avoid", `[data-fp="avoid"][data-avoid="disengage"]`);
@@ -916,7 +941,7 @@ const avoid = {
 const waitRow = () => [...document.querySelectorAll(`${BAR} .fp-wait`)].map(r => r.querySelector(".fp-wait-text")?.textContent ?? "").join(" / ");
 
 const waiting = {
-  id: "waiting", title: "Waiting for you: route approval", summary: "A player's route request on the GM's bar: Show and Approve (17b).",
+  id: "waiting", title: "Waiting for you: route approval", summary: "A player's route request on the GM's bar: Show and Approve.",
   settings: [...on("routeApproval"), { key: "gmProposals", value: false }],
   setup: t => base(t, { goblinAt: [8, 8] }),
   steps: [

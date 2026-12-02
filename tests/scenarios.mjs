@@ -62,7 +62,7 @@ await test("every bar button a scenario presses is one the layout places", async
   const pressed = [...code.matchAll(/pressBar\(\w+(?:\.t)?, "([\w-]+)"/g)].map(m => m[1]);
   assert.ok(pressed.length >= 10, `found ${pressed.length} presses`);
   const extra = new Set(["pick", "wait", "plan", "fix", "goals"]);
-  for (const name of pressed) assert.ok(PLACE[name] || extra.has(name) || /^goal-(next|range|area|away|retreat|hide|hazard|free|protect|there)$/.test(name), `"${name}" has no place on the bar`);
+  for (const name of pressed) assert.ok(PLACE[name] || extra.has(name) || /^goal-(attack|retreat|hide|protect|movement)$/.test(name), `"${name}" has no place on the bar`);
 });
 
 await test("the bar and map drivers are shared with the self-test, not copied", () => {
