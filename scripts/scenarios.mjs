@@ -75,6 +75,18 @@ export async function keyPress(key, init = {}) {
   await sleep(100);
 }
 
+/** A waypoint (05b 18.10): the first click sets the end square, the second locks it. */
+export async function mapWaypoint(col, row) {
+  await mapClick(col, row);
+  await mapClick(col, row);
+}
+
+/** Apply the path (18.10). A dry run has the installed bar on screen, which may predate Apply: Enter saves there too. */
+export async function applyPlan(t) {
+  if (globalThis.flightPlanDryRun && !document.querySelector(`${BAR} [data-fp="apply"]`)) return keyPress("Enter");
+  await pressBar(t, "apply");
+}
+
 export const barStatus = () => document.querySelector(`${BAR} .fp-status`)?.textContent ?? "";
 
 /** Every text the planner draws on the map (point labels, warnings). */
@@ -151,7 +163,7 @@ const tokensOf = d => [d.ft, d.gt, ...(d.token ? [d.token] : [])];
 const pickRow = () => [...document.querySelectorAll(`${BAR} [data-fp="pick"]`)].map(b => b.textContent.trim()).join(", ");
 const picked = token => document.querySelector(`${BAR} [data-fp="pick"][data-token="${token.id}"]`)?.getAttribute("aria-pressed") === "true";
 const barName = () => document.querySelector(`${BAR} .fp-name`)?.textContent ?? "";
-const planning = () => !!document.querySelector(`${BAR} [data-fp=done]`);
+const planning = () => !!document.querySelector(`${BAR} [data-fp=leg]`);
 const keep = d => { if (game.combat?.id !== d.combat.id) ui.combat?.initialize?.({ combat: d.combat, render: false }); };
 const spot = token => `${token._source.x / SQ},${token._source.y / SQ}`;
 const labels = () => mapTexts().filter(s => s.trim()).join(" / ") || "no map labels";
@@ -191,7 +203,7 @@ async function planOn(d, h, token, ...clicks) {
   await focus(d, h, token);
   await pressBar(h.t, "plan");
   await h.t.until(planning, () => `planner open (bar shows: ${barShows()})`);
-  for (const [col, row] of clicks) await mapClick(col, row);
+  for (const [i, [col, row]] of clicks.entries()) await (i < clicks.length - 1 ? mapWaypoint : mapClick)(col, row);
 }
 
 /** The How row (17g.1): press one way of moving and wait until it is marked. */
@@ -362,11 +374,11 @@ const paths = {
     },
     {
       id: "spirit-run",
-      instruction: "Look at Test Fighter after that path was walked (Done, then Next).",
+      instruction: "Look at Test Fighter after that path was walked (Apply, then Next).",
       expected: "The token stopped after 3 squares, with 0 ft left on the bar. The card in chat is titled Movement ran out. That title is a known wording problem (it should name the area).",
       prepare: async (d, h) => {
         await paths.steps[2].prepare(d, h);
-        await pressBar(h.t, "done");
+        await applyPlan(h.t);
         await h.t.until(() => !planning(), "planner closed");
         await pressBar(h.t, "go");
         await h.t.until(() => spot(d.ft) === "4,5", () => `fighter stopped at 4,5: at ${spot(d.ft)}`, { timeout: 15000 });
@@ -478,14 +490,14 @@ const jumps = {
       id: "long",
       instruction: "Look at the bar and the path: Walk 2 squares east, then a Long Jump 3 squares further.",
       expected: "The bar reads Long Jump: 16 ft after 10 ft of movement, 8 ft standing. The 3-square jump (15 ft) is green.",
-      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapClick(3, 5); await how(h, "longjump"); await mapClick(6, 5); },
+      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapWaypoint(3, 5); await how(h, "longjump"); await mapClick(6, 5); },
       check: () => result(/Long Jump/.test(barStatus()) && mapTexts().some(s => s.includes("15 ft long jump")) && !mapTexts().some(s => s.includes("ft: limit")), `bar: "${barStatus()}"; ${labels()}`)
     },
     {
       id: "too-far",
       instruction: "Look at the path: the same, but the Long Jump goes 4 squares (20 ft).",
       expected: "The jump is red, with limit 16 ft at its end.",
-      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapClick(3, 5); await how(h, "longjump"); await mapClick(7, 5); },
+      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapWaypoint(3, 5); await how(h, "longjump"); await mapClick(7, 5); },
       check: () => result(mapTexts().some(s => s.includes("limit 16 ft")), labels())
     },
     {
@@ -499,15 +511,15 @@ const jumps = {
       id: "high",
       instruction: "Look at the bar and the path: Walk 2 squares east, then a High Jump 1 square further, 10 ft up.",
       expected: "The bar reads High Jump: 6 ft after 10 ft of movement, 3 ft standing. The jump point reads 10 ft up.",
-      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapClick(3, 5); await how(h, "highjump"); await raiseTo(h, 10); await mapClick(4, 5); },
+      prepare: async (d, h) => { await reset(d, h); await planOn(d, h, d.ft); await how(h, ""); await mapWaypoint(3, 5); await how(h, "highjump"); await raiseTo(h, 10); await mapClick(4, 5); },
       check: () => result(/High Jump: 6 ft/.test(barStatus()) && mapTexts().some(s => s.includes("10 ft up")), `bar: "${barStatus()}"; ${labels()}`)
     },
     {
       id: "ledge",
       instruction: "Look at the path after a Climb point 1 more square east was added.",
       expected: "The ledge is caught: the path stays green, with no limit warning on the jump.",
-      prepare: thenDo(async (d, h) => jumps.steps[3].prepare(d, h), async (d, h) => { await how(h, "climb"); await mapClick(5, 5); }),
-      check: () => result(planning() && mapTexts().some(s => s.includes("ft climb")) && !mapTexts().some(s => s.includes("ft: limit")), labels())
+      prepare: thenDo(async (d, h) => jumps.steps[3].prepare(d, h), async (d, h) => { await how(h, "climb"); await mapClick(4, 5); await mapClick(5, 5); }),
+      check: () => result(planning() && mapTexts().some(s => s.includes("ft high jump")) && mapTexts().some(s => s.includes("ft climb")) && !mapTexts().some(s => s.includes("ft: limit")), labels())
     }
   ]
 };
@@ -793,14 +805,14 @@ const mounts = {
     },
     {
       id: "follows",
-      instruction: "Look at the horse and rider after the horse's path 4 squares east was run (Done, then Next).",
+      instruction: "Look at the horse and rider after the horse's path 4 squares east was run (Apply, then Next).",
       expected: "The horse walked and the rider went with it, staying centred and on top. No Falling.",
       prepare: async (d, h) => {
         await stable(d, h, d.token);
         await setAccepts(d.token, "trained");
         await doMount(d.ft, d.token, { control: "controlled", free: true });
         await planOn(d, h, d.token, [8, 5]);
-        await pressBar(h.t, "done");
+        await applyPlan(h.t);
         await h.t.until(() => !planning(), "planner closed");
         await pressBar(h.t, "go");
         await h.t.until(() => d.token._source.x >= 6 * SQ && d.ft._source.x > 5 * SQ, () => `horse ${spot(d.token)}, rider ${spot(d.ft)}`, { timeout: 15000 });

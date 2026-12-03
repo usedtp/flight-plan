@@ -15,6 +15,7 @@ import { jumpingOn } from "./jump.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { getOverride, onAllowRequest } from "./override.mjs";
 import { hideBar, renderPanel } from "./panel.mjs";
+import { endSquare, session, startPlanning, stopPlanning } from "./planner.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { teleportOn } from "./teleport.mjs";
@@ -287,13 +288,13 @@ export async function cardSteps(t, h) {
 
 /** Planner: clicks and keys. */
 export async function plannerSteps(t, h) {
-  const { SQ, ally: at, barStep, clickMap, feat, fighter, ft, gt, key, mapLabels, pause, pick, picker, place, plan, press, saved, shiftWheel, statusText, until } = h;
+  const { SQ, ally: at, apply, barStep, clickMap, feat, fighter, ft, gt, key, mapLabels, pause, pick, picker, place, plan, press, saved, shiftWheel, statusText, until, waypoint } = h;
   /* ---- Planner: clicks and keys ---- */
 
-  await barStep("Planner: map clicks add points, right-click and Backspace remove, Enter saves", async () => {
+  await barStep("Planner: a click sets the end square, clicking it again locks it; right-click and Backspace undo; Enter saves", async () => {
     await plan();
-    await clickMap(3, 5);
-    await clickMap(5, 5);
+    await waypoint(3, 5);
+    await waypoint(5, 5);
     await clickMap(6, 5);
     await clickMap(6, 5, 2);
     await clickMap(5, 7);
@@ -301,6 +302,42 @@ export async function plannerSteps(t, h) {
     await key("Enter");
     await until(() => saved()[0]?.waypoints.length === 2, () => `2 points saved, got ${JSON.stringify(saved())}`);
     t.equal(saved()[0].waypoints[1].x, 5 * SQ, "second point at column 5");
+  });
+
+  // 05b 18.10. Branch planner on the map (no bar), so it also runs in a dry run.
+  await barStep("Planner: clicking the end square again locks it, and saving keeps both squares", async () => {
+    startPlanning(ft, () => {});
+    try {
+      await clickMap(5, 5);
+      t.equal(endSquare()?.x, 5 * SQ, `an end square after one click: ${JSON.stringify(session?.legs)}`);
+      await clickMap(5, 5);
+      t.equal(endSquare(), null, `locked by the second click: ${JSON.stringify(session?.legs)}`);
+      await clickMap(7, 5);
+      t.equal(endSquare()?.x, 7 * SQ, `a new end square after the lock: ${JSON.stringify(session?.legs)}`);
+    } finally { await stopPlanning(true); }
+    const w = saved()[0]?.waypoints ?? [];
+    t.equal(JSON.stringify(w.map(p => [p.x / SQ, p.y / SQ])), "[[5,5],[7,5]]", `saved: ${JSON.stringify(saved())}`);
+    t.equal(w.filter(p => "open" in p).length, 0, `no open field saved: ${JSON.stringify(w)}`);
+  });
+
+  await barStep("Planner: the end square is a dashed outline in the path colour; a locked waypoint stays a dot", async () => {
+    const find = (name, node = canvas.interface, out = []) => { if (node.name === name) out.push(node); for (const c of node.children ?? []) find(name, c, out); return out; };
+    startPlanning(ft, () => {});
+    try {
+      await clickMap(3, 5);
+      await clickMap(3, 5);
+      await clickMap(6, 5);
+      const ends = find("flight-plan-end");
+      t.equal(ends.length, 1, `one end square outline, found ${ends.length}`);
+      const b = ends[0].getLocalBounds();
+      const where = `outline bounds ${JSON.stringify([b.x, b.y, b.width, b.height])}`;
+      t.ok(Math.abs(b.x - 6 * SQ) <= 6 && Math.abs(b.y - 5 * SQ) <= 6, `at square (6,5): ${where}`);
+      t.ok(Math.abs(b.width - SQ) <= 12 && Math.abs(b.height - SQ) <= 12, `one square wide and high: ${where}`);
+      t.equal(ends[0].fpColor, 0x3fbf5f, "path colour: green within movement");
+      const dots = JSON.stringify(find("flight-plan-planner").flatMap(g => g.fpDots ?? []));
+      t.equal(dots, JSON.stringify([{ x: 3.5 * SQ, y: 5.5 * SQ }]), `only the locked waypoint is a dot: ${dots}`);
+    } finally { await stopPlanning(false); }
+    t.equal(find("flight-plan-end").length, 0, "outline gone with the planner");
   });
 
   await barStep("Planner: [ ] and Shift+wheel set the height, Escape saves", async () => {
@@ -327,7 +364,7 @@ export async function plannerSteps(t, h) {
       t.ok(texts.some(s => s.includes("in sight of Test Goblin")), `map labels: ${texts.filter(s => s.includes("ft")).join(" / ")}`);
       await press(t, "leg");
       await clickMap(4, 5);
-      await press(t, "done");
+      await apply();
       await until(() => saved().length === 2, () => `two legs, got ${saved().length}`);
     } finally { await endHiding(ft, "self-test"); }
   }, { on: hideOn() });
@@ -342,7 +379,7 @@ export async function plannerSteps(t, h) {
       await key("]");
       await until(() => /Next point: 4 ft up/.test(statusText()), () => `standing 3 ft plus 1: "${statusText()}"`);
       await clickMap(2, 5);
-      await press(t, "done");
+      await apply();
       await until(() => saved()[0]?.waypoints[0]?.fpJump === "high", () => JSON.stringify(saved()));
     } finally { await fighter.update({ "system.abilities.str.value": str }); }
   }, { on: jumpingOn() });
@@ -353,7 +390,7 @@ export async function plannerSteps(t, h) {
       await plan();
       await pick("tp:clouds-jaunt");
       await clickMap(5, 5);
-      await press(t, "done");
+      await apply();
       await until(() => saved()[0]?.waypoints[0]?.fpTeleport?.id === "clouds-jaunt", () => JSON.stringify(saved()));
       t.equal(saved()[0].waypoints[0].action, "blink", "a blink point");
     } finally { await jaunt.delete(); }
@@ -426,7 +463,7 @@ export async function layoutSteps(t, h) {
     await plan();
     await clickMap(3, 5);
     await pickCreature(t, gt);
-    await until(() => name() === gt.name && !get("done"), () => `bar on ${gt.name} with the planner closed, got "${name()}", Done ${!!get("done")}`);
+    await until(() => name() === gt.name && !get("apply"), () => `bar on ${gt.name} with the planner closed, got "${name()}", Apply ${!!get("apply")}`);
     t.equal(saved()[0]?.waypoints.length, 1, `the fighter's path was saved: ${JSON.stringify(saved())}`);
     await pickCreature(t, ft);
   });
@@ -447,6 +484,26 @@ export async function layoutSteps(t, h) {
     t.ok(msg.content.includes("Approved"), `card closed too: ${msg.content}`);
   });
 
+  // 05b 18.10: the planning bar.
+  await layoutStep("Planning bar: Set waypoint only with an end square; Set waypoint, Undo, New leg, Start over, Apply", async () => {
+    const row = () => [...document.querySelectorAll(`${BAR} [data-fp]`)].filter(b => ["setpoint", "undo", "leg", "wipe", "apply"].includes(b.dataset.fp));
+    const order = () => row().map(b => b.dataset.fp).join(",");
+    await plan();
+    t.equal(get("setpoint"), null, `nothing open yet, no Set waypoint: ${order()}`);
+    await clickMap(3, 5);
+    await until(() => get("setpoint")?.offsetParent, () => `Set waypoint after a click: ${order()}`);
+    t.equal(order(), "setpoint,undo,leg,wipe,apply", `order on the bar: ${shown()}`);
+    t.equal(row().filter(b => !b.offsetParent).map(b => b.dataset.fp).join(","), "", `all shown: ${order()}`);
+    t.equal(get("undo").textContent.trim(), "Undo", "Undo label");
+    t.equal([...document.querySelectorAll(`${BAR} button`)].filter(b => b.textContent.trim() === "Done").length, 0, `no Done button on the planning bar: ${shown()}`);
+    await press(t, "setpoint");
+    await until(() => !get("setpoint"), () => `Set waypoint gone once locked: ${order()}`);
+    await press(t, "apply");
+    await until(() => !get("apply"), "planner closed");
+    await until(() => saved()[0]?.waypoints.length === 1, () => `the path saved: ${JSON.stringify(saved())}`);
+    t.equal(JSON.stringify(saved()[0].waypoints.map(p => [p.x / h.SQ, p.y / h.SQ])), "[[3,5]]", `saved: ${JSON.stringify(saved())}`);
+  }, { proposals: false });
+
   await layoutStep("Bar layout: Dashed shows on the bar, and Remove Dash takes it back", async () => {
     await playerDashButton(ft);
     const barText = () => document.querySelector(`${BAR} .fp-left`)?.textContent ?? "";
@@ -461,20 +518,20 @@ export async function layoutSteps(t, h) {
   await layoutStep("Bar layout: Goals opens the goal rows, and a goal opens the planner with its card and steps (05b 18.1)", async () => {
     t.equal(visible("goal-retreat"), false, "goal rows hidden while Goals is closed");
     await press(t, "goal-retreat");
-    await until(() => visible("done"), "planner open (Done on the bar)");
+    await until(() => visible("apply"), "planner open (Apply on the bar)");
     const box = () => document.querySelector(`${BAR} .fp-goal`)?.textContent ?? "";
     t.ok(box().includes("Get away › Retreat") && box().includes("The path") && box().includes("Rest of turn"), `goal fold line and steps on the bar: "${box()}"`);
     await key("Escape");
-    await until(() => !get("done"), "planner closed");
+    await until(() => !get("apply"), "planner closed");
     // the goal rows are in the page (hidden while Goals is closed); read them as drawn
     const goalButtons = [...document.querySelectorAll(`${BAR} [data-fp^="goal-"]`)];
     t.ok(goalButtons.length >= 10, `goal buttons drawn: ${goalButtons.length}`);
     t.equal(goalButtons.filter(b => b.disabled || b.getAttribute("aria-disabled") === "true" || /fp-off|fp-grey/.test(b.className)).length, 0, `no goal button disabled or grey: ${goalButtons.map(b => b.className).join("|")}`);
     await press(t, "goal-retreat");
-    await until(() => visible("done"), "planner open again");
-    t.ok(/Press Done before you select another token/.test(document.querySelector(`${BAR} .fp-status`)?.textContent ?? ""), "planning status contains the Done reminder");
+    await until(() => visible("apply"), "planner open again");
+    t.ok(/Press Apply before you select another token/.test(document.querySelector(`${BAR} .fp-status`)?.textContent ?? ""), "planning status contains the Apply reminder");
     await key("Escape");
-    await until(() => !get("done") && !document.querySelector(`${BAR} .fp-goal`), "planner and goal steps closed");
+    await until(() => !get("apply") && !document.querySelector(`${BAR} .fp-goal`), "planner and goal steps closed");
   });
 
   /* ---- 0.25.0 How row and Avoid row on the bar (17g) ---- */
@@ -486,7 +543,7 @@ export async function layoutSteps(t, h) {
     await plan();
     t.equal(how(), `,climb,swim,${jumps},other`, `walk-only fighter, bar shows: ${shown()}`);
     await key("Escape");
-    await until(() => !get("done"), "planner closed");
+    await until(() => !get("apply"), "planner closed");
     await setSpeeds(fighter, { fly: 30 });
     try {
       await plan();
@@ -495,7 +552,7 @@ export async function layoutSteps(t, h) {
       await press(t, "how", `[data-fp="how"][data-how="climb"]`);
       await until(() => document.querySelector(`${BAR} [data-fp="how"][data-how="climb"]`)?.getAttribute("aria-pressed") === "true", () => `Climb marked: ${how()}`);
       await clickMap(2, 5);
-      await press(t, "done");
+      await press(t, "apply");
       await until(() => saved()[0]?.waypoints[0]?.action === "climb", () => `a climb point: ${JSON.stringify(saved())}`);
     } finally { await setSpeeds(fighter, { fly: 0 }); }
   });
@@ -509,7 +566,7 @@ export async function layoutSteps(t, h) {
     await press(t, "avoid", `[data-fp="avoid"][data-avoid="disengage"]`);
     await until(() => status().includes("No Opportunity Attacks: Disengage."), () => `cleared on the bar: "${status()}"`);
     t.ok(!status().includes("This path provokes"), `no warning left: "${status()}"`);
-    await press(t, "done");
+    await press(t, "apply");
     await until(() => getPlan(ft)?.avoid?.id === "disengage", () => `the pick saved with the plan: ${JSON.stringify(getPlan(ft))}`);
   }, { proposals: false });
 }
@@ -869,7 +926,7 @@ export async function goalSteps(t, h) {
       t.equal(box().querySelectorAll('[data-fp="card"].fp-on').length, 1, "one picked card at level 3");
       t.equal(document.querySelector(`${BAR} .fp-conc`), null, "no Concentration line: the fighter is not concentrating");
       await pressKey("Escape");
-      await until(() => !get("done") && !box(), "planner and card closed");
+      await until(() => !get("apply") && !box(), "planner and card closed");
     } finally { for (const i of made) await i.delete(); }
   });
 
@@ -908,7 +965,7 @@ export async function goalSteps(t, h) {
       await until(() => status().includes("8 squares lit"), () => `with Dash, lit count on the bar: "${status()}"`);
       t.equal(get("goaldash")?.getAttribute("aria-pressed"), "true", "Dash marked");
       await clickMap(8, 5);
-      await press(t, "done");
+      await press(t, "apply");
       const want = JSON.stringify({ id: "attack", label: "Attack", use: "Longsword", target: "Test Goblin" });
       await until(() => JSON.stringify(getPlan(ft)?.goal) === want, () => `goal saved with the plan: ${JSON.stringify(getPlan(ft))}`);
       t.equal(getPlan(ft)?.legs?.[0]?.waypoints?.at(-1)?.x, 8 * SQ, "the clicked square is the plan's last point");

@@ -48,13 +48,13 @@ export const PLACE = {
   plus: "speed", minus: "speed", extramove: "speed", jumpx: "speed", override: "speed",
   forced: "position", teleport: "position", swap: "position", compel: "position",
   effects: "setup", companion: "setup", accepts: "setup",
-  // Planning bar (17d, 17g): How row, Lower, Raise | Avoid row | Undo point ... Dismount here | Done last.
+  // Planning bar (17d, 17g): How row, Lower, Raise | Avoid row | Set waypoint, Undo ... Dismount here | Apply last.
   how: "travel", lower: "travel", raise: "travel",
   avoid: "avoid",
   // Goals with lit squares (17i, 0.26.0): which weapon or spell, the Dash toggle, which creature.
   use: "what", goaldash: "what", aim: "target",
-  undo: "edit", leg: "edit", wipe: "edit", drophere: "edit", standhere: "edit", bring: "edit", mounthere: "edit", dismounthere: "edit",
-  done: "finish"
+  setpoint: "edit", undo: "edit", leg: "edit", wipe: "edit", drophere: "edit", standhere: "edit", bring: "edit", mounthere: "edit", dismounthere: "edit",
+  apply: "finish"
 };
 export const placeOf = item => item.place ?? PLACE[item.fp] ?? null;
 

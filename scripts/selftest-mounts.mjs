@@ -143,7 +143,7 @@ export async function mountSteps(t, h) {
 
 /** Mounts through the bar, cards and windows. */
 export async function mountUiSteps(t, h) {
-  const { SQ, ally: at, barStep, cardButton, clickMap, combat, dialog, feat, fighter, ft, ids, key, newCard, pause, place, plan, press, saved, scene, selectToken: select, until, view, whereLeft: where } = h;
+  const { SQ, ally: at, apply, barStep, cardButton, clickMap, combat, dialog, feat, fighter, ft, ids, key, newCard, pause, place, plan, press, saved, scene, selectToken: select, until, view, whereLeft: where } = h;
   /* ---- Mounts (0.18.0) ---- */
 
   if (mountsOn()) {
@@ -249,7 +249,7 @@ export async function mountUiSteps(t, h) {
         await clickMap(1, 4);
         await press(t, "mounthere");
         await dialog(t, { title: "Mount", fields: { v: "controlled" } });
-        await press(t, "done");
+        await apply();
         await until(() => saved()[0]?.waypoints.at(-1)?.fpMount?.id === hs.id, () => JSON.stringify(saved()));
       } finally { await parkHorseAway(); }
     });

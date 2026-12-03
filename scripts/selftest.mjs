@@ -15,7 +15,7 @@ import { stopPlanning } from "./planner.mjs";
 import { getProposal } from "./proposals.mjs";
 import { registerApprovalButtons, registerApprovalSetting } from "./approval.mjs";
 import { registerRequestButtons } from "./requests.mjs";
-import { barShows, barStatus, endScenario, fillWindow, keyPress, mapClick, mapTexts, pressBar, scenarios } from "./scenarios.mjs";
+import { applyPlan, barShows, barStatus, endScenario, fillWindow, keyPress, mapClick, mapTexts, mapWaypoint, pressBar, scenarios } from "./scenarios.mjs";
 import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep } from "./selftest-movement.mjs";
@@ -245,6 +245,8 @@ export async function suite(t) {
 
   const clientOf = (col, row) => canvas.clientCoordinatesFromCanvas({ x: (col + 0.5) * SQ, y: (row + 0.5) * SQ });
   const clickMap = mapClick;
+  const waypoint = mapWaypoint;
+  const apply = () => applyPlan(t);
   const key = keyPress;
   const shiftWheel = async deltaY => {
     canvas.app.view.dispatchEvent(new WheelEvent("wheel", { deltaY, shiftKey: true, bubbles: true, cancelable: true }));
@@ -278,10 +280,10 @@ export async function suite(t) {
   const plan = async (token = ft) => {
     await selectToken(token);
     await press(t, "plan");
-    await until(() => document.querySelector(`${BAR} [data-fp=done]`), "planner open (Done on the bar)");
+    await until(() => document.querySelector(`${BAR} [data-fp=leg]`), "planner open (New leg on the bar)");
   };
   const closePlanner = async () => {
-    if (document.querySelector(`${BAR} [data-fp=done]`)) await key("Escape");
+    if (document.querySelector(`${BAR} [data-fp=leg]`)) await key("Escape");
     await pause();
   };
 
@@ -315,7 +317,7 @@ export async function suite(t) {
     feat, state, offered, checkFor, east, clear, effectOn, setSpeeds, upright, sits, grappled, held, drop, side,
     lastCard, wallAt, unhide, spearFor, stab, cardAbout, unhalt,
     newest, cardWith, lastWith, left, square, scene, until, pause, whereLeft, messages, ids, newCard, dropEffects,
-    useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, key, shiftWheel,
+    useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, waypoint, apply, key, shiftWheel,
     statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, ally: null
   };
 

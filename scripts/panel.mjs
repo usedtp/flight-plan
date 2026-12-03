@@ -10,7 +10,7 @@ import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remaining
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint , bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState } from "./planner.mjs";
 import { litText } from "./goals.mjs";
 import { DASH_GOALS } from "./goal-core.mjs";
 import { avoidFor } from "./avoid.mjs";
@@ -248,7 +248,7 @@ export const renderPanel = () => log().guard("panel", () => {
   } else if (planning) {
     const s = summary();
     const first = s?.preview?.[0];
-    status = "Click or tap the map to add points. To remove the last one: right-click, two-finger tap, Ctrl+click (Mac) or Backspace. Enter saves.";
+    status = "Click a square: end square. Click it again or Set waypoint to lock it. Right-click or Backspace: Undo. Enter: Apply.";
     if (first?.over) status = `Leg 1 is longer than the ${left} ft left. The red part won't be reached this turn.`;
     if (first?.why && first.why !== "movement") status = `${first.why}. The red part won't be walked.`;
     if (s?.preview?.some(p => p?.blocked)) status = "A wall blocks the path. The token will stop at the wall.";
@@ -257,7 +257,7 @@ export const renderPanel = () => log().guard("panel", () => {
     const fall = s?.preview?.find(p => p?.falls);
     if (fall) status = `Falls ${fall.falls} ft. ${status}`;
     const parts = s?.preview?.[s.current]?.marks?.join(", ");
-    status = `Press Done before you select another token. Next point: ${nextElevation()} ft up (Shift+wheel or [ ]). ${parts ? `${parts}. ` : ""}${status}`;
+    status = `Press Apply before you select another token. Next point: ${nextElevation()} ft up (Shift+wheel or [ ]). ${parts ? `${parts}. ` : ""}${status}`;
     const noJump = cantJump(t, plannedProne());
     if (session.jump && jumpingOn()) status = `${limitText(t, session.jump)} ${status}`;
     // 17g.1 How row: only what this creature has.
@@ -306,10 +306,11 @@ export const renderPanel = () => log().guard("panel", () => {
     if (session.note) status = `Note for the GM: ${session.note}. ${status}`;
     if (bringable()) addButton("bring", "fa-solid fa-people-arrows", "Bring", "Take willing creatures along.");
     if (placing()) status = `Click where ${placing()} lands (within the allowed distance). ${status}`;
-    addButton("undo", "fa-solid fa-rotate-left", "Undo point", "Remove the last point (or right-click, or Backspace).");
+    if (endSquare()) addButton("setpoint", "fa-solid fa-location-dot", "Set waypoint", "Lock the end square (or click it again). The next click goes on from it.");
+    addButton("undo", "fa-solid fa-rotate-left", "Undo", "Remove the end square, or the last waypoint (right-click, two-finger tap, Ctrl+click on a Mac, or Backspace).");
     addButton("leg", "fa-solid fa-code-branch", "New leg", "Start the next move, for after your action (move, act, move).");
     addButton("wipe", "fa-solid fa-eraser", "Start over");
-    addButton("done", "fa-solid fa-check", "Done", "Save the plan (or press Esc).", "fp-primary");
+    addButton("apply", "fa-solid fa-check", "Apply", "Save the path (or press Enter or Esc).", "fp-primary");
   } else {
     const moved = movedLegs(t).length;
     const total = moved + (plan?.legs.length ?? 0);
@@ -513,7 +514,8 @@ export const renderPanel = () => log().guard("panel", () => {
   on("undo", () => undoPoint());
   on("leg", () => newLeg());
   on("wipe", () => clearAll());
-  on("done", () => stopPlanning(true));
+  on("setpoint", () => setPoint());
+  on("apply", () => stopPlanning(true));
   on("go", () => submit(t));
   on("arm", () => setArmed(t, !plan.armed));
   on("clear", () => clearPlan(t));

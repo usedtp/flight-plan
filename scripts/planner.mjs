@@ -1,8 +1,9 @@
 /**
  * Point-and-click planner.
- * Click the map to add a point, right-click to remove the last one, New leg to start the next move.
+ * A click sets the end square of the leg; a click elsewhere moves it; clicking it again or Set waypoint locks it
+ * (05b 18.10). Right-click undoes, New leg starts the next move, Apply saves.
  * Shows the running cost at every point against the movement left, and where a wall stops the path.
- * Shift+wheel or [ and ] set the height of the next point. The bar picks how the creature moves.
+ * Shift+wheel or [ and ] set the height of the end square, else of the next point. The bar picks how the creature moves.
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID, record } from "./movement-log.mjs";
@@ -105,6 +106,7 @@ export function startPlanning(tokenDoc, onChange) {
 export async function stopPlanning(save = true) {
   if (!session) return;
   const s = session;
+  if (save) s.legs.forEach(lock);
   session = null;
   const view = canvas.app?.view;
   for (const [type, fn] of listeners.splice(0)) window.removeEventListener(type, fn, true);
@@ -119,24 +121,59 @@ export async function stopPlanning(save = true) {
   s.onChange?.();
 }
 
+/* ---- The end square (05b 18.10): the leg's last point while it is open. ---- */
+
+/** The end square of the current leg, or null. */
+export function endSquare() {
+  const last = session?.legs[session.current].waypoints.at(-1);
+  return last?.open ? last : null;
+}
+
+/** The leg's points without the end square and the corner that goes with it: the last of these is locked. */
+function lockedPoints(leg) {
+  const w = leg.waypoints;
+  if (!w.at(-1)?.open) return w;
+  return w.slice(0, w.at(-2)?.corner ? -2 : -1);
+}
+
+/** Lock a leg's end square, with its corner. */
+function lock(leg) {
+  const end = leg.waypoints.at(-1);
+  if (!end?.open) return;
+  delete end.open;
+  delete leg.waypoints.at(-2)?.corner;
+}
+
+/** Set waypoint: the next click sets a new end square that goes on from this one. */
+export function setPoint() {
+  if (!endSquare()) return;
+  lock(session.legs[session.current]);
+  session.elevation = null;
+  redraw(); session.onChange?.();
+}
+
+/** Undo: the end square; with none, the last locked waypoint; with an empty leg, that leg. */
 export function undoPoint() {
   if (!session) return;
   session.picking = null;
   const leg = session.legs[session.current];
-  if (leg.waypoints.length) leg.waypoints.pop();
+  if (endSquare()) leg.waypoints.length = lockedPoints(leg).length;
+  else if (leg.waypoints.length) leg.waypoints.pop();
   else if (session.legs.length > 1) { session.legs.pop(); session.current = session.legs.length - 1; }
   redraw(); session.onChange?.();
 }
 
-/** The height the next point will have. */
+/** The height the next click gives: the end square keeps its own, unless the kind of jump changed since it was set. */
 export function nextElevation() {
   if (!session) return 0;
-  const t = session.tokenDoc;
-  const leg = session.legs[session.current];
-  const prev = leg.waypoints.at(-1) ?? legStart(t, session.legs, session.current);
-  const base = prev.elevation ?? t._source?.elevation ?? 0;
   if (session.elevation !== null) return session.elevation;
-  return session.jump === "high" ? base + highJumpHeight(t, leg, prev) : base;
+  const t = session.tokenDoc;
+  const placed = lockedPoints(session.legs[session.current]);
+  const prev = placed.at(-1) ?? legStart(t, session.legs, session.current);
+  const base = prev.elevation ?? t._source?.elevation ?? 0;
+  const end = endSquare();
+  if (end && (end.fpJump ?? null) === session.jump) return end.elevation ?? base;
+  return session.jump === "high" ? base + highJumpHeight(t, { waypoints: placed }, prev) : base;
 }
 
 /** How high the next High Jump goes, with the running start the leg gives it so far. */
@@ -155,9 +192,18 @@ function highJumpHeight(t, leg, prev) {
 
 export function changeElevation(feet) {
   if (!session) return;
+  const end = endSquare();
   // A High Jump is set to the foot.
-  const step = session.jump === "high" ? Math.sign(feet) : feet;
-  session.elevation = nextElevation() + step;
+  const step = (end ? end.fpJump : session.jump) === "high" ? Math.sign(feet) : feet;
+  if (end) {
+    const t = session.tokenDoc;
+    end.elevation = (end.elevation ?? t._source?.elevation ?? 0) + step;
+    // Walking becomes flying in the air and back; a jump, climb, swim or teleport stays what it is.
+    if (["walk", "fly"].includes(end.action)) end.action = actionFor(t, end);
+    const corner = session.legs[session.current].waypoints.at(-2);
+    if (corner?.corner) Object.assign(corner, { elevation: end.elevation, action: end.action });
+    session.elevation = null;
+  } else session.elevation = nextElevation() + step;
   redraw(); session.onChange?.();
 }
 
@@ -299,8 +345,8 @@ function goalWords(s) {
 function relight(t) {
   const rule = litGoal(session.goal);
   if (!rule) { session.lit = null; session.litKey = ""; return; }
-  const leg = session.legs[session.current];
-  const key = JSON.stringify([session.goal, session.pick, session.current, leg.waypoints.map(w => [w.x, w.y, w.elevation])]);
+  const placed = lockedPoints(session.legs[session.current]); // an end square does not move the goal's squares
+  const key = JSON.stringify([session.goal, session.pick, session.current, placed.map(w => [w.x, w.y, w.elevation])]);
   if (key === session.litKey) return;
   session.litKey = key;
   const use = rule.use ? usesFor(t, session.goal).find(u => u.id === session.pick.use) ?? null : null;
@@ -312,7 +358,7 @@ function relight(t) {
   const from = session.current === 0 ? t : startingAt(t, legStart(t, session.legs, session.current), session.legs, session.current);
   const constrain = plannerConstrain(t);
   const t0 = performance.now();
-  session.lit = litSquares(from, { goal: mode, use, target, prior: leg.waypoints, budget, constrain, override: getOverride(t), current: session.current === 0 });
+  session.lit = litSquares(from, { goal: mode, use, target, prior: placed, budget, constrain, override: getOverride(t), current: session.current === 0 });
   record("planner.lit", { token: t.uuid, goal: session.goal, mode, squares: session.lit.length, ms: Math.round(performance.now() - t0) });
 }
 
@@ -454,6 +500,8 @@ export function dismountHere() {
 export function newLeg() {
   if (!session) return;
   if (!session.legs[session.current].waypoints.length) return ui.notifications.info("Flight Plan: add at least one point to this leg first.");
+  lock(session.legs[session.current]);
+  session.elevation = null;
   session.legs.push({ waypoints: [] });
   session.current = session.legs.length - 1;
   redraw(); session.onChange?.();
@@ -513,12 +561,17 @@ function onPointerUp(ev) {
   const topLeft = { x: p.x - (t.width * size) / 2, y: p.y - (t.height * size) / 2 };
   const snapped = t.object?.getSnappedPosition?.(topLeft) ?? topLeft;
   const leg = session.legs[session.current];
-  const prev = leg.waypoints.at(-1) ?? legStart(t, session.legs, session.current);
+  const open = endSquare();
+  const at = w => Math.round(w.x) === Math.round(snapped.x) && Math.round(w.y) === Math.round(snapped.y);
+  // The end square again, at the same height: Set waypoint.
+  if (open && at(open) && (session.elevation === null || session.elevation === open.elevation)) return setPoint();
+  const placed = lockedPoints(leg);
+  const prev = placed.at(-1) ?? legStart(t, session.legs, session.current);
   const elevation = nextElevation();
   const before = prev.elevation ?? t._source?.elevation ?? t.elevation;
   // The same square is a point only when it goes up or down.
-  if (Math.round(prev.x) === Math.round(snapped.x) && Math.round(prev.y) === Math.round(snapped.y) && elevation === before) return;
-  const point = { x: Math.round(snapped.x), y: Math.round(snapped.y), elevation, explicit: true };
+  if (at(prev) && elevation === before) return;
+  const point = { x: Math.round(snapped.x), y: Math.round(snapped.y), elevation, explicit: true, open: true };
   point.action = actionFor(t, point);
   if (point.action === "jump" && session.jump) point.fpJump = session.jump;
   if (session.teleport) {
@@ -526,17 +579,28 @@ function onPointerUp(ev) {
     // The next point is ordinary movement again.
     session.teleport = null;
     session.action = null;
-  }
-  if (!leg.waypoints.length && session.pending) { point.fpBefore = session.pending; session.pending = null; }
+  } else if (open?.fpTeleport && !session.action) moveTeleport(open, point);
+  // What was set on the old end square goes with it.
+  for (const k of ["fpBefore", "fpAfter", "fpMount", "fpDismount"]) if (open?.[k]) point[k] = open[k];
+  if (!placed.length && session.pending) { point.fpBefore = session.pending; session.pending = null; }
   // 17i: a lit square reached round a creature: its corner point goes in first, so the path drawn is the one priced.
   const via = !point.fpTeleport && session.lit?.find(sq => sq.via && sq.x === point.x && sq.y === point.y)?.via;
-  if (via) leg.waypoints.push({ x: via.x, y: via.y, elevation: point.elevation, explicit: true, action: point.action });
+  leg.waypoints.length = placed.length; // the old end square and its corner go
+  if (via) leg.waypoints.push({ x: via.x, y: via.y, elevation: point.elevation, explicit: true, action: point.action, corner: true });
   leg.waypoints.push(point);
   session.elevation = null;
   redraw(); session.onChange?.();
   // The GM is asked at once what is beyond an unanswered wall.
   const ask = session.preview?.[session.current]?.wallAsk;
   if (ask && game.user.isGM) openWallWindow(t, ask.wallId, ask.side);
+}
+
+/** A moved teleport end square stays a teleport; landing spaces picked for passengers move with the destination. */
+function moveTeleport(from, to) {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.elevation - (from.elevation ?? 0);
+  const passengers = from.fpTeleport.passengers?.map(p => (p.x === undefined ? p : { ...p, x: p.x + dx, y: p.y + dy, elevation: (p.elevation ?? 0) + dz }));
+  to.fpTeleport = { ...from.fpTeleport, ...(passengers ? { passengers } : {}) };
+  to.action = "blink";
 }
 
 /** Price a leg: steps, cost, where it stops and why. Only the first leg has this turn's limits. */
@@ -573,17 +637,28 @@ function startingAt(t, start, legs, index) {
   } });
 }
 
-function drawSegment(a, b, color, width, alpha, dashed) {
+function drawSegment(a, b, color, width, alpha, dashed, g = gfx) {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   const parts = dashed && length ? Math.max(1, Math.round(length / 16)) : 1;
   for (let k = 0; k < parts; k++) {
     const p = f => ({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
     const from = p(k / parts), to = p((k + (dashed ? 0.55 : 1)) / parts);
-    gfx.lineStyle({ width: width + 3, color: 0x000000, alpha: 0.45 });
-    gfx.moveTo(from.x, from.y); gfx.lineTo(to.x, to.y);
-    gfx.lineStyle({ width, color, alpha });
-    gfx.moveTo(from.x, from.y); gfx.lineTo(to.x, to.y);
+    g.lineStyle({ width: width + 3, color: 0x000000, alpha: 0.45 });
+    g.moveTo(from.x, from.y); g.lineTo(to.x, to.y);
+    g.lineStyle({ width, color, alpha });
+    g.moveTo(from.x, from.y); g.lineTo(to.x, to.y);
   }
+}
+
+/** The end square: a dashed outline of the token's whole space. Its own drawing, so it is gone with the next redraw. */
+function drawEndSquare(w, h, point, color) {
+  const g = new PIXI.Graphics();
+  g.name = "flight-plan-end";
+  g.fpColor = color;
+  const { x, y } = point;
+  const corners = [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  corners.forEach((a, i) => drawSegment(a, corners[(i + 1) % 4], color, 4, 1, true, g));
+  labels.addChild(g);
 }
 
 function redraw() {
@@ -591,6 +666,7 @@ function redraw() {
   if (!gfx || gfx.destroyed) { gfx = new PIXI.Graphics(); gfx.name = "flight-plan-planner"; (canvas.interface ?? canvas.stage).addChild(gfx); }
   if (!labels || labels.destroyed) { labels = new PIXI.Container(); (canvas.interface ?? canvas.stage).addChild(labels); }
   gfx.clear(); labels.removeChildren().forEach(c => c.destroy());
+  gfx.fpDots = []; // where locked waypoints are drawn (the end square is its own drawing)
   const t = session.tokenDoc;
   const size = canvas.grid.size;
   const center = w => ({ x: w.x + ((w.width ?? t.width) * size) / 2, y: w.y + ((w.height ?? t.height) * size) / 2 });
@@ -604,8 +680,7 @@ function redraw() {
 
   // The range of the teleport being placed.
   if (session.teleport && canvas.grid.distance) {
-    const leg = session.legs[session.current];
-    const c = center(leg.waypoints.at(-1) ?? legStart(t, session.legs, session.current));
+    const c = center(lockedPoints(session.legs[session.current]).at(-1) ?? legStart(t, session.legs, session.current));
     gfx.lineStyle({ width: 3, color: AMBER, alpha: 0.8 });
     gfx.drawCircle(c.x, c.y, (session.teleport.range / canvas.grid.distance) * size + size / 2);
   }
@@ -621,13 +696,18 @@ function redraw() {
     const colorAt = i => (i > m.end || (m.occupied && i === m.steps.length - 1) ? OVER : m.amber.length ? AMBER : OK);
     for (let i = 1; i < pts.length; i++) drawSegment(pts[i - 1], pts[i], colorAt(i), width, li === session.current ? 1 : 0.6, ["crawl", "blink"].includes(m.steps[i].action));
     // At each clicked point: running cost of this leg, then what this part costs.
+    const open = leg.waypoints.at(-1)?.open ? leg.waypoints.at(-1) : null;
     for (const mark of m.marks) {
       const s = m.steps[mark.step];
       // Hidden: say where an enemy could see the creature.
       const watchers = watchersAt(t, s).map(w => w.name);
       const base = colorAt(mark.step);
       const color = watchers.length && base === OK ? AMBER : base;
-      gfx.beginFill(color, 1); gfx.drawCircle(pts[mark.step].x, pts[mark.step].y, 7); gfx.endFill();
+      if (open && mark === m.marks.at(-1)) drawEndSquare((open.width ?? t.width) * size, (open.height ?? t.height) * size, open, color);
+      else {
+        gfx.beginFill(color, 1); gfx.drawCircle(pts[mark.step].x, pts[mark.step].y, 7); gfx.endFill();
+        gfx.fpDots.push({ x: pts[mark.step].x, y: pts[mark.step].y });
+      }
       const height = s.elevation ? ` · ${s.elevation} ft up` : "";
       const seen = watchers.length ? `\nin sight of ${watchers.join(", ")}` : "";
       note(`${Math.round(mark.cost)} ft${height}\n${mark.text}${mark.prone ? " · Prone" : ""}${seen}`, pts[mark.step], watchers.length ? AMBER : 0xffffff, 1.2);

@@ -630,11 +630,11 @@ await test("layout: player bar shows goals; Move, Action and Ask GM stay in the 
   assert.deepEqual(out.toggles, ["more"]);
   assert.equal(where(L.layoutBar(every, { gm: false, planning: false, moreOpen: true }), "back")[0].hidden, false, "More open");
 });
-await test("layout: planning bar is How, Lower, Raise | Avoid | Undo point ... | Done last", () => {
-  const planned = ["done", "undo", "how", "avoid", "leg", "raise", "wipe", "lower", "drophere", "bring", "beyond"].map(fp => ({ fp }));
+await test("layout: planning bar is How, Lower, Raise | Avoid | Set waypoint, Undo ... | Apply last", () => {
+  const planned = ["apply", "setpoint", "undo", "how", "avoid", "leg", "raise", "wipe", "lower", "drophere", "bring", "beyond"].map(fp => ({ fp }));
   const out = L.layoutBar(planned, { gm: true, planning: true, fixOpen: true });
   assert.deepEqual(out.rows.map(r => `${r.id}:${r.items.map(i => i.fp).join(",")}`),
-    ["now:beyond", "travel:how,raise,lower", "avoid:avoid", "edit:undo,leg,wipe,drophere,bring", "finish:done"]);
+    ["now:beyond", "travel:how,raise,lower", "avoid:avoid", "edit:setpoint,undo,leg,wipe,drophere,bring", "finish:apply"]);
   assert.deepEqual(out.rows.map(r => r.label), ["Now", "How", "Avoid", "", ""], "row labels");
   assert.ok(!/<option value="">Auto/.test(src("panel.mjs")), "the travel drop-down is gone (How row instead)");
   assert.ok(out.rows.every(r => !r.hidden), "nothing hidden while planning");
@@ -785,11 +785,24 @@ await test("17i goals.mjs loads; the bar status for lit squares", async () => {
   assert.ok(GO.litText([]).startsWith("No square serves this goal"));
   assert.deepEqual(GO.targetsFor({ parent: { tokens: [] } }, "away"), [], "a goal without a target lists nobody");
 });
+await test("18.10 planning bar: Set waypoint only with an end square, then Undo, New leg, Start over, Apply (primary)", () => {
+  const panel = src("panel.mjs");
+  const add = name => panel.indexOf(`addButton("${name}"`);
+  assert.ok(add("setpoint") > 0 && add("setpoint") < add("undo") && add("undo") < add("leg") && add("leg") < add("wipe") && add("wipe") < add("apply"), "order in the planning bar");
+  assert.match(panel, /if \(endSquare\(\)\) addButton\("setpoint"/, "Set waypoint only while there is an end square");
+  assert.match(panel, /addButton\("undo", "[^"]+", "Undo",/, "label Undo");
+  assert.match(panel, /addButton\("apply", "[^"]+", "Apply",.*"fp-primary"\)/, "Apply is primary");
+  assert.match(panel, /on\("setpoint", \(\) => setPoint\(\)\);/);
+  assert.match(panel, /on\("apply", \(\) => stopPlanning\(true\)\);/);
+  assert.ok(!/addButton\("done"|on\("done"/.test(panel), "no Done button");
+  assert.ok(panel.includes("Press Apply before you select another token."), "reminder");
+  assert.ok(panel.includes("Click a square: end square. Click it again or Set waypoint to lock it. Right-click or Backspace: Undo. Enter: Apply."), "status line");
+});
 await test("17i bar names: With, Target and Dash each have one place", () => {
   assert.equal(L.PLACE.use, "what");
   assert.equal(L.PLACE.aim, "target");
   assert.equal(L.PLACE.goaldash, "what");
-  const lay = L.layoutBar([{ fp: "use" }, { fp: "aim" }, { fp: "goaldash" }, { fp: "done" }], { gm: false, planning: true });
+  const lay = L.layoutBar([{ fp: "use" }, { fp: "aim" }, { fp: "goaldash" }, { fp: "apply" }], { gm: false, planning: true });
   assert.deepEqual(lay.rows.map(r => r.id), ["what", "target", "finish"]);
 });
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.28.0
+- Planning a path: a click sets the end square, shown as a dashed outline of the creature's space. A click on another square moves it. **Set waypoint**, or a click on the end square again, locks it, and the next click goes on from it. New leg locks it and starts the next move.
+- **Apply** takes the place of Done: it locks the end square and saves the path (also Enter or Esc).
+- **Undo** (was Undo point) removes the end square, then the last locked waypoint.
+- [ ], Shift+wheel change the height of the end square when there is one, else of the next point.
+- Lit squares and the movement left are worked out from the last locked waypoint, so a goal's squares stay put while the end square moves.
+- Test Bench scenarios: path steps set waypoints and press Apply.
+
 ## 0.27.6
 - Self-test only: two steps that failed in the 0.27.5 installed run (209/2). The walls scenario now finds its two walls by where they are, not by the order they were made. The goal cards step selects the fighter again after giving it Fire Bolt, instead of relying on a spell left over from another area.
 
