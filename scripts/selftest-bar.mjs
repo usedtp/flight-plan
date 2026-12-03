@@ -849,6 +849,8 @@ export async function goalSteps(t, h) {
     const made = await t.items(fighter, "dnd5e.spells24", ["Fire Bolt"]);
     const box = () => document.querySelector(`${BAR} .fp-goal`);
     try {
+      // The bar does not redraw when an item is added: select the fighter again, as a person would.
+      await h.selectToken(ft);
       await press(t, "goal-spellDamage");
       await until(() => box(), () => `goal card open (bar shows: ${shown()})`);
       t.ok(box().querySelector(".fp-fold")?.textContent.includes("Hurt enemies › Spell damage"), `fold line: "${box().querySelector(".fp-fold")?.textContent}"`);
