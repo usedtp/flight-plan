@@ -1033,8 +1033,12 @@ await test("self-test 'Card: Ask to allow' waits for the card, not only for the 
     await ft.setFlag("flight-plan", "override", { allow: true, combat: game.combat.id });
     setTimeout(() => { card.content += "GM: allowed"; }, 30); // the card is saved later
   };
-  await cardSteps(t, { ft, fresh: async () => {}, until, cardButton });
-  await steps["Card: Ask to allow, Refuse and Allow"]();
+  const create = ChatMessage.create;
+  ChatMessage.create = async d => ({ id: "allow" + chat.push(d), content: d.content ?? "" });
+  try {
+    await cardSteps(t, { ft, fresh: async () => {}, until, cardButton });
+    await steps["Card: Ask to allow, Refuse and Allow"]();
+  } finally { ChatMessage.create = create; }
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);
