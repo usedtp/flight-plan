@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.27.6
+- Self-test only: two steps that failed in the 0.27.5 installed run (209/2). The walls scenario now finds its two walls by where they are, not by the order they were made. The goal cards step selects the fighter again after giving it Fire Bolt, instead of relying on a spell left over from another area.
+
 ## 0.27.5
 - Self-test only: each area (movement, reactions, bar, checks, spells, holds, jumps, teleports, walls, mounts, scenarios) can run alone after a change, because every area first puts the test creatures back as they were set up. Needs usedtp Logger 1.4.0.
 
