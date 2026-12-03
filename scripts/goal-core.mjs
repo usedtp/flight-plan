@@ -9,6 +9,8 @@
  */
 
 export const FEATS = { sharpshooter: "Sharpshooter", crossbow: "Crossbow Expert", sniper: "Spell Sniper" };
+/** Thrown gear that replaces one attack of the Attack action, by range in feet (PHB lines 8853 to 9024; knowledge/rules-2024.md). */
+const FLASKS = { acid: 20, "alchemist's fire": 20, "holy water": 20, net: 15, oil: 20 };
 const CROSSBOWS = ["handcrossbow", "heavycrossbow", "lightcrossbow"];
 const FEET = { ft: 1, mi: 5280, m: 10 / 3, km: 10000 / 3 };
 const norm = s => String(s ?? "").trim().toLowerCase();
@@ -29,6 +31,11 @@ export function featsOf(names = []) {
  */
 export function useOf(item, { character = true } = {}) {
   const sys = item?.system ?? {};
+  const thrown = FLASKS[String(item?.name ?? "").trim().toLowerCase().replace(/\u2019/g, "'")];
+  if (thrown) {
+    if (Number(sys.quantity ?? 1) <= 0) return null;
+    return { id: item.id, name: item.name, kind: "flask", melee: false, ranged: true, reach: null, normal: thrown, long: thrown, crossbow: false, attackRoll: false, area: false, line2: `replaces one attack, ${thrown} ft` };
+  }
   const acts = list(sys.activities);
   const attackKinds = acts.filter(a => a.type === "attack").map(a => a.attack?.type?.value).filter(Boolean);
   if (item?.type === "weapon") {
@@ -68,6 +75,9 @@ export function usesForGoal(uses, goal) {
   const kindOrder = u => (u.kind === "weapon" ? 0 : 1);
   return uses.filter(Boolean).filter(pick).sort((a, b) => kindOrder(a) - kindOrder(b));
 }
+
+/** The With what list of Attack for a creature's items (05b 18.2). */
+export const attackUses = (items, options) => usesForGoal(Array.from(items ?? [], i => useOf(i, options)), "attack");
 
 /** How far a use reaches for a goal, in feet. normal: beyond it is long range (Disadvantage). */
 export function rangeOf(use, goal, feats = new Set()) {

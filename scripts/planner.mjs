@@ -22,6 +22,8 @@ import { warningText } from "./avoid-core.mjs";
 import { litGoal, modeOf } from "./goal-core.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalById } from "./goal-tree.mjs";
+import { aoeInfo, aoePick, drawArea, freshAoe } from "./aoe.mjs";
+import { summaryFor } from "./goal-scene.mjs";
 
 /** The planning session, or null. */
 export let session = null;
@@ -65,6 +67,8 @@ export function startPlanning(tokenDoc, onChange) {
     goal: null,        // goal id (17i), set by the bar's goal buttons
     choice: null,      // level 2 of the goal tree (05b 18.0)
     pick: { use: null, target: null, dash: false, card: null }, // 17i: weapon or spell id, target token id, Dash planned; level 3 card
+    aoe: freshAoe(),   // the AoE steps' picks (05b 18.2)
+    area: null,        // what the AoE steps show now (aoe.mjs aoeInfo), or null
     lit: null,         // lit squares for the goal, or null when the goal lights none or is not picked yet
     litKey: ""         // what the lit squares were computed for (recomputed only when it changes)
   };
@@ -288,6 +292,7 @@ export function setGoal(id) {
   if (!session) return;
   session.goal = id ?? null;
   session.choice = null; // level 2 (05b 18.0)
+  session.aoe = freshAoe();
   session.pick = { use: null, target: null, dash: false, card: null }; // card: the level 3 spell or item picked (B60 builds on it)
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
@@ -305,11 +310,23 @@ export function setGoalChoice(id) {
   if (!session) return;
   session.choice = session.choice === id ? null : id;
   session.pick.card = null;
+  session.aoe = freshAoe();
   record("planner.goalChoice", { token: session.tokenDoc.uuid, goal: session.goal, choice: session.choice });
   redraw(); session.onChange?.();
 }
 /** Level 3 card (a spell or item): one picked. */
-export function setGoalCard(name) { return pickGoal({ card: session?.pick.card === name ? null : name }); }
+export function setGoalCard(name) {
+  if (!session) return;
+  session.aoe = freshAoe();
+  return pickGoal({ card: session.pick.card === name ? null : name });
+}
+/** A press in the AoE card (05b 18.2). */
+export function setAoe(kind, value) {
+  if (!session) return;
+  aoePick(session.aoe, kind, value);
+  record("planner.aoe", { token: session.tokenDoc.uuid, kind, value: value ?? null });
+  redraw(); session.onChange?.();
+}
 function pickGoal(change) {
   if (!session) return;
   Object.assign(session.pick, change);
@@ -328,6 +345,7 @@ export function goalState() {
     uses: rule?.use ? usesFor(t, session.goal) : [],
     targets: rule?.target ? targetsFor(t, session.goal) : [],
     pick: { ...session.pick },
+    area: session.area,
     lit: session.lit
   };
 }
@@ -336,9 +354,17 @@ export function goalState() {
 function goalWords(s) {
   if (!s.goal) return undefined;
   const g = goalById(s.goal);
-  const use = s.pick.use ? usesFor(s.tokenDoc, s.goal).find(u => u.id === s.pick.use)?.name ?? null : null;
+  const use = s.pick.use ? usesFor(s.tokenDoc, s.goal).find(u => u.id === s.pick.use)?.name ?? null : s.choice === "aoe" ? s.pick.card ?? null : null;
   const target = s.pick.target ? s.tokenDoc.parent?.tokens.get(s.pick.target)?.name ?? null : null;
   return { id: s.goal, label: g?.label ?? s.goal, use, target, ...(s.choice ? { choice: s.choice } : {}), ...(s.pick.card ? { card: s.pick.card } : {}) };
+}
+
+/** The picked area spell's steps and spots; null when the goal is not an AoE spell. */
+function areaNow(t) {
+  if (session.choice !== "aoe" || !session.pick.card) return null;
+  const summary = summaryFor(t);
+  const spell = summary.spells.find(x => x.name === session.pick.card);
+  return aoeInfo(t, session.goal, spell, session.aoe, summary);
 }
 
 /** Recompute the lit squares only when the goal, a pick or the current leg's points change. */
@@ -685,7 +711,15 @@ function redraw() {
     gfx.drawCircle(c.x, c.y, (session.teleport.range / canvas.grid.distance) * size + size / 2);
   }
   try { relight(t); } catch (err) { session.lit = null; log().warn("planner: could not light squares", { message: err.message }); }
+  try { session.area = areaNow(t); } catch (err) { session.area = null; log().warn("planner: could not work out the area", { message: err.message }); }
+  if (session.area) {
+    // A picked spot lights the square to stand on; the player clicks it.
+    const spot = session.aoe.spot === null ? null : session.area.shown;
+    session.lit = spot ? [{ x: spot.stand.x * size, y: spot.stand.y * size, shade: "lit", why: "stand here" }] : null;
+    session.litKey = "";
+  }
   drawLit(size);
+  if (session.area) drawArea(labels, session.area, size, drawSegment);
   session.preview = [];
   session.legs.forEach((leg, li) => {
     if (!leg.waypoints.length) { session.preview.push({ cost: 0, over: false, blocked: false }); return; }

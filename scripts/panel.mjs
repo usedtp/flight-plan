@@ -10,7 +10,7 @@ import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remaining
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setAoe, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState } from "./planner.mjs";
 import { litText } from "./goals.mjs";
 import { DASH_GOALS } from "./goal-core.mjs";
 import { avoidFor } from "./avoid.mjs";
@@ -152,8 +152,43 @@ function goalCards(goal, summary, state) {
       cards += `<div class="fp-card"><span class="fp-pill">${esc(pickedChoice.label)}</span>${body}</div>`;
     }
   }
-  const steps = stepsFor(goal.id, state?.choice ?? null);
+  const spell = summary?.spells.find(x => x.name === state?.pick?.card) ?? null;
+  if (state?.area) cards += aoeCard(state.area, row);
+  const steps = stepsFor(goal.id, state?.choice ?? null, spell, summary);
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><div class="fp-fold">${fold}</div>${cards}${steps.length ? `<ol>${steps.map(x => `<li>${esc(x.label)}</li>`).join("")}</ol>` : ""}</div>`;
+}
+
+/** The AoE steps (05b 18.2): finished steps fold into one line each; the open step is one card. */
+function aoeCard(info, row) {
+  const a = info.picks;
+  const named = ids => ids.map(id => (id === "caster" ? "you" : info.creatures.find(c => c.id === id)?.name ?? "?")).join(", ");
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const done = [];
+  if (a.must !== null) done.push(`Must hit: ${a.must.length ? named(a.must) : "Skip"}`);
+  if (a.you !== null) done.push(`You: ${a.you === "safe" ? "Out of enemy reach" : "In reach is fine"}`);
+  if (info.ids.includes("allies") && a.allies !== null) done.push(`Allies: ${info.allyRows.find(r => r.id === a.allies)?.label}${a.allies === "pick" && a.avoid.length ? ` (${named(a.avoid)})` : ""}${a.safe.length ? ` · Careful Spell: ${named(a.safe)}` : ""}`);
+  const pickRows = (fp, side, picked) => info.creatures.filter(c => c.side === side).map(c => row(fp, `data-token="${esc(c.id)}"`, { name: c.name }, picked.includes(c.id))).join("");
+  const ok = '<button type="button" class="fp-primary" data-fp="aoeok">Done</button>';
+  let title = "Spots, best first", body = "";
+  if (info.step === "mustHit") {
+    title = "Must hit";
+    body = pickRows("aoemust", "enemy", a.mustSel) + (a.mustSel.length ? ok : "") + '<button type="button" class="fp-opt" data-fp="aoeskip">Skip</button>';
+  } else if (info.step === "you") {
+    title = "You";
+    body = [["safe", "Out of enemy reach"], ["any", "In reach is fine (max damage)"]].map(([id, label]) => row("aoeyou", `data-you="${id}"`, { label }, false)).join("");
+  } else if (info.step === "allies" && a.picking) {
+    title = a.picking === "careful" ? "Careful Spell: allies to protect" : "Pick allies to avoid";
+    body = pickRows("aoeally", "ally", a.allySel) + ok;
+  } else if (info.step === "allies") {
+    title = "Allies";
+    body = info.allyRows.map(r => row("aoeallies", `data-mode="${r.id}"`, r, r.id === "careful" && a.safe.length > 0)).join("");
+  } else {
+    body = info.spots.map((s, i) => row("aoespot", `data-spot="${i}"`, {
+      label: `Spot ${i + 1}: ${count(s.enemies.length, "enemy", "enemies")}`,
+      line2: [s.allies.length ? `hits ${named(s.allies)}` : "no ally", s.moved ? `move ${s.moved} ft` : "stay here"].join(" · ")
+    }, a.spot === i)).join("") || '<div class="fp-warn">No spot fits. Press the spell again to start over.</div>';
+  }
+  return `${done.map(d => `<div class="fp-fold">${esc(d)}</div>`).join("")}<div class="fp-card fp-aoe"><span class="fp-pill">${esc(title)}</span>${body}</div>`;
 }
 
 const btn = (fp, icon, text, title = "", cls = "") =>
@@ -283,7 +318,7 @@ export const renderPanel = () => log().guard("panel", () => {
     if (g?.rule) {
       for (const u of g.uses) {
         const on = g.pick.use === u.id;
-        const range = u.melee && g.id === "next" ? `${u.reach} ft reach` : u.normal ? `${u.normal}${u.long > u.normal ? `/${u.long}` : ""} ft` : "";
+        const range = u.line2 ?? (u.melee && g.id === "next" ? `${u.reach} ft reach` : u.normal ? `${u.normal}${u.long > u.normal ? `/${u.long}` : ""} ft` : "");
         items.push({ fp: "use", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="use" data-use="${esc(u.id)}" aria-pressed="${on}" title="${esc(`Light the squares for ${u.name}${range ? ` (${range})` : ""}.`)}">${esc(u.name)}${range ? ` <small>${esc(range)}</small>` : ""}</button>` });
       }
       if (DASH_GOALS.includes(g.id)) {
@@ -304,6 +339,7 @@ export const renderPanel = () => log().guard("panel", () => {
     if (warn.text) status = `${warn.text} ${status}`;
     else if (warn.why && s?.preview?.some(p => p?.marks?.length)) status = `No Opportunity Attacks: ${warn.why}. ${status}`;
     if (session.note) status = `Note for the GM: ${session.note}. ${status}`;
+    if (session.area && session.aoe.spot !== null) status = `Click the lit square to stand there, then Apply. ${status}`;
     if (bringable()) addButton("bring", "fa-solid fa-people-arrows", "Bring", "Take willing creatures along.");
     if (placing()) status = `Click where ${placing()} lands (within the allowed distance). ${status}`;
     if (endSquare()) addButton("setpoint", "fa-solid fa-location-dot", "Set waypoint", "Lock the end square (or click it again). The next click goes on from it.");
@@ -497,6 +533,9 @@ export const renderPanel = () => log().guard("panel", () => {
   for (const b of el.querySelectorAll("[data-fp=avoid]")) b.addEventListener("click", () => log().guard("panel.avoid", () => setAvoid(b.dataset.avoid)));
   for (const b of el.querySelectorAll("[data-fp=choice]")) b.addEventListener("click", () => log().guard("panel.choice", () => setGoalChoice(b.dataset.choice)));
   for (const b of el.querySelectorAll("[data-fp=card]")) b.addEventListener("click", () => log().guard("panel.card", () => setGoalCard(b.dataset.card)));
+  for (const [fp, kind] of [["aoemust", "must"], ["aoeskip", "skip"], ["aoeok", "ok"], ["aoeyou", "you"], ["aoeallies", "allies"], ["aoeally", "ally"], ["aoespot", "spot"]]) {
+    for (const b of el.querySelectorAll(`[data-fp=${fp}]`)) b.addEventListener("click", () => log().guard(`panel.${fp}`, () => setAoe(kind, b.dataset.you ?? b.dataset.mode ?? b.dataset.token ?? b.dataset.spot)));
+  }
   for (const b of el.querySelectorAll("[data-fp=use]")) b.addEventListener("click", () => log().guard("panel.use", () => setGoalUse(b.dataset.use)));
   for (const b of el.querySelectorAll("[data-fp=aim]")) b.addEventListener("click", () => log().guard("panel.aim", () => setGoalTarget(b.dataset.token)));
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));

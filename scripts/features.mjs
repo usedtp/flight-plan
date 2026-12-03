@@ -171,6 +171,12 @@ export function registerFeatureSettings(rerender = () => {}) {
     hint: "The PHB does not say.",
     scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "ownTurns", choices: DISMOUNT_CHOICES
   });
+  add("choiceAllies", {
+    name: "Allies step for spells where you choose who is affected (house rule)",
+    hint: "Sleep and the like. Off: the AoE plan skips the Allies step, since you choose who is affected. On: all five steps.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: Boolean, default: false,
+    onChange: () => rerender()
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -206,6 +212,9 @@ export function registerHouseRules() {
     }, {
       key: "mountAfterDismount", type: "choice", label: "A controlled mount after its rider dismounts",
       phb: "PHB: does not say. Flight Plan: it takes its own turns.", choices: DISMOUNT_CHOICES
+    }, {
+      key: "choiceAllies", type: "boolean", label: "Allies step for spells where you choose who is affected",
+      hint: "Sleep and the like. Off: the AoE plan skips the step.", phb: "PHB: you choose the creatures affected."
     }]
   });
 }
