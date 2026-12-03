@@ -323,6 +323,8 @@ export async function plannerSteps(t, h) {
 
   await barStep("Planner: the end square is a dashed outline in the path colour; a locked waypoint stays a dot", async () => {
     const find = (name, node = canvas.interface, out = []) => { if (node.name === name) out.push(node); for (const c of node.children ?? []) find(name, c, out); return out; };
+    // In a dry run the installed copy's planner drawing stays on the map after it closes, with its last dots: drop them.
+    for (const g of find("flight-plan-planner")) g.fpDots = [];
     startPlanning(ft, () => {});
     try {
       await clickMap(3, 5);
