@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.28.2
+- Self-test only: a dry run now counts the bar steps it leaves out as not run, never as passed (`dryRun({ ..., layout: true })` runs them for a branch that changes no bar file). Every feature ends by putting the test scene back, and anything left behind (a creature's square, effects, items or plan, extra tokens or drawings) fails the run. Needs usedtp Logger 1.5.0. No change to how the module works.
+
 ## 0.28.1
 - Self-test only: the Ask to allow card step waits until the card is saved before it checks it. It failed once on the server (0.28.0 installed run, 213/1). The end square step reads only the drawing of the build under test (it failed in a dry run beside installed 0.28.0). No change to how the module works.
 

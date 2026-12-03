@@ -695,6 +695,70 @@ await test("B80: every feature file's calls sit in one t.feature that starts wit
   assert.ok(src.indexOf("h.ally = await t.token") < src.indexOf('t.feature('), "the ally is made at setup, not by a feature");
 });
 
+await test("B85: in a dry run every bar layout step is not run; asked for layout, they run", async () => {
+  const { layoutSteps, hideBarStep, barDrawStep } = await import("../scripts/selftest-bar.mjs");
+  const run = async layout => {
+    const steps = [];
+    const t = {
+      layout, notRun: reason => { throw Object.assign(new Error(reason), { notRun: true }); },
+      step: async (name, fn) => { steps.push({ name, fn }); }
+    };
+    const ran = [];
+    const h = new Proxy({ barStep: async name => { ran.push(name); } }, { get: (o, k) => k in o ? o[k] : () => {} });
+    await layoutSteps(t, h);
+    const bar = { name: "x" };
+    await hideBarStep(t, { ...bar });
+    await barDrawStep(t, { ...bar });
+    const outcomes = [];
+    for (const st of steps) {
+      try { await st.fn(); outcomes.push("ran"); } catch (err) { outcomes.push(err.notRun ? `not run: ${err.message}` : `error: ${err.message}`); }
+    }
+    return { steps, ran, outcomes };
+  };
+  globalThis.flightPlanDryRun = true;
+  try {
+    const off = await run(false);
+    assert.equal(off.steps.length, 11, `9 layout steps and 2 bar steps are plain steps in a dry run: ${off.steps.map(st => st.name)}`);
+    assert.deepEqual([...new Set(off.outcomes)], ["not run: dry run: bar layout, installed run only"], JSON.stringify(off.outcomes));
+    assert.deepEqual(off.ran, [], "no bar step set up");
+    globalThis.location = { origin: "file:///no-such-origin" };
+    const on = await run(true);
+    assert.equal(on.ran.length, 9, `layout: true runs the 9 layout steps: ${on.ran}`);
+    assert.deepEqual(on.outcomes.filter(o => o.startsWith("not run")), [], JSON.stringify(on.outcomes));
+    // hide bar and bar draws go on to the installed panel, never the branch one (it would draw a second bar).
+    const installed = on.outcomes.filter(o => o.includes("no-such-origin/modules/flight-plan/scripts/panel.mjs"));
+    assert.equal(installed.length, 2, JSON.stringify(on.outcomes));
+    const { readFileSync } = await import("node:fs");
+    const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
+    // The two goal bar steps use the same wrapper (not callable here without a world).
+    assert.equal(read("selftest-bar.mjs").split("await h.layoutStep(").length - 1, 2, "the 2 goal bar steps are layout steps: 13 not run in all");
+    assert.equal(read("selftest-bar.mjs").split("assertOneBar(t);").length - 1, 2, "both installed-panel steps check there is one bar");
+    assert.ok(read("selftest.mjs").includes("if (dry() && !t.layout && !document.querySelector"), "asked for layout, the picker is pressed: no select fallback");
+  } finally { delete globalThis.flightPlanDryRun; delete globalThis.location; }
+});
+
+await test("B85: leftBehind lists what differs from setup, and nothing when nothing does", async () => {
+  const { leftBehind } = await import("../scripts/selftest.mjs");
+  const doc = (name, source, effects = [], items = []) => ({ name, _source: source, actor: { effects: effects.map(n => ({ name: n })), items: items.map(n => ({ name: n })) } });
+  const entry = d => ({ doc: d, x: 100, y: 200, elevation: 0, effectNames: "", itemNames: "Dagger" });
+  const clean = [doc("Test Fighter", { x: 100, y: 200, elevation: 0 }, [], ["Dagger"]), doc("Test Goblin", { x: 100, y: 200 }, [], ["Dagger"])];
+  const cast = clean.map(entry);
+  const scene = { tokens: { size: 3 }, drawings: { size: 0 } };
+  const setup = { tokens: 3, drawings: 0 };
+  assert.deepEqual(leftBehind({ cast, scene, setup, getPlan: () => null }), []);
+  clean[0]._source.x = 300;
+  clean[1]._source.elevation = 10;
+  clean[0].actor.effects.push({ name: "Prone" });
+  clean[1].actor.items.length = 0;
+  scene.tokens.size = 4; scene.drawings.size = 1;
+  const list = leftBehind({ cast, scene, setup, getPlan: d => (d === clean[1] ? {} : null) });
+  const text = list.join("; ");
+  for (const want of ["Test Fighter x 300 (setup 100)", "Test Goblin elevation 10 (setup 0)", "Prone", "Test Goblin items", "Test Goblin has a plan", "tokens 4 (setup 3)", "drawings 1 (setup 0)"]) {
+    assert.ok(text.includes(want), `${want} in: ${text}`);
+  }
+  assert.equal(list.length, 7, text);
+});
+
 // Last on purpose: dryRunSetup replaces the local message handler and adds a second set of hooks.
 await test("dry run: the branch copy hears dnd5e.postUseActivity and records Disengage from Patient Defense (B47)", async () => {
   reset();

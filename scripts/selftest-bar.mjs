@@ -28,12 +28,27 @@ import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalFromOldPlan, goalTree, level2, level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 
+/*
+ * Bar steps click the installed bar, so a dry run leaves them out as not run (never as passed, B84) unless it was asked
+ * for them (dryRun({ ..., layout: true }), only when the branch changes no bar file: checks/batch.py decides).
+ */
+const NOT_IN_DRY_RUN = "dry run: bar layout, installed run only";
+const skipsLayout = t => !!globalThis.flightPlanDryRun && !t.layout;
+/** A dry run must never draw the branch bar (it makes a second one): drive the installed panel instead. */
+const panelInUse = async () => (globalThis.flightPlanDryRun
+  ? import(`${globalThis.location.origin}/modules/flight-plan/scripts/panel.mjs`)
+  : { renderPanel, hideBar });
+/** A second copy of the panel module would append a second bar, and these steps would not notice. */
+const assertOneBar = t => t.equal(document.querySelectorAll("#flight-plan-panel").length, 1, "one bar on the page");
+
 /** The bar can be hidden and comes back. */
 export async function hideBarStep(t, h) {
   const { combat, goblin, run, view } = h;
   await t.step("the bar can be hidden and comes back on the next NPC turn", async () => {
-    // No bar to test while Flight Plan is switched off. A pre-release dry run has the installed bar on screen too.
-    if (!game.settings.get(MODULE_ID, "enabled") || globalThis.flightPlanDryRun) return;
+    if (skipsLayout(t)) t.notRun(NOT_IN_DRY_RUN);
+    // No bar to test while Flight Plan is switched off.
+    if (!game.settings.get(MODULE_ID, "enabled")) return;
+    const { renderPanel, hideBar } = await panelInUse();
     const before = game.settings.get(MODULE_ID, "barHidden") ?? null;
     const bar = () => document.getElementById("flight-plan-panel");
     try {
@@ -41,6 +56,7 @@ export async function hideBarStep(t, h) {
       await game.settings.set(MODULE_ID, "barHidden", null);
       await renderPanel();
       await t.waitFor(() => bar()?.querySelector("[data-fp=dismiss]"), { message: "bar with a hide button" });
+      assertOneBar(t);
       await hideBar();
       await t.waitFor(() => !bar(), { message: "bar hidden" });
       await combat.nextTurn();
@@ -57,8 +73,9 @@ export async function hideBarStep(t, h) {
 export async function barDrawStep(t, h) {
   const { clear, east, ft, run, view } = h;
   await t.step("the bar draws for a token with a saved plan", async () => {
-    // A dry run must leave only the installed bar on screen: the button steps click it.
-    if (!game.settings.get(MODULE_ID, "enabled") || globalThis.flightPlanDryRun) return;
+    if (skipsLayout(t)) t.notRun(NOT_IN_DRY_RUN);
+    if (!game.settings.get(MODULE_ID, "enabled")) return;
+    const { renderPanel } = await panelInUse();
     await clear();
     const before = game.settings.get(MODULE_ID, "barHidden") ?? null;
     try {
@@ -67,6 +84,7 @@ export async function barDrawStep(t, h) {
       view();
       await renderPanel();
       await t.waitFor(() => document.querySelector("#flight-plan-panel [data-fp=go]"), { message: "Next button on the bar" });
+      assertOneBar(t);
     } finally {
       await savePlan(ft, []);
       await game.settings.set(MODULE_ID, "barHidden", before);
@@ -422,8 +440,9 @@ export async function layoutSteps(t, h) {
    * proposals: false turns "GM can propose paths" off for the step: with it on, the GM planning for the fighter (a
    * player-owned token in the test) writes a suggestion, which does not carry the Avoid pick or the note (0.25.0).
    */
-  const layoutStep = (title, fn, { proposals = null } = {}) => barStep(title, async () => {
-    if (globalThis.flightPlanDryRun) return;
+  const layoutStep = (title, fn, { proposals = null } = {}) => (skipsLayout(t)
+    ? t.step(title, async () => t.notRun(NOT_IN_DRY_RUN))
+    : barStep(title, async () => {
     const before = game.settings.get(MODULE_ID, "gmProposals");
     if (proposals !== null) await game.settings.set(MODULE_ID, "gmProposals", proposals);
     await closeMenus();
@@ -431,7 +450,7 @@ export async function layoutSteps(t, h) {
       await closeMenus();
       if (proposals !== null) await game.settings.set(MODULE_ID, "gmProposals", before);
     }
-  });
+  }));
 
   h.layoutStep = layoutStep; // goalSteps' bar step uses the same menus and gmProposals handling
   await layoutStep("Bar layout: 5 ft is hidden until Fix opens, and Fix stays open after a redraw", async () => {

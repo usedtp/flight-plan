@@ -49,6 +49,27 @@ import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
 const SQ = 100; // grid size; one square is 5 ft
 const BAR = "#flight-plan-panel";
 const dry = () => !!globalThis.flightPlanDryRun;
+const namesOf = list => Array.from(list, d => d.name).sort().join(", ");
+
+/**
+ * What differs from the setup state (B85): the fighter's and the goblin's square, elevation, effects, items and plan,
+ * and the test scene's token and drawing counts. `cast` holds each creature as it was set up, `setup` the counts.
+ */
+export function leftBehind({ cast, scene, setup, getPlan: planOf = getPlan }) {
+  const out = [];
+  for (const s of cast.slice(0, 2)) {
+    const d = s.doc;
+    for (const k of ["x", "y", "elevation"]) {
+      const now = d._source[k] ?? 0;
+      if (now !== s[k]) out.push(`${d.name} ${k} ${now} (setup ${s[k]})`);
+    }
+    if (namesOf(d.actor.effects) !== s.effectNames) out.push(`${d.name} effects: ${namesOf(d.actor.effects) || "none"} (setup: ${s.effectNames || "none"})`);
+    if (namesOf(d.actor.items) !== s.itemNames) out.push(`${d.name} items: ${namesOf(d.actor.items) || "none"} (setup: ${s.itemNames || "none"})`);
+    if (planOf(d)) out.push(`${d.name} has a plan`);
+  }
+  for (const k of ["tokens", "drawings"]) if (scene[k].size !== setup[k]) out.push(`${k} ${scene[k].size} (setup ${setup[k]})`);
+  return out;
+}
 
 export async function suite(t) {
   // Lit everywhere, so sight depends only on walls and conditions.
@@ -225,7 +246,7 @@ export async function suite(t) {
    * (0.22.x): then the token is selected directly, so the picker itself is checked only by the installed run.
    */
   const pickCreature = async (t, token) => {
-    if (dry() && !document.querySelector(`${BAR} [data-fp="pick"]`)) return selectToken(token);
+    if (dry() && !t.layout && !document.querySelector(`${BAR} [data-fp="pick"]`)) return selectToken(token);
     return press(t, "pick", `[data-fp="pick"][data-token="${token.id}"]`);
   };
   /**
@@ -332,13 +353,13 @@ export async function suite(t) {
   /* ---- The setup state. Every feature starts from it, so a feature can run alone (B80, 02-usedtp-logger "Test order"). ---- */
   t.fixDice(0.53);
   const copy = v => foundry.utils.deepClone(v ?? {});
-  const namesOf = list => Array.from(list, d => d.name).sort().join(", ");
   const cast = [ft, gt, h.ally].map(doc => ({
     doc, x: doc._source.x, y: doc._source.y, elevation: doc._source.elevation ?? 0, system: copy(doc.actor._source.system),
     items: new Set(Array.from(doc.actor.items, i => i.id)), itemNames: namesOf(doc.actor.items),
     effects: new Set(Array.from(doc.actor.effects, e => e.id)), effectNames: namesOf(doc.actor.effects)
   }));
   const setupTurn = combat.turn;
+  const setupCounts = { tokens: scene.tokens.size, drawings: scene.drawings.size };
   const setupCombatants = new Set(Array.from(combat.combatants, c => c.id));
   const setupTokens = new Set(cast.map(s => s.doc.id));
   const flagsOff = async doc => {
@@ -406,7 +427,17 @@ export async function suite(t) {
     await resetSandbox();
     asSetUp();
   });
-  Object.assign(h, { reset: resetSandbox, asSetUp, resetStep });
+  /* ---- Nothing left behind (B85): each feature ends by putting the sandbox back; the runner then asks what differs. ---- */
+  let resetFailed = null;
+  const leave = async () => {
+    try { await resetSandbox(); } catch (err) { resetFailed = err.message; }
+  };
+  t.afterFeature = async () => {
+    const failed = resetFailed ? [`reset after the feature failed: ${resetFailed}`] : [];
+    resetFailed = null;
+    return [...failed, ...leftBehind({ cast, scene, setup: setupCounts })];
+  };
+  Object.assign(h, { reset: resetSandbox, asSetUp, resetStep, leave, setupCounts });
 
   await t.feature("movement", async () => {
     await h.resetStep("movement");
@@ -439,10 +470,27 @@ export async function suite(t) {
       await h.reset();
       h.asSetUp();
     });
+    await t.step("left behind: after a reset the check lists nothing", async () => {
+      await h.reset();
+      t.equal(JSON.stringify(await t.afterFeature("movement")), "[]", "differences after a reset");
+    });
+    await t.step("left behind: Prone and an extra token are listed, and nothing after a reset", async () => {
+      await h.reset();
+      try {
+        await fighter.toggleStatusEffect("prone", { active: true });
+        await t.token(goblin, { x: 0, y: 9 * SQ });
+        const list = await t.afterFeature("movement");
+        const text = list.join("; ");
+        t.ok(list.some(d => d.startsWith("Test Fighter effects") && d.includes("Prone")), `Prone listed: ${text}`);
+        t.ok(list.includes(`tokens ${h.setupCounts.tokens + 1} (setup ${h.setupCounts.tokens})`), `extra token listed: ${text}`);
+      } finally { await h.reset(); }
+      t.equal(JSON.stringify(await t.afterFeature("movement")), "[]", "differences after cleanup");
+    });
     await pathSteps(t, h);
     await overrideSteps(t, h);
     await coreSteps(t, h);
     await ranOutCardStep(t, h);
+    await h.leave();
   });
   await t.feature("reactions", async () => {
     await h.resetStep("reactions");
@@ -456,6 +504,7 @@ export async function suite(t) {
     await avoidSteps(t, h);
     await hideUiSteps(t, h);
     await reactiveStrikeRuleStep(t, h);
+    await h.leave();
   });
   await t.feature("bar", async () => {
     await h.resetStep("bar");
@@ -468,11 +517,13 @@ export async function suite(t) {
     await layoutSteps(t, h);
     await approvalSteps(t, h);
     await goalSteps(t, h);
+    await h.leave();
   });
   await t.feature("checks", async () => {
     await h.resetStep("checks");
     await checkCardSteps(t, h);
     await rollSteps(t, h);
+    await h.leave();
   });
   await t.feature("spells", async () => {
     await h.resetStep("spells");
@@ -481,31 +532,37 @@ export async function suite(t) {
     await spellSteps(t, h);
     await companionSteps(t, h);
     await spellUiSteps(t, h);
+    await h.leave();
   });
   await t.feature("holds", async () => {
     await h.resetStep("holds");
     await holdSteps(t, h);
     await escapeArtistStep(t, h);
+    await h.leave();
   });
   await t.feature("jumps", async () => {
     await h.resetStep("jumps");
     await jumpSteps(t, h);
     await jumpUiSteps(t, h);
+    await h.leave();
   });
   await t.feature("teleports", async () => {
     await h.resetStep("teleports");
     await teleportSteps(t, h);
     await teleportUiSteps(t, h);
+    await h.leave();
   });
   await t.feature("walls", async () => {
     await h.resetStep("walls");
     await wallSteps(t, h);
     await wallUiSteps(t, h);
+    await h.leave();
   });
   await t.feature("mounts", async () => {
     await h.resetStep("mounts");
     await mountSteps(t, h);
     await mountUiSteps(t, h);
+    await h.leave();
   });
 
   if (!globalThis.flightPlanDryRun) {
