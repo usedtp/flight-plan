@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.28.1
+- Self-test only: the Ask to allow card step waits until the card is saved before it checks it. It failed once on the server (0.28.0 installed run, 213/1). No change to how the module works.
+
 ## 0.28.0
 - Planning a path: a click sets the end square, shown as a dashed outline of the creature's space. A click on another square moves it. **Set waypoint**, or a click on the end square again, locks it, and the next click goes on from it. New leg locks it and starts the next move.
 - **Apply** takes the place of Done: it locks the end square and saves the path (also Enter or Esc).

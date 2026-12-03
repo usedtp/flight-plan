@@ -1018,5 +1018,24 @@ await test("goal-tree.mjs summarise: one summary from plain actor data (conditio
   try { assert.deepEqual(GT.summarise(actor, {}).items.find(i => i.name === "Wand of Magic Missiles").tags, ["damage"], "when Foundry can read the spell it casts, its tags count (a compendium uuid may give only an index entry live: checked in the self-test)"); } finally { delete globalThis.fromUuidSync; }
 });
 
+// B78 installed run 213/1 (M13): Allow sets the override first and saves the card after a server round trip.
+await test("self-test 'Card: Ask to allow' waits for the card, not only for the override", async () => {
+  const { cardSteps } = await import("../scripts/selftest-bar.mjs");
+  const ft = makeToken({ id: "allowft", x: 0, y: 0 }); docs.set(ft.uuid, ft);
+  const steps = {};
+  const t = { step: (name, fn) => { steps[name] = fn; }, ok: (v, m) => assert.ok(v, m), equal: (a, b, m) => assert.equal(a, b, m) };
+  const until = async (fn, message) => {
+    for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 5)); }
+    throw new Error(typeof message === "function" ? message() : message);
+  };
+  const cardButton = async (_t, card, action) => {
+    if (action === "fp-allow-no") { card.content += "GM: refused"; return; }
+    await ft.setFlag("flight-plan", "override", { allow: true, combat: game.combat.id });
+    setTimeout(() => { card.content += "GM: allowed"; }, 30); // the card is saved later
+  };
+  await cardSteps(t, { ft, fresh: async () => {}, until, cardButton });
+  await steps["Card: Ask to allow, Refuse and Allow"]();
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exitCode = failN ? 1 : 0;
