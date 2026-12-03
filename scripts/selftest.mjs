@@ -246,7 +246,7 @@ export async function suite(t) {
    * (0.22.x): then the token is selected directly, so the picker itself is checked only by the installed run.
    */
   const pickCreature = async (t, token) => {
-    if (dry() && !document.querySelector(`${BAR} [data-fp="pick"]`)) return selectToken(token);
+    if (dry() && !t.layout && !document.querySelector(`${BAR} [data-fp="pick"]`)) return selectToken(token);
     return press(t, "pick", `[data-fp="pick"][data-token="${token.id}"]`);
   };
   /**
@@ -476,13 +476,14 @@ export async function suite(t) {
     });
     await t.step("left behind: Prone and an extra token are listed, and nothing after a reset", async () => {
       await h.reset();
-      await fighter.toggleStatusEffect("prone", { active: true });
-      await t.token(goblin, { x: 0, y: 9 * SQ });
-      const list = await t.afterFeature("movement");
-      const text = list.join("; ");
-      t.ok(list.some(d => d.startsWith("Test Fighter effects") && d.includes("Prone")), `Prone listed: ${text}`);
-      t.ok(list.includes(`tokens ${h.setupCounts.tokens + 1} (setup ${h.setupCounts.tokens})`), `extra token listed: ${text}`);
-      await h.reset();
+      try {
+        await fighter.toggleStatusEffect("prone", { active: true });
+        await t.token(goblin, { x: 0, y: 9 * SQ });
+        const list = await t.afterFeature("movement");
+        const text = list.join("; ");
+        t.ok(list.some(d => d.startsWith("Test Fighter effects") && d.includes("Prone")), `Prone listed: ${text}`);
+        t.ok(list.includes(`tokens ${h.setupCounts.tokens + 1} (setup ${h.setupCounts.tokens})`), `extra token listed: ${text}`);
+      } finally { await h.reset(); }
       t.equal(JSON.stringify(await t.afterFeature("movement")), "[]", "differences after cleanup");
     });
     await pathSteps(t, h);

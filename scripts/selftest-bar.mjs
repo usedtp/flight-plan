@@ -38,6 +38,8 @@ const skipsLayout = t => !!globalThis.flightPlanDryRun && !t.layout;
 const panelInUse = async () => (globalThis.flightPlanDryRun
   ? import(`${globalThis.location.origin}/modules/flight-plan/scripts/panel.mjs`)
   : { renderPanel, hideBar });
+/** A second copy of the panel module would append a second bar, and these steps would not notice. */
+const assertOneBar = t => t.equal(document.querySelectorAll("#flight-plan-panel").length, 1, "one bar on the page");
 
 /** The bar can be hidden and comes back. */
 export async function hideBarStep(t, h) {
@@ -54,6 +56,7 @@ export async function hideBarStep(t, h) {
       await game.settings.set(MODULE_ID, "barHidden", null);
       await renderPanel();
       await t.waitFor(() => bar()?.querySelector("[data-fp=dismiss]"), { message: "bar with a hide button" });
+      assertOneBar(t);
       await hideBar();
       await t.waitFor(() => !bar(), { message: "bar hidden" });
       await combat.nextTurn();
@@ -81,6 +84,7 @@ export async function barDrawStep(t, h) {
       view();
       await renderPanel();
       await t.waitFor(() => document.querySelector("#flight-plan-panel [data-fp=go]"), { message: "Next button on the bar" });
+      assertOneBar(t);
     } finally {
       await savePlan(ft, []);
       await game.settings.set(MODULE_ID, "barHidden", before);
