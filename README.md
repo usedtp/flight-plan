@@ -10,17 +10,16 @@ The bar is laid out by what each user does most.
 - **Now:** buttons that apply only at this moment (Next leg, Readied move now, Escape, Mount, What is beyond, accept a GM suggestion).
 - **GM:** **Move** (Plan path, Undo leg, suggestions), **Action** (Dash, Disengage, Hide, Ready, Drop prone), then **Goals** and **Fix** at the right. **Fix** opens Speed (+5 ft, -5 ft, Give a move, Jump multiplier, Override), Position (Forced move, Teleport, Swap, Carry, Compel) and Setup (Effects, Companion of..., Rider...). An open menu stays open.
 - **Player:** goal rows by intent (05b 18.1), only goals this creature has now. Hurt enemies: Attack, Bonus Action attack, Spell damage. Hinder enemies: Grapple, Shove, Control, Debuff, Illusion. Help allies: Healing, Buff, End a condition, Help, Protect an ally, Summon. Get away: Retreat, Sneak away, Leave a hazard, Escape (Grappled). Stay safe: Dodge, Take cover, Hide, Drop prone. Get somewhere: Movement, Stand up, Mount, Dismount. Exploration: Search, Study, Utilize. Social interaction: Influence. A goal opens the planner with its cards (level 2, level 3) and steps on the bar. Attack, Retreat, Hide, Protect an ally and Movement light squares as in 0.26; the other goals show their cards and steps now and are built in later releases. **More** opens every other button (Plan path, Undo leg, Delete path, Disengage, Hide, More movement, Ask GM to allow).
-- **Planning:** the How row (only what this creature has: Walk, Climb, Swim, Fly, Burrow, jumps, each teleport, Something else... for a note to the GM), lower, raise; the Avoid row (Disengage and only the features this creature has, each with its cost; spend the use on the sheet); then Undo point, New leg, Start over, Drop prone here or Stand up here, Bring, Mount here, Dismount here, and **Done** last. Press Done before you select another token.
+- **Planning:** the How row (only what this creature has: Walk, Climb, Swim, Fly, Burrow, jumps, each teleport, Something else... for a note to the GM), lower, raise; the Avoid row (Disengage and only the features this creature has, each with its cost; spend the use on the sheet); then Set waypoint, Undo, New leg, Start over, Drop prone here or Stand up here, Bring, Mount here, Dismount here, and **Apply** last. Press Apply before you select another token.
 
 ## What it does
 
 **Players** (all from the Flight Plan bar at the bottom of the screen, once combat has started)
-- **Plan path:** click the map to place each turn of your path. Each point shows the running cost in feet. Green is within your movement this turn, red is beyond it. "Wall" marks where a wall stops the path.
-  - Works with a mouse or a trackpad, on Mac and PC. Click or tap to add a point.
-  - Remove the last point: right-click, two-finger tap, Ctrl+click (Mac), Backspace, or **Undo point**. **Start over** clears it.
-  - Enter, Esc or **Done** saves.
+- **Plan path:** click a square to set the end square (a dashed outline of your space). Click another square to move it. **Set waypoint**, or a click on the end square again, locks it, and the next click goes on from it. Each point shows the running cost in feet. Green is within your movement this turn, red is beyond it. "Wall" marks where a wall stops the path.
+  - Works with a mouse or a trackpad, on Mac and PC.
+  - **Undo** (right-click, two-finger tap, Ctrl+click on a Mac, Backspace, Delete or Ctrl+Z) removes the end square, then the last waypoint. **Start over** clears it.
   - **New leg:** start the next move, for move, act, move again. Legs after the first are shown fainter.
-  - **Done** or Esc saves the plan. Only you and the GM see it.
+  - **Apply**, Enter or Esc locks the end square and saves the path. Only you and the GM see it.
 - **Next** (your turn): moves along the next leg only. Click Next again for the following leg, after your action.
 - **Send to GM** (route approval on, the default): replaces Next. The GM approves, changes or refuses the leg; the bar says Waiting for the GM, with **Take it back**. A drag on your turn is sent the same way.
 - **Dash:** adds your Speed at once. Using Dash on your sheet too does not add it twice. The bar shows Dashed, with **Remove Dash**.
@@ -39,7 +38,7 @@ The bar is laid out by what each user does most.
 
 **Movement types and height** (while planning)
 - Pick walk, fly, climb, swim, burrow, crawl or jump on the bar. Auto is walk, or fly when the point is in the air.
-- Shift+wheel or [ and ] set the height of the next point, 5 ft a step. Click your own square to go straight up or down.
+- Shift+wheel or [ and ] set the height of the end square, or of the next point when there is none, 5 ft a step. Raise your own square and click it to go straight up or down.
 - Each point shows the running cost and what that part costs. Each Speed has its total minus the feet moved this turn.
 - "Falls N ft" warns that you would fall.
 - **Drop prone here** and **Stand up here** (half Speed). Crawling is drawn dashed. Knocked Prone mid-move: the move stops and you choose Stand up or Crawl.
@@ -213,7 +212,7 @@ On the first load of each new version, usedtp Logger runs a self-test in a hidde
 
 ## Test Bench scenarios
 
-With usedtp Test Bench active, the GM can walk 11 Flight Plan scenarios (about 20 steps) for the things only eyes can judge. Each makes its own test scene and removes it at the end. Press Done or Esc before ending a scenario if the planner is still open. Fail and Note go to usedtp Logger.
+With usedtp Test Bench active, the GM can walk 11 Flight Plan scenarios (about 20 steps) for the things only eyes can judge. Each makes its own test scene and removes it at the end. Press Apply or Esc before ending a scenario if the planner is still open. Fail and Note go to usedtp Logger.
 
 ## Settings
 

@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 const L = {};
 globalThis.window = { addEventListener: (t, f) => (L[t] ??= []).push(f), removeEventListener: (t, f) => { L[t] = (L[t] ?? []).filter(x => x !== f); } };
-globalThis.document = { addEventListener() {}, removeEventListener() {} };
-class G { clear() {} lineStyle() {} moveTo() {} lineTo() {} beginFill() {} endFill() {} drawCircle() {} }
+globalThis.document = { addEventListener: (t, f) => (L[t] ??= []).push(f), removeEventListener: (t, f) => { L[t] = (L[t] ?? []).filter(x => x !== f); } };
+class G { destroy() {} drawRect() {} clear() {} lineStyle() {} moveTo() {} lineTo() {} beginFill() {} endFill() {} drawCircle() {} }
 class C { children = []; addChild(c) { this.children.push(c); } removeChildren() { const c = this.children; this.children = []; return c; } }
 class TS { constructor(o) { Object.assign(this, o); } clone() { return new TS(this); } }
 class Tx { constructor(t) { this.text = t; this.anchor = { set() {} }; this.position = { set() {} }; } destroy() {} }
@@ -32,27 +32,132 @@ const click = (x, y, button = 0, extra = {}) => {
   const ev = { target: view, clientX: x, clientY: y, button, pointerType: "mouse", ...extra, stopPropagation() { this.stopped = true; }, preventDefault() {} };
   L.pointerdown.forEach(f => f(ev)); L.pointerup.forEach(f => f(ev)); return ev;
 };
+// 18.10 (B78): a click sets the end square, Set waypoint locks it, Apply saves.
+const pts = (i = 0) => P.session.legs[i].waypoints.map(w => [w.x, w.y, w.open ? "open" : "locked"]);
+const key = (k, extra = {}) => { const ev = { key: k, ...extra, stopPropagation() {}, preventDefault() {} }; (L.keydown ?? []).forEach(f => f(ev)); };
+const sq = (col, row) => click(col * 100 + 50, row * 100 + 50);
+const begin = () => { delete flags.plan; P.startPlanning(t, () => changes++); };
 let changes = 0;
-P.startPlanning(t, () => changes++);
-const ev = click(350, 50);
+t._source.x = 200; t._source.y = 500; // fighter at (2,5)
+begin();
+// click sets
+const ev = sq(5, 5);
 assert.ok(ev.stopped, "left click is kept from Foundry");
-click(350, 350);
-assert.deepEqual(P.session.legs[0].waypoints.map(w => [w.x, w.y]), [[300, 0], [300, 300]]);
-click(10, 10, 2); // right-click removes last
-assert.equal(P.session.legs[0].waypoints.length, 1);
-click(350, 350); click(10, 10, 0, { ctrlKey: true }); // Mac Ctrl+click removes
-assert.equal(P.session.legs[0].waypoints.length, 1, "Ctrl+click on Mac removes the last point");
+assert.deepEqual(pts(), [[500, 500, "open"]], "click sets the end square");
+// click moves: one point, no point at (5,5)
+sq(6, 7);
+assert.deepEqual(pts(), [[600, 700, "open"]], "a click elsewhere moves the end square");
+// click again locks, then a new end square goes on from it
+sq(6, 7);
+assert.deepEqual(pts(), [[600, 700, "locked"]], "clicking the end square locks it");
+assert.equal("open" in P.session.legs[0].waypoints[0], false, "no open field");
+sq(8, 7);
+assert.deepEqual(pts(), [[600, 700, "locked"], [800, 700, "open"]], "a new end square after the lock");
+// Set waypoint button; again with nothing open changes nothing
+P.setPoint();
+assert.equal("open" in P.session.legs[0].waypoints[1], false, "setPoint locks");
+const before = changes;
+P.setPoint();
+assert.deepEqual(pts(), [[600, 700, "locked"], [800, 700, "locked"]], "nothing open: no change");
+assert.equal(changes, before, "nothing open: bar not redrawn");
+// the last locked point and the leg start do nothing
+sq(8, 7);
+assert.equal(P.session.legs[0].waypoints.length, 2, "a click on the last locked point does nothing");
+await P.stopPlanning(false);
+
+// moves keep what was set on the end square
+begin();
+sq(6, 5);
+Object.assign(P.session.legs[0].waypoints[0], { fpTeleport: { id: "clouds-jaunt", range: 30, passengers: [{ id: "a", x: 700, y: 500, elevation: 0 }] }, fpBefore: "drop", action: "blink" });
+sq(7, 8);
+{
+  const [w, ...rest] = P.session.legs[0].waypoints;
+  assert.equal(rest.length, 0, "old square gone");
+  assert.deepEqual([w.x, w.y, w.open, w.fpBefore, w.fpTeleport?.id, w.action], [700, 800, true, "drop", "clouds-jaunt", "blink"], JSON.stringify(w));
+  assert.deepEqual(w.fpTeleport.passengers, [{ id: "a", x: 800, y: 800, elevation: 0 }], "a passenger's landing moves with the destination");
+}
+Object.assign(P.session.legs[0].waypoints[0], { fpAfter: "drop", fpMount: { id: "h", control: "controlled" }, fpDismount: true });
+sq(5, 5);
+{
+  const w = P.session.legs[0].waypoints[0];
+  assert.deepEqual([w.fpAfter, w.fpMount?.id, w.fpDismount, w.fpBefore], ["drop", "h", true, "drop"], JSON.stringify(w));
+}
+await P.stopPlanning(false);
+
+// via: a lit square reached round a creature puts a corner in, and moving the end square takes it away
+begin();
+sq(3, 5); P.setPoint();
+P.session.lit = [{ x: 600, y: 600, via: { x: 500, y: 500 } }];
+sq(6, 6);
+assert.deepEqual(pts(), [[300, 500, "locked"], [500, 500, "locked"], [600, 600, "open"]], "corner point goes in first");
+sq(7, 7);
+assert.deepEqual(pts(), [[300, 500, "locked"], [700, 700, "open"]], "the corner goes with the old end square");
+P.session.lit = [{ x: 600, y: 600, via: { x: 500, y: 500 } }];
+sq(6, 6); P.undoPoint();
+assert.deepEqual(pts(), [[300, 500, "locked"]], "Undo takes the corner too");
+P.session.lit = [{ x: 600, y: 600, via: { x: 500, y: 500 } }];
+sq(6, 6); P.setPoint(); sq(8, 8);
+assert.deepEqual(pts(), [[300, 500, "locked"], [500, 500, "locked"], [600, 600, "locked"], [800, 800, "open"]], "a locked corner stays");
+await P.stopPlanning(false);
+
+// Undo order, right-click and Ctrl+click
+begin();
+sq(4, 5); P.setPoint(); sq(6, 5);
+P.undoPoint(); assert.deepEqual(pts(), [[400, 500, "locked"]], "undo 1: the end square");
+P.undoPoint(); assert.deepEqual(pts(), [], "undo 2: the locked waypoint");
+sq(4, 5); P.newLeg(); P.undoPoint();
+assert.equal(P.session.legs.length, 1, "undo 3: an empty second leg goes");
+click(10, 10, 2); assert.deepEqual(pts(), [], "right-click undoes");
+sq(6, 5); click(10, 10, 0, { ctrlKey: true });
+assert.deepEqual(pts(), [], "Ctrl+click on Mac undoes");
 // trackpad tap with a small wobble still counts as a click
 { const ev = { target: view, clientX: 350, clientY: 350, button: 0, pointerType: "mouse", stopPropagation() {}, preventDefault() {} };
   L.pointerdown.forEach(f => f(ev)); L.pointerup.forEach(f => f({ ...ev, clientX: 357, clientY: 354 })); }
-assert.equal(P.session.legs[0].waypoints.length, 2, "tap with wobble adds a point");
-P.undoPoint();
-P.newLeg(); click(650, 50);
+assert.deepEqual(pts(), [[300, 300, "open"]], "tap with wobble sets the end square");
+await P.stopPlanning(false);
+
+// New leg locks
+begin();
+sq(6, 5); P.newLeg();
+assert.equal("open" in P.session.legs[0].waypoints[0], false, "New leg locks the end square");
 assert.equal(P.session.legs.length, 2);
+assert.equal(P.session.current, 1);
+sq(7, 5);
 assert.equal(P.summary().preview[0].cost, 5);
 await P.stopPlanning(true);
-assert.deepEqual(flags.plan.legs.map(l => l.waypoints.map(w => [w.x, w.y])), [[[300, 0]], [[600, 0]]]);
+// Apply saves locked
+assert.deepEqual(flags.plan.legs.map(l => l.waypoints.map(w => [w.x, w.y, "open" in w, "corner" in w])), [[[600, 500, false, false]], [[700, 500, false, false]]], JSON.stringify(flags.plan));
 assert.equal(L.pointerdown.length, 0, "listeners removed");
+assert.equal(L.keydown.length, 0, "key listener removed");
+
+// keys: Enter and Escape save, Backspace removes the end square
+for (const k of ["Enter", "Escape"]) {
+  begin(); sq(6, 5);
+  let saved = 0; P.session.onChange = () => saved++;
+  key(k); await new Promise(r => setTimeout(r, 0));
+  assert.equal(P.session, null, `${k} ends planning`);
+  assert.equal(saved, 1, `${k}: saved once`);
+  assert.deepEqual(flags.plan.legs[0].waypoints.map(w => [w.x, w.y, "open" in w]), [[600, 500, false]], `${k}: ${JSON.stringify(flags.plan)}`);
+}
+begin(); sq(4, 5); P.setPoint(); sq(6, 5); key("Backspace");
+assert.deepEqual(pts(), [[400, 500, "locked"]], "Backspace removes the end square");
+// height: the end square when there is one
+canvas.grid.distance = 5;
+sq(6, 5); P.changeElevation(5);
+assert.deepEqual(P.session.legs[0].waypoints.map(w => w.elevation), [0, 5], "the end square goes up");
+assert.equal(P.session.legs[0].waypoints.length, 2, "no point added");
+assert.equal(P.nextElevation(), 5);
+sq(7, 5);
+assert.deepEqual(P.session.legs[0].waypoints.map(w => [w.x, w.elevation]), [[400, 0], [700, 5]], "a moved end square keeps its height");
+sq(7, 5);
+assert.deepEqual(pts(), [[400, 500, "locked"], [700, 500, "locked"]], "same square and height: locked");
+P.changeElevation(5);
+assert.deepEqual(P.session.legs[0].waypoints.map(w => w.elevation), [0, 5], "nothing open: locked points keep their height");
+assert.equal(P.nextElevation(), 10, "and the next point is higher");
+await P.stopPlanning(false);
+delete canvas.grid.distance;
+t._source.x = 0; t._source.y = 0;
+delete flags.plan;
 // Picking a teleport draws its range circle at once, before any click.
 {
   let circles = 0;
@@ -104,6 +209,26 @@ assert.equal(L.pointerdown.length, 0, "listeners removed");
   P.undoPoint(); click(50, 150); // (0, 100): diagonal to the goblin, 5 ft
   assert.deepEqual(names(), [], "staying in reach provokes nothing");
   P.undoPoint(); click(50, 350);
+
+  // 18.10: lit squares and limits come from the last locked point, not the end square.
+  {
+    canvas.dimensions = { width: 2000, height: 1000 };
+    await P.stopPlanning(false);
+    delete flags.plan;
+    const litNow = () => JSON.stringify(P.goalState().lit.map(q => [q.x, q.y, q.shade]).sort());
+    P.startPlanning(t, () => {});
+    P.setGoal("retreat");
+    click(450, 550); P.setPoint();
+    const locked = litNow();
+    assert.ok(P.goalState().lit.length, "retreat lights squares");
+    click(650, 550);
+    assert.equal(litNow(), locked, "an end square does not change the lit squares");
+    P.setPoint();
+    assert.notEqual(litNow(), locked, "locking it does");
+    await P.stopPlanning(false);
+    P.startPlanning(t, () => {});
+    click(50, 350);
+  }
 
   // Avoid row: Disengage removes the warning; picking it again brings it back. Nothing is spent.
   assert.deepEqual(AVM.avoidFor(t).map(a => a.id), ["disengage"], "a plain fighter can only Disengage");
