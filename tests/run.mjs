@@ -1042,6 +1042,8 @@ await test("18.2 Total Cover cuts: no square behind the wall from (6,3) to (6,8)
   assert.ok(sq.length >= 6, `squares left: ${key(sq)}`);
   assert.ok(sq.every(s => s.x < 6), `behind the wall: ${key(sq.filter(s => s.x >= 6))}`);
 });
+const spellItem = (name, level, system) => ({ name, type: "spell", system: { level, properties: [], activities: [], ...system } });
+const act = (o = {}) => ({ type: "utility", activation: { type: "action" }, ...o });
 const goblin = (id, x, y) => ({ id, side: "enemy", x, y, width: 1, height: 1, reach: 5 });
 const friend = (id, x, y) => ({ id, side: "ally", x, y, width: 1, height: 1 });
 const thunder = (o = {}) => ({
@@ -1121,8 +1123,6 @@ await test("18.2 thrown flask: Alchemist's Fire is in With what, replaces one at
   const uses = GC.attackUses([{ id: "af", name: "Alchemist's Fire", type: "consumable", system: { quantity: 1, activities: [] } }, { id: "p", name: "Potion of Healing", type: "consumable", system: { quantity: 1, activities: [] } }], { character: true });
   assert.deepEqual(uses.map(u => [u.name, u.line2]), [["Alchemist's Fire", "replaces one attack, 20 ft"]]);
 });
-const spellItem = (name, level, system) => ({ name, type: "spell", system: { level, properties: [], activities: [], ...system } });
-const act = (o = {}) => ({ type: "utility", activation: { type: "action" }, ...o });
 await test("18.2 chosen creatures: Sleep skips the Allies step unless the setting is on; line 2 says you choose", () => {
   const actor = { type: "character", statuses: new Set(), effects: [], items: [spellItem("Sleep", 1, { target: { template: { type: "sphere", size: 5, units: "ft" }, affects: { choice: true } }, range: { value: 60, units: "ft" }, activities: [act({ type: "save" })] })] };
   // Real pack data: Sleep has target.affects.choice false; "creatures of your choice" is only in the text (sleep.yml:5).
@@ -1175,14 +1175,12 @@ await test("18.4 Stabilize only at 0 HP", () => {
 });
 await test("18.4 an ally at 0 HP is read from the scene (summaryFor); above 0 HP is not", async () => {
   const GS = await import("../scripts/goal-scene.mjs");
-  const doc = (id, hp) => ({ id, disposition: 1, width: 1, height: 1, shape: 0, _source: { x: 0, y: 0, elevation: 0 }, getFlag: () => undefined, actor: { name: id, type: "character", items: [], statuses: new Set(), effects: [], system: { attributes: { hp: { value: hp, max: 10 } } } } });
   const keep = { combat: game.combat };
   const read = hp => {
-    const me = doc("me", 10), friend = doc("friend", hp);
-    friend._source = { x: 100, y: 0, elevation: 0 };
-    const scene = { id: "s1", tokens: [me, friend], regions: [] };
-    me.parent = friend.parent = scene;
-    game.combat = { id: "c9", started: true, scene: null, combatants: [{ tokenId: "me" }, { tokenId: "friend" }] };
+    const me = makeToken({ id: "dme", x: 0, y: 0 }), friend = makeToken({ id: "dfriend", x: 100, y: 0 });
+    friend.actor.system.attributes.hp = { value: hp, max: 10 };
+    me.parent = friend.parent = { id: "s1", tokens: [me, friend], regions: [] };
+    game.combat = { id: "c9", started: true, scene: null, combatants: [{ tokenId: "dme" }, { tokenId: "dfriend" }] };
     return GS.summaryFor(me);
   };
   try {
@@ -1204,6 +1202,31 @@ await test("18.4 martial healing: Healer feat, Potion of Healing, Second Wind; S
   const stab = GT.level3("healing", "stabilize", s).map(r => r.name);
   assert.deepEqual(stab.sort(), ["First aid", "Healer's Kit"]);
   assert.ok(allGoals(GT.goalTree(GT.summarise({ type: "character", statuses: new Set(), effects: [], items: [] }, { downAlly: true }))).some(g => g.id === "healing"), "an ally at 0 HP: anyone can give first aid");
+});
+await test("18.2 AoE card: one step after the other; a new pick drops the chosen spot", async () => {
+  const A = await import("../scripts/aoe.mjs");
+  const ids = ["mustHit", "you", "allies", "spots", "path", "rest"];
+  const a = A.freshAoe();
+  assert.equal(A.stepNow(a, ids), "mustHit");
+  A.aoePick(a, "must", "g1"); A.aoePick(a, "must", "g2"); A.aoePick(a, "must", "g1");
+  assert.equal(A.stepNow(a, ids), "mustHit", "picking does not move on");
+  A.aoePick(a, "ok");
+  assert.deepEqual(a.must, ["g2"]);
+  assert.equal(A.stepNow(a, ids), "you");
+  A.aoePick(a, "you", "safe");
+  assert.equal(A.stepNow(a, ids), "allies");
+  assert.equal(A.stepNow(a, ids.filter(x => x !== "allies")), "spots", "no Allies step: straight to the spots");
+  A.aoePick(a, "allies", "pick"); A.aoePick(a, "ally", "a1");
+  assert.equal(A.stepNow(a, ids), "allies", "the picks need Done");
+  A.aoePick(a, "ok");
+  assert.deepEqual([a.allies, a.avoid, A.stepNow(a, ids)], ["pick", ["a1"], "spots"]);
+  A.aoePick(a, "spot", "2");
+  assert.equal(a.spot, 2);
+  A.aoePick(a, "you", "any");
+  assert.equal(a.spot, null);
+  const c = A.freshAoe(); c.must = []; c.you = "any";
+  A.aoePick(c, "allies", "careful"); A.aoePick(c, "ally", "a1"); A.aoePick(c, "ok");
+  assert.deepEqual([c.safe, c.allies, A.stepNow(c, ids)], [["a1"], null, "allies"], "Careful Spell protects, then the Allies choice is still asked");
 });
 // B78 installed run 213/1 (M13): Allow sets the override first and saves the card after a server round trip.
 await test("self-test 'Card: Ask to allow' waits for the card, not only for the override", async () => {

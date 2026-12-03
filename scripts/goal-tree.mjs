@@ -13,8 +13,9 @@
  *     features: [names], bonusAttacks: [names], gear: boolean, objectNear: boolean,
  *     mount: { near, mounted }, hazard: boolean, allyConditions: ["poisoned"] }
  * Tags: damage, healing, control, debuff, buff, illusion, summon. Scopes: single, multiple, aoe.
- * 0.27.0 tags damage, healing, summon and illusion from the item's data; control, debuff and buff are tagged by
- * B60 and B75 (their rows come with those releases).
+ * Damage, healing, summon and illusion are tagged from the item's data. dnd5e has no field for Control, Debuff or
+ * Buff: those come from the name lists below (knowledge/rules-2024.md, "Combat spells by goal", B60).
+ * Also on the summary: downAlly (an ally at 0 Hit Points), choiceAllies (the setting).
  */
 
 /** Groups in drawing order (18.1). */
@@ -42,7 +43,7 @@ const GOAL_LIST = [
   { id: "control", label: "Control", group: "hinder", when: s => has(s, "control") },
   { id: "debuff", label: "Debuff", group: "hinder", when: s => has(s, "debuff") },
   { id: "illusion", label: "Illusion", group: "hinder", when: s => has(s, "illusion") },
-  { id: "healing", label: "Healing", group: "help", when: s => has(s, "healing") },
+  { id: "healing", label: "Healing", group: "help", when: s => has(s, "healing") || !!s.downAlly },
   { id: "buff", label: "Buff", group: "help", when: s => has(s, "buff") },
   { id: "endCondition", label: "End a condition", group: "help", when: s => (s.allyConditions ?? []).length > 0 && waysToEnd(s).length > 0 },
   { id: "help", label: "Help", group: "help", when: () => true },
@@ -109,14 +110,16 @@ const sources = (goal, scope, s) => {
 export function level2(goal, summary = {}) {
   if (goal === "baAttack") return (summary.bonusAttacks ?? []).map(n => ({ id: n, label: n }));
   if (!TAG_OF[goal] || goal === "illusion" || goal === "summon") return [];
-  return SCOPES.filter(c => { const r = sources(goal, c.id, summary); return r.spells.length + r.items.length > 0; });
+  const out = SCOPES.filter(c => { const r = sources(goal, c.id, summary); return r.spells.length + r.items.length > 0; });
+  if (goal === "healing" && summary.downAlly) out.push({ id: "stabilize", label: "Stabilize" });
+  return out;
 }
 
 /** One spell as a card row. warning: what ends when this is cast (PHB line 523: casting a Concentration spell ends the last). */
 export function spellRow(spell, summary = {}) {
   const when = spell.action ?? "Action";
   const warn = spell.concentration && summary.concentratingOn ? `${summary.concentratingOn} will end` : null;
-  const line2 = [when, spell.effect, spell.concentration ? "Concentration" : null].filter(Boolean).join(", ");
+  const line2 = [when, spell.effect, spell.concentration ? "Concentration" : null, spell.chooses ? "You choose who is affected" : null].filter(Boolean).join(", ");
   return { name: spell.name, line2, when, item: false, concentration: !!spell.concentration, warning: warn };
 }
 
@@ -124,13 +127,16 @@ export function spellRow(spell, summary = {}) {
 export function itemRow(item) {
   const action = item.action ?? "Magic action";
   const left = item.charges != null ? `${item.charges} charges` : item.quantity != null ? `${item.quantity} left` : null;
-  return { name: item.name, line2: [action, left].filter(Boolean).join(", "), when: action === "Magic action" || action === "Utilize action" ? "Action" : action, item: true, concentration: false, warning: null };
+  return { name: item.name, line2: item.line2 ?? [action, left].filter(Boolean).join(", "), when: action === "Magic action" || action === "Utilize action" ? "Action" : action, item: item.magic !== false, concentration: false, warning: null };
 }
 
 /** Level 3: the spells and items for a goal and choice, under Action, Bonus Action, Reaction (18.0). */
 export function level3(goal, choice, summary = {}) {
   if (!TAG_OF[goal]) return [];
-  const { spells, items } = sources(goal, choice, summary);
+  // Stabilize (18.4): the Healer's Kit, and first aid, which anyone can try (PHB: DC 10 Wisdom (Medicine)).
+  const { spells, items } = goal === "healing" && choice === "stabilize"
+    ? { spells: [], items: [...(summary.items ?? []).filter(x => (x.tags ?? []).includes("stabilize")), { name: "First aid", line2: "Action, DC 10 Medicine", action: "Action", magic: false }] }
+    : sources(goal, choice, summary);
   const rows = [...spells.map(x => spellRow(x, summary)), ...items.map(itemRow)];
   return rows.map((r, i) => ({ r, i })).sort((a, b) => (WHEN_ORDER[a.r.when] ?? 9) - (WHEN_ORDER[b.r.when] ?? 9) || a.i - b.i).map(x => x.r);
 }
@@ -139,11 +145,21 @@ export function level3(goal, choice, summary = {}) {
 
 const step = (id, label) => ({ id, label });
 const PATH = [step("path", "The path"), step("rest", "Rest of turn")];
+/** 18.2: the steps after a spell. AoE: five; a spell that lets you choose who is affected skips Allies unless the setting is on. */
+function spellSteps(choice, spell, summary) {
+  if (choice !== "aoe") return [step("targets", "Targets"), step("range", "Range"), step("movement", "Movement"), step("rest", "Rest of turn")];
+  const allies = spell?.chooses && !summary?.choiceAllies ? [] : [step("allies", "Allies")];
+  return [step("mustHit", "Must hit"), step("you", "You"), ...allies, step("spots", "Spots, best first"), ...PATH];
+}
+/** 18.2 step 3. Careful Spell (Sorcerer Metamagic) only when the creature has it and the spell asks for a saving throw. */
+export function allyChoices(summary = {}, spell = null) {
+  const out = [{ id: "avoid", label: "Avoid all allies" }, { id: "pick", label: "Pick allies to avoid" }, { id: "max", label: "Max damage", line2: "allies may be hit, fewest first" }];
+  if (spell?.save && (summary.features ?? []).includes("Careful Spell")) out.push({ id: "careful", label: "Careful Spell", line2: "up to your Charisma modifier creatures, 1 Sorcery Point" });
+  return out;
+}
 const STEPS = {
   attack: () => [step("who", "Who"), step("with", "With what"), step("where", "Where"), step("how", "How"), step("after", "And after")],
-  spellDamage: choice => (choice === "aoe"
-    ? [step("mustHit", "Must hit"), step("you", "You"), step("allies", "Allies"), step("spots", "Spots, best first"), ...PATH]
-    : [step("targets", "Targets"), step("range", "Range"), step("movement", "Movement"), step("rest", "Rest of turn")]),
+  spellDamage: spellSteps, control: spellSteps, debuff: spellSteps, buff: spellSteps, healing: spellSteps,
   retreat: () => [step("way", "Way out"), step("go", "Squares far from enemies or out of sight"), ...PATH],
   hide: () => [step("spot", "Spot out of every enemy's sight"), step("cover", "The GM confirms cover"), ...PATH, step("roll", "DC 15 Dexterity (Stealth)")],
   protect: () => [step("ally", "Ally"), step("stand", "Spot within 5 ft or in the way"), ...PATH],
@@ -151,9 +167,9 @@ const STEPS = {
   dodge: () => [step("rest", "Rest of turn")]
 };
 /** The steps a goal asks, in order. Goals not built yet in this release return only their end: Rest of turn. */
-export function stepsFor(goal, choice = null) {
+export function stepsFor(goal, choice = null, spell = null, summary = null) {
   if (!goalById(goal)) return [];
-  return (STEPS[goal] ?? (() => [step("rest", "Rest of turn")]))(choice);
+  return (STEPS[goal] ?? (() => [step("rest", "Rest of turn")]))(choice, spell, summary);
 }
 
 /* ---- plans saved by 0.26 ---- */
@@ -187,10 +203,23 @@ function tagsOf(item, depth = 0) {
   if (acts.some(a => a.type === "heal")) tags.add("healing");
   if (acts.some(a => a.type === "summon")) tags.add("summon");
   if (item.system?.school === "ill") tags.add("illusion");
+  const name = norm(item.name).replace(/\u2019/g, "'");
+  for (const [tag, list] of Object.entries(BY_NAME)) if (item.type === "spell" && list.has(name)) tags.add(tag);
   if (!depth) for (const a of acts.filter(x => x.type === "cast")) { const sp = castSpell(a); if (sp) tagsOf(sp, 1).forEach(t => tags.add(t)); }
   return [...tags];
 }
 const MAGIC_EQUIPMENT = ["wand", "rod", "staff"];
+
+/** Combat spells of level 0 to 2 by goal (knowledge/rules-2024.md, "Combat spells by goal"; PHB lines there). */
+const names = list => new Set(list.split(",").map(n => n.trim().toLowerCase()));
+const BY_NAME = {
+  control: names("Animal Friendship, Arms of Hadar, Calm Emotions, Charm Person, Command, Compelled Duel, Crown of Madness, Darkness, Dissonant Whispers, Ensnaring Strike, Entangle, Fog Cloud, Friends, Grease, Gust of Wind, Hold Person, Levitate, Silence, Sleep, Spike Growth, Suggestion, Tasha's Hideous Laughter, Thunderous Smite, Web, Wrathful Smite"),
+  debuff: names("Bane, Blindness/Deafness, Color Spray, Compelled Duel, Enlarge/Reduce, Faerie Fire, Guiding Bolt, Heat Metal, Mind Sliver, Mind Spike, Ray of Enfeeblement, Ray of Sickness, Shining Smite, Starry Wisp, Vicious Mockery, Zone of Truth"),
+  buff: names("Aid, Alter Self, Armor of Agathys, Barkskin, Blade Ward, Bless, Blur, Calm Emotions, Enlarge/Reduce, Expeditious Retreat, False Life, Heroism, Invisibility, Jump, Longstrider, Mage Armor, Magic Weapon, Mirror Image, Pass without Trace, Protection from Evil and Good, Protection from Poison, Resistance, Sanctuary, Shield, Shield of Faith, Shillelagh, Spider Climb, Warding Bond")
+};
+const LONG = ["minute", "hour", "day", "week", "month", "year"];
+/** Casting that takes minutes is never a turn choice (Prayer of Healing, Find Familiar). */
+const isLong = item => LONG.includes(item.system?.activation?.type ?? arr(item.system?.activities).map(a => a.activation?.type).find(Boolean));
 const actionOf = item => ACTION[arr(item.system?.activities).map(a => a.activation?.type).find(Boolean) ?? item.system?.activation?.type] ?? "Action";
 
 /**
@@ -200,13 +229,21 @@ const actionOf = item => ACTION[arr(item.system?.activities).map(a => a.activati
  */
 export function summarise(actor, ctx = {}) {
   const all = arr(actor?.items);
-  const spells = all.filter(i => i.type === "spell" && ((i.system?.level ?? 0) === 0 || (i.system?.prepared ?? 1) !== 0)).map(i => {
+  const spells = all.filter(i => i.type === "spell" && ((i.system?.level ?? 0) === 0 || (i.system?.prepared ?? 1) !== 0) && !isLong(i)).map(i => {
     const sys = i.system ?? {};
-    const area = !!sys.target?.template?.type;
+    const template = sys.target?.template;
+    const area = !!template?.type;
+    const affects = sys.target?.affects ?? {};
+    const many = Number(affects.count) > 1 || String(affects.count ?? "").includes("@");
+    // "Creatures of your choice": a data flag, or only the text (Sleep, sleep.yml:5).
+    const chooses = area && (!!affects.choice || /creatures? of your choice/i.test(sys.description?.value ?? ""));
     return {
       name: i.name, level: Number(sys.level) || 0, tags: tagsOf(i),
-      scopes: [area ? "aoe" : Number(sys.target?.affects?.count) > 1 ? "multiple" : "single"],
-      action: actionOf(i), concentration: arr(sys.properties).includes("concentration"), effect: ""
+      scopes: [area ? "aoe" : many ? "multiple" : "single"],
+      action: actionOf(i), concentration: arr(sys.properties).includes("concentration"), effect: "",
+      ...(area ? { area: { type: template.type, size: Number(template.size) || null, width: Number(template.width) || null, self: sys.range?.units === "self", range: Number(sys.range?.value) || 0 } } : {}),
+      ...(chooses ? { chooses } : {}),
+      ...(arr(sys.activities).some(a => a.type === "save") ? { save: true } : {})
     };
   });
   const magic = i => i.type === "consumable" || (i.type === "equipment" && MAGIC_EQUIPMENT.includes(i.system?.type?.value));
@@ -221,6 +258,17 @@ export function summarise(actor, ctx = {}) {
     };
   });
   const features = all.filter(i => i.type === "feat").map(i => i.name);
+  // 18.4 healing that is not a spell or magic item. The Healer feat's Battle Medic spends a use of a Healer's Kit (PHB).
+  const kit = all.find(i => norm(i.name) === "healer's kit");
+  if (kit) {
+    const uses = Number(kit.system?.uses?.max) ? Number(kit.system.uses.max) - Number(kit.system.uses.spent ?? 0) : null;
+    const left = uses === null ? "" : `, ${uses} uses`;
+    const at = items.findIndex(x => x.name === kit.name);
+    if (at >= 0) items.splice(at, 1);
+    items.push({ name: kit.name, kind: "gear", magic: false, tags: ["stabilize"], action: "Utilize action", line2: `Utilize action${left}` });
+    if (features.some(n => norm(n) === "healer")) items.push({ name: "Battle Medic", kind: "gear", magic: false, tags: ["healing"], scopes: ["single"], action: "Utilize action", line2: `Utilize action, Healer's Kit${left}` });
+  }
+  if (features.some(n => norm(n) === "second wind")) items.push({ name: "Second Wind", kind: "gear", magic: false, tags: ["healing"], scopes: ["single"], action: "Bonus Action", line2: "Bonus Action, self" });
   const light = all.filter(i => i.type === "weapon" && i.system?.equipped && arr(i.system?.properties).includes("lgt"));
   const bonusAttacks = [...(features.some(n => norm(n) === "martial arts") ? ["Martial Arts"] : []), ...(light.length >= 2 ? ["Second Light weapon"] : [])];
   const effect = arr(actor?.effects).find(e => arr(e.statuses).includes("concentrating") || /^concentrating:/i.test(e.name ?? ""));
@@ -228,6 +276,7 @@ export function summarise(actor, ctx = {}) {
     name: actor?.name ?? "", kind: actor?.type ?? "npc",
     conditions: arr(actor?.statuses).map(norm), concentratingOn: effect ? String(effect.name).replace(/^concentrating:\s*/i, "") || null : null,
     spells, items, features, bonusAttacks,
+    downAlly: !!ctx.downAlly, choiceAllies: !!ctx.choiceAllies,
     gear: all.some(i => ["consumable", "loot", "tool", "equipment"].includes(i.type)),
     objectNear: !!ctx.objectNear, mount: ctx.mount ?? { near: false, mounted: false }, hazard: !!ctx.hazard, allyConditions: ctx.allyConditions ?? []
   };

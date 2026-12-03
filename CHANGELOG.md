@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.0
+- **Spell damage, Control, Debuff, Buff and Healing**: pick Single target, Multiple target or AoE, then the spell or magic item.
+- **AoE spells** ask one step after the other: Must hit, You, Allies (with Careful Spell if the creature has it), then the best spots. A spot is drawn on the map; you click the square to stand on, then Apply. A square counts when the area covers at least half of it, and walls give Total Cover.
+- Spells where you choose who is affected (Sleep) skip the Allies step. New house rule setting, also in Table Rules: **Allies step for spells where you choose who is affected**, off by default.
+- **Healing**: also the Healer feat (Battle Medic) and Second Wind; **Stabilize** (Healer's Kit, first aid) when an ally is at 0 Hit Points. Spells that take minutes are never a turn choice.
+- **Attack**: Acid, Alchemist's Fire, Holy Water, Net and Oil are in With what.
+- Fixed: **Leave a hazard** now sees a spell area cast on the map.
+
 ## 0.28.2
 - Self-test only: a dry run now counts the bar steps it leaves out as not run, never as passed (`dryRun({ ..., layout: true })` runs them for a branch that changes no bar file). Every feature ends by putting the test scene back, and anything left behind (a creature's square, effects, items or plan, extra tokens or drawings) fails the run. Needs usedtp Logger 1.5.0. No change to how the module works.
 
