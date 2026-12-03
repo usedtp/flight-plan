@@ -32,7 +32,8 @@ import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
  * This file builds the sandbox (a test fighter with Speed 30 and a test goblin in a hidden combat) and the helpers
- * every feature file shares, then runs the feature files' steps in a fixed order (B56: same steps as 0.22.0):
+ * every feature file shares, then runs each feature file's steps as one feature (t.feature, B80). Each feature starts
+ * from the setup state (h.reset), never relies on an earlier one, and runs alone with dryRun({ ..., only: ["<id>"] }):
  *   selftest-movement.mjs   paths, running out, Roll back, GM overrides, the movement core
  *   selftest-reactions.mjs  Opportunity Attacks, Reactions, blocks, sight, Hide, Sentinel, Polearm Master
  *   selftest-bar.mjs        the bar, its buttons and windows, card buttons, the planner
@@ -40,7 +41,8 @@ import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
  *   selftest-holds.mjs      forced movement, grapples, restraints, dragging
  *   selftest-jumps.mjs      jumps; selftest-teleports.mjs teleports; selftest-mounts.mjs mounts; selftest-walls.mjs walls
  *   selftest-spells.mjs     spells and features that move or slow, compelled movement, companions
- * Then the api, Table Rules and movement log steps and the Test Bench scenario builds.
+ * Outside any feature, so always run: the api, Table Rules and movement log steps. The Test Bench scenario builds are
+ * their own feature, "scenarios".
  * A new step goes in the feature file for its area (knowledge/tests.md), never in a new file.
  */
 
@@ -317,36 +319,6 @@ export async function suite(t) {
     statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, ally: null
   };
 
-  await pathSteps(t, h);
-  await reachSteps(t, h);
-  await hideBarStep(t, h);
-  await usedReactionStep(t, h);
-  await overrideSteps(t, h);
-  await checkCardSteps(t, h);
-  await blockSteps(t, h);
-  await speedEffectSteps(t, h);
-  await barDrawStep(t, h);
-  await coreSteps(t, h);
-  await compelSteps(t, h);
-  await holdSteps(t, h);
-  await hideSteps(t, h);
-  await strikeSteps(t, h);
-
-  // The same features through their buttons and windows, dnd5e's numbers and a dark scene (0.20.0).
-  await buttonSteps(t, h);
-  await cardSteps(t, h);
-  await rollSteps(t, h);
-  await darkSteps(t, h);
-  await cunningActionStep(t, h);
-  await avoidSteps(t, h);
-  await jumpSteps(t, h);
-  await teleportSteps(t, h);
-  await spellSteps(t, h);
-  await wallSteps(t, h);
-  await companionSteps(t, h);
-  await mountSteps(t, h);
-
-  // The 0.14.0 to 0.19.0 features through the map, the bar, cards and windows (0.21.0).
   // Somebody on the fighter's side, out of the way until a step needs it.
   const allyActor = await t.actor({
     name: "Test Ally", type: "npc",
@@ -355,20 +327,184 @@ export async function suite(t) {
   });
   h.ally = await t.token(allyActor, { x: 13 * SQ, y: 0 });
 
-  await plannerSteps(t, h);
-  await layoutSteps(t, h);
-  await approvalSteps(t, h);
-  await goalSteps(t, h);
-  await hideUiSteps(t, h);
-  await ranOutCardStep(t, h);
-  await reactiveStrikeRuleStep(t, h);
-  await escapeArtistStep(t, h);
-  await jumpUiSteps(t, h);
-  await teleportUiSteps(t, h);
-  await spellUiSteps(t, h);
-  await mountUiSteps(t, h);
-  await wallUiSteps(t, h);
+  /* ---- The setup state. Every feature starts from it, so a feature can run alone (B80, 02-usedtp-logger "Test order"). ---- */
+  t.fixDice(0.53);
+  const copy = v => foundry.utils.deepClone(v ?? {});
+  const namesOf = list => Array.from(list, d => d.name).sort().join(", ");
+  const cast = [ft, gt, h.ally].map(doc => ({
+    doc, x: doc._source.x, y: doc._source.y, elevation: doc._source.elevation ?? 0, system: copy(doc.actor._source.system),
+    items: new Set(Array.from(doc.actor.items, i => i.id)), itemNames: namesOf(doc.actor.items),
+    effects: new Set(Array.from(doc.actor.effects, e => e.id)), effectNames: namesOf(doc.actor.effects)
+  }));
+  const setupTurn = combat.turn;
+  const setupCombatants = new Set(Array.from(combat.combatants, c => c.id));
+  const setupTokens = new Set(cast.map(s => s.doc.id));
+  const flagsOff = async doc => {
+    for (const key of Object.keys(doc?.flags?.[MODULE_ID] ?? {})) await doc.unsetFlag(MODULE_ID, key);
+  };
+  const removeAll = async (parent, type, ids) => { if (ids.length) await parent.deleteEmbeddedDocuments(type, ids); };
 
+  /** Put the sandbox back as it was set up. */
+  const resetSandbox = async () => {
+    await closePlanner();
+    await unplan();
+    untarget();
+    await t.removeMessages();
+    // Whatever a feature added: combatants, creatures, walls.
+    await removeAll(combat, "Combatant", Array.from(combat.combatants, c => c.id).filter(id => !setupCombatants.has(id)));
+    await removeAll(scene, "Token", Array.from(scene.tokens, d => d.id).filter(id => !setupTokens.has(id)));
+    await removeAll(scene, "Wall", Array.from(scene.walls, w => w.id));
+    // Flags first: a mount, a drag or a block left on a token would refuse the move back.
+    for (const s of cast) {
+      await flagsOff(s.doc);
+      await flagsOff(s.doc.actor);
+      await removeAll(s.doc.actor, "Item", Array.from(s.doc.actor.items, i => i.id).filter(id => !s.items.has(id)));
+      await dropEffects(s.doc.actor, e => !s.effects.has(e.id));
+    }
+    // Moved on the goblin's turn, so the fighter's movement is not used.
+    await turnOf(gt);
+    for (const s of cast) {
+      const back = { x: s.x, y: s.y, elevation: s.elevation };
+      if (Object.entries(back).some(([k, v]) => (s.doc._source[k] ?? 0) !== v)) await s.doc.update(back, { animate: false });
+      await t.waitFor(() => s.doc._source.x === s.x && s.doc._source.y === s.y && (s.doc._source.elevation ?? 0) === s.elevation,
+        { timeout: 10000, message: `${s.doc.name} back on its setup square` });
+    }
+    // The actor's own numbers (HP, Speeds) go back once it stands on its setup square.
+    for (const s of cast) await s.doc.actor.update({ system: copy(s.system) }, { recursive: false, diff: false });
+    // A creature that was in the air: dnd5e may still be setting or clearing Falling. Wait, then clear what it added.
+    for (const s of cast) {
+      await s.doc.actor._falling;
+      await dropEffects(s.doc.actor, e => !s.effects.has(e.id));
+      await t.waitFor(() => !s.doc.actor.statuses.has("falling"), { timeout: 5000, message: `${s.doc.name} not Falling` });
+    }
+    await turnOf(ft);
+    for (const s of cast) {
+      await s.doc.clearMovementHistory?.();
+      await savePlan(s.doc, []);
+      await flagsOff(s.doc);
+    }
+    for (const c of combat.combatants) await flagsOff(c);
+    await flagsOff(combat);
+    t.fixDice(0.53);
+    await selectToken(ft);
+  };
+  /** The fighter and the goblin are as set up. */
+  const asSetUp = () => {
+    for (const s of cast.slice(0, 2)) {
+      const d = s.doc, hp = d.actor.system.attributes.hp;
+      for (const [k, v] of [["x", s.x], ["y", s.y], ["elevation", s.elevation]]) t.equal(d._source[k] ?? 0, v, `${d.name} ${k}`);
+      t.equal(hp.value, hp.max, `${d.name} HP at its maximum`);
+      t.equal(namesOf(d.actor.effects), s.effectNames, `${d.name} effects`);
+      t.equal(namesOf(d.actor.items), s.itemNames, `${d.name} items`);
+      t.equal(getPlan(d), null, `${d.name} has no plan`);
+    }
+    t.equal(combat.turn, setupTurn, `combat on the setup turn; ${turnOrder()}`);
+  };
+  const resetStep = id => t.step(`${id}: reset puts back`, async () => {
+    await resetSandbox();
+    asSetUp();
+  });
+  Object.assign(h, { reset: resetSandbox, asSetUp, resetStep });
+
+  await t.feature("movement", async () => {
+    await h.resetStep("movement");
+    await t.step("reset really resets: both moved, hurt, with a new effect, item and plan, the fighter in the air", async () => {
+      await turnOf(gt);
+      // A Fly Speed, so 10 ft up is no fall (a fall card would clear the plan under test).
+      await setSpeeds(fighter, { fly: 30 });
+      await setSpeeds(goblin, { fly: 30 });
+      await ft.update({ x: 4 * SQ, y: 4 * SQ, elevation: 10 }, { animate: false });
+      await gt.update({ x: 8 * SQ, y: 6 * SQ, elevation: 5 }, { animate: false });
+      await t.waitFor(() => ft._source.x === 4 * SQ && ft._source.elevation === 10 && gt._source.x === 8 * SQ, { message: "both moved" });
+      for (const actor of [fighter, goblin]) await actor._falling;
+      await fighter.toggleStatusEffect("prone", { active: true });
+      await effectOn(goblin, { name: "Reset Probe Mark", img: "icons/svg/aura.svg" });
+      for (const actor of [fighter, goblin]) {
+        await actor.update({ "system.attributes.hp.value": actor.system.attributes.hp.max - 3 });
+        await feat(actor, "Reset Probe");
+      }
+      await savePlan(ft, [{ waypoints: [east(6, 4)] }]);
+      await savePlan(gt, [{ waypoints: [east(9, 6)] }]);
+      for (const s of cast.slice(0, 2)) {
+        const d = s.doc, hp = d.actor.system.attributes.hp;
+        for (const [k, v] of [["x", s.x], ["y", s.y], ["elevation", s.elevation]]) t.ok((d._source[k] ?? 0) !== v, `${d.name} ${k} changed: ${d._source[k]}`);
+        t.equal(hp.value, hp.max - 3, `${d.name} HP changed`);
+        t.ok(namesOf(d.actor.effects) !== s.effectNames, `${d.name} effects changed: ${namesOf(d.actor.effects)}`);
+        t.ok(namesOf(d.actor.items) !== s.itemNames, `${d.name} items changed: ${namesOf(d.actor.items)}`);
+        t.ok(getPlan(d), `${d.name} has a plan`);
+      }
+      t.ok(combat.turn !== setupTurn, `turn changed: ${combat.turn}`);
+      await h.reset();
+      h.asSetUp();
+    });
+    await pathSteps(t, h);
+    await overrideSteps(t, h);
+    await coreSteps(t, h);
+    await ranOutCardStep(t, h);
+  });
+  await t.feature("reactions", async () => {
+    await h.resetStep("reactions");
+    await reachSteps(t, h);
+    await usedReactionStep(t, h);
+    await blockSteps(t, h);
+    await hideSteps(t, h);
+    await strikeSteps(t, h);
+    await darkSteps(t, h);
+    await cunningActionStep(t, h);
+    await avoidSteps(t, h);
+    await hideUiSteps(t, h);
+    await reactiveStrikeRuleStep(t, h);
+  });
+  await t.feature("bar", async () => {
+    await h.resetStep("bar");
+    await hideBarStep(t, h);
+    await barDrawStep(t, h);
+    // The same features through their buttons and windows (0.20.0), then the 0.14.0 to 0.19.0 ones through the map (0.21.0).
+    await buttonSteps(t, h);
+    await cardSteps(t, h);
+    await plannerSteps(t, h);
+    await layoutSteps(t, h);
+    await approvalSteps(t, h);
+    await goalSteps(t, h);
+  });
+  await t.feature("checks", async () => {
+    await h.resetStep("checks");
+    await checkCardSteps(t, h);
+    await rollSteps(t, h);
+  });
+  await t.feature("spells", async () => {
+    await h.resetStep("spells");
+    await speedEffectSteps(t, h);
+    await compelSteps(t, h);
+    await spellSteps(t, h);
+    await companionSteps(t, h);
+    await spellUiSteps(t, h);
+  });
+  await t.feature("holds", async () => {
+    await h.resetStep("holds");
+    await holdSteps(t, h);
+    await escapeArtistStep(t, h);
+  });
+  await t.feature("jumps", async () => {
+    await h.resetStep("jumps");
+    await jumpSteps(t, h);
+    await jumpUiSteps(t, h);
+  });
+  await t.feature("teleports", async () => {
+    await h.resetStep("teleports");
+    await teleportSteps(t, h);
+    await teleportUiSteps(t, h);
+  });
+  await t.feature("walls", async () => {
+    await h.resetStep("walls");
+    await wallSteps(t, h);
+    await wallUiSteps(t, h);
+  });
+  await t.feature("mounts", async () => {
+    await h.resetStep("mounts");
+    await mountSteps(t, h);
+    await mountUiSteps(t, h);
+  });
 
   if (!globalThis.flightPlanDryRun) {
     await t.step("other modules can call api.forcedMove", async () => {
@@ -395,40 +531,42 @@ export async function suite(t) {
 
   // Test Bench scenarios (0.22.0, rebuilt B41): every setup builds, and every step's prepare drives the bar to what the
   // GM is asked to look at; its check confirms it (prepare drives, the GM judges: M18). Last: each makes its own scene.
-  const helpers = { t, control: token => token.object?.control({ releaseOthers: true }) };
-  for (const scenario of scenarios) {
-    await t.step(`Scenario builds: ${scenario.title}`, async () => {
-      const before = [];
-      let at = "settings";
-      let data = null;
-      let failed = false;
-      try {
-        for (const s of scenario.settings ?? []) {
-          before.push([s.key, game.settings.get(MODULE_ID, s.key)]);
-          await game.settings.set(MODULE_ID, s.key, s.value);
+  await t.feature("scenarios", async () => {
+    const helpers = { t, control: token => token.object?.control({ releaseOthers: true }) };
+    for (const scenario of scenarios) {
+      await t.step(`Scenario builds: ${scenario.title}`, async () => {
+        const before = [];
+        let at = "settings";
+        let data = null;
+        let failed = false;
+        try {
+          for (const s of scenario.settings ?? []) {
+            before.push([s.key, game.settings.get(MODULE_ID, s.key)]);
+            await game.settings.set(MODULE_ID, s.key, s.value);
+          }
+          at = "setup";
+          data = await scenario.setup(t);
+          for (const step of scenario.steps) {
+            at = `${step.id} prepare`;
+            await step.prepare(data, helpers);
+            at = `${step.id} check`;
+            const r = await step.check(data, helpers);
+            t.ok(r?.ok === true, `${scenario.id}/${step.id}: what the GM looks at is on screen after prepare: ${JSON.stringify(r)}`);
+          }
+        } catch (err) {
+          failed = true;
+          throw new Error(`${scenario.id}/${at}: ${err.message} (bar shows: ${barShows()}; status "${barStatus()}")`);
+        } finally {
+          // Windows, planner and paused runs (this build's and, in a dry run, the installed one's). Settings are restored
+          // even when this fails; its error is reported only when the step itself did not fail.
+          let cleanup = null;
+          try { await endScenario(data, t); } catch (err) { cleanup = err; }
+          for (const [key, value] of before.reverse()) await game.settings.set(MODULE_ID, key, value);
+          if (cleanup && !failed) throw new Error(`${scenario.id}: end of scenario: ${cleanup.message}`);
         }
-        at = "setup";
-        data = await scenario.setup(t);
-        for (const step of scenario.steps) {
-          at = `${step.id} prepare`;
-          await step.prepare(data, helpers);
-          at = `${step.id} check`;
-          const r = await step.check(data, helpers);
-          t.ok(r?.ok === true, `${scenario.id}/${step.id}: what the GM looks at is on screen after prepare: ${JSON.stringify(r)}`);
-        }
-      } catch (err) {
-        failed = true;
-        throw new Error(`${scenario.id}/${at}: ${err.message} (bar shows: ${barShows()}; status "${barStatus()}")`);
-      } finally {
-        // Windows, planner and paused runs (this build's and, in a dry run, the installed one's). Settings are restored
-        // even when this fails; its error is reported only when the step itself did not fail.
-        let cleanup = null;
-        try { await endScenario(data, t); } catch (err) { cleanup = err; }
-        for (const [key, value] of before.reverse()) await game.settings.set(MODULE_ID, key, value);
-        if (cleanup && !failed) throw new Error(`${scenario.id}: end of scenario: ${cleanup.message}`);
-      }
-    });
-  }
+      });
+    }
+  });
 }
 
 /**
