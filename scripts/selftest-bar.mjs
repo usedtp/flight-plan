@@ -1059,7 +1059,7 @@ export async function goalSteps(t, h) {
       const plan = getPlan(ft);
       t.equal(JSON.stringify({ id: plan.goal.id, choice: plan.goal.choice, use: plan.goal.use }), JSON.stringify({ id: "spellDamage", choice: "aoe", use: "Burning Hands" }), JSON.stringify(plan.goal));
       const last = plan.legs[0].waypoints.at(-1);
-      t.equal(`${last.x / SQ},${last.y / SQ}`, `${area.stand.x},${area.stand.y}`, "the path ends on the stand square");
+      t.equal(`${last.x / SQ},${last.y / SQ}`, `${area.stand.x},${area.stand.y}`, `the path ends on the stand square: ${JSON.stringify(plan.legs)}`);
     } finally {
       await pressKey("Escape");
       await ft.unsetFlag(MODULE_ID, "plan");
@@ -1071,7 +1071,7 @@ export async function goalSteps(t, h) {
       for (const i of made) await i.delete();
     }
     t.equal(h.combat.combatants.filter(c => extra.some(d => d.id === c.tokenId) || c.tokenId === h.ally.id).length, 0, "extra combatants gone");
-  });
+  }, { proposals: false });
 
   await h.layoutStep("Goals bar: Attack asks With and Target; Dash lights 8 squares; the goal is saved with the plan", async () => {
     const made = await equip(fighter, ["Longsword", "Glaive"]);
