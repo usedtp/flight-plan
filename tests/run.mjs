@@ -1112,6 +1112,10 @@ await test("18.2 Careful Spell row: only a creature with Careful Spell gets it",
   assert.deepEqual(sorc.map(c => c.label), ["Avoid all allies", "Pick allies to avoid", "Max damage", "Careful Spell"]);
   assert.deepEqual(GT.allyChoices(mk(), { save: true }).map(c => c.label), ["Avoid all allies", "Pick allies to avoid", "Max damage"]);
   assert.equal(GT.allyChoices(mk({ features: ["Careful Spell"] }), { save: false }).length, 3, "saving throw spells only");
+  // From a real actor: the pack feat is named "Careful Spell" (classes24/sorcerer/metamagic-options/careful-spell.yml:2).
+  const burning = spellItem("Burning Hands", 1, { target: { template: { type: "cone", size: 15 } }, range: { units: "self" }, activities: [act({ type: "save", damage: { parts: [{}] } })] });
+  const who = feats => GT.summarise({ type: "character", statuses: new Set(), effects: [], items: [burning, ...feats.map(name => ({ name, type: "feat", system: {} }))] }, {});
+  for (const [feats, n] of [[["Careful Spell"], 4], [[], 3]]) { const sum = who(feats); assert.equal(GT.allyChoices(sum, sum.spells[0]).length, n, `${feats}`); }
 });
 await test("18.2 thrown flask: Alchemist's Fire is in With what, replaces one attack, 20 ft", () => {
   const uses = GC.attackUses([{ id: "af", name: "Alchemist's Fire", type: "consumable", system: { quantity: 1, activities: [] } }, { id: "p", name: "Potion of Healing", type: "consumable", system: { quantity: 1, activities: [] } }], { character: true });
@@ -1123,7 +1127,12 @@ await test("18.2 chosen creatures: Sleep skips the Allies step unless the settin
   const actor = { type: "character", statuses: new Set(), effects: [], items: [spellItem("Sleep", 1, { target: { template: { type: "sphere", size: 5, units: "ft" }, affects: { choice: true } }, range: { value: 60, units: "ft" }, activities: [act({ type: "save" })] })] };
   // Real pack data: Sleep has target.affects.choice false; "creatures of your choice" is only in the text (sleep.yml:5).
   const text = { ...actor, items: [spellItem("Sleep", 1, { description: { value: "<p>Each creature of your choice in a 5-foot-radius Sphere</p>" }, target: { template: { type: "sphere", size: 5 }, affects: { choice: false } }, activities: [act({ type: "save" })] })] };
-  assert.ok(GT.level3("control", "aoe", GT.summarise(text, {}))[0].line2.includes("You choose who is affected"), "from the text");
+  const fromText = GT.summarise(text, {});
+  assert.ok(GT.level3("control", "aoe", fromText)[0].line2.includes("You choose who is affected"), "from the text");
+  assert.deepEqual(GT.stepsFor("control", "aoe", fromText.spells[0], fromText).map(s => s.id), ["mustHit", "you", "spots", "path", "rest"], "the text alone skips the Allies step");
+  const plain = GT.summarise({ ...actor, items: [spellItem("Faerie Fire", 1, { description: { value: "<p>Each object in a 20-foot Cube is outlined</p>" }, target: { template: { type: "cube", size: 20 }, affects: { choice: false } }, activities: [act({ type: "save" })] })] }, {});
+  assert.ok(!GT.level3("debuff", "aoe", plain)[0].line2.includes("You choose"), GT.level3("debuff", "aoe", plain)[0].line2);
+  assert.ok(GT.stepsFor("debuff", "aoe", plain.spells[0], plain).some(s => s.id === "allies"), "an area that hits everyone keeps the Allies step");
   const off = GT.summarise(actor, {});
   const sleep = off.spells[0];
   assert.deepEqual(sleep.tags, ["control"]);
@@ -1163,6 +1172,23 @@ await test("18.4 Stabilize only at 0 HP", () => {
   const sources = [spellOf("A", 1, { tags: ["healing"] }), spellOf("B", 2, { tags: ["healing"], scopes: ["multiple"] }), spellOf("C", 2, { tags: ["healing"], scopes: ["aoe"] })];
   assert.deepEqual(GT.level2("healing", mk({ spells: sources, downAlly: false })).map(c => c.label), ["Single target", "Multiple target", "AoE"]);
   assert.deepEqual(GT.level2("healing", mk({ spells: sources, downAlly: true })).map(c => c.label), ["Single target", "Multiple target", "AoE", "Stabilize"]);
+});
+await test("18.4 an ally at 0 HP is read from the scene (summaryFor); above 0 HP is not", async () => {
+  const GS = await import("../scripts/goal-scene.mjs");
+  const doc = (id, hp) => ({ id, disposition: 1, width: 1, height: 1, shape: 0, _source: { x: 0, y: 0, elevation: 0 }, getFlag: () => undefined, actor: { name: id, type: "character", items: [], statuses: new Set(), effects: [], system: { attributes: { hp: { value: hp, max: 10 } } } } });
+  const keep = { combat: game.combat };
+  const read = hp => {
+    const me = doc("me", 10), friend = doc("friend", hp);
+    friend._source = { x: 100, y: 0, elevation: 0 };
+    const scene = { id: "s1", tokens: [me, friend], regions: [] };
+    me.parent = friend.parent = scene;
+    game.combat = { id: "c9", started: true, scene: null, combatants: [{ tokenId: "me" }, { tokenId: "friend" }] };
+    return GS.summaryFor(me);
+  };
+  try {
+    assert.equal(read(0).downAlly, true, "ally at 0 HP");
+    assert.equal(read(3).downAlly, false, "ally at 3 HP");
+  } finally { game.combat = keep.combat; }
 });
 await test("18.4 martial healing: Healer feat, Potion of Healing, Second Wind; Stabilize has the Healer's Kit and first aid", () => {
   const actor = { type: "character", statuses: new Set(), effects: [], items: [

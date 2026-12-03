@@ -503,7 +503,8 @@ export async function layoutSteps(t, h) {
     await press(t, "wait", `[data-fp="wait"][data-action="fp-route-yes"][data-msg="${msg.id}"]`);
     await until(() => ft._source.x === 3 * h.SQ, () => `fighter moved after Approve on the bar, at ${ft._source.x / h.SQ}`);
     await until(() => !line(), "Waiting for you line gone");
-    t.ok(msg.content.includes("Approved"), `card closed too: ${msg.content}`);
+    await until(() => msg.content.includes("Approved"), () => `card text: ${msg.content}`);
+    t.ok(msg.content.includes("Approved"), `card closed too: ${msg.content}`); // M13 ok: waited on this text just above
   });
 
   // 05b 18.10: the planning bar.
@@ -660,10 +661,12 @@ export async function approvalSteps(t, h) {
     t.equal(waitingCount(allMessages(), ft.uuid), open0 + 3, `three more open for the fighter (picker count), ${open0} before`);
     await answerWaiting(extra.id, "fp-extra-no");
     await until(() => !listed(extra), () => `More movement gone: ${JSON.stringify(waiting())}`);
-    t.ok(extra.content.includes("Denied"), `More movement card closed as Denied: ${extra.content}`);
+    await until(() => extra.content.includes("Denied"), () => `card text: ${extra.content}`);
+    t.ok(extra.content.includes("Denied"), `More movement card closed as Denied: ${extra.content}`); // M13 ok: waited on this text just above
     await answerWaiting(allow.id, "fp-allow-no");
     await until(() => !listed(allow), () => `Ask to allow gone: ${JSON.stringify(waiting())}`);
-    t.ok(allow.content.includes("GM: refused"), `Ask to allow card closed as refused: ${allow.content}`);
+    await until(() => allow.content.includes("GM: refused"), () => `card text: ${allow.content}`);
+    t.ok(allow.content.includes("GM: refused"), `Ask to allow card closed as refused: ${allow.content}`); // M13 ok: waited on this text just above
     await answerWaiting(route.id, "fp-route-no");
     await until(() => !listed(route), () => `route gone: ${JSON.stringify(waiting())}`);
     t.equal(waitingCount(allMessages(), ft.uuid), open0, "back to the number before");
@@ -979,7 +982,9 @@ export async function goalSteps(t, h) {
     t.ok(!idsIn("away").includes("hazard") && !created.some(r => canvas.scene.regions.get(r.id)), `after cleanup: ${idsIn("away")}`);
   });
 
-  if (game.modules.get("table-rules")?.active) {
+  if (!game.modules.get("table-rules")?.active) {
+    await t.step("Allies step setting: one value in Table Rules", async () => t.notRun("Table Rules is not active in this world"));
+  } else {
     await cleanStep("Allies step setting: one value, set in the Table Rules window, read in Flight Plan, put back", async () => {
       const hub = game.modules.get("table-rules").api;
       const was = { master: game.settings.get("table-rules", "allowHouseRules"), allow: hub.rules().map(m => [m.moduleId, m.allowKey, m.allowed]), rule: game.settings.get(MODULE_ID, "choiceAllies") };
@@ -989,6 +994,7 @@ export async function goalSteps(t, h) {
         hub.open();
         await until(() => win()?.querySelector(`[name="rule:${MODULE_ID}:choiceAllies"]`), () => `Table Rules lists the setting: ${win()?.textContent}`);
         t.equal(win().querySelector(`[name="rule:${MODULE_ID}:choiceAllies"]`).checked, false, "shown off in Table Rules");
+        t.equal(summaryFor(ft).choiceAllies, false, "off before the click");
         const master = win().querySelector('[name="master"]');
         if (!master.checked) master.click();
         const box = win().querySelector(`[name="rule:${MODULE_ID}:choiceAllies"]`);
@@ -1009,7 +1015,7 @@ export async function goalSteps(t, h) {
   }
 
   await h.layoutStep("AoE: Burning Hands, Skip, Out of enemy reach, Avoid all allies, first spot, its square, Apply", async () => {
-    const was = { x: h.ally._source.x, y: h.ally._source.y, gx: gt._source.x, gy: gt._source.y };
+    const was = { x: h.ally._source.x, y: h.ally._source.y, gx: gt._source.x, gy: gt._source.y, fx: ft._source.x, fy: ft._source.y };
     const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands"]);
     for (const i of made) await i.update({ "system.prepared": 1 });
     const extra = [], entries = [];
@@ -1017,6 +1023,8 @@ export async function goalSteps(t, h) {
     const preview = () => find(canvas.interface ?? canvas.stage, "flight-plan-area");
     const q = sel => document.querySelector(`${BAR} ${sel}`);
     try {
+      // The fighter starts next to a goblin, so Out of enemy reach has to move them.
+      await place(ft, 2, 5);
       await place(gt, 3, 5);
       await place(h.ally, 3, 4);
       for (const [x, y] of [[4, 5], [3, 6]]) extra.push(await t.token(goblin, { x: x * SQ, y: y * SQ }));
@@ -1037,8 +1045,11 @@ export async function goalSteps(t, h) {
       await until(() => q('[data-fp="aoespot"][data-spot="0"]') && preview()?.fpArea, () => `spots and preview: ${q(".fp-goal")?.textContent}`);
       t.ok(q('[data-fp="aoespot"][data-spot="0"]').offsetParent, "the first spot row is visible");
       const area = preview().fpArea;
-      t.ok(area.squares.length > 0 && area.enemies.length > 0, `preview: ${JSON.stringify(area)}`);
+      const goblins = [gt, ...extra].map(d => d.id);
+      t.ok(area.squares.length > 0 && area.enemies.some(id => goblins.includes(id)), `preview holds a goblin (${goblins}): ${JSON.stringify(area)}`);
       t.equal(area.allies.join(","), "", `no ally in the first spot: ${JSON.stringify(area)}`);
+      t.ok(!area.squares.some(sq => sq.x === 3 && sq.y === 4), `the ally's square (3,4) is not counted: ${JSON.stringify(area.squares)}`);
+      t.ok(q('[data-fp="apply"]')?.offsetParent && !q('[data-fp="done"]'), `Apply is the finish button, no Done: ${shown()}`);
       const next = [[3, 5], [4, 5], [3, 6]].some(([x, y]) => Math.max(Math.abs(area.stand.x - x), Math.abs(area.stand.y - y)) <= 1);
       t.ok(!next, `out of enemy reach: stand ${JSON.stringify(area.stand)}`);
       await press(t, "aoespot", '[data-fp="aoespot"][data-spot="0"]');
@@ -1049,7 +1060,6 @@ export async function goalSteps(t, h) {
       t.equal(JSON.stringify({ id: plan.goal.id, choice: plan.goal.choice, use: plan.goal.use }), JSON.stringify({ id: "spellDamage", choice: "aoe", use: "Burning Hands" }), JSON.stringify(plan.goal));
       const last = plan.legs[0].waypoints.at(-1);
       t.equal(`${last.x / SQ},${last.y / SQ}`, `${area.stand.x},${area.stand.y}`, "the path ends on the stand square");
-      t.equal(q('[data-fp="done"]'), null, "no Done button");
     } finally {
       await pressKey("Escape");
       await ft.unsetFlag(MODULE_ID, "plan");
@@ -1057,6 +1067,7 @@ export async function goalSteps(t, h) {
       for (const d of extra) await canvas.scene.tokens.get(d.id)?.delete();
       await place(h.ally, was.x / SQ, was.y / SQ);
       await place(gt, was.gx / SQ, was.gy / SQ);
+      await place(ft, was.fx / SQ, was.fy / SQ);
       for (const i of made) await i.delete();
     }
     t.equal(h.combat.combatants.filter(c => extra.some(d => d.id === c.tokenId) || c.tokenId === h.ally.id).length, 0, "extra combatants gone");
