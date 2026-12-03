@@ -56,6 +56,20 @@ await test("the new bar is covered: picker, goals with lit squares, How and Avoi
   for (const id of ["picker", "goals", "avoid", "waiting"]) assert.ok(ids.includes(id), `scenario ${id}: ${ids}`);
 });
 
+// 0.27.5 installed run: createEmbeddedDocuments order is not stable, and the walls scenario answered the wrong wall (M4).
+await test("walls scenario: the answered wall is the one by the fighter, whatever order Foundry returns", async () => {
+  const walls = S.scenarios.find(s => s.id === "walls");
+  globalThis.CONST.TOKEN_DISPOSITIONS ??= { FRIENDLY: 1, HOSTILE: -1 };
+  globalThis.foundry.utils.mergeObject ??= (a, b) => Object.assign(a, b);
+  for (const flip of [false, true]) {
+    const scene = { createEmbeddedDocuments: async (type, list) => { const made = list.map((w, i) => ({ id: `w${i}`, ...w })); return flip ? made.reverse() : made; } };
+    const t = { scene: async () => scene, actor: async data => ({ name: data.name }), token: async actor => ({ id: actor.name, parent: scene }), combat: async () => ({}) };
+    const d = await walls.setup(t);
+    assert.equal(d.real.c[1], 400, `real wall is beside the fighter (order flipped: ${flip}): ${d.real.c}`);
+    assert.equal(d.open.c[1], 0, `open wall is the top one (order flipped: ${flip}): ${d.open.c}`);
+  }
+});
+
 await test("every bar button a scenario presses is one the layout places", async () => {
   const { PLACE } = await import("../scripts/layout.mjs");
   const code = fs.readFileSync(new URL("../scripts/scenarios.mjs", import.meta.url), "utf8");

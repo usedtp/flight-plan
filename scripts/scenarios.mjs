@@ -384,9 +384,11 @@ const walls = {
   async setup(t) {
     const d = await base(t);
     // Two separate walls on the same line: they don't touch, so each has its own answer.
-    const [real, open] = await d.ft.parent.createEmbeddedDocuments("Wall", [
+    const made = await d.ft.parent.createEmbeddedDocuments("Wall", [
       { c: [4 * SQ, 4 * SQ, 4 * SQ, 7 * SQ] }, { c: [4 * SQ, 0, 4 * SQ, 3 * SQ] }
     ]);
+    // Found by where they are: the order Foundry returns them in is not stable.
+    const real = made.find(w => w.c[1] === 4 * SQ), open = made.find(w => w.c[1] === 0);
     return { ...d, real, open };
   },
   steps: [
