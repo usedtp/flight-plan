@@ -212,8 +212,9 @@ export async function cardSteps(t, h) {
     t.ok(!getOverride(ft), "no override after Refuse");
     const yes = await onAllowRequest({ tokenUuid: ft.uuid, from: game.user.id });
     await cardButton(t, yes, "fp-allow-yes");
-    await until(() => getOverride(ft)?.allow, "Allow this plan set");
-    t.ok(yes.content.includes("GM: allowed"), "card says allowed");
+    // The card is saved after the override (a server round trip): wait for the card, then both are done (M13).
+    await until(() => yes.content.includes("GM: allowed"), () => `card says allowed: ${yes.content}`);
+    t.ok(getOverride(ft)?.allow, "Allow this plan set");
   });
 
   await t.step("Card: Advantage, then Success closes a check", async () => {
@@ -322,6 +323,8 @@ export async function plannerSteps(t, h) {
 
   await barStep("Planner: the end square is a dashed outline in the path colour; a locked waypoint stays a dot", async () => {
     const find = (name, node = canvas.interface, out = []) => { if (node.name === name) out.push(node); for (const c of node.children ?? []) find(name, c, out); return out; };
+    // In a dry run the installed copy's planner drawing stays on the map after it closes, with its last dots: drop them.
+    for (const g of find("flight-plan-planner")) g.fpDots = [];
     startPlanning(ft, () => {});
     try {
       await clickMap(3, 5);
