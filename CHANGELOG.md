@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.29.1
+- Self-test only: the AoE bar step turns "GM can propose paths" off, so Apply saves a plan it can read.
+
 ## 0.29.0
 - **Spell damage, Control, Debuff, Buff and Healing**: pick Single target, Multiple target or AoE, then the spell or magic item.
 - **AoE spells** ask one step after the other: Must hit, You, Allies (with Careful Spell if the creature has it), then the best spots. A spot is drawn on the map; you click the square to stand on, then Apply. A square counts when the area covers at least half of it, and walls give Total Cover.
