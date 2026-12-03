@@ -96,7 +96,7 @@ await test("Table Rules: registered with allow key homebrew, its seven house rul
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
   hubActive = true; F.registerHouseRules(); hubActive = false;
-  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount"]]);
+  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies"]]);
 });
 await test("only a Reaction activity marks the Reaction", async () => {
   reset();

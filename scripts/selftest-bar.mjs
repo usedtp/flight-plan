@@ -952,16 +952,114 @@ export async function goalSteps(t, h) {
     } finally { for (const i of made) await i.delete(); }
   });
 
-  await cleanStep("Goal tree: a damaging area under the fighter shows Leave a hazard; without the area it does not (outside the shape: Node test)", async () => {
+  await cleanStep("Goal tree: an area cast under the fighter (dnd5e's own placement, a Region) shows Leave a hazard; deleted: not", async () => {
     const made = await t.items(fighter, "dnd5e.spells24", ["Spike Growth"]);
     const at = ft._source;
-    const [tpl] = await canvas.scene.createEmbeddedDocuments("MeasuredTemplate", [{ t: "circle", x: at.x + SQ / 2, y: at.y + SQ / 2, distance: 20, flags: { dnd5e: { item: made[0].uuid } } }]);
+    const Placement = dnd5e.canvas.TemplatePlacement;
+    const place0 = Placement.place;
+    let created = [];
     try {
-      await until(() => idsIn("away").includes("hazard"), () => `inside: ${idsIn("away")}`);
-      await tpl.delete(); // the spell is still on the fighter: only the area is gone
+      const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
+      t.ok(activity, `Spike Growth has an area activity: ${JSON.stringify(made[0].system.target?.template)}`);
+      // Only the player's map clicks are replaced: dnd5e builds the Region from the activity as a cast does (M12).
+      Placement.place = async () => [{ type: "circle", x: at.x + SQ / 2, y: at.y + SQ / 2, radius: 4 * SQ, rotation: 0 }];
+      t.ok(!idsIn("away").includes("hazard"), `before: ${idsIn("away")}`);
+      created = await Placement.fromActivity(activity) ?? [];
+      Placement.place = place0;
+      t.equal(created[0]?.documentName, "Region", `a cast makes a Region: ${created.map(c => c.documentName)}`);
+      t.equal(created[0].flags?.dnd5e?.item, made[0].uuid, `flags: ${JSON.stringify(created[0].flags?.dnd5e)}`);
+      await until(() => idsIn("away").includes("hazard"), () => `inside: ${idsIn("away")}, region ${JSON.stringify(created[0].shapes?.map(x => x.toObject?.() ?? x))}`);
+      await created[0].delete(); // the spell is still on the fighter: only the area is gone
       await until(() => !idsIn("away").includes("hazard"), () => `area removed: ${idsIn("away")}`);
-    } finally { await canvas.scene.templates.get(tpl.id)?.delete(); for (const i of made) await i.delete(); }
-    t.ok(!idsIn("away").includes("hazard") && canvas.scene.templates.get(tpl.id) === undefined, `after cleanup: ${idsIn("away")}`);
+    } finally {
+      Placement.place = place0;
+      for (const r of created) await canvas.scene.regions.get(r.id)?.delete();
+      for (const i of made) await i.delete();
+    }
+    t.ok(!idsIn("away").includes("hazard") && !created.some(r => canvas.scene.regions.get(r.id)), `after cleanup: ${idsIn("away")}`);
+  });
+
+  if (game.modules.get("table-rules")?.active) {
+    await cleanStep("Allies step setting: one value, set in the Table Rules window, read in Flight Plan, put back", async () => {
+      const hub = game.modules.get("table-rules").api;
+      const was = { master: game.settings.get("table-rules", "allowHouseRules"), allow: hub.rules().map(m => [m.moduleId, m.allowKey, m.allowed]), rule: game.settings.get(MODULE_ID, "choiceAllies") };
+      const win = () => foundry.applications.instances.get("table-rules")?.element;
+      try {
+        await game.settings.set(MODULE_ID, "choiceAllies", false);
+        hub.open();
+        await until(() => win()?.querySelector(`[name="rule:${MODULE_ID}:choiceAllies"]`), () => `Table Rules lists the setting: ${win()?.textContent}`);
+        t.equal(win().querySelector(`[name="rule:${MODULE_ID}:choiceAllies"]`).checked, false, "shown off in Table Rules");
+        const master = win().querySelector('[name="master"]');
+        if (!master.checked) master.click();
+        const box = win().querySelector(`[name="rule:${MODULE_ID}:choiceAllies"]`);
+        await until(() => !box.disabled, "rule row enabled");
+        box.click();
+        win().querySelector('button[type="submit"]').click();
+        await until(() => game.settings.get(MODULE_ID, "choiceAllies") === true, () => `Flight Plan's setting: ${game.settings.get(MODULE_ID, "choiceAllies")}`);
+        t.equal(summaryFor(ft).choiceAllies, true, "the goal tree reads it");
+      } finally {
+        await foundry.applications.instances.get("table-rules")?.close();
+        await game.settings.set(MODULE_ID, "choiceAllies", was.rule);
+        await game.settings.set("table-rules", "allowHouseRules", was.master);
+        for (const [id, key, value] of was.allow) await game.settings.set(id, key, value);
+      }
+      t.equal(game.settings.get(MODULE_ID, "choiceAllies"), was.rule, "put back");
+      t.equal(game.settings.get("table-rules", "allowHouseRules"), was.master, "master put back");
+    });
+  }
+
+  await h.layoutStep("AoE: Burning Hands, Skip, Out of enemy reach, Avoid all allies, first spot, its square, Apply", async () => {
+    const was = { x: h.ally._source.x, y: h.ally._source.y, gx: gt._source.x, gy: gt._source.y };
+    const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands"]);
+    for (const i of made) await i.update({ "system.prepared": 1 });
+    const extra = [], entries = [];
+    const find = (node, name) => (node?.name === name ? node : (node?.children ?? []).reduce((hit, c) => hit ?? find(c, name), null));
+    const preview = () => find(canvas.interface ?? canvas.stage, "flight-plan-area");
+    const q = sel => document.querySelector(`${BAR} ${sel}`);
+    try {
+      await place(gt, 3, 5);
+      await place(h.ally, 3, 4);
+      for (const [x, y] of [[4, 5], [3, 6]]) extra.push(await t.token(goblin, { x: x * SQ, y: y * SQ }));
+      for (const doc of [h.ally, ...extra]) entries.push(...await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: doc.id, sceneId: doc.parent.id, actorId: doc.actor.id, initiative: 1 }]));
+      t.equal(h.combat.combatant?.tokenId, ft.id, "still the fighter's turn");
+      await h.selectToken(ft);
+      await press(t, "goal-spellDamage");
+      await until(() => q('[data-fp="choice"][data-choice="aoe"]'), () => `level 2 (bar shows: ${shown()})`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="aoe"]');
+      await until(() => q('[data-fp="card"][data-card="Burning Hands"]'), "level 3");
+      await press(t, "card", '[data-fp="card"][data-card="Burning Hands"]');
+      await until(() => q('[data-fp="aoeskip"]'), () => `Must hit step: ${q(".fp-goal")?.textContent}`);
+      await press(t, "aoeskip");
+      await until(() => q('[data-fp="aoeyou"][data-you="safe"]'), () => `You step: ${q(".fp-goal")?.textContent}`);
+      await press(t, "aoeyou", '[data-fp="aoeyou"][data-you="safe"]');
+      await until(() => q('[data-fp="aoeallies"][data-mode="avoid"]'), () => `Allies step: ${q(".fp-goal")?.textContent}`);
+      await press(t, "aoeallies", '[data-fp="aoeallies"][data-mode="avoid"]');
+      await until(() => q('[data-fp="aoespot"][data-spot="0"]') && preview()?.fpArea, () => `spots and preview: ${q(".fp-goal")?.textContent}`);
+      t.ok(q('[data-fp="aoespot"][data-spot="0"]').offsetParent, "the first spot row is visible");
+      const area = preview().fpArea;
+      t.ok(area.squares.length > 0 && area.enemies.length > 0, `preview: ${JSON.stringify(area)}`);
+      t.equal(area.allies.join(","), "", `no ally in the first spot: ${JSON.stringify(area)}`);
+      const next = [[3, 5], [4, 5], [3, 6]].some(([x, y]) => Math.max(Math.abs(area.stand.x - x), Math.abs(area.stand.y - y)) <= 1);
+      t.ok(!next, `out of enemy reach: stand ${JSON.stringify(area.stand)}`);
+      await press(t, "aoespot", '[data-fp="aoespot"][data-spot="0"]');
+      await clickMap(area.stand.x, area.stand.y);
+      await h.apply();
+      await until(() => getPlan(ft)?.goal?.use === "Burning Hands", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
+      const plan = getPlan(ft);
+      t.equal(JSON.stringify({ id: plan.goal.id, choice: plan.goal.choice, use: plan.goal.use }), JSON.stringify({ id: "spellDamage", choice: "aoe", use: "Burning Hands" }), JSON.stringify(plan.goal));
+      const last = plan.legs[0].waypoints.at(-1);
+      t.equal(`${last.x / SQ},${last.y / SQ}`, `${area.stand.x},${area.stand.y}`, "the path ends on the stand square");
+      t.equal(q('[data-fp="done"]'), null, "no Done button");
+    } finally {
+      await pressKey("Escape");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      for (const e of entries) await h.combat.combatants.get(e.id)?.delete();
+      for (const d of extra) await canvas.scene.tokens.get(d.id)?.delete();
+      await place(h.ally, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+      for (const i of made) await i.delete();
+    }
+    t.equal(h.combat.combatants.filter(c => extra.some(d => d.id === c.tokenId) || c.tokenId === h.ally.id).length, 0, "extra combatants gone");
   });
 
   await h.layoutStep("Goals bar: Attack asks With and Target; Dash lights 8 squares; the goal is saved with the plan", async () => {

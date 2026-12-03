@@ -583,7 +583,7 @@ const src = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8
 await test("layout: every data-fp the bar draws has one place", () => {
   const panel = src("panel.mjs");
   const names = new Set([...panel.matchAll(/\baddButton\(\s*"([a-z]+)"/g), ...panel.matchAll(/data-fp="([a-z]+)"/g)].map(m => m[1]));
-  for (const drawnByLayout of ["pick", "wait", "choice", "card"]) names.delete(drawnByLayout); // choice and card sit in the goal cards (05b 18.0), not in a layout row
+  for (const drawnByLayout of ["pick", "wait", "choice", "card", "aoemust", "aoeok", "aoeskip", "aoeyou", "aoeallies", "aoeally", "aoespot"]) names.delete(drawnByLayout); // choice and card sit in the goal cards (05b 18.0), not in a layout row
   assert.ok(names.size > 50, `found ${names.size} names`);
   const missing = [...names].filter(n => !L.PLACE[n]);
   assert.deepEqual(missing, [], "names with no place");
@@ -948,35 +948,23 @@ await test("goal-tree.mjs: every goal id in the tree has a label and a group, an
 await test("goal-scene.mjs loads and reads a token with no scene facts: nothing mounted, no hazard, no ally conditions", async () => {
   const GS = await import("../scripts/goal-scene.mjs");
   assert.equal(typeof GS.summaryFor, "function");
-  assert.equal(GS.inHazard({ _source: { x: 0, y: 0 }, width: 1, height: 1, parent: { templates: [] } }), false);
-  // A template whose shape holds the token's centre and whose item (flags.dnd5e.item) has a damage activity is a hazard; the activity uuid (origin) is not what is read.
+  assert.equal(GS.inHazard({ _source: { x: 0, y: 0 }, width: 1, height: 1, parent: { regions: [] } }), false);
+  // B65/B60: a cast area is a Region (dnd5e 6.1.2 on v14, template-placement.mjs:132-177). A region that holds the token's
+  // centre and whose item (flags.dnd5e.item) has a damage activity is a hazard; the activity uuid is not what is read.
   const spike = { system: { activities: [{ damage: { parts: [{}] } }] } };
   const calm = { system: { activities: [{ damage: { parts: [] } }] } };
   globalThis.fromUuidSync = u => ({ "Item.spike": spike, "Item.calm": calm })[u] ?? null;
-  const tokenAt = { _source: { x: 0, y: 0 }, width: 1, height: 1 };
-  // Grid: 100 px a square, 5 ft a square, so 20 px a foot. The token's centre is (50, 50).
-  const tpl = (item, o = {}) => ({ t: "circle", x: 50, y: 50, distance: 20, flags: { dnd5e: { item, origin: `${item}.Activity.a` } }, ...o });
+  const tokenAt = { _source: { x: 0, y: 0, elevation: 0 }, width: 1, height: 1 };
+  const region = (item, holds = p => Math.hypot(p.x - 50, p.y - 50) <= 400, flagKey = "item") => ({ flags: { dnd5e: { [flagKey]: item } }, polygonTree: { testPoint: holds } });
   try {
-    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike")] } }), true, "inside a damaging area");
-    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.spike", { x: 2050, y: 50 })] } }), false, "outside it");
-    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [tpl("Item.calm")] } }), false, "inside an area that does not hurt");
-    assert.equal(GS.inHazard({ ...tokenAt, parent: { templates: [{ ...tpl("Item.spike"), flags: { dnd5e: { origin: "Item.spike.Activity.a" } } }] } }), false, "no item uuid: the activity uuid is not read");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { regions: [region("Item.spike")] } }), true, "inside a damaging area");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { regions: [region("Item.spike", p => p.x > 2000)] } }), false, "outside it");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { regions: [region("Item.calm")] } }), false, "inside an area that does not hurt");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { regions: [region("Item.spike", undefined, "origin")] } }), false, "no item uuid: the activity uuid is not read");
+    assert.equal(GS.inHazard({ ...tokenAt, parent: { regions: [{ polygonTree: { testPoint: () => true } }] } }), false, "a region that is not a dnd5e area");
   } finally { delete globalThis.fromUuidSync; }
-  const px = 20;
-  const hit = (o, x, y) => GS.templateHit({ x: 0, y: 0, ...o }, { x, y }, px);
-  assert.equal(hit({ t: "circle", distance: 20 }, 300, 300), false); // 424 px out of 400
-  assert.equal(hit({ t: "circle", distance: 20 }, 280, 280), true);
-  assert.equal(hit({ t: "cone", distance: 15, direction: 0, angle: 90 }, 200, 100), true, "cone: ahead and inside the angle");
-  assert.equal(hit({ t: "cone", distance: 15, direction: 0, angle: 90 }, 100, 250), false, "cone: outside the angle");
-  assert.equal(hit({ t: "cone", distance: 15, direction: 0, angle: 90 }, 400, 0), false, "cone: too far");
-  assert.equal(hit({ t: "cone", distance: 15, direction: 90, angle: 90 }, 0, 200), true, "cone pointing down (direction 90)");
-  assert.equal(hit({ t: "ray", distance: 30, direction: 0, width: 5 }, 400, 40), true);
-  assert.equal(hit({ t: "ray", distance: 30, direction: 0, width: 5 }, 400, 60), false, "ray: wider than half its width off the line");
-  assert.equal(hit({ t: "rect", distance: 10, direction: 45 }, 100, 100), true, "rect: the box under a 45 degree diagonal");
-  assert.equal(hit({ t: "rect", distance: 10, direction: 45 }, -10, 100), false);
-  assert.equal(hit({ t: "wall" }, 0, 0), false, "an unknown shape is not a hazard");
 
-  const tok = { id: "t1", disposition: 1, actor: { name: "Test Fighter", type: "character", items: [], statuses: new Set(["prone"]), effects: [] }, parent: { tokens: [], templates: [] }, _source: { x: 0, y: 0 }, width: 1, height: 1, getFlag: () => undefined };
+  const tok = { id: "t1", disposition: 1, actor: { name: "Test Fighter", type: "character", items: [], statuses: new Set(["prone"]), effects: [] }, parent: { tokens: [], regions: [] }, _source: { x: 0, y: 0 }, width: 1, height: 1, getFlag: () => undefined };
   const sum = GS.summaryFor(tok);
   assert.deepEqual(sum.conditions, ["prone"]);
   assert.deepEqual(sum.mount, { near: false, mounted: false });
@@ -1016,6 +1004,187 @@ await test("goal-tree.mjs summarise: one summary from plain actor data (conditio
   assert.deepEqual(wand.tags, [], "the cast spell cannot be read here: no tag, so no row until B60 reads it");
   globalThis.fromUuidSync = () => ({ system: { activities: [{ type: "save", damage: { parts: [{}] } }] } });
   try { assert.deepEqual(GT.summarise(actor, {}).items.find(i => i.name === "Wand of Magic Missiles").tags, ["damage"], "when Foundry can read the spell it casts, its tags count (a compendium uuid may give only an index entry live: checked in the self-test)"); } finally { delete globalThis.fromUuidSync; }
+});
+
+/* ---- B60 (05b 18.2, 18.4 as fixed after B65): areas on the grid ---- */
+const area = async () => import("../scripts/area-core.mjs");
+const key = sq => sq.map(s => `${s.x},${s.y}`).sort();
+const SPHERE10 = { type: "sphere", size: 10 };
+await test("18.2 half square: a 10 ft Sphere at the intersection (5,5) covers exactly the 12 squares at least half inside (DMG p46)", async () => {
+  const A = await area();
+  const got = A.coveredSquares(SPHERE10, { origin: { x: 5, y: 5 } });
+  const want = [[3,4],[4,3],[4,4],[5,3],[5,4],[6,4],[3,5],[4,5],[4,6],[5,5],[5,6],[6,5]].map(([x, y]) => ({ x, y }));
+  assert.deepEqual(key(got), key(want));
+});
+await test("18.2 shapes: cone, cube and line count the squares at least half inside, the origin outside a cone and a line", async () => {
+  const A = await area();
+  // A 15 ft cube from the east face of the caster's square (5,5): squares 6 to 8, three rows.
+  assert.deepEqual(key(A.coveredSquares({ type: "cube", size: 15 }, { origin: { x: 6, y: 4 } })), key([6, 7, 8].flatMap(x => [4, 5, 6].map(y => ({ x, y })))));
+  // Line 30 ft long, 10 ft wide, east from the intersection (6,5): rows 4 and 5, six squares long.
+  assert.deepEqual(key(A.coveredSquares({ type: "line", size: 30, width: 10 }, { origin: { x: 6, y: 5 }, direction: 0 })), key([6, 7, 8, 9, 10, 11].flatMap(x => [4, 5].map(y => ({ x, y })))));
+  // 15 ft cone east from the middle of the caster's east face (6,5.5): its width equals the distance (PHB p523).
+  const cone = key(A.coveredSquares({ type: "cone", size: 15 }, { origin: { x: 6, y: 5.5 }, direction: 0 }));
+  for (const k of ["6,5", "7,5", "8,5", "8,4", "8,6"]) assert.ok(cone.includes(k), `${k} in ${cone}`);
+  for (const k of ["5,5", "6,3", "6,7", "9,5", "6,4"]) assert.ok(!cone.includes(k), `${k} not in ${cone}`);
+  // Emanation 10 ft round a 1x1 creature at (5,5): its own square is not counted (PHB p519, Emanation).
+  const em = key(A.coveredSquares({ type: "emanation", size: 10 }, { source: { x: 5, y: 5, width: 1, height: 1 } }));
+  assert.ok(em.includes("7,5") && em.includes("3,5") && !em.includes("5,5") && !em.includes("8,5"), `${em}`);
+});
+await test("18.2 Large creature: any occupied square counted means inside; a Medium goblin just outside is not", async () => {
+  const A = await area();
+  const sq = A.coveredSquares(SPHERE10, { origin: { x: 5, y: 5 } });
+  assert.equal(A.inArea({ x: 6, y: 4, width: 2, height: 2 }, sq), true);
+  assert.equal(A.inArea({ x: 8, y: 5, width: 1, height: 1 }, sq), false);
+});
+await test("18.2 Total Cover cuts: no square behind the wall from (6,3) to (6,8) (PHB p519)", async () => {
+  const A = await area();
+  const sq = A.coveredSquares(SPHERE10, { origin: { x: 5, y: 5 }, walls: [[6, 3, 6, 8]] });
+  assert.ok(sq.length >= 6, `squares left: ${key(sq)}`);
+  assert.ok(sq.every(s => s.x < 6), `behind the wall: ${key(sq.filter(s => s.x >= 6))}`);
+});
+const goblin = (id, x, y) => ({ id, side: "enemy", x, y, width: 1, height: 1, reach: 5 });
+const friend = (id, x, y) => ({ id, side: "ally", x, y, width: 1, height: 1 });
+const thunder = (o = {}) => ({
+  area: { type: "cube", size: 15 }, self: true, caster: { x: 5, y: 5, width: 1, height: 1 }, speed: 30,
+  creatures: [goblin("g1", 6, 5), goblin("g2", 7, 5), goblin("g3", 6, 6), friend("a1", 6, 4)], mustHit: ["g2"], you: "any", allies: { mode: "avoid" }, ...o
+});
+const squareHas = (spot, c) => spot.squares.some(s => s.x === c.x && s.y === c.y);
+await test("18.2 spots rank: Thunderwave covers all 3 goblins and not the ally; every spot holds the must-hit goblin, none the ally", async () => {
+  const A = await area();
+  const spots = A.aoeSpots(thunder());
+  assert.ok(spots.length > 1, `spots: ${spots.length}`);
+  assert.deepEqual([...spots[0].enemies].sort(), ["g1", "g2", "g3"]);
+  assert.deepEqual(spots[0].allies, []);
+  assert.equal(spots[0].moved, 0, "the best spot needs no movement");
+  assert.deepEqual(spots[0].stand, { x: 5, y: 5 });
+  for (const s of spots) {
+    assert.ok(squareHas(s, { x: 7, y: 5 }) && s.enemies.includes("g2"), `must hit inside: ${JSON.stringify(s.enemies)}`);
+    assert.ok(!squareHas(s, { x: 6, y: 4 }) && !s.allies.includes("a1"), `ally inside: ${JSON.stringify(s)}`);
+    assert.ok(!thunder().creatures.some(c => c.x === s.stand.x && c.y === s.stand.y), "never stands in another creature's space");
+    assert.ok(s.moved <= 30, `within Speed: ${s.moved}`);
+  }
+});
+await test("18.2 out of reach: with You = Out of enemy reach no spot stands within 5 ft of a goblin", async () => {
+  const A = await area();
+  const spots = A.aoeSpots(thunder({ you: "safe", mustHit: [] }));
+  assert.ok(spots.length > 0, "some spot is left");
+  const g = thunder().creatures.filter(c => c.side === "enemy");
+  for (const s of spots) for (const c of g) assert.ok(Math.max(Math.abs(s.stand.x - c.x), Math.abs(s.stand.y - c.y)) > 1, `${JSON.stringify(s.stand)} next to ${c.id}`);
+});
+await test("18.2 max damage ties: with Max damage the spot that hits no ally comes first", async () => {
+  const A = await area();
+  // Two clusters of 3 goblins; the east one has an ally in its middle that every 3-goblin spot covers.
+  const creatures = [goblin("w1", 3, 3), goblin("w2", 5, 3), goblin("w3", 4, 5), goblin("e1", 13, 13), goblin("e2", 15, 13), goblin("e3", 14, 15), friend("ally", 14, 14)];
+  const spots = A.aoeSpots({ area: SPHERE10, self: false, range: 60, caster: { x: 8, y: 8, width: 1, height: 1 }, speed: 30, creatures, mustHit: [], you: "any", allies: { mode: "max" }, limit: 500 });
+  const three = spots.filter(s => s.enemies.length === 3);
+  assert.ok(three.some(s => s.allies.includes("ally")), "a spot with 3 enemies and 1 ally is listed");
+  assert.ok(three.some(s => !s.allies.length), "a spot with 3 enemies and no ally is listed");
+  assert.equal(spots[0].enemies.length, 3);
+  assert.deepEqual(spots[0].allies, []);
+  assert.ok(spots.findIndex(s => s.allies.length) > spots.findIndex(s => !s.allies.length));
+});
+await test("18.2 allies step: avoid only the picked allies; a Careful Spell pick counts as safe; the caster is an ally in a point area", async () => {
+  const A = await area();
+  const base = thunder({ mustHit: [], creatures: [...thunder().creatures, friend("a2", 7, 6)] });
+  const picked = A.aoeSpots({ ...base, allies: { mode: "pick", avoid: ["a1"] } });
+  assert.ok(picked.every(s => !s.allies.includes("a1")) && picked.some(s => s.allies.includes("a2")), "a2 may be hit, a1 not");
+  const careful = A.aoeSpots({ ...base, allies: { mode: "avoid", safe: ["a1", "a2"] } });
+  assert.ok(careful.some(s => squareHas(s, { x: 6, y: 4 }) && !s.allies.includes("a1")), "a safe ally is not counted");
+  const point = A.aoeSpots({ area: SPHERE10, self: false, range: 60, caster: { x: 5, y: 5, width: 1, height: 1 }, speed: 0, creatures: [goblin("g", 6, 5)], mustHit: [], you: "any", allies: { mode: "avoid" } });
+  assert.ok(point.length > 0 && point.every(s => !squareHas(s, { x: 5, y: 5 })), "the caster stays out of its own Sphere");
+});
+await test("18.2 speed: 40x40 squares, 12 creatures, Burning Hands and Shatter each under 100 ms (B65 review)", async () => {
+  const A = await area();
+  const creatures = Array.from({ length: 12 }, (_, i) => (i % 4 === 3 ? friend : goblin)(`c${i}`, 15 + (i % 4) * 3, 15 + Math.floor(i / 4) * 3));
+  const common = { caster: { x: 20, y: 25, width: 1, height: 1 }, speed: 30, creatures, mustHit: [], you: "any", allies: { mode: "max" }, bounds: { width: 40, height: 40 } };
+  for (const [name, o] of [["Burning Hands", { area: { type: "cone", size: 15 }, self: true }], ["Shatter", { area: SPHERE10, self: false, range: 60 }]]) {
+    A.aoeSpots({ ...common, ...o }); // warm up
+    const t0 = performance.now();
+    const spots = A.aoeSpots({ ...common, ...o });
+    const ms = performance.now() - t0;
+    console.log(`     ${name}: ${ms.toFixed(1)} ms, ${spots.length} spots`);
+    assert.ok(spots.length > 0, `${name} finds spots`);
+    assert.ok(ms < 100, `${name}: ${ms.toFixed(1)} ms`);
+  }
+});
+await test("18.2 Careful Spell row: only a creature with Careful Spell gets it", () => {
+  const sorc = GT.allyChoices(mk({ features: ["Careful Spell"] }), { save: true });
+  assert.deepEqual(sorc.map(c => c.label), ["Avoid all allies", "Pick allies to avoid", "Max damage", "Careful Spell"]);
+  assert.deepEqual(GT.allyChoices(mk(), { save: true }).map(c => c.label), ["Avoid all allies", "Pick allies to avoid", "Max damage"]);
+  assert.equal(GT.allyChoices(mk({ features: ["Careful Spell"] }), { save: false }).length, 3, "saving throw spells only");
+});
+await test("18.2 thrown flask: Alchemist's Fire is in With what, replaces one attack, 20 ft", () => {
+  const uses = GC.attackUses([{ id: "af", name: "Alchemist's Fire", type: "consumable", system: { quantity: 1, activities: [] } }, { id: "p", name: "Potion of Healing", type: "consumable", system: { quantity: 1, activities: [] } }], { character: true });
+  assert.deepEqual(uses.map(u => [u.name, u.line2]), [["Alchemist's Fire", "replaces one attack, 20 ft"]]);
+});
+const spellItem = (name, level, system) => ({ name, type: "spell", system: { level, properties: [], activities: [], ...system } });
+const act = (o = {}) => ({ type: "utility", activation: { type: "action" }, ...o });
+await test("18.2 chosen creatures: Sleep skips the Allies step unless the setting is on; line 2 says you choose", () => {
+  const actor = { type: "character", statuses: new Set(), effects: [], items: [spellItem("Sleep", 1, { target: { template: { type: "sphere", size: 5, units: "ft" }, affects: { choice: true } }, range: { value: 60, units: "ft" }, activities: [act({ type: "save" })] })] };
+  // Real pack data: Sleep has target.affects.choice false; "creatures of your choice" is only in the text (sleep.yml:5).
+  const text = { ...actor, items: [spellItem("Sleep", 1, { description: { value: "<p>Each creature of your choice in a 5-foot-radius Sphere</p>" }, target: { template: { type: "sphere", size: 5 }, affects: { choice: false } }, activities: [act({ type: "save" })] })] };
+  assert.ok(GT.level3("control", "aoe", GT.summarise(text, {}))[0].line2.includes("You choose who is affected"), "from the text");
+  const off = GT.summarise(actor, {});
+  const sleep = off.spells[0];
+  assert.deepEqual(sleep.tags, ["control"]);
+  assert.deepEqual(sleep.area, { type: "sphere", size: 5, width: null, self: false, range: 60 });
+  assert.deepEqual(GT.stepsFor("control", "aoe", sleep, off).map(s => s.id), ["mustHit", "you", "spots", "path", "rest"]);
+  const row = GT.level3("control", "aoe", off)[0];
+  assert.equal(row.name, "Sleep");
+  assert.ok(row.line2.includes("You choose who is affected"), row.line2);
+  const on = GT.summarise(actor, { choiceAllies: true });
+  assert.deepEqual(GT.stepsFor("control", "aoe", on.spells[0], on).map(s => s.id), ["mustHit", "you", "allies", "spots", "path", "rest"]);
+});
+await test("18.2, 18.4 Control, Debuff and Buff spells are tagged; their AoE asks the 5 steps, single the Spell damage steps", () => {
+  const actor = { type: "character", statuses: new Set(), effects: [], items: [
+    spellItem("Hold Person", 2, { activities: [act({ type: "save" })] }), spellItem("Bane", 1, { target: { affects: { count: 3 } }, activities: [act({ type: "save" })] }),
+    spellItem("Bless", 1, { target: { affects: { count: 3 } }, activities: [act()] }), spellItem("Faerie Fire", 1, { target: { template: { type: "cube", size: 20, units: "ft" } }, range: { value: 60, units: "ft" }, activities: [act({ type: "save" })] }),
+    spellItem("Mage Hand", 0, { activities: [act()] })
+  ] };
+  const s = GT.summarise(actor, {});
+  const tags = Object.fromEntries(s.spells.map(x => [x.name, x.tags]));
+  assert.deepEqual([tags["Hold Person"], tags.Bane, tags.Bless, tags["Faerie Fire"], tags["Mage Hand"]], [["control"], ["debuff"], ["buff"], ["debuff"], []]);
+  const goals = allGoals(GT.goalTree(s)).map(g => g.id);
+  for (const id of ["control", "debuff", "buff"]) assert.ok(goals.includes(id), `${id} in ${goals}`);
+  assert.deepEqual(GT.level2("buff", s).map(c => c.id), ["multiple"]);
+  assert.deepEqual(GT.stepsFor("debuff", "aoe", s.spells.find(x => x.name === "Faerie Fire"), s).map(x => x.id), ["mustHit", "you", "allies", "spots", "path", "rest"]);
+  for (const g of ["control", "debuff", "buff"]) assert.deepEqual(GT.stepsFor(g, "single").map(x => x.id), ["targets", "range", "movement", "rest"], g);
+});
+await test("18.2 healing no AoE: Prayer of Healing (10 minutes) is never a turn choice", () => {
+  const actor = { type: "character", statuses: new Set(), effects: [], items: [
+    spellItem("Cure Wounds", 1, { activities: [act({ type: "heal" })] }), spellItem("Healing Word", 1, { activities: [act({ type: "heal", activation: { type: "bonus" } })] }),
+    spellItem("Prayer of Healing", 2, { target: { affects: { count: 5 } }, activities: [act({ type: "heal", activation: { type: "minute", value: 10 } })] })
+  ] };
+  const s = GT.summarise(actor, {});
+  assert.deepEqual(GT.level2("healing", s).map(c => c.label), ["Single target"]);
+  assert.ok(!GT.level3("healing", "multiple", s).some(r => r.name === "Prayer of Healing"));
+});
+await test("18.4 Stabilize only at 0 HP", () => {
+  const sources = [spellOf("A", 1, { tags: ["healing"] }), spellOf("B", 2, { tags: ["healing"], scopes: ["multiple"] }), spellOf("C", 2, { tags: ["healing"], scopes: ["aoe"] })];
+  assert.deepEqual(GT.level2("healing", mk({ spells: sources, downAlly: false })).map(c => c.label), ["Single target", "Multiple target", "AoE"]);
+  assert.deepEqual(GT.level2("healing", mk({ spells: sources, downAlly: true })).map(c => c.label), ["Single target", "Multiple target", "AoE", "Stabilize"]);
+});
+await test("18.4 martial healing: Healer feat, Potion of Healing, Second Wind; Stabilize has the Healer's Kit and first aid", () => {
+  const actor = { type: "character", statuses: new Set(), effects: [], items: [
+    { name: "Healer", type: "feat", system: {} }, { name: "Second Wind", type: "feat", system: {} },
+    { name: "Healer's Kit", type: "consumable", system: { quantity: 1, uses: { max: "10", spent: 0 }, activities: [] } },
+    { name: "Potion of Healing", type: "consumable", system: { quantity: 1, type: { value: "potion" }, activities: [act({ type: "heal", activation: { type: "bonus" } })] } }
+  ] };
+  const s = GT.summarise(actor, { downAlly: true });
+  const single = GT.level3("healing", "single", s);
+  assert.deepEqual(single.map(r => r.name).sort(), ["Battle Medic", "Potion of Healing", "Second Wind"]);
+  assert.equal(single.find(r => r.name === "Potion of Healing").line2, "Bonus Action, 1 left");
+  assert.ok(single.find(r => r.name === "Second Wind").line2.includes("self"), single.find(r => r.name === "Second Wind").line2);
+  const stab = GT.level3("healing", "stabilize", s).map(r => r.name);
+  assert.deepEqual(stab.sort(), ["First aid", "Healer's Kit"]);
+  assert.ok(allGoals(GT.goalTree(GT.summarise({ type: "character", statuses: new Set(), effects: [], items: [] }, { downAlly: true }))).some(g => g.id === "healing"), "an ally at 0 HP: anyone can give first aid");
+});
+await test("18.4 a wand's cast spell is tagged from the spell it casts (Fire Bolt wand is single target damage)", () => {
+  globalThis.fromUuidSync = () => ({ name: "Magic Missile", type: "spell", system: { activities: [{ type: "damage", damage: { parts: [{}] } }] } });
+  try {
+    const s = GT.summarise({ type: "character", statuses: new Set(), effects: [], items: [{ name: "Wand of Magic Missiles", type: "equipment", system: { type: { value: "wand" }, uses: { max: "7", spent: 0 }, activities: [{ type: "cast", activation: { type: "action" }, spell: { uuid: "x" } }] } }] }, {});
+    assert.deepEqual(GT.level3("spellDamage", "single", s).map(r => r.name), ["Wand of Magic Missiles"]);
+  } finally { delete globalThis.fromUuidSync; }
 });
 
 // B78 installed run 213/1 (M13): Allow sets the override first and saves the card after a server round trip.
