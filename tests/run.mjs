@@ -1251,5 +1251,14 @@ await test("self-test 'Card: Ask to allow' waits for the card, not only for the 
   } finally { ChatMessage.create = create; }
 });
 
+// Installed 0.29.0 217/1: with "GM can propose paths" on, Apply on the player-owned fighter wrote only a suggestion.
+await test("B60 installed fix: the AoE bar step turns GM suggestions off, as every step that applies and reads the plan", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../scripts/selftest-bar.mjs", import.meta.url), "utf8");
+  const steps = src.split(/\n(?=  await (?:h\.)?layoutStep\()/).slice(1).map(b => b.slice(0, b.search(/\n  \}(?:, \{[^\n]*\})?\);/) + 40));
+  const applies = steps.filter(b => /h\.apply\(\)|await apply\(\)|press\(t, "apply"\)/.test(b) && /getPlan\(/.test(b));
+  assert.ok(applies.some(b => b.includes('layoutStep("AoE: Burning Hands')), "the AoE step is one of them");
+  for (const b of applies) assert.match(b, /\}, \{ proposals: false \}\);/, b.split("\n")[0]);
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exitCode = failN ? 1 : 0;
