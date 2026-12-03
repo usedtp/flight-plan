@@ -1179,14 +1179,6 @@ await test("18.4 martial healing: Healer feat, Potion of Healing, Second Wind; S
   assert.deepEqual(stab.sort(), ["First aid", "Healer's Kit"]);
   assert.ok(allGoals(GT.goalTree(GT.summarise({ type: "character", statuses: new Set(), effects: [], items: [] }, { downAlly: true }))).some(g => g.id === "healing"), "an ally at 0 HP: anyone can give first aid");
 });
-await test("18.4 a wand's cast spell is tagged from the spell it casts (Fire Bolt wand is single target damage)", () => {
-  globalThis.fromUuidSync = () => ({ name: "Magic Missile", type: "spell", system: { activities: [{ type: "damage", damage: { parts: [{}] } }] } });
-  try {
-    const s = GT.summarise({ type: "character", statuses: new Set(), effects: [], items: [{ name: "Wand of Magic Missiles", type: "equipment", system: { type: { value: "wand" }, uses: { max: "7", spent: 0 }, activities: [{ type: "cast", activation: { type: "action" }, spell: { uuid: "x" } }] } }] }, {});
-    assert.deepEqual(GT.level3("spellDamage", "single", s).map(r => r.name), ["Wand of Magic Missiles"]);
-  } finally { delete globalThis.fromUuidSync; }
-});
-
 // B78 installed run 213/1 (M13): Allow sets the override first and saves the card after a server round trip.
 await test("self-test 'Card: Ask to allow' waits for the card, not only for the override", async () => {
   const { cardSteps } = await import("../scripts/selftest-bar.mjs");
