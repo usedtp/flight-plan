@@ -78,4 +78,4 @@ await test("a failing hold handler reaches the logger", async () => {
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);
-if (failN) process.exit(1);
+process.exit(failN ? 1 : 0);
