@@ -519,7 +519,7 @@ const jumps = {
       instruction: "Look at the path after a Climb point 1 more square east was added.",
       expected: "The ledge is caught: the path stays green, with no limit warning on the jump.",
       prepare: thenDo(async (d, h) => jumps.steps[3].prepare(d, h), async (d, h) => { await how(h, "climb"); await mapClick(4, 5); await mapClick(5, 5); }),
-      check: () => result(planning() && mapTexts().some(s => s.includes("ft climb")) && !mapTexts().some(s => s.includes("ft: limit")), labels())
+      check: () => result(planning() && mapTexts().some(s => s.includes("ft high jump")) && mapTexts().some(s => s.includes("ft climb")) && !mapTexts().some(s => s.includes("ft: limit")), labels())
     }
   ]
 };

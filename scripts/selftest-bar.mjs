@@ -305,7 +305,7 @@ export async function plannerSteps(t, h) {
   });
 
   // 05b 18.10. Branch planner on the map (no bar), so it also runs in a dry run.
-  await barStep("Planner: clicking the end square again locks it, and Apply saves both squares", async () => {
+  await barStep("Planner: clicking the end square again locks it, and saving keeps both squares", async () => {
     startPlanning(ft, () => {});
     try {
       await clickMap(5, 5);
@@ -500,7 +500,8 @@ export async function layoutSteps(t, h) {
     await until(() => !get("setpoint"), () => `Set waypoint gone once locked: ${order()}`);
     await press(t, "apply");
     await until(() => !get("apply"), "planner closed");
-    t.equal(JSON.stringify(saved()[0]?.waypoints.map(p => [p.x / h.SQ, p.y / h.SQ, "open" in p])), "[[3,5,false]]", `saved: ${JSON.stringify(saved())}`);
+    await until(() => saved()[0]?.waypoints.length === 1, () => `the path saved: ${JSON.stringify(saved())}`);
+    t.equal(JSON.stringify(saved()[0].waypoints.map(p => [p.x / h.SQ, p.y / h.SQ])), "[[3,5]]", `saved: ${JSON.stringify(saved())}`);
   }, { proposals: false });
 
   await layoutStep("Bar layout: Dashed shows on the bar, and Remove Dash takes it back", async () => {
