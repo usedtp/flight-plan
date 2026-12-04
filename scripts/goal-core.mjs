@@ -135,6 +135,8 @@ const MODES = { next: { use: true, target: "any" }, range: { use: true, target: 
 /** Goals that get the Dash toggle: the squares they light depend on how far you can move (17i). */
 export const DASH_GOALS = ["attack", "retreat"];
 export const litGoal = id => LIT_GOALS[id] ?? MODES[id] ?? null;
+/** The goal's With and Target rows on the bar. Protect an ally picks the ally at level 2 and lights its guard spots (05b 18.4): none. */
+export const ruleNow = id => (id === "protect" ? null : litGoal(id));
 /** The mode a goal lights squares in. Attack: melee (reach) or ranged (range rings) by the picked weapon or spell; null until one is picked. */
 export function modeOf(goal, use = null) {
   if (goal === "attack") return use ? (use.melee ? "next" : "range") : null;

@@ -160,5 +160,17 @@ await test("an error while marking a card reaches the logger", () => {
   assert.ok(errors.length, "logged");
 });
 
+// A dry run presses the installed bar, so a scenario that drives an old goal flow fails only after the release (B93, 0.31.0 228/1).
+await test("a scenario picks a target or a weapon only for a goal whose bar has that row", async () => {
+  const GC = await import("../scripts/goal-core.mjs");
+  const code = fs.readFileSync(new URL("../scripts/scenarios.mjs", import.meta.url), "utf8");
+  const calls = [...code.matchAll(/await goal\(d, h, "(\w+)"(?:, \{([^}]*)\})?\)/g)];
+  assert.ok(calls.length >= 5, `found ${calls.length} goal calls`);
+  for (const [, id, opts = ""] of calls) {
+    if (/\btarget\b/.test(opts)) assert.ok(GC.ruleNow(id)?.target, `${id}: the bar has no Target row for this goal`);
+    if (/\buse\b/.test(opts)) assert.ok(GC.ruleNow(id)?.use, `${id}: the bar has no With row for this goal`);
+  }
+});
+
 console.log(`${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

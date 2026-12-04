@@ -19,7 +19,7 @@ import { accepts, askMount, mountOf, ridersOf, rideable } from "./mounts.mjs";
 import { eligible, freeSpot, landingOk, teleportOn, teleportsOf } from "./teleport.mjs";
 import { avoidFor, pathOAs } from "./avoid.mjs";
 import { warningText } from "./avoid-core.mjs";
-import { litGoal, modeOf } from "./goal-core.mjs";
+import { litGoal, modeOf, ruleNow } from "./goal-core.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalById } from "./goal-tree.mjs";
 import { aoeInfo, aoePick, drawArea, freshAoe } from "./aoe.mjs";
@@ -410,9 +410,6 @@ function heldNow(t) {
   if (!isHinder(session.goal)) return null;
   return hinderInfo(t, session.goal, session.choice, session.pick.target, session.hinder);
 }
-
-/** Protect an ally picks the ally at level 2 and lights its guard spots (05b 18.4): no Target row. */
-const ruleNow = goal => (goal === "protect" ? null : litGoal(goal));
 
 /** The Help, Protect or Summon steps for the picks so far; null for any other goal. */
 function aidNow(t) {
