@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.31.1
+- Test Bench: the "Protect an ally" scenario follows the new Protect steps (pick the ally, then a guard spot).
+
 ## 0.31.0
 - **End a condition**: pick the condition an ally has now (Poisoned, Blinded, Deafened, Paralyzed, Grappled, Unconscious or Incapacitated by a spell, Charmed), then your ways: Lesser Restoration, Lay on Hands, Protection from Poison, Calm Emotions, Shake them awake, shove or drag the grappler away, or a spell that Incapacitates it.
 - **Help**: Help action, Distracting Strike or an ability check; pick the ally, the enemy, then a spot.
