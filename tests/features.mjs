@@ -788,10 +788,12 @@ await test("dry run: the branch copy hears dnd5e.postUseActivity and records Dis
     for (const m of main.matchAll(/\b(?:hook|Hooks\.on|Hooks\.once)\("([^"]+)"/g)) inMain.set(m[1], (inMain.get(m[1]) ?? 0) + 1);
     // What main.mjs registers through shared functions, measured in a separate Hooks mock.
     const shared = new Map(), realHooks = globalThis.Hooks;
+    let withoutAreas;
     globalThis.Hooks = { on: n => shared.set(n, (shared.get(n) ?? 0) + 1), once: n => shared.set(n, (shared.get(n) ?? 0) + 1) };
     try {
       F.registerFeatureHooks();
       (await import("../scripts/companions.mjs")).registerCompanionHooks();
+      withoutAreas = new Map(shared);
       (await import("../scripts/areas.mjs")).registerAreaHooks();
     } finally { globalThis.Hooks = realHooks; }
     const addedBy = n => (hooks.get(n) ?? []).length - (counts.get(n) ?? 0);
@@ -800,7 +802,9 @@ await test("dry run: the branch copy hears dnd5e.postUseActivity and records Dis
     assert.deepEqual(short, [], "main.mjs handlers that dryRunSetup neither registers nor lists with a reason");
     // B97: the area hooks are the branch's own in a dry run (main.mjs's combatTurnChange stays out).
     for (const n of ["dnd5e.createMeasuredTemplate", "createRegion", "combatTurnChange", "deleteActiveEffect"]) {
-      assert.ok(addedBy(n) > 0, `dryRunSetup registers an area handler for ${n}`);
+      // features.mjs listens to some of these too: the area handler is the one more.
+      const others = withoutAreas.get(n) ?? 0;
+      assert.ok(addedBy(n) >= others + 1, `dryRunSetup adds an area handler for ${n}: added ${addedBy(n)}, without areas ${others}`);
     }
     const added = (hooks.get("dnd5e.postUseActivity") ?? []).slice(before);
     assert.ok(added.length > 0, "dryRunSetup registers dnd5e.postUseActivity handlers");
