@@ -730,8 +730,8 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
     assert.equal(installed.length, 2, JSON.stringify(on.outcomes));
     const { readFileSync } = await import("node:fs");
     const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
-    // The six goal bar steps use the same wrapper (not callable here without a world).
-    assert.equal(read("selftest-bar.mjs").split("await h.layoutStep(").length - 1, 6, "the 6 goal bar steps are layout steps: 17 not run in all");
+    // The nine goal bar steps use the same wrapper (not callable here without a world).
+    assert.equal(read("selftest-bar.mjs").split("await h.layoutStep(").length - 1, 9, "the 9 goal bar steps are layout steps: 20 not run in all");
     assert.equal(read("selftest-bar.mjs").split("assertOneBar(t);").length - 1, 2, "both installed-panel steps check there is one bar");
     assert.ok(read("selftest.mjs").includes("if (dry() && !t.layout && !document.querySelector"), "asked for layout, the picker is pressed: no select fallback");
   } finally { delete globalThis.flightPlanDryRun; delete globalThis.location; }
