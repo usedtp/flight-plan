@@ -934,7 +934,7 @@ const goals = {
     {
       id: "protect",
       instruction: "Look at the bar and the map: Goals, Protect an ally, Test Ally, the first guard spot.",
-      expected: "The bar says Help allies > Protect an ally > Test Ally. The first guard spot is marked: a square beside Test Ally, between Test Ally and Test Goblin, and it is lit.",
+      expected: "The bar says Help allies > Protect an ally > Test Ally. The first guard spot is marked: a square beside Test Goblin, between Test Ally and Test Goblin, from which you can attack it, and it is lit.",
       prepare: async (d, h) => {
         await reset(d, h);
         await pressBar(h.t, "goal-protect");
@@ -945,17 +945,15 @@ const goals = {
       check: d => {
         const s = document.querySelector(`${BAR} [data-fp="sspot"][data-spot="0"]`);
         const [x, y] = (s?.dataset.stand ?? "").split(",").map(Number);
-        const [ax, ay] = d.homes.get(d.token.id);
-        const beside = Math.max(Math.abs(x - ax), Math.abs(y - ay)) === 1;
-        return result(s?.getAttribute("aria-pressed") === "true" && beside && /between 1 enemy/.test(s.textContent) && /lit square/.test(barStatus())
+        // guardSpots with the ally 3 squares from the goblin: no square touches both, the one you can attack from ranks first.
+        return result(s?.getAttribute("aria-pressed") === "true" && x === 5 && y === 6 && /between 1 enemy · you can attack/.test(s.textContent) && /lit square/.test(barStatus())
           && foldLine().includes("Help allies > Protect an ally > Test Ally"),
-          `bar: "${barStatus()}", spot: "${s?.textContent}" at ${x},${y} (Test Ally ${ax},${ay}), goal line: "${foldLine()}"`);
+          `bar: "${barStatus()}", spot: "${s?.textContent}" at ${x},${y} (expected 5,6), goal line: "${foldLine()}"`);
       }
     }
   ]
 };
 
-/** Start the planner the way a person does now: Goals, Retreat. The How and Avoid rows are on that bar. */
 /** Start the planner the way a person does now: Goals, Retreat. The How and Avoid rows are on that bar. */
 async function retreatOn(d, h, token) {
   await focus(d, h, token);
