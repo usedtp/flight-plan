@@ -933,14 +933,29 @@ const goals = {
     },
     {
       id: "protect",
-      instruction: "Look at the map: Goals, Protect an ally, Target Test Ally.",
-      expected: "The bar says Help allies > Protect an ally, with Test Ally marked. Squares within 5 ft of Test Ally are lit.",
-      prepare: async (d, h) => { await reset(d, h); await goal(d, h, "protect", { target: d.token }); },
-      check: () => result(litCount() === 8 && foldLine().includes("Help allies > Protect an ally"), `bar: "${barStatus()}", goal line: "${foldLine()}"`)
+      instruction: "Look at the bar and the map: Goals, Protect an ally, Test Ally, the first guard spot.",
+      expected: "The bar says Help allies > Protect an ally > Test Ally. The first guard spot is marked: a square beside Test Ally, between Test Ally and Test Goblin, and it is lit.",
+      prepare: async (d, h) => {
+        await reset(d, h);
+        await pressBar(h.t, "goal-protect");
+        await choose(h, "choice", `[data-fp="choice"][data-choice="${d.token.id}"]`);
+        await choose(h, "sspot", `[data-fp="sspot"][data-spot="0"]`);
+        await h.t.until(() => /lit square/.test(barStatus()), () => `the bar asks for the lit square: "${barStatus()}"`);
+      },
+      check: d => {
+        const s = document.querySelector(`${BAR} [data-fp="sspot"][data-spot="0"]`);
+        const [x, y] = (s?.dataset.stand ?? "").split(",").map(Number);
+        const [ax, ay] = d.homes.get(d.token.id);
+        const beside = Math.max(Math.abs(x - ax), Math.abs(y - ay)) === 1;
+        return result(s?.getAttribute("aria-pressed") === "true" && beside && /between 1 enemy/.test(s.textContent) && /lit square/.test(barStatus())
+          && foldLine().includes("Help allies > Protect an ally > Test Ally"),
+          `bar: "${barStatus()}", spot: "${s?.textContent}" at ${x},${y} (Test Ally ${ax},${ay}), goal line: "${foldLine()}"`);
+      }
     }
   ]
 };
 
+/** Start the planner the way a person does now: Goals, Retreat. The How and Avoid rows are on that bar. */
 /** Start the planner the way a person does now: Goals, Retreat. The How and Avoid rows are on that bar. */
 async function retreatOn(d, h, token) {
   await focus(d, h, token);
