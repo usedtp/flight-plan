@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.0
+- **End a condition**: pick the condition an ally has now (Poisoned, Blinded, Deafened, Paralyzed, Grappled, Unconscious or Incapacitated by a spell, Charmed), then your ways: Lesser Restoration, Lay on Hands, Protection from Poison, Calm Emotions, Shake them awake, shove or drag the grappler away, or a spell that Incapacitates it.
+- **Help**: Help action, Distracting Strike or an ability check; pick the ally, the enemy, then a spot.
+- **Protect an ally**: pick the ally; guard spots are listed best first, between them and the enemies.
+- **Summon**: Summon Beast, Find Steed or Unseen Servant, then where it appears. Mage Hand and the like no longer show Summon.
+
 ## 0.30.0
 - **Grapple**: pick Unarmed Strike or the creature's own grapple attack, then who (the save or escape DC is shown), then Drag it, Keep attacking or Let go. Drag spots are listed best first: through a harmful area while you walk beside it, off a ledge, away from your ally. Pick a spot, click the lit square, then Apply. A dragged creature now stays beside you on that side. Damage from an area on a dragged creature is the DM's call.
 - **Shove**: Push 5 ft or Knock Prone, then who. Push spots are listed best first: off a ledge (falling damage and Prone), into a harmful area, away from your ally. Near a ledge a note says your Opportunity Attack can be a Shove.

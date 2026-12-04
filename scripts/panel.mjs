@@ -10,7 +10,7 @@ import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remaining
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setAoe, setHinder, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState } from "./planner.mjs";
 import { litText } from "./goals.mjs";
 import { DASH_GOALS } from "./goal-core.mjs";
 import { avoidFor } from "./avoid.mjs";
@@ -155,6 +155,7 @@ function goalCards(goal, summary, state) {
   const spell = summary?.spells.find(x => x.name === state?.pick?.card) ?? null;
   if (state?.area) cards += aoeCard(state.area, row);
   if (state?.hinder) cards += hinderCard(state.hinder, row);
+  if (state?.assist) cards += assistCard(state.assist, row);
   const steps = stepsFor(goal.id, state?.choice ?? null, spell, summary);
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><div class="fp-fold">${fold}</div>${cards}${steps.length ? `<ol>${steps.map(x => `<li>${esc(x.label)}</li>`).join("")}</ol>` : ""}</div>`;
 }
@@ -209,6 +210,17 @@ function hinderCard(info, row) {
       { label: `Spot ${i + 1}`, line2: s.line2 }, info.spot === i)).join("") || '<div class="fp-warn">No spot within your movement.</div>');
   }
   return `${done.map(d => `<div class="fp-fold">${esc(d)}</div>`).join("")}${body}${info.note ? `<div class="fp-warn">${esc(info.note)}</div>` : ""}`;
+}
+
+/** The Help, Protect and Summon steps (05b 18.4): finished steps fold into one line each; the open step is one card. */
+function assistCard(info, row) {
+  const done = info.done.map(d => `<div class="fp-fold">${esc(d)}</div>`).join("");
+  let body = "";
+  if (info.step === "ally") body = info.rows.map(r => row("sally", `data-token="${esc(r.id)}"`, r, false)).join("") || '<div class="fp-warn">No ally in the fight.</div>';
+  else if (info.step === "enemy") body = info.rows.map(r => row("senemy", `data-token="${esc(r.id)}"`, r, false)).join("") || '<div class="fp-warn">No enemy the ally can reach.</div>';
+  else if (info.step === "spots") body = info.spots.map((s, i) => row("sspot", `data-spot="${i}" data-stand="${s.stand.x},${s.stand.y}"`, { label: `Spot ${i + 1}`, line2: s.line2 }, info.spot === i)).join("") || '<div class="fp-warn">No spot within reach.</div>';
+  else return done;
+  return `${done}<div class="fp-card"><span class="fp-pill">${esc(info.title)}</span>${body}</div>`;
 }
 
 const btn = (fp, icon, text, title = "", cls = "") =>
@@ -359,7 +371,7 @@ export const renderPanel = () => log().guard("panel", () => {
     if (warn.text) status = `${warn.text} ${status}`;
     else if (warn.why && s?.preview?.some(p => p?.marks?.length)) status = `No Opportunity Attacks: ${warn.why}. ${status}`;
     if (session.note) status = `Note for the GM: ${session.note}. ${status}`;
-    if ((session.area && session.aoe.spot !== null) || (session.held && session.lit?.length)) status = `Click the lit square to stand there, then Apply. ${status}`;
+    if ((session.area && session.aoe.spot !== null) || ((session.held || (session.aid && session.goal !== "summon")) && session.lit?.length)) status = `Click the lit square to stand there, then Apply. ${status}`;
     if (bringable()) addButton("bring", "fa-solid fa-people-arrows", "Bring", "Take willing creatures along.");
     if (placing()) status = `Click where ${placing()} lands (within the allowed distance). ${status}`;
     if (endSquare()) addButton("setpoint", "fa-solid fa-location-dot", "Set waypoint", "Lock the end square (or click it again). The next click goes on from it.");
@@ -558,6 +570,9 @@ export const renderPanel = () => log().guard("panel", () => {
   }
   for (const [fp, kind] of [["hwho", "who"], ["hafter", "after"], ["hspot", "spot"]]) {
     for (const b of el.querySelectorAll(`[data-fp=${fp}]`)) b.addEventListener("click", () => log().guard(`panel.${fp}`, () => setHinder(kind, b.dataset.token ?? b.dataset.after ?? b.dataset.spot)));
+  }
+  for (const [fp, kind] of [["sally", "ally"], ["senemy", "enemy"], ["sspot", "spot"]]) {
+    for (const b of el.querySelectorAll(`[data-fp=${fp}]`)) b.addEventListener("click", () => log().guard(`panel.${fp}`, () => setAssist(kind, b.dataset.token ?? b.dataset.spot)));
   }
   for (const b of el.querySelectorAll("[data-fp=use]")) b.addEventListener("click", () => log().guard("panel.use", () => setGoalUse(b.dataset.use)));
   for (const b of el.querySelectorAll("[data-fp=aim]")) b.addEventListener("click", () => log().guard("panel.aim", () => setGoalTarget(b.dataset.token)));
