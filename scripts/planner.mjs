@@ -24,6 +24,8 @@ import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalById } from "./goal-tree.mjs";
 import { aoeInfo, aoePick, drawArea, freshAoe } from "./aoe.mjs";
 import { summaryFor } from "./goal-scene.mjs";
+import { dragChange, freshHinder, hinderInfo, hinderLit, isHinder } from "./hinder.mjs";
+import { requestDrag } from "./grapple.mjs";
 
 /** The planning session, or null. */
 export let session = null;
@@ -69,6 +71,8 @@ export function startPlanning(tokenDoc, onChange) {
     pick: { use: null, target: null, dash: false, card: null }, // 17i: weapon or spell id, target token id, Dash planned; level 3 card
     aoe: freshAoe(),   // the AoE steps' picks (05b 18.2)
     area: null,        // what the AoE steps show now (aoe.mjs aoeInfo), or null
+    hinder: freshHinder(), // the Grapple and Shove picks (05b 18.3); who is pick.target
+    held: null,        // what those steps show now (hinder.mjs hinderInfo), or null
     lit: null,         // lit squares for the goal, or null when the goal lights none or is not picked yet
     litKey: ""         // what the lit squares were computed for (recomputed only when it changes)
   };
@@ -111,6 +115,7 @@ export async function stopPlanning(save = true) {
   if (!session) return;
   const s = session;
   if (save) s.legs.forEach(lock);
+  const drag = save && !s.asProposal ? dragChange(s.goal, s.pick.target, s.hinder, s.held) : null;
   session = null;
   const view = canvas.app?.view;
   for (const [type, fn] of listeners.splice(0)) window.removeEventListener(type, fn, true);
@@ -120,6 +125,7 @@ export async function stopPlanning(save = true) {
   if (save) {
     if (s.asProposal) await saveProposal(s.tokenDoc, s.legs, "draft");
     else await savePlan(s.tokenDoc, s.legs, { avoid: s.avoid, note: s.note, goal: goalWords(s) });
+    if (drag) requestDrag(s.tokenDoc, drag);
     record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
   }
   s.onChange?.();
@@ -137,7 +143,9 @@ export function endSquare() {
 function lockedPoints(leg) {
   const w = leg.waypoints;
   if (!w.at(-1)?.open) return w;
-  return w.slice(0, w.at(-2)?.corner ? -2 : -1);
+  let end = w.length - 1;
+  while (end > 0 && w[end - 1].corner) end--;
+  return w.slice(0, end);
 }
 
 /** Lock a leg's end square, with its corner. */
@@ -145,7 +153,7 @@ function lock(leg) {
   const end = leg.waypoints.at(-1);
   if (!end?.open) return;
   delete end.open;
-  delete leg.waypoints.at(-2)?.corner;
+  for (let i = leg.waypoints.length - 2; i >= 0 && leg.waypoints[i].corner; i--) delete leg.waypoints[i].corner;
 }
 
 /** Set waypoint: the next click sets a new end square that goes on from this one. */
@@ -204,8 +212,8 @@ export function changeElevation(feet) {
     end.elevation = (end.elevation ?? t._source?.elevation ?? 0) + step;
     // Walking becomes flying in the air and back; a jump, climb, swim or teleport stays what it is.
     if (["walk", "fly"].includes(end.action)) end.action = actionFor(t, end);
-    const corner = session.legs[session.current].waypoints.at(-2);
-    if (corner?.corner) Object.assign(corner, { elevation: end.elevation, action: end.action });
+    const w = session.legs[session.current].waypoints;
+    for (let i = w.length - 2; i >= 0 && w[i].corner; i--) Object.assign(w[i], { elevation: end.elevation, action: end.action });
     session.elevation = null;
   } else session.elevation = nextElevation() + step;
   redraw(); session.onChange?.();
@@ -293,6 +301,7 @@ export function setGoal(id) {
   session.goal = id ?? null;
   session.choice = null; // level 2 (05b 18.0)
   session.aoe = freshAoe();
+  session.hinder = freshHinder();
   session.pick = { use: null, target: null, dash: false, card: null }; // card: the level 3 spell or item picked (B60 builds on it)
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
@@ -310,7 +319,9 @@ export function setGoalChoice(id) {
   if (!session) return;
   session.choice = session.choice === id ? null : id;
   session.pick.card = null;
+  if (isHinder(session.goal)) session.pick.target = null;
   session.aoe = freshAoe();
+  session.hinder = freshHinder();
   record("planner.goalChoice", { token: session.tokenDoc.uuid, goal: session.goal, choice: session.choice });
   redraw(); session.onChange?.();
 }
@@ -325,6 +336,15 @@ export function setAoe(kind, value) {
   if (!session) return;
   aoePick(session.aoe, kind, value);
   record("planner.aoe", { token: session.tokenDoc.uuid, kind, value: value ?? null });
+  redraw(); session.onChange?.();
+}
+/** A press in the Grapple or Shove cards (05b 18.3): who, after, spot. */
+export function setHinder(kind, value) {
+  if (!session) return;
+  if (kind === "who") { session.hinder = freshHinder(); return pickGoal({ target: value }); }
+  session.hinder[kind] = kind === "spot" ? Number(value) : value;
+  if (kind === "after") session.hinder.spot = null;
+  record("planner.hinder", { token: session.tokenDoc.uuid, kind, value });
   redraw(); session.onChange?.();
 }
 function pickGoal(change) {
@@ -346,6 +366,7 @@ export function goalState() {
     targets: rule?.target ? targetsFor(t, session.goal) : [],
     pick: { ...session.pick },
     area: session.area,
+    hinder: session.held,
     lit: session.lit
   };
 }
@@ -365,6 +386,12 @@ function areaNow(t) {
   const summary = summaryFor(t);
   const spell = summary.spells.find(x => x.name === session.pick.card);
   return aoeInfo(t, session.goal, spell, session.aoe, summary);
+}
+
+/** The Grapple or Shove steps for the picks so far; null for any other goal. */
+function heldNow(t) {
+  if (!isHinder(session.goal)) return null;
+  return hinderInfo(t, session.goal, session.choice, session.pick.target, session.hinder);
 }
 
 /** Recompute the lit squares only when the goal, a pick or the current leg's points change. */
@@ -610,9 +637,11 @@ function onPointerUp(ev) {
   for (const k of ["fpBefore", "fpAfter", "fpMount", "fpDismount"]) if (open?.[k]) point[k] = open[k];
   if (!placed.length && session.pending) { point.fpBefore = session.pending; session.pending = null; }
   // 17i: a lit square reached round a creature: its corner point goes in first, so the path drawn is the one priced.
-  const via = !point.fpTeleport && session.lit?.find(sq => sq.via && sq.x === point.x && sq.y === point.y)?.via;
-  leg.waypoints.length = placed.length; // the old end square and its corner go
-  if (via) leg.waypoints.push({ x: via.x, y: via.y, elevation: point.elevation, explicit: true, action: point.action, corner: true });
+  // A drag or push spot has a whole route (05b 18.3): its turns go in the same way, from the token's own square.
+  const here = !point.fpTeleport && session.lit?.find(sq => (sq.via || sq.route) && sq.x === point.x && sq.y === point.y);
+  const corners = here?.via ? [here.via] : here?.route && !placed.length && session.current === 0 ? here.route : [];
+  leg.waypoints.length = placed.length; // the old end square and its corners go
+  for (const c of corners) leg.waypoints.push({ x: c.x, y: c.y, elevation: point.elevation, explicit: true, action: point.action, corner: true });
   leg.waypoints.push(point);
   session.elevation = null;
   redraw(); session.onChange?.();
@@ -716,6 +745,12 @@ function redraw() {
     // A picked spot lights the square to stand on; the player clicks it.
     const spot = session.aoe.spot === null ? null : session.area.shown;
     session.lit = spot ? [{ x: spot.stand.x * size, y: spot.stand.y * size, shade: "lit", why: "stand here" }] : null;
+    session.litKey = "";
+  }
+  try { session.held = heldNow(t); } catch (err) { session.held = null; log().warn("planner: could not work out Grapple or Shove", { message: err.message }); }
+  if (session.held) {
+    // The picked spot lights the square to stand on, with the route to it.
+    session.lit = hinderLit(session.held);
     session.litKey = "";
   }
   drawLit(size);

@@ -42,7 +42,7 @@ const GOAL_LIST = [
   { id: "shove", label: "Shove", group: "hinder", when: () => true },
   { id: "control", label: "Control", group: "hinder", when: s => has(s, "control") },
   { id: "debuff", label: "Debuff", group: "hinder", when: s => has(s, "debuff") },
-  { id: "illusion", label: "Illusion", group: "hinder", when: s => has(s, "illusion") },
+  { id: "illusion", label: "Illusion", group: "hinder", when: s => illusionRows(s).length > 0 },
   { id: "healing", label: "Healing", group: "help", when: s => has(s, "healing") || !!s.downAlly },
   { id: "buff", label: "Buff", group: "help", when: s => has(s, "buff") },
   { id: "endCondition", label: "End a condition", group: "help", when: s => (s.allyConditions ?? []).length > 0 && waysToEnd(s).length > 0 },
@@ -106,9 +106,25 @@ const sources = (goal, scope, s) => {
   };
 };
 
+/** 18.3 Illusion: what the illusion is for, and what each spell makes for it (PHB lines in knowledge/rules-2024.md). */
+const ILLUSIONS = [
+  { id: "block", label: "Block their sight", spells: { "minor illusion": "an object, 5-foot Cube", "silent image": "an image up to a 15-foot Cube" } },
+  { id: "lure", label: "Lure or distract", spells: { "minor illusion": "a sound or an object", "silent image": "an image you can move" } },
+  { id: "deceive", label: "Deceive", spells: { "disguise self": "change how you look" } },
+  { id: "frighten", label: "Frighten or entrance", spells: { "minor illusion": "a sound, such as a roar, the DM decides", "silent image": "an image of a creature, the DM decides", "phantasmal force": "an illusion only the target perceives, the DM decides" } },
+  { id: "intimidate", label: "Intimidate", spells: { "minor illusion": "a sound, such as a roar, then Influence, the DM decides", "silent image": "an image of a creature, then Influence, the DM decides" } }
+];
+const illusionSpells = (row, s) => (s.spells ?? []).filter(x => (x.level ?? 0) <= MAX_SPELL_LEVEL && row.spells[String(x.name).toLowerCase()])
+  .map(x => ({ ...x, effect: row.spells[String(x.name).toLowerCase()] }));
+const illusionRows = s => ILLUSIONS.filter(row => illusionSpells(row, s).length);
+
 /** Level 2: the narrowing choice, only those that have something to pick at level 3. */
 export function level2(goal, summary = {}) {
   if (goal === "baAttack") return (summary.bonusAttacks ?? []).map(n => ({ id: n, label: n }));
+  if (goal === "grapple") return [{ id: "unarmed", label: "Unarmed Strike", line2: "One of your attacks, a free hand" },
+    ...(summary.grappleAttacks ?? []).map(n => ({ id: n, label: n, line2: "Its grapple attack" }))];
+  if (goal === "shove") return [{ id: "push", label: "Push 5 ft" }, { id: "prone", label: "Knock Prone" }];
+  if (goal === "illusion") return illusionRows(summary).map(({ id, label }) => ({ id, label }));
   if (!TAG_OF[goal] || goal === "illusion" || goal === "summon") return [];
   const out = SCOPES.filter(c => { const r = sources(goal, c.id, summary); return r.spells.length + r.items.length > 0; });
   if (goal === "healing" && summary.downAlly) out.push({ id: "stabilize", label: "Stabilize" });
@@ -133,6 +149,10 @@ export function itemRow(item) {
 /** Level 3: the spells and items for a goal and choice, under Action, Bonus Action, Reaction (18.0). */
 export function level3(goal, choice, summary = {}) {
   if (!TAG_OF[goal]) return [];
+  if (goal === "illusion") {
+    const row = ILLUSIONS.find(r => r.id === choice);
+    return row ? illusionSpells(row, summary).map(x => spellRow(x, summary)) : [];
+  }
   // Stabilize (18.4): the Healer's Kit, and first aid, which anyone can try (PHB: DC 10 Wisdom (Medicine)).
   const { spells, items } = goal === "healing" && choice === "stabilize"
     ? { spells: [], items: [...(summary.items ?? []).filter(x => (x.tags ?? []).includes("stabilize")), { name: "First aid", line2: "Action, DC 10 Medicine", action: "Action", magic: false }] }
@@ -162,6 +182,9 @@ const STEPS = {
   spellDamage: spellSteps, control: spellSteps, debuff: spellSteps, buff: spellSteps, healing: spellSteps,
   retreat: () => [step("way", "Way out"), step("go", "Squares far from enemies or out of sight"), ...PATH],
   hide: () => [step("spot", "Spot out of every enemy's sight"), step("cover", "The GM confirms cover"), ...PATH, step("roll", "DC 15 Dexterity (Stealth)")],
+  grapple: () => [step("who", "Who"), step("path", "The path"), step("after", "And after")],
+  shove: choice => [step("who", "Who"), ...(choice === "push" ? [step("spots", "Spots, best first")] : []), step("path", "The path"), step("after", "And after")],
+  illusion: () => [step("where", "Where it goes"), step("rest", "Rest of turn")],
   protect: () => [step("ally", "Ally"), step("stand", "Spot within 5 ft or in the way"), ...PATH],
   movement: () => [step("how", "How"), ...PATH],
   dodge: () => [step("rest", "Rest of turn")]
@@ -269,13 +292,16 @@ export function summarise(actor, ctx = {}) {
     if (features.some(n => norm(n) === "healer")) items.push({ name: "Battle Medic", kind: "gear", magic: false, tags: ["healing"], scopes: ["single"], action: "Utilize action", line2: `Utilize action, Healer's Kit${left}` });
   }
   if (features.some(n => norm(n) === "second wind")) items.push({ name: "Second Wind", kind: "gear", magic: false, tags: ["healing"], scopes: ["single"], action: "Bonus Action", line2: "Bonus Action, self" });
+  // A stat block attack that grapples says so with an escape DC (18.3 Grapple, "its own grapple attack").
+  const grappleAttacks = all.filter(i => ["weapon", "feat"].includes(i.type) && /escape\s+DC/i.test(i.system?.description?.value ?? "")
+    && arr(i.system?.activities).some(a => a.type === "attack")).map(i => i.name);
   const light = all.filter(i => i.type === "weapon" && i.system?.equipped && arr(i.system?.properties).includes("lgt"));
   const bonusAttacks = [...(features.some(n => norm(n) === "martial arts") ? ["Martial Arts"] : []), ...(light.length >= 2 ? ["Second Light weapon"] : [])];
   const effect = arr(actor?.effects).find(e => arr(e.statuses).includes("concentrating") || /^concentrating:/i.test(e.name ?? ""));
   return {
     name: actor?.name ?? "", kind: actor?.type ?? "npc",
     conditions: arr(actor?.statuses).map(norm), concentratingOn: effect ? String(effect.name).replace(/^concentrating:\s*/i, "") || null : null,
-    spells, items, features, bonusAttacks,
+    spells, items, features, bonusAttacks, grappleAttacks,
     downAlly: !!ctx.downAlly, choiceAllies: !!ctx.choiceAllies,
     gear: all.some(i => ["consumable", "loot", "tool", "equipment"].includes(i.type)),
     objectNear: !!ctx.objectNear, mount: ctx.mount ?? { near: false, mounted: false }, hazard: !!ctx.hazard, allyConditions: ctx.allyConditions ?? []

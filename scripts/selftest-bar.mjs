@@ -27,6 +27,8 @@ import { ledger, remainingFor, tokenDistance } from "./tokens.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalFromOldPlan, goalTree, level2, level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
+import { dragSpotsFor, grappleTargetsFor, hinderScene } from "./hinder.mjs";
+import { onDragMessage } from "./grapple.mjs";
 
 /*
  * Bar steps click the installed bar, so a dry run leaves them out as not run (never as passed, B84) unless it was asked
@@ -1014,6 +1016,12 @@ export async function goalSteps(t, h) {
     });
   }
 
+  /** Putting the fighter on a square during their own turn counts as movement: drag and shove spots need a full move. */
+  const fullMove = async () => {
+    await ft.clearMovementHistory?.();
+    await until(() => remainingFor(ft, ["walk"]) >= 20, () => `at least 20 ft left: ${remainingFor(ft, ["walk"])} ft, ledger ${JSON.stringify(ledger(ft))}`);
+  };
+
   await h.layoutStep("AoE: Burning Hands, Skip, Out of enemy reach, Avoid all allies, first spot, its square, Apply", async () => {
     const was = { x: h.ally._source.x, y: h.ally._source.y, gx: gt._source.x, gy: gt._source.y, fx: ft._source.x, fy: ft._source.y };
     const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands"]);
@@ -1027,6 +1035,7 @@ export async function goalSteps(t, h) {
       await place(ft, 2, 5);
       await place(gt, 3, 5);
       await place(h.ally, 3, 4);
+      await fullMove();
       for (const [x, y] of [[4, 5], [3, 6]]) extra.push(await t.token(goblin, { x: x * SQ, y: y * SQ }));
       for (const doc of [h.ally, ...extra]) entries.push(...await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: doc.id, sceneId: doc.parent.id, actorId: doc.actor.id, initiative: 1 }]));
       t.equal(h.combat.combatant?.tokenId, ft.id, "still the fighter's turn");
@@ -1071,6 +1080,167 @@ export async function goalSteps(t, h) {
       for (const i of made) await i.delete();
     }
     t.equal(h.combat.combatants.filter(c => extra.some(d => d.id === c.tokenId) || c.tokenId === h.ally.id).length, 0, "extra combatants gone");
+  }, { proposals: false });
+
+  /* ---- 18.3 Hinder enemies (B75). A ledge needs a height surface the sandbox has none of: Node covers it. ---- */
+
+  await cleanStep("Hinder: live Grapple targets hold the goblin beside the fighter, and the best drag spot pulls it through a cast Spike Growth", async () => {
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    const made = await t.items(fighter, "dnd5e.spells24", ["Spike Growth"]);
+    const Placement = dnd5e.canvas.TemplatePlacement;
+    const place0 = Placement.place;
+    let created = [];
+    try {
+      await place(ft, 5, 5);
+      await place(gt, 6, 5);
+      t.ok(grappleTargetsFor(ft).some(c => c.id === gt.id), `targets: ${JSON.stringify(grappleTargetsFor(ft).map(c => c.name))}`);
+      await place(gt, 7, 5);
+      t.ok(!grappleTargetsFor(ft).some(c => c.id === gt.id), `10 ft away is no target: ${JSON.stringify(grappleTargetsFor(ft).map(c => c.name))}`);
+      await place(gt, 6, 5);
+      await fullMove();
+      const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
+      // Only the player's map clicks are replaced: dnd5e builds the Region from the activity as a cast does (M12).
+      Placement.place = async () => [{ type: "circle", x: 10.5 * SQ, y: 5.5 * SQ, radius: 2.5 * SQ, rotation: 0 }];
+      created = await Placement.fromActivity(activity) ?? [];
+      Placement.place = place0;
+      t.equal(created[0]?.documentName, "Region", `a cast makes a Region: ${created.map(c => c.documentName)}`);
+      const inside = c => !!created[0].polygonTree?.testPoint({ x: (c.x + 0.5) * SQ, y: (c.y + 0.5) * SQ });
+      const hazards = hinderScene(ft).hazards.filter(z => z.name === "Spike Growth");
+      t.ok(hazards.length === 1 && hazards[0].squares.length > 0 && hazards[0].squares.every(inside), `hazard squares from the Region: ${JSON.stringify(hazards)}`);
+      const best = dragSpotsFor(ft, gt)[0];
+      t.equal(best?.hazard, "Spike Growth", `best drag spot: ${JSON.stringify(best)}`);
+      t.ok(best.dragged.some(inside), `the goblin goes through it: ${JSON.stringify(best.dragged)}`);
+      t.ok(!best.path.some(inside), `the fighter stays out: ${JSON.stringify(best.path)}`);
+      t.equal(best.note, "DM call: Spike Growth damage", JSON.stringify(best));
+    } finally {
+      Placement.place = place0;
+      for (const r of created) await canvas.scene.regions.get(r.id)?.delete();
+      for (const i of made) await i.delete();
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+    t.ok(!created.some(r => canvas.scene.regions.get(r.id)), "the area is gone");
+  });
+
+  await cleanStep("Hinder: a dragged goblin with a side stays beside the fighter as they walk, not behind", async () => {
+    // In a dry run the installed copy moves the dragged goblin too, without the side: the result is a race.
+    if (globalThis.flightPlanDryRun) t.notRun("the installed copy also moves the dragged creature: installed run only");
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    try {
+      await place(ft, 5, 5);
+      await place(gt, 6, 5);
+      await fullMove();
+      await h.grappled(goblin, fighter);
+      await until(() => h.held(gt), "goblin grappled");
+      await onDragMessage({ tokenUuid: ft.uuid, targetId: gt.id, on: true, side: { dx: 1, dy: 0 }, from: game.user.id });
+      t.equal(JSON.stringify(ft.getFlag(MODULE_ID, "drag")?.side?.[gt.id]), JSON.stringify({ dx: 1, dy: 0 }), `drag: ${JSON.stringify(ft.getFlag(MODULE_ID, "drag"))}`);
+      await h.noPause([{ x: 5 * SQ, y: 7 * SQ, action: "walk" }], 5, 7);
+      await h.sits(gt, 6, 7);
+      t.ok(h.held(gt), "still grappled");
+    } finally {
+      await onDragMessage({ tokenUuid: ft.uuid, targetId: gt.id, on: false, from: game.user.id });
+      await h.drop(goblin);
+      await ft.clearMovementHistory?.();
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+    t.equal(ft.getFlag(MODULE_ID, "drag") ?? null, null, "nothing dragged after");
+  });
+
+  const hq = sel => document.querySelector(`${BAR} ${sel}`);
+  const square = text => String(text ?? "").split(",").map(Number);
+
+  await h.layoutStep("Grapple bar: Unarmed Strike, the goblin, Drag it, first spot, its square, Apply saves the goal and the side", async () => {
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    try {
+      await place(ft, 4, 5);
+      await place(gt, 5, 5);
+      await fullMove();
+      await h.selectToken(ft);
+      await press(t, "goal-grapple");
+      await until(() => hq('[data-fp="choice"][data-choice="unarmed"]'), () => `level 2 (bar shows: ${shown()})`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="unarmed"]');
+      const who = `[data-fp="hwho"][data-token="${gt.id}"]`;
+      await until(() => hq(who), () => `Who: ${hq(".fp-goal")?.textContent}`);
+      await press(t, "hwho", who);
+      await until(() => hq('[data-fp="hafter"][data-after="drag"]'), () => `And after: ${hq(".fp-goal")?.textContent}`);
+      t.equal([...document.querySelectorAll(`${BAR} [data-fp="hafter"]`)].map(b => b.dataset.after).join(","), "drag,keep,letgo", "Drag it, Keep attacking, Let go");
+      await press(t, "hafter", '[data-fp="hafter"][data-after="drag"]');
+      await until(() => hq('[data-fp="hspot"][data-spot="0"]'), () => `drag spots: ${hq(".fp-goal")?.textContent}`);
+      const row = hq('[data-fp="hspot"][data-spot="0"]');
+      t.ok(row.offsetParent, "the first spot row is visible");
+      const [sx, sy] = square(row.dataset.stand), [dx, dy] = square(row.dataset.side);
+      await press(t, "hspot", '[data-fp="hspot"][data-spot="0"]');
+      await until(() => session?.lit?.length === 1, () => `one lit square: ${JSON.stringify(session?.lit)}`);
+      await clickMap(sx, sy);
+      await h.apply();
+      await until(() => getPlan(ft)?.goal?.id === "grapple", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
+      const plan = getPlan(ft);
+      t.equal(JSON.stringify({ choice: plan.goal.choice, target: plan.goal.target }), JSON.stringify({ choice: "unarmed", target: "Test Goblin" }), JSON.stringify(plan.goal));
+      const last = plan.legs[0].waypoints.at(-1);
+      t.equal(`${last.x / SQ},${last.y / SQ}`, `${sx},${sy}`, `the path ends on the stand square: ${JSON.stringify(plan.legs)}`);
+      await until(() => ft.getFlag(MODULE_ID, "drag")?.side?.[gt.id], () => `drag saved: ${JSON.stringify(ft.getFlag(MODULE_ID, "drag"))}`);
+      t.equal(JSON.stringify(ft.getFlag(MODULE_ID, "drag").side[gt.id]), JSON.stringify({ dx, dy }), "the side of the picked spot");
+      t.ok(ft.getFlag(MODULE_ID, "drag").ids?.includes(gt.id), `the goblin is dragged: ${JSON.stringify(ft.getFlag(MODULE_ID, "drag"))}`);
+    } finally {
+      await pressKey("Escape");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      await ft.unsetFlag(MODULE_ID, "drag");
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Shove bar: Push 5 ft, the goblin, first push spot, its square, Apply", async () => {
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    try {
+      await place(ft, 2, 5);
+      await place(gt, 4, 5);
+      await fullMove();
+      await h.selectToken(ft);
+      await press(t, "goal-shove");
+      await until(() => hq('[data-fp="choice"][data-choice="push"]'), () => `level 2 (bar shows: ${shown()})`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="push"]');
+      const who = `[data-fp="hwho"][data-token="${gt.id}"]`;
+      await until(() => hq(who), () => `Who: ${hq(".fp-goal")?.textContent}`);
+      await press(t, "hwho", who);
+      await until(() => hq('[data-fp="hspot"][data-spot="0"]'), () => `push spots: ${hq(".fp-goal")?.textContent}`);
+      const [sx, sy] = square(hq('[data-fp="hspot"][data-spot="0"]').dataset.stand);
+      t.equal(Math.max(Math.abs(sx - 4), Math.abs(sy - 5)), 1, `the stand square is beside the goblin: ${sx},${sy}`);
+      await press(t, "hspot", '[data-fp="hspot"][data-spot="0"]');
+      await until(() => session?.lit?.length === 1, () => `one lit square: ${JSON.stringify(session?.lit)}`);
+      await clickMap(sx, sy);
+      await h.apply();
+      await until(() => getPlan(ft)?.goal?.id === "shove", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
+      const plan = getPlan(ft);
+      t.equal(JSON.stringify({ choice: plan.goal.choice, target: plan.goal.target }), JSON.stringify({ choice: "push", target: "Test Goblin" }), JSON.stringify(plan.goal));
+      const last = plan.legs[0].waypoints.at(-1);
+      t.equal(`${last.x / SQ},${last.y / SQ}`, `${sx},${sy}`, `the path ends on the stand square: ${JSON.stringify(plan.legs)}`);
+    } finally {
+      await pressKey("Escape");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Illusion bar: Silent Image gives Frighten or entrance with its image of a creature; no Deceive without Disguise Self", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Silent Image"]);
+    for (const i of made) await i.update({ "system.prepared": 1 });
+    try {
+      // The bar does not redraw when an item is added: select the fighter again, as a person would.
+      await h.selectToken(ft);
+      await press(t, "goal-illusion");
+      await until(() => hq('[data-fp="choice"][data-choice="frighten"]'), () => `level 2 (bar shows: ${shown()})`);
+      t.equal([...document.querySelectorAll(`${BAR} [data-fp="choice"]`)].map(b => b.dataset.choice).join(","), "block,lure,frighten,intimidate", "rows for Silent Image only");
+      await press(t, "choice", '[data-fp="choice"][data-choice="frighten"]');
+      const card = '[data-fp="card"][data-card="Silent Image"]';
+      await until(() => hq(card), () => `level 3: ${hq(".fp-goal")?.textContent}`);
+      t.ok(hq(card).offsetParent && hq(card).querySelector(".fp-l2")?.textContent.includes("an image of a creature"), `line 2: ${hq(card).textContent}`);
+    } finally {
+      await pressKey("Escape");
+      for (const i of made) await i.delete();
+    }
   }, { proposals: false });
 
   await h.layoutStep("Goals bar: Attack asks With and Target; Dash lights 8 squares; the goal is saved with the plan", async () => {

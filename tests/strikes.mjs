@@ -193,4 +193,4 @@ await test("settings off: no cards, no Halt", async () => {
 await test("no errors reached the logger", () => assert.deepEqual(errors, []));
 
 console.log(`\n${pass} passed, ${failN} failed`);
-if (failN) process.exit(1);
+process.exit(failN ? 1 : 0);
