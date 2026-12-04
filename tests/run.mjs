@@ -1385,4 +1385,4 @@ await test("18.3 the Illusion goal is only for those spells: Blur or Invisibilit
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);
-process.exitCode = failN ? 1 : 0;
+process.exit(failN ? 1 : 0);
