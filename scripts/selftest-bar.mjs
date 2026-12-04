@@ -1087,7 +1087,7 @@ export async function goalSteps(t, h) {
       await place(ft, 5, 5);
       await place(gt, 6, 5);
       t.ok(grappleTargetsFor(ft).some(c => c.id === gt.id), `targets: ${JSON.stringify(grappleTargetsFor(ft).map(c => c.name))}`);
-      await place(gt, 8, 5);
+      await place(gt, 7, 5);
       t.ok(!grappleTargetsFor(ft).some(c => c.id === gt.id), `10 ft away is no target: ${JSON.stringify(grappleTargetsFor(ft).map(c => c.name))}`);
       await place(gt, 6, 5);
       const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
@@ -1115,6 +1115,8 @@ export async function goalSteps(t, h) {
   });
 
   await cleanStep("Hinder: a dragged goblin with a side stays beside the fighter as they walk, not behind", async () => {
+    // In a dry run the installed copy moves the dragged goblin too, without the side: the result is a race.
+    if (globalThis.flightPlanDryRun) t.notRun("the installed copy also moves the dragged creature: installed run only");
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
     try {
       await place(ft, 5, 5);
@@ -1169,6 +1171,7 @@ export async function goalSteps(t, h) {
       t.equal(`${last.x / SQ},${last.y / SQ}`, `${sx},${sy}`, `the path ends on the stand square: ${JSON.stringify(plan.legs)}`);
       await until(() => ft.getFlag(MODULE_ID, "drag")?.side?.[gt.id], () => `drag saved: ${JSON.stringify(ft.getFlag(MODULE_ID, "drag"))}`);
       t.equal(JSON.stringify(ft.getFlag(MODULE_ID, "drag").side[gt.id]), JSON.stringify({ dx, dy }), "the side of the picked spot");
+      t.ok(ft.getFlag(MODULE_ID, "drag").ids?.includes(gt.id), `the goblin is dragged: ${JSON.stringify(ft.getFlag(MODULE_ID, "drag"))}`);
     } finally {
       await pressKey("Escape");
       await ft.unsetFlag(MODULE_ID, "plan");

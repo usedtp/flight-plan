@@ -1298,7 +1298,7 @@ await test("18.3 drag spot hazard: the best spot pulls the goblin through Spike 
   assert.deepEqual(best.dragged.at(-1), { x: best.stand.x + best.side.dx, y: best.stand.y + best.side.dy }, "it stays beside you");
   assert.ok(Math.max(Math.abs(best.side.dx), Math.abs(best.side.dy)) === 1);
   const none = H.dragSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, extra: 1, hazards: [] });
-  assert.ok(none.every(s => s.hazard === null && s.note === null), "no hazard, no note");
+  assert.ok(none.length > 0 && none.every(s => s.hazard === null && s.note === null), `no hazard, no note: ${none.length}`);
   assert.deepEqual(H.dragSpots({ you: sq(5, 5), target: sq(6, 5), speed: 5, extra: 1, hazards: [SPIKES] }), [], "5 ft of movement cannot drag a square (10 ft)");
 });
 await test("18.3 drag spots: with no hazard an edge comes first, and walls stop both of you", async () => {
@@ -1308,7 +1308,11 @@ await test("18.3 drag spots: with no hazard an edge comes first, and walls stop 
   assert.equal(best.drop, 20);
   assert.ok(best.path.every(c => !drop(c)), "you stay on the high ground");
   const walled = H.dragSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, extra: 1, blocked: (a, b) => b.x >= 8 || a.x >= 8 });
-  assert.ok(walled.every(s => [...s.path, ...s.dragged].every(c => c.x < 8)), "nobody crosses the wall");
+  assert.ok(walled.length > 0 && walled.every(s => [...s.path, ...s.dragged].every(c => c.x < 8)), `nobody crosses the wall: ${walled.length}`);
+  const ally = sq(6, 3, { id: "a", name: "Cleric" });
+  const away = H.dragSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, extra: 1, allies: [ally] })[0];
+  const far = c => Math.max(Math.abs(c.x - ally.x), Math.abs(c.y - ally.y));
+  assert.ok(away && far(away.dragged.at(-1)) > far({ x: 6, y: 5 }), `dragged away from your ally: ${JSON.stringify(away)}`);
 });
 await test("18.3 shove ledge: the first push spot is over the ledge: falls 20 ft, 2d6, Prone", async () => {
   const H = await hinder();
