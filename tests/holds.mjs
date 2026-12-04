@@ -77,5 +77,12 @@ await test("a failing hold handler reaches the logger", async () => {
   assert.deepEqual(errors.at(-1), ["hold", "boom"]);
 });
 
+await test("B75 beside you: a dragged creature keeps the side it was given, not the trail", () => {
+  const leader = [{ x: 5, y: 5, w: 1, h: 1 }, { x: 6, y: 5, w: 1, h: 1 }, { x: 7, y: 5, w: 1, h: 1 }];
+  const goblin = { x: 4, y: 5, w: 1, h: 1 };
+  assert.deepEqual(H.followPath(leader, goblin, { side: { dx: 1, dy: -1 } }).map(p => [p.x, p.y]), [[4, 5], [7, 4], [8, 4]]);
+  assert.deepEqual(H.followPath(leader, goblin).map(p => [p.x, p.y]), [[4, 5], [5, 5], [6, 5]], "without a side it still trails");
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

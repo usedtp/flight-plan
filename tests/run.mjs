@@ -1260,5 +1260,125 @@ await test("B60 installed fix: the AoE bar step turns GM suggestions off, as eve
   for (const b of applies) assert.match(b, /\}, \{ proposals: false \}\);/, b.split("\n")[0]);
 });
 
+/* ---- 05b 18.3 Hinder enemies (B75) ---- */
+const hinder = () => import("../scripts/hinder-core.mjs");
+const sq = (x, y, extra = {}) => ({ x, y, width: 1, height: 1, ...extra });
+const has = (cells, c) => cells.some(a => a.x === c.x && a.y === c.y);
+const SPIKES = { name: "Spike Growth", squares: [8, 9].flatMap(x => [3, 4, 5, 6, 7].map(y => ({ x, y }))) };
+
+await test("18.3 grapple size: a Medium fighter can grab a Small and a Large enemy within 5 ft, not a Huge one, a far one or an ally", async () => {
+  const H = await hinder();
+  const you = sq(5, 5, { size: "med" });
+  const creatures = [
+    sq(6, 5, { id: "goblin", side: "enemy", size: "sm" }),
+    { id: "ogre", side: "enemy", size: "lg", x: 3, y: 4, width: 2, height: 2 },
+    { id: "giant", side: "enemy", size: "huge", x: 4, y: 2, width: 3, height: 3 },
+    sq(9, 5, { id: "far", side: "enemy", size: "sm" }),
+    sq(5, 6, { id: "friend", side: "ally", size: "med" })
+  ];
+  assert.deepEqual(H.grappleTargets(you, creatures).map(c => c.id), ["goblin", "ogre"]);
+});
+await test("18.3 drag cost: dragging 10 ft takes 20 ft of movement; with no extra cost it takes 10", async () => {
+  const H = await hinder();
+  assert.equal(H.dragCost(10), 20);
+  assert.equal(H.dragCost(10, 0), 10);
+});
+await test("18.3 drag spot hazard: the best spot pulls the goblin through Spike Growth while you stay out, with the DM call note", async () => {
+  const H = await hinder();
+  const spots = H.dragSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, extra: 1, hazards: [SPIKES] });
+  const best = spots[0];
+  assert.ok(best.dragged.some(c => has(SPIKES.squares, c)), `the goblin's path crosses: ${JSON.stringify(best.dragged)}`);
+  assert.ok(!best.path.some(c => has(SPIKES.squares, c)), `you stay out: ${JSON.stringify(best.path)}`);
+  assert.equal(best.hazard, "Spike Growth");
+  assert.equal(best.note, "DM call: Spike Growth damage");
+  assert.equal(best.cost, best.feet * 2);
+  assert.ok(best.cost <= 30, `within movement: ${best.cost}`);
+  assert.deepEqual(best.stand, best.path.at(-1));
+  assert.equal(best.path.length, best.dragged.length);
+  assert.deepEqual(best.dragged.at(-1), { x: best.stand.x + best.side.dx, y: best.stand.y + best.side.dy }, "it stays beside you");
+  assert.ok(Math.max(Math.abs(best.side.dx), Math.abs(best.side.dy)) === 1);
+  const none = H.dragSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, extra: 1, hazards: [] });
+  assert.ok(none.every(s => s.hazard === null && s.note === null), "no hazard, no note");
+  assert.deepEqual(H.dragSpots({ you: sq(5, 5), target: sq(6, 5), speed: 5, extra: 1, hazards: [SPIKES] }), [], "5 ft of movement cannot drag a square (10 ft)");
+});
+await test("18.3 drag spots: with no hazard an edge comes first, and walls stop both of you", async () => {
+  const H = await hinder();
+  const drop = c => (c.y <= 3 ? 20 : 0);
+  const best = H.dragSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, extra: 1, ledge: drop })[0];
+  assert.equal(best.drop, 20);
+  assert.ok(best.path.every(c => !drop(c)), "you stay on the high ground");
+  const walled = H.dragSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, extra: 1, blocked: (a, b) => b.x >= 8 || a.x >= 8 });
+  assert.ok(walled.every(s => [...s.path, ...s.dragged].every(c => c.x < 8)), "nobody crosses the wall");
+});
+await test("18.3 shove ledge: the first push spot is over the ledge: falls 20 ft, 2d6, Prone", async () => {
+  const H = await hinder();
+  const drop = c => (c.x >= 7 ? 20 : 0);
+  const spots = H.shoveSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, ledge: drop });
+  assert.equal(spots[0].drop, 20);
+  assert.ok(spots[0].to.x >= 7, JSON.stringify(spots[0]));
+  assert.equal(spots[0].line2, "falls 20 ft, 2d6, Prone");
+  assert.deepEqual({ dx: spots[0].to.x - 6, dy: spots[0].to.y - 5 }, { dx: Math.sign(6 - spots[0].stand.x), dy: Math.sign(5 - spots[0].stand.y) }, "5 ft straight away from where you stand");
+  assert.ok(Math.max(Math.abs(spots[0].stand.x - 6), Math.abs(spots[0].stand.y - 5)) === 1, "you stand next to it");
+});
+await test("18.3 shove: into a hazard comes next, then away from an ally; a wall behind it leaves that push out", async () => {
+  const H = await hinder();
+  const into = H.shoveSpots({ you: sq(5, 5), target: sq(7, 5), speed: 30, hazards: [SPIKES] })[0];
+  assert.ok(has(SPIKES.squares, into.to), JSON.stringify(into));
+  assert.equal(into.line2, "into Spike Growth");
+  const ally = sq(6, 4, { id: "a", name: "Cleric" });
+  const away = H.shoveSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, allies: [ally] })[0];
+  assert.ok(Math.max(Math.abs(away.to.x - 6), Math.abs(away.to.y - 4)) === 2, `farther from the ally: ${JSON.stringify(away)}`);
+  assert.equal(away.line2, "away from Cleric");
+  const walled = H.shoveSpots({ you: sq(5, 5), target: sq(6, 5), speed: 30, blocked: (a, b) => b.x >= 7 });
+  assert.ok(walled.length && walled.every(s => s.to.x < 7), "no push through a wall");
+});
+await test("18.3 OA can be a Shove: shown when the enemy's path beside you passes a ledge, not without one", async () => {
+  const H = await hinder();
+  const walk = { you: sq(5, 5), path: [{ x: 6, y: 5 }, { x: 6, y: 4 }, { x: 6, y: 2 }] };
+  assert.equal(H.oaNote({ ...walk, ledge: c => (c.x >= 7 ? 20 : 0) }), "Your Opportunity Attack can be a Shove");
+  assert.equal(H.oaNote({ ...walk, ledge: () => 0 }), null);
+  assert.equal(H.oaNote({ ...walk, ledge: c => (c.y <= 0 ? 20 : 0) }), null, "a ledge only far from your reach");
+});
+await test("18.3 grapple and shove: level 2 choices and their steps", () => {
+  const fighter = mk();
+  assert.deepEqual(GT.level2("grapple", fighter).map(c => [c.label, c.line2]), [["Unarmed Strike", "One of your attacks, a free hand"]]);
+  assert.deepEqual(GT.level2("grapple", mk({ grappleAttacks: ["Tentacle"] })).map(c => c.label), ["Unarmed Strike", "Tentacle"]);
+  assert.deepEqual(GT.level2("shove", fighter).map(c => c.label), ["Push 5 ft", "Knock Prone"]);
+  assert.deepEqual(GT.stepsFor("grapple", "unarmed").map(s => s.label), ["Who", "The path", "And after"]);
+  assert.deepEqual(GT.stepsFor("shove", "push").map(s => s.label), ["Who", "Spots, best first", "The path", "And after"]);
+  assert.deepEqual(GT.stepsFor("shove", "prone").map(s => s.label), ["Who", "The path", "And after"]);
+  const monster = GT.summarise({ type: "npc", statuses: new Set(), effects: [], items: [
+    { name: "Tentacle", type: "feat", system: { description: { value: "<p>Hit: 8 damage, and the target has the Grappled condition (escape DC 14).</p>" }, activities: [{ type: "attack" }] } },
+    { name: "Bite", type: "weapon", system: { equipped: true, description: { value: "<p>Hit: 4 Piercing damage.</p>" }, activities: [{ type: "attack" }] } }
+  ] }, {});
+  assert.deepEqual(monster.grappleAttacks, ["Tentacle"]);
+});
+await test("18.3 illusion level 2: a wizard with Minor Illusion, Silent Image and Disguise Self sees 5 rows with their spells", () => {
+  const ill = name => spellOf(name, name === "Minor Illusion" ? 0 : 1, { tags: ["illusion"], concentration: name === "Silent Image" });
+  const wiz = mk({ spells: [ill("Minor Illusion"), ill("Silent Image"), ill("Disguise Self")] });
+  assert.deepEqual(GT.level2("illusion", wiz).map(c => c.label), ["Block their sight", "Lure or distract", "Deceive", "Frighten or entrance", "Intimidate"]);
+  const names = id => GT.level3("illusion", id, wiz).map(r => r.name);
+  assert.deepEqual(names("deceive"), ["Disguise Self"]);
+  assert.deepEqual(names("block"), ["Minor Illusion", "Silent Image"]);
+  assert.deepEqual(names("lure"), ["Minor Illusion", "Silent Image"]);
+  assert.deepEqual(names("frighten"), ["Minor Illusion", "Silent Image"]);
+  assert.deepEqual(names("intimidate"), ["Minor Illusion", "Silent Image"]);
+  const line = (id, name) => GT.level3("illusion", id, wiz).find(r => r.name === name).line2;
+  assert.ok(line("frighten", "Minor Illusion").includes("a sound, such as a roar"), line("frighten", "Minor Illusion"));
+  assert.ok(line("frighten", "Silent Image").includes("an image of a creature"), line("frighten", "Silent Image"));
+  assert.ok(line("frighten", "Silent Image").includes("the DM decides"), line("frighten", "Silent Image"));
+  assert.ok(line("block", "Minor Illusion").includes("an object, 5-foot Cube"), line("block", "Minor Illusion"));
+  assert.ok(line("intimidate", "Silent Image").includes("then Influence"), line("intimidate", "Silent Image"));
+  assert.deepEqual(GT.stepsFor("illusion", "deceive").map(s => s.label), ["Where it goes", "Rest of turn"]);
+  const one = mk({ spells: [ill("Silent Image")] });
+  assert.deepEqual(GT.level2("illusion", one).map(c => c.id), ["block", "lure", "frighten", "intimidate"], "no Disguise Self, no Deceive");
+  assert.ok(GT.level2("illusion", mk({ spells: [spellOf("Phantasmal Force", 2, { tags: ["illusion"] })] })).map(c => c.id).join() === "frighten");
+});
+await test("18.3 the Illusion goal is only for those spells: Blur or Invisibility alone does not show it", () => {
+  const shows = s => GT.goalTree(s).groups.flatMap(g => g.goals.map(x => x.id)).includes("illusion");
+  assert.equal(shows(mk({ spells: [spellOf("Blur", 2, { tags: ["illusion", "buff"] })] })), false);
+  assert.equal(shows(mk({ spells: [spellOf("Minor Illusion", 0, { tags: ["illusion"] })] })), true);
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exitCode = failN ? 1 : 0;
