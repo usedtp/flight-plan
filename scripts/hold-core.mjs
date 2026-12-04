@@ -79,12 +79,15 @@ export const adjacent = (a, b) => !overlaps(a, b)
  * otherwise steps toward where the leader was until it is adjacent again.
  * @param {object[]} leader    the leader's footprint at every step, the start first
  * @param {object} follower    its footprint at the start
+ * @param {object} [o]
+ * @param {{dx, dy}} [o.side]  keep it beside the leader on this side instead of trailing (Mick 2026-12-03, B75)
  * @returns {object[]}         its footprint at every step
  */
-export function followPath(leader, follower) {
+export function followPath(leader, follower, { side = null } = {}) {
   const out = [{ ...follower }];
   for (let i = 1; i < leader.length; i++) {
     const now = leader[i], was = leader[i - 1];
+    if (side) { out.push({ ...follower, x: now.x + side.dx, y: now.y + side.dy }); continue; }
     let at = { ...out[i - 1] };
     for (let guard = 0; guard < 20 && !overlaps(at, now) && !adjacent(at, now); guard++) {
       at = { ...at, x: at.x + Math.sign(was.x - at.x), y: at.y + Math.sign(was.y - at.y) };

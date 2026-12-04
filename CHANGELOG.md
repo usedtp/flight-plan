@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.0
+- **Grapple**: pick Unarmed Strike or the creature's own grapple attack, then who (the save or escape DC is shown), then Drag it, Keep attacking or Let go. Drag spots are listed best first: through a harmful area while you walk beside it, off a ledge, away from your ally. Pick a spot, click the lit square, then Apply. A dragged creature now stays beside you on that side. Damage from an area on a dragged creature is the DM's call.
+- **Shove**: Push 5 ft or Knock Prone, then who. Push spots are listed best first: off a ledge (falling damage and Prone), into a harmful area, away from your ally. Near a ledge a note says your Opportunity Attack can be a Shove.
+- **Illusion**: Block their sight, Lure or distract, Deceive, Frighten or entrance, Intimidate, with the spells the creature has for each (Minor Illusion, Silent Image, Disguise Self, Phantasmal Force). The goal shows only for these spells.
+
 ## 0.29.1
 - Self-test only: the AoE bar step turns "GM can propose paths" off, so Apply saves a plan it can read.
 

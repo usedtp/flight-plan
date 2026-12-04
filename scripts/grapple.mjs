@@ -360,7 +360,7 @@ speedAdjusters.push((tokenDoc, actions, speed) => (overCapacity(tokenDoc) && !we
 
 const emptyDrag = () => ({ ids: [], carry: [], over: false });
 
-/** GM side: change what a token drags. msg = {tokenUuid, targetId?, on?, carry?, over?} */
+/** GM side: change what a token drags. msg = {tokenUuid, targetId?, on?, carry?, over?, side?: {dx, dy}} */
 export async function onDragMessage(msg) {
   const t = await fromUuid(msg.tokenUuid);
   const user = game.users.get(msg.from);
@@ -372,6 +372,11 @@ export async function onDragMessage(msg) {
     next.ids = next.ids.filter(id => id !== msg.targetId);
     next.carry = next.carry.filter(id => id !== msg.targetId);
     if (msg.on) next[key] = [...next[key], msg.targetId];
+    const sides = { ...(next.side ?? {}) };
+    delete sides[msg.targetId];
+    const step = n => [-1, 0, 1].includes(n);
+    if (msg.on && msg.side && step(msg.side.dx) && step(msg.side.dy)) sides[msg.targetId] = { dx: msg.side.dx, dy: msg.side.dy };
+    if (Object.keys(sides).length) next.side = sides; else delete next.side;
   }
   if (msg.over !== undefined && (!user || user.isGM)) next.over = !!msg.over;
   await t.unsetFlag(MODULE_ID, "drag");
@@ -398,7 +403,9 @@ export async function openCarryMenu(tokenDoc) {
 /** The follower's squares beside the leader's path, avoiding walls and other creatures where it can. */
 function followSpots(leader, follower, points) {
   const track = points.map(p => footprint(leader, p));
-  const path = followPath(track, footprint(follower));
+  // A side picked with a drag spot keeps the creature beside the leader (05b 18.3).
+  const side = leader.getFlag?.(MODULE_ID, "drag")?.side?.[follower.id] ?? null;
+  const path = followPath(track, footprint(follower), { side });
   return path.map((spot, i) => {
     if (!i || (!creatureAt(follower, spot, [leader.id]) && !wallBetween(path[i - 1], spot))) return spot;
     const around = [-1, 0, 1].flatMap(dx => [-1, 0, 1].map(dy => ({ ...spot, x: track[i].x + dx * spot.w, y: track[i].y + dy * spot.h })));
