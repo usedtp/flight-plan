@@ -1224,6 +1224,171 @@ export async function goalSteps(t, h) {
     }
   }, { proposals: false });
 
+  /** The test ally joins the fight for one step: only allies in the combat count (05b 18.4). */
+  const withAlly = async fn => {
+    const combatants = () => Array.from(h.combat.combatants).filter(c => c.tokenId === h.ally.id);
+    const joined = combatants().length > 0;
+    const was = { x: h.ally._source.x, y: h.ally._source.y };
+    if (!joined) await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: h.ally.id, sceneId: h.ally.parent.id, actorId: h.ally.actorId }]);
+    try { await fn(); }
+    finally {
+      if (!joined) await h.combat.deleteEmbeddedDocuments("Combatant", combatants().map(c => c.id));
+      await place(h.ally, was.x / SQ, was.y / SQ);
+    }
+  };
+
+  await cleanStep("Help allies: a Poisoned ally in the combat shows End a condition with Lesser Restoration; cured: not", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Lesser Restoration"]);
+    for (const i of made) await i.update({ "system.prepared": 1 });
+    try {
+      await withAlly(async () => {
+        t.ok(!summaryFor(ft).allyConditions.includes("poisoned"), `before: ${summaryFor(ft).allyConditions}`);
+        await h.ally.actor.toggleStatusEffect("poisoned", { active: true });
+        await until(() => summaryFor(ft).allyConditions.includes("poisoned"), () => `ally poisoned: ${summaryFor(ft).allyConditions}`);
+        t.ok(idsIn("help").includes("endCondition"), `Help allies: ${idsIn("help")}`);
+        const row = level3("endCondition", "poisoned", summaryFor(ft)).find(r => r.name === "Lesser Restoration");
+        t.equal(row?.when, "Bonus Action", `the pack's Lesser Restoration: ${JSON.stringify(row)}`);
+        await h.ally.actor.toggleStatusEffect("poisoned", { active: false });
+        await until(() => !summaryFor(ft).allyConditions.includes("poisoned"), () => `cured: ${summaryFor(ft).allyConditions}`);
+      });
+    } finally {
+      await h.ally.actor.toggleStatusEffect("poisoned", { active: false });
+      for (const i of made) await i.delete();
+    }
+  });
+
+  await cleanStep("Help allies: an ally asleep from the pack's Sleep effect can be shaken awake; at 0 HP: not", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Sleep"]);
+    const effects = () => Array.from(h.ally.actor.effects).filter(e => e.name === "Sleeping");
+    const hp = h.ally.actor.system.attributes.hp.value;
+    try {
+      await withAlly(async () => {
+        const source = Array.from(made[0].effects).find(e => e.name === "Sleeping");
+        t.ok(source, `Sleep has its effect: ${Array.from(made[0].effects, e => e.name)}`);
+        t.ok(!summaryFor(ft).allyConditions.includes("spellbound"), `before: ${summaryFor(ft).allyConditions}`);
+        // As the card's Apply does: a copy of the spell's effect on the target, with the spell as its origin.
+        await h.ally.actor.createEmbeddedDocuments("ActiveEffect", [{ ...source.toObject(), origin: source.uuid, transfer: false, disabled: false }]);
+        await until(() => summaryFor(ft).allyConditions.includes("spellbound"), () => `asleep: ${summaryFor(ft).allyConditions}, statuses ${Array.from(h.ally.actor.statuses)}`);
+        t.ok(level3("endCondition", "spellbound", summaryFor(ft)).some(r => r.name === "Shake them awake"), "Shake them awake");
+        await h.ally.actor.update({ "system.attributes.hp.value": 0 });
+        await until(() => !summaryFor(ft).allyConditions.includes("spellbound"), () => `at 0 HP: ${summaryFor(ft).allyConditions}`);
+        t.ok(summaryFor(ft).downAlly, "that is Stabilize");
+      });
+    } finally {
+      await h.ally.actor.update({ "system.attributes.hp.value": hp });
+      if (effects().length) await h.ally.actor.deleteEmbeddedDocuments("ActiveEffect", effects().map(e => e.id));
+      for (const i of made) await i.delete();
+    }
+  });
+
+  await cleanStep("Summon by name: the pack's Mage Hand shows no Summon goal; Find Steed shows it as A steed", async () => {
+    t.ok(!idsIn("help").includes("summon"), `before: ${idsIn("help")}`);
+    const made = await t.items(fighter, "dnd5e.spells24", ["Mage Hand"]);
+    try {
+      t.ok(!idsIn("help").includes("summon"), `with Mage Hand: ${idsIn("help")}`);
+      made.push(...await t.items(fighter, "dnd5e.spells24", ["Find Steed"]));
+      for (const i of made) await i.update({ "system.prepared": 1 });
+      t.ok(idsIn("help").includes("summon"), `with Find Steed (cast as an action, not dropped): ${idsIn("help")}`);
+      t.ok(level2("summon", summaryFor(ft)).some(c => c.label === "A steed"), JSON.stringify(level2("summon", summaryFor(ft))));
+    } finally { for (const i of made) await i.delete(); }
+  });
+
+  await h.layoutStep("Help bar: Help action, the ally, the goblin, first spot, its square, Apply saves the goal", async () => {
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    try {
+      await withAlly(async () => {
+        await place(ft, 2, 5);
+        await place(gt, 5, 5);
+        await place(h.ally, 6, 4);
+        await fullMove();
+        await h.selectToken(ft);
+        await press(t, "goal-help");
+        await until(() => hq('[data-fp="choice"][data-choice="attack"]'), () => `level 2 (bar shows: ${shown()})`);
+        await press(t, "choice", '[data-fp="choice"][data-choice="attack"]');
+        const ally = `[data-fp="sally"][data-token="${h.ally.id}"]`;
+        await until(() => hq(ally), () => `Which ally: ${hq(".fp-goal")?.textContent}`);
+        await press(t, "sally", ally);
+        const foe = `[data-fp="senemy"][data-token="${gt.id}"]`;
+        await until(() => hq(foe), () => `Which enemy: ${hq(".fp-goal")?.textContent}`);
+        await press(t, "senemy", foe);
+        await until(() => hq('[data-fp="sspot"][data-spot="0"]'), () => `spots: ${hq(".fp-goal")?.textContent}`);
+        t.ok(hq('[data-fp="sspot"][data-spot="0"]').offsetParent, "the first spot row is visible");
+        const [sx, sy] = square(hq('[data-fp="sspot"][data-spot="0"]').dataset.stand);
+        t.equal(Math.max(Math.abs(sx - 5), Math.abs(sy - 5)), 1, `within 5 ft of the goblin: ${sx},${sy}`);
+        await press(t, "sspot", '[data-fp="sspot"][data-spot="0"]');
+        await until(() => hq('[data-fp="sspot"][data-spot="0"][aria-pressed="true"]'), "the spot is picked");
+        await clickMap(sx, sy);
+        await h.apply();
+        await until(() => getPlan(ft)?.goal?.id === "help", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
+        const plan = getPlan(ft);
+        t.equal(JSON.stringify({ choice: plan.goal.choice, target: plan.goal.target }), JSON.stringify({ choice: "attack", target: "Test Ally" }), JSON.stringify(plan.goal));
+        const last = plan.legs[0].waypoints.at(-1);
+        t.equal(`${last.x / SQ},${last.y / SQ}`, `${sx},${sy}`, `the path ends on the spot: ${JSON.stringify(plan.legs)}`);
+      });
+    } finally {
+      await pressKey("Escape");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Protect bar: pick the ally, first guard spot between them and the goblin, its square, Apply", async () => {
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    try {
+      await withAlly(async () => {
+        await place(ft, 5, 6);
+        await place(h.ally, 6, 4);
+        await place(gt, 8, 4);
+        await fullMove();
+        await h.selectToken(ft);
+        await press(t, "goal-protect");
+        const ally = `[data-fp="choice"][data-choice="${h.ally.id}"]`;
+        await until(() => hq(ally), () => `Pick the ally (bar shows: ${shown()})`);
+        await press(t, "choice", ally);
+        await until(() => hq('[data-fp="sspot"][data-spot="0"]'), () => `guard spots: ${hq(".fp-goal")?.textContent}`);
+        const [sx, sy] = square(hq('[data-fp="sspot"][data-spot="0"]').dataset.stand);
+        t.equal(`${sx},${sy}`, "7,4", "between the ally and the goblin, touching both");
+        await press(t, "sspot", '[data-fp="sspot"][data-spot="0"]');
+        await until(() => hq('[data-fp="sspot"][data-spot="0"][aria-pressed="true"]'), "the spot is picked");
+        await clickMap(sx, sy);
+        await h.apply();
+        await until(() => getPlan(ft)?.goal?.id === "protect", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
+        const plan = getPlan(ft);
+        t.equal(plan.goal.target, "Test Ally", JSON.stringify(plan.goal));
+        const last = plan.legs[0].waypoints.at(-1);
+        t.equal(`${last.x / SQ},${last.y / SQ}`, "7,4", `the path ends on the guard spot: ${JSON.stringify(plan.legs)}`);
+      });
+    } finally {
+      await pressKey("Escape");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Summon bar: A helper, Unseen Servant, a spot beside the fighter is offered and picked", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Unseen Servant"]);
+    for (const i of made) await i.update({ "system.prepared": 1 });
+    try {
+      await fullMove();
+      await h.selectToken(ft);
+      await press(t, "goal-summon");
+      await until(() => hq('[data-fp="choice"][data-choice="helper"]'), () => `level 2 (bar shows: ${shown()})`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="helper"]');
+      await until(() => hq('[data-fp="card"][data-card="Unseen Servant"]'), () => `level 3: ${hq(".fp-goal")?.textContent}`);
+      await press(t, "card", '[data-fp="card"][data-card="Unseen Servant"]');
+      await until(() => hq('[data-fp="sspot"][data-spot="0"]'), () => `where it appears: ${hq(".fp-goal")?.textContent}`);
+      const [sx, sy] = square(hq('[data-fp="sspot"][data-spot="0"]').dataset.stand);
+      t.equal(Math.max(Math.abs(sx - ft._source.x / SQ), Math.abs(sy - ft._source.y / SQ)), 1, `beside the fighter: ${sx},${sy}`);
+      await press(t, "sspot", '[data-fp="sspot"][data-spot="0"]');
+      await until(() => hq('[data-fp="sspot"][data-spot="0"][aria-pressed="true"]'), "the spot is picked");
+    } finally {
+      await pressKey("Escape");
+      for (const i of made) await i.delete();
+    }
+  });
+
   await h.layoutStep("Illusion bar: Silent Image gives Frighten or entrance with its image of a creature; no Deceive without Disguise Self", async () => {
     const made = await t.items(fighter, "dnd5e.spells24", ["Silent Image"]);
     for (const i of made) await i.update({ "system.prepared": 1 });

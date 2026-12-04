@@ -1384,5 +1384,135 @@ await test("18.3 the Illusion goal is only for those spells: Blur or Invisibilit
   assert.equal(shows(mk({ spells: [spellOf("Minor Illusion", 0, { tags: ["illusion"] })] })), true);
 });
 
+// ---------- 05b 18.4: Help allies rest (B93) ----------
+const featItem = name => ({ name, type: "feat", system: {} });
+const sheet = items => GT.summarise({ type: "character", statuses: new Set(), effects: [], items }, {});
+const rowNames = rows => rows.map(r => r.name);
+const choiceIds = (goal, s) => GT.level2(goal, s).map(c => c.id);
+const heal4 = (s, o) => ({ ...s, ...o });
+
+await test("18.4 End a condition: Poisoned ally, Lesser Restoration (Bonus Action) and Lay on Hands", () => {
+  const s = heal4(sheet([spellItem("Lesser Restoration", 2, { activities: [act({ activation: { type: "bonus" } })] }), featItem("Lay on Hands"), spellItem("Cure Wounds", 1, { activities: [act({ type: "heal" })] })]), { allyConditions: ["poisoned"] });
+  assert.ok(allGoals(GT.goalTree(s)).some(g => g.id === "endCondition"));
+  assert.deepEqual(GT.level2("endCondition", s).map(c => [c.id, c.label]), [["poisoned", "Poisoned"]]);
+  const rows = GT.level3("endCondition", "poisoned", s);
+  assert.deepEqual(rowNames(rows).sort(), ["Lay on Hands", "Lesser Restoration"]);
+  assert.equal(rows.find(r => r.name === "Lesser Restoration").when, "Bonus Action");
+  assert.ok(rows.find(r => r.name === "Lay on Hands").line2.includes("5 points"), rows.find(r => r.name === "Lay on Hands").line2);
+  const none = heal4(sheet([spellItem("Cure Wounds", 1, { activities: [act({ type: "heal" })] })]), { allyConditions: ["poisoned"] });
+  assert.ok(!allGoals(GT.goalTree(none)).some(g => g.id === "endCondition"), "no way to end it: no goal");
+  assert.deepEqual(GT.stepsFor("endCondition", "poisoned").map(x => x.label), ["The path", "Rest of turn"]);
+});
+await test("18.4 more conditions: Blinded, Deafened, Paralyzed by Lesser Restoration; Charmed by Calm Emotions; Protection from Poison only Poisoned", () => {
+  const s = heal4(sheet([spellItem("Lesser Restoration", 2, {}), spellItem("Calm Emotions", 2, {}), spellItem("Protection from Poison", 2, {})]), { allyConditions: ["charmed", "paralyzed", "deafened", "blinded", "poisoned"] });
+  assert.deepEqual(GT.level2("endCondition", s).map(c => c.label), ["Poisoned", "Blinded", "Deafened", "Paralyzed", "Charmed"]);
+  assert.deepEqual(rowNames(GT.level3("endCondition", "paralyzed", s)), ["Lesser Restoration"]);
+  assert.deepEqual(rowNames(GT.level3("endCondition", "charmed", s)), ["Calm Emotions"]);
+  assert.deepEqual(rowNames(GT.level3("endCondition", "poisoned", s)).sort(), ["Lesser Restoration", "Protection from Poison"]);
+});
+await test("18.4 Grappled ally: shove or drag the grappler, and incapacitating spells only when the creature has them", () => {
+  const wiz = heal4(sheet([spellItem("Hold Person", 2, {}), spellItem("Tasha’s Hideous Laughter", 1, {}), spellItem("Fire Bolt", 0, {})]), { allyConditions: ["grappled"] });
+  assert.deepEqual(rowNames(GT.level3("endCondition", "grappled", wiz)).sort(), ["Drag the grappler away", "Hold Person", "Shove the grappler away", "Tasha’s Hideous Laughter"]);
+  const plainAlly = heal4(sheet([]), { allyConditions: ["grappled"] });
+  assert.deepEqual(rowNames(GT.level3("endCondition", "grappled", plainAlly)).sort(), ["Drag the grappler away", "Shove the grappler away"]);
+});
+await test("18.4 shake awake: for a spell sleep, by a familiar or companion, not a controlled mount; no row deals damage", () => {
+  for (const helper of [null, "familiar", "companion"]) {
+    const s = heal4(sheet([spellItem("Fire Bolt", 0, { activities: [act({ type: "attack", damage: { parts: [{}] } })] })]), { allyConditions: ["spellbound"], helper });
+    assert.deepEqual(GT.level2("endCondition", s).map(c => c.label), ["Unconscious or Incapacitated"], String(helper));
+    assert.deepEqual(rowNames(GT.level3("endCondition", "spellbound", s)), ["Shake them awake"], String(helper));
+  }
+  const mount = heal4(sheet([]), { allyConditions: ["spellbound", "grappled"], helper: "controlledMount" });
+  assert.deepEqual(GT.level2("endCondition", mount), [], "a controlled mount only has Dash, Disengage, Dodge");
+  assert.ok(!allGoals(GT.goalTree(mount)).some(g => g.id === "endCondition"));
+});
+await test("18.4 allies' conditions are read from the scene: spell sleep is spellbound; a dying ally and plain Unconscious are not; a controlled mount is told", async () => {
+  const GS = await import("../scripts/goal-scene.mjs");
+  const keep = { combat: game.combat };
+  const read = ({ hp = 7, statuses = [], effects = [], mine = {} }) => {
+    const me = makeToken({ id: "dme2", x: 0, y: 0 }), friend = makeToken({ id: "dfriend2", x: 100, y: 0, statuses });
+    friend.actor.system.attributes.hp = { value: hp, max: 10 };
+    friend.actor.effects = effects;
+    Object.assign(me, mine);
+    me.parent = friend.parent = { id: "s1", tokens: [me, friend], regions: [] };
+    game.combat = { id: "c9b", started: true, scene: null, combatants: [{ tokenId: "dme2" }, { tokenId: "dfriend2" }] };
+    return GS.summaryFor(me);
+  };
+  const sleeping = { name: "Sleeping", statuses: new Set(["incapacitated"]), disabled: false };
+  try {
+    assert.deepEqual(read({ statuses: ["incapacitated"], effects: [sleeping] }).allyConditions, ["spellbound"]);
+    assert.deepEqual(read({ hp: 0, statuses: ["unconscious"], effects: [sleeping] }).allyConditions, [], "at 0 HP: Stabilize, not a shake");
+    assert.deepEqual(read({ statuses: ["unconscious"] }).allyConditions, [], "unconscious with no spell: nothing to shake");
+    assert.deepEqual(read({ statuses: ["blinded", "poisoned", "prone"] }).allyConditions.sort(), ["blinded", "poisoned"]);
+    assert.equal(read({}).helper ?? null, null);
+  } finally { game.combat = keep.combat; }
+});
+await test("18.4 Help sources: Distracting Strike only for who has it; Help action and ability check for anyone; no Shared Distraction", () => {
+  const master = sheet([featItem("Distracting Strike")]), cleric = sheet([featItem("Shared Distraction")]);
+  assert.deepEqual(GT.level2("help", master).map(c => c.label), ["Help action", "Distracting Strike", "Assist an ability check"]);
+  assert.deepEqual(GT.level2("help", cleric).map(c => c.label), ["Help action", "Assist an ability check"]);
+  assert.deepEqual(GT.stepsFor("help", "attack").map(x => x.label), ["Which ally", "Which enemy", "Spot within 5 ft", "The path", "Rest of turn"]);
+  assert.deepEqual(GT.stepsFor("help", "distract").map(x => x.label), ["Which ally", "Which enemy", "Rest of turn"]);
+  assert.deepEqual(GT.stepsFor("help", "check").map(x => x.label), ["Which ally", "Spot within 5 ft", "The path", "Rest of turn"]);
+});
+await test("18.4 Help ally rank: Sneak Attack gains most from Advantage, then the nearest", async () => {
+  const H = await import("../scripts/help-core.mjs");
+  const out = H.helpAllies([{ id: "f", name: "Fighter", features: [], feet: 5 }, { id: "far", name: "Cleric", features: [], feet: 30 }, { id: "r", name: "Rogue", features: ["Sneak Attack"], feet: 20 }]);
+  assert.deepEqual(out.map(a => a.id), ["r", "f", "far"]);
+});
+await test("18.4 Help spots: within 5 ft of the enemy, beside the ally first, only within movement and free", async () => {
+  const H = await import("../scripts/help-core.mjs");
+  const you = { x: 0, y: 5 }, ally = { x: 6, y: 4 }, enemy = { x: 5, y: 5 };
+  const spots = H.helpSpots({ you, enemy, ally, speed: 30, enemies: [enemy], occupied: [ally, enemy] });
+  assert.ok(spots.length, "a spot");
+  for (const s of spots) {
+    assert.equal(Math.max(Math.abs(s.stand.x - 5), Math.abs(s.stand.y - 5)), 1, `beside the enemy: ${JSON.stringify(s.stand)}`);
+    assert.ok(!(s.stand.x === 6 && s.stand.y === 4), "not on the ally");
+    assert.ok(Math.max(Math.abs(s.stand.x), Math.abs(s.stand.y - 5)) * 5 <= 30, `within movement: ${JSON.stringify(s.stand)}`);
+  }
+  assert.ok(Math.max(Math.abs(spots[0].stand.x - 6), Math.abs(spots[0].stand.y - 4)) === 1, `first spot is beside the ally: ${JSON.stringify(spots[0])}`);
+  assert.deepEqual(H.helpSpots({ you, enemy, ally, speed: 5, enemies: [enemy], occupied: [ally, enemy] }), [], "out of movement: no spot");
+});
+await test("18.4 guard spots: between the ally and the enemies, in contact, within 5 ft of the ally with Protection", async () => {
+  const H = await import("../scripts/help-core.mjs");
+  const ally = { x: 2, y: 5 }, enemies = [{ x: 4, y: 4 }, { x: 4, y: 6 }], you = { x: 0, y: 5 };
+  const spots = H.guardSpots({ you, ally, enemies, protection: true, speed: 30, occupied: [ally, ...enemies] });
+  const s = spots[0]?.stand;
+  assert.deepEqual(s, { x: 3, y: 5 }, JSON.stringify(spots.slice(0, 3)));
+  assert.ok(spots[0].line2.includes("Protection"), spots[0].line2);
+  const without = H.guardSpots({ you, ally, enemies, protection: false, speed: 30, occupied: [ally, ...enemies] });
+  assert.deepEqual(without[0].stand, { x: 3, y: 5 }, "between and touching both enemies");
+  assert.ok(!without[0].line2.includes("Protection"), without[0].line2);
+});
+await test("18.4 Protect an ally: level 2 is the ally; steps are spot, path, then the Attack steps", () => {
+  const s = heal4(sheet([]), { allies: [{ id: "a1", name: "Wizard", features: [] }] });
+  assert.deepEqual(GT.level2("protect", s).map(c => [c.id, c.label]), [["a1", "Wizard"]]);
+  assert.deepEqual(GT.stepsFor("protect", "a1").map(x => x.label), ["Spot within 5 ft or in the way", "The path", "Who", "With what", "And after"]);
+  assert.ok(!allGoals(GT.goalTree(sheet([]))).some(g => g.id === "protect" || g.id === "help"), "no ally in the fight: neither goal");
+  assert.ok(allGoals(GT.goalTree(s)).some(g => g.id === "protect"));
+});
+await test("18.4 Summon by name: Mage Hand does not show it; 2024 Find Steed is A steed; Unseen Servant a helper; Find Familiar never", () => {
+  const hand = sheet([spellItem("Mage Hand", 0, { activities: [act({ type: "summon" })] })]);
+  assert.ok(!allGoals(GT.goalTree(hand)).some(g => g.id === "summon"), "Mage Hand is no summon goal");
+  const paladin = sheet([spellItem("Find Steed", 2, { activation: { type: "action" }, activities: [act({ type: "summon" })] })]);
+  assert.deepEqual(GT.level2("summon", paladin).map(c => c.label), ["A steed"]);
+  const wiz = sheet([spellItem("Find Familiar", 1, { activation: { type: "hour" }, activities: [act({ type: "summon", activation: { type: "hour" } })] }), spellItem("Unseen Servant", 1, {})]);
+  assert.deepEqual(GT.level2("summon", wiz).map(c => c.label), ["A helper"]);
+  assert.deepEqual(rowNames(GT.level3("summon", "helper", wiz)), ["Unseen Servant"]);
+  const beast = sheet([spellItem("Summon Beast", 2, { properties: ["concentration"] })]);
+  assert.deepEqual(GT.level2("summon", beast).map(c => c.label), ["Fight beside you"]);
+  assert.equal(GT.spellRow(beast.spells[0], { ...beast, concentratingOn: "Bless" }).warning, "Bless will end");
+  assert.deepEqual(GT.stepsFor("summon", "helper").map(x => x.label), ["The spell", "Where it appears", "Rest of turn"]);
+});
+await test("18.4 summon spots: a helper or steed beside you, a fighting summon beside the nearest enemy, within the spell's range", async () => {
+  const H = await import("../scripts/help-core.mjs");
+  const you = { x: 0, y: 0 }, near = { x: 4, y: 0 }, far = { x: 20, y: 0 };
+  const beside = H.summonSpots({ kind: "beside", you, enemies: [far, near], range: 90, occupied: [you, near, far] });
+  assert.equal(Math.max(Math.abs(beside[0].stand.x - 4), Math.abs(beside[0].stand.y)), 1, JSON.stringify(beside[0]));
+  const helper = H.summonSpots({ kind: "helper", you, enemies: [near], range: 60, occupied: [you, near] });
+  assert.equal(Math.max(Math.abs(helper[0].stand.x), Math.abs(helper[0].stand.y)), 1, JSON.stringify(helper[0]));
+  assert.deepEqual(H.summonSpots({ kind: "beside", you, enemies: [far], range: 30, occupied: [you, far] }).filter(s => Math.max(Math.abs(s.stand.x), Math.abs(s.stand.y)) * 5 > 30), [], "never out of range");
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
