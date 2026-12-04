@@ -1016,6 +1016,12 @@ export async function goalSteps(t, h) {
     });
   }
 
+  /** Putting the fighter on a square during their own turn counts as movement: drag and shove spots need a full move. */
+  const fullMove = async () => {
+    await ft.clearMovementHistory?.();
+    await until(() => remainingFor(ft, ["walk"]) >= 20, () => `at least 20 ft left: ${remainingFor(ft, ["walk"])} ft, ledger ${JSON.stringify(ledger(ft))}`);
+  };
+
   await h.layoutStep("AoE: Burning Hands, Skip, Out of enemy reach, Avoid all allies, first spot, its square, Apply", async () => {
     const was = { x: h.ally._source.x, y: h.ally._source.y, gx: gt._source.x, gy: gt._source.y, fx: ft._source.x, fy: ft._source.y };
     const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands"]);
@@ -1029,6 +1035,7 @@ export async function goalSteps(t, h) {
       await place(ft, 2, 5);
       await place(gt, 3, 5);
       await place(h.ally, 3, 4);
+      await fullMove();
       for (const [x, y] of [[4, 5], [3, 6]]) extra.push(await t.token(goblin, { x: x * SQ, y: y * SQ }));
       for (const doc of [h.ally, ...extra]) entries.push(...await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: doc.id, sceneId: doc.parent.id, actorId: doc.actor.id, initiative: 1 }]));
       t.equal(h.combat.combatant?.tokenId, ft.id, "still the fighter's turn");
@@ -1074,12 +1081,6 @@ export async function goalSteps(t, h) {
     }
     t.equal(h.combat.combatants.filter(c => extra.some(d => d.id === c.tokenId) || c.tokenId === h.ally.id).length, 0, "extra combatants gone");
   }, { proposals: false });
-
-  /** Putting the fighter on a square during their own turn counts as movement: drag and shove spots need a full move. */
-  const fullMove = async () => {
-    await ft.clearMovementHistory?.();
-    await until(() => remainingFor(ft, ["walk"]) >= 20, () => `at least 20 ft left: ${remainingFor(ft, ["walk"])} ft, ledger ${JSON.stringify(ledger(ft))}`);
-  };
 
   /* ---- 18.3 Hinder enemies (B75). A ledge needs a height surface the sandbox has none of: Node covers it. ---- */
 
