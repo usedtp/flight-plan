@@ -792,11 +792,16 @@ await test("dry run: the branch copy hears dnd5e.postUseActivity and records Dis
     try {
       F.registerFeatureHooks();
       (await import("../scripts/companions.mjs")).registerCompanionHooks();
+      (await import("../scripts/areas.mjs")).registerAreaHooks();
     } finally { globalThis.Hooks = realHooks; }
     const addedBy = n => (hooks.get(n) ?? []).length - (counts.get(n) ?? 0);
     const short = [...inMain].filter(([n, k]) => !NOT_IN_DRY_RUN[n] && addedBy(n) < k + (shared.get(n) ?? 0))
       .map(([n, k]) => `${n}: main ${k} + shared ${shared.get(n) ?? 0}, dry run added ${addedBy(n)}`);
     assert.deepEqual(short, [], "main.mjs handlers that dryRunSetup neither registers nor lists with a reason");
+    // B97: the area hooks are the branch's own in a dry run (main.mjs's combatTurnChange stays out).
+    for (const n of ["dnd5e.createMeasuredTemplate", "createRegion", "combatTurnChange", "deleteActiveEffect"]) {
+      assert.ok(addedBy(n) > 0, `dryRunSetup registers an area handler for ${n}`);
+    }
     const added = (hooks.get("dnd5e.postUseActivity") ?? []).slice(before);
     assert.ok(added.length > 0, "dryRunSetup registers dnd5e.postUseActivity handlers");
     const activity = { name: "Patient Defense", item: { name: "Monk's Focus" }, actor: ft.actor, consumption: { targets: [] } };

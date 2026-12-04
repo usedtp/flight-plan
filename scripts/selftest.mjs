@@ -25,7 +25,7 @@ import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
 import { jumpSteps, jumpUiSteps } from "./selftest-jumps.mjs";
 import { teleportSteps, teleportUiSteps } from "./selftest-teleports.mjs";
-import { speedEffectSteps, compelSteps, spellSteps, companionSteps, spellUiSteps } from "./selftest-spells.mjs";
+import { speedEffectSteps, compelSteps, spellSteps, companionSteps, spellUiSteps, areaSteps } from "./selftest-spells.mjs";
 import { mountSteps, mountUiSteps } from "./selftest-mounts.mjs";
 import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
 
@@ -532,6 +532,7 @@ export async function suite(t) {
     await spellSteps(t, h);
     await companionSteps(t, h);
     await spellUiSteps(t, h);
+    await areaSteps(t, h);
     await h.leave();
   });
   await t.feature("holds", async () => {
