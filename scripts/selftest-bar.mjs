@@ -1075,6 +1075,12 @@ export async function goalSteps(t, h) {
     t.equal(h.combat.combatants.filter(c => extra.some(d => d.id === c.tokenId) || c.tokenId === h.ally.id).length, 0, "extra combatants gone");
   }, { proposals: false });
 
+  /** Putting the fighter on a square during their own turn counts as movement: drag and shove spots need a full move. */
+  const fullMove = async () => {
+    await ft.clearMovementHistory?.();
+    await until(() => remainingFor(ft, ["walk"]) >= 20, () => `at least 20 ft left: ${remainingFor(ft, ["walk"])} ft, ledger ${JSON.stringify(ledger(ft))}`);
+  };
+
   /* ---- 18.3 Hinder enemies (B75). A ledge needs a height surface the sandbox has none of: Node covers it. ---- */
 
   await cleanStep("Hinder: live Grapple targets hold the goblin beside the fighter, and the best drag spot pulls it through a cast Spike Growth", async () => {
@@ -1090,6 +1096,7 @@ export async function goalSteps(t, h) {
       await place(gt, 7, 5);
       t.ok(!grappleTargetsFor(ft).some(c => c.id === gt.id), `10 ft away is no target: ${JSON.stringify(grappleTargetsFor(ft).map(c => c.name))}`);
       await place(gt, 6, 5);
+      await fullMove();
       const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
       // Only the player's map clicks are replaced: dnd5e builds the Region from the activity as a cast does (M12).
       Placement.place = async () => [{ type: "circle", x: 10.5 * SQ, y: 5.5 * SQ, radius: 2.5 * SQ, rotation: 0 }];
@@ -1121,6 +1128,7 @@ export async function goalSteps(t, h) {
     try {
       await place(ft, 5, 5);
       await place(gt, 6, 5);
+      await fullMove();
       await h.grappled(goblin, fighter);
       await until(() => h.held(gt), "goblin grappled");
       await onDragMessage({ tokenUuid: ft.uuid, targetId: gt.id, on: true, side: { dx: 1, dy: 0 }, from: game.user.id });
@@ -1146,6 +1154,7 @@ export async function goalSteps(t, h) {
     try {
       await place(ft, 4, 5);
       await place(gt, 5, 5);
+      await fullMove();
       await h.selectToken(ft);
       await press(t, "goal-grapple");
       await until(() => hq('[data-fp="choice"][data-choice="unarmed"]'), () => `level 2 (bar shows: ${shown()})`);
@@ -1186,6 +1195,7 @@ export async function goalSteps(t, h) {
     try {
       await place(ft, 2, 5);
       await place(gt, 4, 5);
+      await fullMove();
       await h.selectToken(ft);
       await press(t, "goal-shove");
       await until(() => hq('[data-fp="choice"][data-choice="push"]'), () => `level 2 (bar shows: ${shown()})`);
