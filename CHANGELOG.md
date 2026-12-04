@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.32.0
+- **Spell areas on the map**: an area a cast spell puts on the map is removed when the spell ends. In combat its name shows the time left ("10 rounds (1 min) left", or "ends this turn" for an instant spell) and it goes when that runs out. When Concentration ends, for any reason, the area goes too, in and out of combat. Out of combat there is no count: delete the area yourself. Dispel Magic is the GM's to handle.
+
 ## 0.31.1
 - Test Bench: the "Protect an ally" scenario follows the new Protect steps (pick the ally, then a guard spot).
 

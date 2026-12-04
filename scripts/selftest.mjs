@@ -1,3 +1,4 @@
+import { registerAreaHooks } from "./areas.mjs";
 import { clearEffects } from "./blocks.mjs";
 import { log } from "./diag.mjs";
 import { onActivityUsed, onDisengage } from "./disengage.mjs";
@@ -645,6 +646,8 @@ export async function dryRunSetup() {
   registerFeatureButtons();
   registerHouseRules();
   registerCompanionHooks();
+  // B97: the area hooks are the branch's own, so a dry run casts and counts areas with this build.
+  registerAreaHooks();
   // 0.24.0 (17b): the route approval setting, route cards, and the request cards Waiting for you answers through.
   registerApprovalSetting();
   registerApprovalButtons();
