@@ -172,5 +172,28 @@ await test("a scenario picks a target or a weapon only for a goal whose bar has 
   }
 });
 
+// The reviewer's FAIL on B93: the Protect check expected a spot the module never ranks first.
+await test("the Protect scenario's check passes on the spot the module ranks first, and on no other", async () => {
+  const H = await import("../scripts/help-core.mjs");
+  const step = S.scenarios.find(s => s.id === "goals").steps.find(x => x.id === "protect");
+  const homes = new Map([["ft", [1, 5]], ["gt", [6, 5]], ["al", [3, 8]]]);
+  const at = id => ({ x: homes.get(id)[0], y: homes.get(id)[1], name: id });
+  const spots = H.guardSpots({ you: at("ft"), ally: at("al"), enemies: [at("gt")], protection: false, speed: 30, occupied: [at("al"), at("gt")], bounds: { width: 14, height: 10 } });
+  assert.ok(spots.length >= 2, `two spots to tell apart: ${JSON.stringify(spots)}`);
+  const was = globalThis.document;
+  const run = spot => {
+    const button = { dataset: { stand: `${spot.stand.x},${spot.stand.y}` }, textContent: `Spot 1${spot.line2}`, getAttribute: () => "true" };
+    const text = textContent => ({ textContent });
+    globalThis.document = { querySelector: sel => sel.includes("sspot") ? button : sel.includes("fp-fold")
+      ? text("Help allies \u203a Protect an ally \u203a Test Ally") : text("Click the lit square to stand there, then Apply.") };
+    return step.check({ token: { id: "al" }, homes });
+  };
+  try {
+    const first = run(spots[0]);
+    assert.equal(first.ok, true, `${JSON.stringify(spots[0])}: ${first.detail}`);
+    assert.equal(run(spots[1]).ok, false, `the second spot must not pass: ${JSON.stringify(spots[1])}`);
+  } finally { globalThis.document = was; }
+});
+
 console.log(`${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
