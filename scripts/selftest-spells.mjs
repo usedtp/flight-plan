@@ -205,7 +205,7 @@ export async function companionSteps(t, h) {
       try {
         await noPause([east(4)], 4, 5);
         const note = await t.waitFor(() => card("oaskip"), { timeout: 10000, message: "No Opportunity Attack card" });
-        t.ok(note.content.includes("familiar"), `card says familiar: ${note.content}`);
+        t.ok(note.content.includes("familiar"), `card says familiar: ${note.content}`); // M13 ok: note is the waited card itself, its content is set when it is created
       } finally {
         await setCompanion(gt, null, "");
         await savePlan(ft, []);
@@ -280,8 +280,8 @@ export async function areaSteps(t, h) {
   // A whole use, so dnd5e starts the Concentration before it makes the Region.
   const use = async (item, token) => {
     const results = await placedAt(token, () => areaActivity(item).use({ subsequentActions: false, consume: false }, { configure: false }));
-    const region = results?.templates?.[0];
-    t.equal(region?.documentName, "Region", `${item.name} makes a Region: ${JSON.stringify(results?.templates)}`);
+    const region = results?.templates?.[0]; // M40 ok: the usage results' templates are the Regions dnd5e returned
+    t.equal(region?.documentName, "Region", `${item.name} makes a Region: ${JSON.stringify(results?.templates)}`); // M40 ok: the same returned Regions, in the failure message
     return region;
   };
   const state = id => {
