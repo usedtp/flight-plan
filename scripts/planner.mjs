@@ -25,6 +25,7 @@ import { goalById } from "./goal-tree.mjs";
 import { aoeInfo, aoePick, drawArea, freshAoe } from "./aoe.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { dragChange, freshHinder, hinderInfo, hinderLit, isHinder } from "./hinder.mjs";
+import { assistInfo, assistLit, freshAssist, isAssist } from "./help.mjs";
 import { requestDrag } from "./grapple.mjs";
 
 /** The planning session, or null. */
@@ -73,6 +74,8 @@ export function startPlanning(tokenDoc, onChange) {
     area: null,        // what the AoE steps show now (aoe.mjs aoeInfo), or null
     hinder: freshHinder(), // the Grapple and Shove picks (05b 18.3); who is pick.target
     held: null,        // what those steps show now (hinder.mjs hinderInfo), or null
+    assist: freshAssist(), // the Help, Protect and Summon picks (05b 18.4); the ally is pick.target
+    aid: null,         // what those steps show now (help.mjs assistInfo), or null
     lit: null,         // lit squares for the goal, or null when the goal lights none or is not picked yet
     litKey: ""         // what the lit squares were computed for (recomputed only when it changes)
   };
@@ -302,6 +305,7 @@ export function setGoal(id) {
   session.choice = null; // level 2 (05b 18.0)
   session.aoe = freshAoe();
   session.hinder = freshHinder();
+  session.assist = freshAssist();
   session.pick = { use: null, target: null, dash: false, card: null }; // card: the level 3 spell or item picked (B60 builds on it)
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
@@ -319,7 +323,9 @@ export function setGoalChoice(id) {
   if (!session) return;
   session.choice = session.choice === id ? null : id;
   session.pick.card = null;
-  if (isHinder(session.goal)) session.pick.target = null;
+  if (isHinder(session.goal) || isAssist(session.goal)) session.pick.target = null;
+  if (session.goal === "protect") session.pick.target = session.choice; // the ally is the level 2 choice
+  session.assist = freshAssist();
   session.aoe = freshAoe();
   session.hinder = freshHinder();
   record("planner.goalChoice", { token: session.tokenDoc.uuid, goal: session.goal, choice: session.choice });
@@ -329,6 +335,7 @@ export function setGoalChoice(id) {
 export function setGoalCard(name) {
   if (!session) return;
   session.aoe = freshAoe();
+  session.assist = freshAssist();
   return pickGoal({ card: session.pick.card === name ? null : name });
 }
 /** A press in the AoE card (05b 18.2). */
@@ -347,6 +354,15 @@ export function setHinder(kind, value) {
   record("planner.hinder", { token: session.tokenDoc.uuid, kind, value });
   redraw(); session.onChange?.();
 }
+/** A press in the Help, Protect or Summon cards (05b 18.4): ally, enemy, spot. */
+export function setAssist(kind, value) {
+  if (!session) return;
+  if (kind === "ally") { session.assist = freshAssist(); return pickGoal({ target: value }); }
+  session.assist[kind] = kind === "spot" ? Number(value) : value;
+  if (kind === "enemy") session.assist.spot = null;
+  record("planner.assist", { token: session.tokenDoc.uuid, kind, value });
+  redraw(); session.onChange?.();
+}
 function pickGoal(change) {
   if (!session) return;
   Object.assign(session.pick, change);
@@ -358,7 +374,7 @@ function pickGoal(change) {
 export function goalState() {
   if (!session?.goal) return null;
   const t = session.tokenDoc;
-  const rule = litGoal(session.goal);
+  const rule = ruleNow(session.goal);
   const use = rule?.use ? usesFor(t, session.goal).find(u => u.id === session.pick.use) ?? null : null;
   return {
     id: session.goal, rule, choice: session.choice ?? null, mode: modeOf(session.goal, use),
@@ -367,6 +383,7 @@ export function goalState() {
     pick: { ...session.pick },
     area: session.area,
     hinder: session.held,
+    assist: session.aid,
     lit: session.lit
   };
 }
@@ -394,9 +411,18 @@ function heldNow(t) {
   return hinderInfo(t, session.goal, session.choice, session.pick.target, session.hinder);
 }
 
+/** Protect an ally picks the ally at level 2 and lights its guard spots (05b 18.4): no Target row. */
+const ruleNow = goal => (goal === "protect" ? null : litGoal(goal));
+
+/** The Help, Protect or Summon steps for the picks so far; null for any other goal. */
+function aidNow(t) {
+  if (!isAssist(session.goal)) return null;
+  return assistInfo(t, session.goal, session.choice, { ally: session.pick.target, card: session.pick.card }, session.assist, summaryFor(t));
+}
+
 /** Recompute the lit squares only when the goal, a pick or the current leg's points change. */
 function relight(t) {
-  const rule = litGoal(session.goal);
+  const rule = ruleNow(session.goal);
   if (!rule) { session.lit = null; session.litKey = ""; return; }
   const placed = lockedPoints(session.legs[session.current]); // an end square does not move the goal's squares
   const key = JSON.stringify([session.goal, session.pick, session.current, placed.map(w => [w.x, w.y, w.elevation])]);
@@ -751,6 +777,11 @@ function redraw() {
   if (session.held) {
     // The picked spot lights the square to stand on, with the route to it.
     session.lit = hinderLit(session.held);
+    session.litKey = "";
+  }
+  try { session.aid = aidNow(t); } catch (err) { session.aid = null; log().warn("planner: could not work out Help, Protect or Summon", { message: err.message }); }
+  if (session.aid) {
+    session.lit = assistLit(session.aid);
     session.litKey = "";
   }
   drawLit(size);

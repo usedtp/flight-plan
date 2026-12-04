@@ -837,7 +837,7 @@ await test("18.0 not shown, not grey: a fighter with a Longsword and no spells",
   assert.deepEqual(labels(tree, "social"), ["Influence"]);
 });
 await test("18.0 spell goals appear with a spell or item for them, in 18.1 order", () => {
-  const caster = mk({ spells: [spellOf("Fire Bolt", 0), spellOf("Cure Wounds", 1, { tags: ["healing"] }), spellOf("Hold Person", 2, { tags: ["control"] }), spellOf("Bane", 1, { tags: ["debuff"], concentration: true }), spellOf("Bless", 1, { tags: ["buff"], concentration: true }), spellOf("Silent Image", 1, { tags: ["illusion"] }), spellOf("Find Familiar", 1, { tags: ["summon"] })] });
+  const caster = mk({ spells: [spellOf("Fire Bolt", 0), spellOf("Cure Wounds", 1, { tags: ["healing"] }), spellOf("Hold Person", 2, { tags: ["control"] }), spellOf("Bane", 1, { tags: ["debuff"], concentration: true }), spellOf("Bless", 1, { tags: ["buff"], concentration: true }), spellOf("Silent Image", 1, { tags: ["illusion"] }), spellOf("Unseen Servant", 1, { tags: [] })] });
   const tree = GT.goalTree(caster);
   assert.deepEqual(ids(tree, "hurt"), ["attack", "spellDamage"]);
   assert.deepEqual(ids(tree, "hinder"), ["grapple", "shove", "control", "debuff", "illusion"]);
@@ -904,7 +904,7 @@ await test("18.1 End a condition needs an ally with one and a way; Utilize needs
   assert.ok(ids(GT.goalTree(cleric), "help").includes("endCondition"));
   assert.ok(!ids(GT.goalTree(mk({ allyConditions: ["poisoned"] })), "help").includes("endCondition"), "an ally is poisoned but this fighter has no way");
   assert.ok(!ids(GT.goalTree({ ...cleric, allyConditions: [] }), "help").includes("endCondition"), "no ally has a condition now");
-  assert.ok(ids(GT.goalTree(mk({ allyConditions: ["unconscious"] })), "help").includes("endCondition"), "anyone can shake an ally awake (18.4)");
+  assert.ok(ids(GT.goalTree(mk({ allyConditions: ["spellbound"] })), "help").includes("endCondition"), "anyone can shake an ally out of a spell sleep (18.4)");
   assert.deepEqual(labels(GT.goalTree(mk({ gear: false, objectNear: false })), "explore"), ["Search", "Study"]);
   assert.deepEqual(labels(GT.goalTree(mk({ gear: false, objectNear: true })), "explore"), ["Search", "Study", "Utilize"]);
 });
@@ -1444,7 +1444,10 @@ await test("18.4 allies' conditions are read from the scene: spell sleep is spel
     assert.deepEqual(read({ hp: 0, statuses: ["unconscious"], effects: [sleeping] }).allyConditions, [], "at 0 HP: Stabilize, not a shake");
     assert.deepEqual(read({ statuses: ["unconscious"] }).allyConditions, [], "unconscious with no spell: nothing to shake");
     assert.deepEqual(read({ statuses: ["blinded", "poisoned", "prone"] }).allyConditions.sort(), ["blinded", "poisoned"]);
-    assert.equal(read({}).helper ?? null, null);
+    assert.equal(read({}).helper ?? null, null, "on foot");
+    const flagged = control => ({ getFlag: (m, k) => (k === "rider" ? { ids: ["dfriend2"], control, owner: "x" } : undefined) });
+    assert.equal(read({ mine: flagged("controlled") }).helper, "controlledMount");
+    assert.equal(read({ mine: flagged("independent") }).helper ?? null, null, "an independent mount acts on its own");
   } finally { game.combat = keep.combat; }
 });
 await test("18.4 Help sources: Distracting Strike only for who has it; Help action and ability check for anyone; no Shared Distraction", () => {
@@ -1483,13 +1486,15 @@ await test("18.4 guard spots: between the ally and the enemies, in contact, with
   const without = H.guardSpots({ you, ally, enemies, protection: false, speed: 30, occupied: [ally, ...enemies] });
   assert.deepEqual(without[0].stand, { x: 3, y: 5 }, "between and touching both enemies");
   assert.ok(!without[0].line2.includes("Protection"), without[0].line2);
+  const alone = H.guardSpots({ you, ally, enemies: [], protection: true, speed: 30, occupied: [ally] });
+  assert.ok(alone.length && alone.every(s => Math.max(Math.abs(s.stand.x - 2), Math.abs(s.stand.y - 5)) === 1), `Protection alone: beside the ally: ${JSON.stringify(alone)}`);
+  assert.deepEqual(H.guardSpots({ you, ally, enemies: [], protection: false, speed: 30, occupied: [ally] }), [], "no enemy, no Protection: nowhere to guard");
 });
 await test("18.4 Protect an ally: level 2 is the ally; steps are spot, path, then the Attack steps", () => {
   const s = heal4(sheet([]), { allies: [{ id: "a1", name: "Wizard", features: [] }] });
   assert.deepEqual(GT.level2("protect", s).map(c => [c.id, c.label]), [["a1", "Wizard"]]);
   assert.deepEqual(GT.stepsFor("protect", "a1").map(x => x.label), ["Spot within 5 ft or in the way", "The path", "Who", "With what", "And after"]);
-  assert.ok(!allGoals(GT.goalTree(sheet([]))).some(g => g.id === "protect" || g.id === "help"), "no ally in the fight: neither goal");
-  assert.ok(allGoals(GT.goalTree(s)).some(g => g.id === "protect"));
+  assert.deepEqual(GT.level2("protect", sheet([])), [], "no ally in the fight: nobody to pick");
 });
 await test("18.4 Summon by name: Mage Hand does not show it; 2024 Find Steed is A steed; Unseen Servant a helper; Find Familiar never", () => {
   const hand = sheet([spellItem("Mage Hand", 0, { activities: [act({ type: "summon" })] })]);
@@ -1511,7 +1516,10 @@ await test("18.4 summon spots: a helper or steed beside you, a fighting summon b
   assert.equal(Math.max(Math.abs(beside[0].stand.x - 4), Math.abs(beside[0].stand.y)), 1, JSON.stringify(beside[0]));
   const helper = H.summonSpots({ kind: "helper", you, enemies: [near], range: 60, occupied: [you, near] });
   assert.equal(Math.max(Math.abs(helper[0].stand.x), Math.abs(helper[0].stand.y)), 1, JSON.stringify(helper[0]));
-  assert.deepEqual(H.summonSpots({ kind: "beside", you, enemies: [far], range: 30, occupied: [you, far] }).filter(s => Math.max(Math.abs(s.stand.x), Math.abs(s.stand.y)) * 5 > 30), [], "never out of range");
+  const outOfRange = H.summonSpots({ kind: "beside", you, enemies: [far], range: 30, occupied: [you, far] });
+  assert.ok(outOfRange.length && outOfRange.every(s => Math.max(Math.abs(s.stand.x), Math.abs(s.stand.y)) === 1), `enemy at 100 ft, range 30: beside you instead: ${JSON.stringify(outOfRange)}`);
+  const inRange = H.summonSpots({ kind: "beside", you, enemies: [far], range: 120, occupied: [you, far] });
+  assert.equal(Math.max(Math.abs(inRange[0].stand.x - 20), Math.abs(inRange[0].stand.y)), 1, `range 120: beside it: ${JSON.stringify(inRange[0])}`);
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

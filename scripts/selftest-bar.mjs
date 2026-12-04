@@ -1151,6 +1151,8 @@ export async function goalSteps(t, h) {
   const square = text => String(text ?? "").split(",").map(Number);
 
   await h.layoutStep("Grapple bar: Unarmed Strike, the goblin, Drag it, first spot, its square, Apply saves the goal and the side", async () => {
+    // M44 (B93): these two read the branch planner while the installed bar is pressed.
+    if (globalThis.flightPlanDryRun) t.notRun("reads the planner's own state: installed run only");
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
     try {
       await place(ft, 4, 5);
@@ -1192,6 +1194,8 @@ export async function goalSteps(t, h) {
   }, { proposals: false });
 
   await h.layoutStep("Shove bar: Push 5 ft, the goblin, first push spot, its square, Apply", async () => {
+    // M44 (B93): these two read the branch planner while the installed bar is pressed.
+    if (globalThis.flightPlanDryRun) t.notRun("reads the planner's own state: installed run only");
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
     try {
       await place(ft, 2, 5);
