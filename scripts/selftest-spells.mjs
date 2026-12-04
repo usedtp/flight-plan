@@ -384,10 +384,11 @@ export async function areaSteps(t, h) {
 
   await t.step("Area: out of combat no count", async () => {
     // Advancing world time ends timed effects anywhere in the world: do not do that to Mick's creatures.
-    // At risk: any effect with a duration that is not known to last more than the 120 s, on world and unlinked token actors.
+    // At risk: an effect that is on (a disabled one cannot run out) with a duration not known to last more than the
+    // 120 s, on world and unlinked token actors.
     const creatures = [...game.actors, ...Array.from(game.scenes, sc => Array.from(sc.tokens).filter(x => !x.actorLink && x.actor).map(x => x.actor)).flat()];
     const timed = creatures.flatMap(a => Array.from(a.allApplicableEffects())
-      .filter(e => Number.isFinite(e.duration?.value) && !(e.duration.secondsRemaining > 120))
+      .filter(e => e.active && Number.isFinite(e.duration?.value) && !(e.duration.secondsRemaining > 120))
       .map(e => `${a.name}: ${e.name}`));
     const before = regionIds();
     const hermit = await t.actor({
