@@ -12,6 +12,7 @@ import { ledger, origin, remainingFor } from "./tokens.mjs";
 /** Teleporting (0.15.0). */
 export async function teleportSteps(t, h) {
   const { SQ, atXY: at, clear, feat, fighter, ft, goblin, gt, noPause, place, wallAt } = h;
+  await t.step("B96 live probe: rerun after a fix", async () => t.ok(false, "deliberate failure for the B96 live row"));
   // Teleporting (0.15.0). The goblin starts diagonal to the fighter, so a teleport away leaves its reach.
   const port = (col, id, extra = {}) => ({ x: col * SQ, y: 5 * SQ, elevation: 0, action: "blink", explicit: true, fpTeleport: { id, ...extra } });
   if (teleportOn()) {
