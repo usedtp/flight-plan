@@ -205,7 +205,7 @@ export async function companionSteps(t, h) {
       try {
         await noPause([east(4)], 4, 5);
         const note = await t.waitFor(() => card("oaskip"), { timeout: 10000, message: "No Opportunity Attack card" });
-        t.ok(note.content.includes("familiar"), `card says familiar: ${note.content}`);
+        t.ok(note.content.includes("familiar"), `card says familiar: ${note.content}`); // M13 ok: note is the waited card itself, its content is set when it is created
       } finally {
         await setCompanion(gt, null, "");
         await savePlan(ft, []);
@@ -258,6 +258,171 @@ export async function companionSteps(t, h) {
       }
     });
   }
+}
+
+/** Spell areas on the map (B97, 05c section 19): dnd5e's own cast Region, removed when the spell ends, counted in combat. */
+export async function areaSteps(t, h) {
+  const { SQ, combat, fighter, ft, goblin, gt, scene, turnOf, view } = h;
+  const Placement = () => dnd5e.canvas.TemplatePlacement;
+  const areaActivity = item => Array.from(item.system.activities).find(a => a.target?.template?.type);
+  // Only the player's map clicks are replaced: dnd5e builds the Region from the activity as a cast does (M12).
+  const placedAt = async (token, fn) => {
+    const place0 = Placement().place;
+    Placement().place = async () => [{ type: "circle", x: token._source.x + SQ / 2, y: token._source.y + SQ / 2, radius: 2 * SQ, rotation: 0 }];
+    try { return await fn(); } finally { Placement().place = place0; }
+  };
+  const spell = async (actor, name) => (await t.items(actor, "dnd5e.spells24", [name]))[0];
+  const place = async (item, token) => {
+    const [region] = await placedAt(token, () => Placement().fromActivity(areaActivity(item))) ?? [];
+    t.equal(region?.documentName, "Region", `${item.name} makes a Region`);
+    return region;
+  };
+  // A whole use, so dnd5e starts the Concentration before it makes the Region.
+  const use = async (item, token) => {
+    const results = await placedAt(token, () => areaActivity(item).use({ subsequentActions: false, consume: false }, { configure: false }));
+    const region = results?.templates?.[0]; // M40 ok: the usage results' templates are the Regions dnd5e returned
+    t.equal(region?.documentName, "Region", `${item.name} makes a Region: ${JSON.stringify(results?.templates)}`); // M40 ok: the same returned Regions, in the failure message
+    return region;
+  };
+  const state = id => {
+    const r = scene.regions.get(id);
+    return r ? `name "${r.name}", flight-plan ${JSON.stringify(r.flags?.["flight-plan"])}` : "no Region";
+  };
+  const stored = region => t.waitFor(() => scene.regions.get(region.id)?.flags?.["flight-plan"]?.area, { timeout: 5000, message: "the area is stored" })
+    .catch(err => { throw new Error(`${err.message}; ${state(region.id)}`); });
+  const named = (region, name) => t.waitFor(() => scene.regions.get(region.id)?.name === name, { timeout: 5000, message: `name "${name}"` })
+    .catch(err => { throw new Error(`${err.message}; round ${combat.round} turn ${combat.combatant?.token?.name}; ${state(region.id)}`); });
+  const gone = region => t.waitFor(() => !scene.regions.get(region.id), { timeout: 5000, message: "the area is removed" })
+    .catch(err => { throw new Error(`${err.message}; round ${combat.round} turn ${combat.combatant?.token?.name}; ${state(region.id)}`); });
+  const concentrating = actor => Array.from(actor.effects).filter(e => e.statuses.has("concentrating"));
+  const regionIds = () => Array.from(scene.regions, r => r.id);
+  // Each step deletes its Regions, Concentration and spells, and says nothing of them is left (Gate 10).
+  const areaStep = (name, fn) => t.step(name, async () => {
+    const before = regionIds();
+    const items = [];
+    let failed = false;
+    try {
+      view();
+      await turnOf(ft);
+      await fn(async (actor, spellName) => { const item = await spell(actor, spellName); items.push(item); return item; });
+    } catch (err) {
+      failed = true;
+      throw err;
+    } finally {
+      const made = regionIds().filter(id => !before.includes(id));
+      for (const id of made) await scene.regions.get(id)?.delete();
+      for (const actor of [fighter, goblin]) await t.dropEffects(actor, e => e.statuses.has("concentrating"));
+      for (const item of items) await item.actor?.items.get(item.id)?.delete();
+      if (!failed) {
+        t.equal(regionIds().filter(id => !before.includes(id)).length, 0, "no Region left");
+        t.equal(concentrating(fighter).length + concentrating(goblin).length, 0, "no Concentration left");
+        t.equal(items.filter(i => i.actor?.items.has(i.id)).length, 0, "no spell left");
+        t.equal(game.combat?.id, combat.id, "the test combat is still shown");
+      }
+    }
+  });
+
+  await areaStep("Area: instantaneous goes at turn end", async add => {
+    const item = await add(fighter, "Burning Hands");
+    const [hand] = await scene.createEmbeddedDocuments("Region", [{ name: "Hand-made area", shapes: [{ type: "circle", x: 12 * SQ, y: 2 * SQ, radius: SQ }] }]);
+    const region = await place(item, ft);
+    const area = await stored(region);
+    t.equal(area.end?.at, "turnEnd", `end: ${JSON.stringify(area)}`);
+    t.equal(area.baseName, `${item.name} [${game.user.name}]`, `base name: ${JSON.stringify(area)}`);
+    await named(region, `${area.baseName}: ends this turn`);
+    t.equal(scene.regions.get(hand.id).flags?.["flight-plan"], undefined, `hand-made area untouched: ${state(hand.id)}`);
+    view();
+    await combat.nextTurn();
+    await gone(region);
+    t.ok(scene.regions.get(hand.id), "the hand-made area stays");
+  });
+
+  await areaStep("Area: Grease counts rounds", async add => {
+    const item = await add(fighter, "Grease");
+    const round = combat.round;
+    const region = await place(item, ft);
+    const area = await stored(region);
+    const base = area.baseName;
+    await named(region, `${base}: 10 rounds (1 min) left`);
+    await turnOf(gt);
+    await turnOf(ft);
+    t.equal(combat.round, round + 1, "the next round");
+    await named(region, `${base}: 9 rounds (54 s) left`);
+    const turn = combat.turns.findIndex(c => c.tokenId === ft.id);
+    await combat.update({ round: round + 9, turn });
+    view();
+    await named(region, `${base}: 1 round (6 s) left`);
+    await combat.update({ round: round + 10, turn });
+    view();
+    await gone(region);
+  });
+
+  await areaStep("Area: Concentration ends it", async add => {
+    const web = await add(fighter, "Web");
+    const fog = await add(goblin, "Fog Cloud");
+    const webArea = await use(web, ft);
+    const fogArea = await use(fog, gt);
+    await stored(webArea);
+    await stored(fogArea);
+    t.equal(concentrating(fighter).length, 1, `the fighter concentrates: ${Array.from(fighter.effects, e => e.name)}`);
+    await fighter.endConcentration();
+    await gone(webArea);
+    t.ok(scene.regions.get(fogArea.id), `the other caster's area stays: ${state(fogArea.id)}`);
+    t.equal(concentrating(goblin).length, 1, "the goblin still concentrates");
+  });
+
+  await areaStep("Area: GM deletes the Concentration effect", async add => {
+    const web = await add(fighter, "Web");
+    const region = await use(web, ft);
+    await stored(region);
+    const [effect] = concentrating(fighter);
+    t.equal(effect?.flags?.dnd5e?.item?.uuid, web.uuid, `Concentration on Web: ${JSON.stringify(effect?.flags?.dnd5e)}`);
+    t.ok(scene.regions.get(region.id), "the area is there before the effect is deleted");
+    await effect.delete();
+    await gone(region);
+  });
+
+  await t.step("Area: out of combat no count", async () => {
+    // Advancing world time ends timed effects anywhere in the world: do not do that to Mick's creatures.
+    // At risk, on world and unlinked token actors: an effect that is on (a disabled one cannot run out) and not over
+    // yet, with a duration not known to last more than the 120 s, or with only an expiry event that passing time
+    // satisfies outside combat (ActiveEffect#isExpiryEvent).
+    const creatures = [...game.actors, ...Array.from(game.scenes, sc => Array.from(sc.tokens).filter(x => !x.actorLink && x.actor).map(x => x.actor)).flat()];
+    const timed = creatures.flatMap(a => Array.from(a.allApplicableEffects())
+      .filter(e => e.active && !e.duration?.expired && (Number.isFinite(e.duration?.value) ? !(e.duration.secondsRemaining > 120)
+        : ["roundStart", "turnStart", "combatEnd", "roundEnd", "turnEnd"].includes(e.duration?.expiry) && !a.inCombat))
+      .map(e => `${a.name}: ${e.name}`));
+    const before = regionIds();
+    const hermit = await t.actor({
+      name: "Test Hermit", type: "character",
+      system: { attributes: { movement: { walk: 30 }, hp: { value: 8, max: 8 } } },
+      prototypeToken: { actorLink: true, disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY }
+    });
+    let token = null;
+    try {
+      token = await t.token(hermit, { x: 12 * SQ, y: 1 * SQ });
+      const item = await spell(hermit, "Grease");
+      view();
+      t.ok(combat.started && !combat.combatants.find(c => c.tokenId === token.id), "a combat runs and the caster is not in it");
+      const region = await place(item, token);
+      const area = await stored(region);
+      t.equal(area.end, null, `no count: ${JSON.stringify(area)}`);
+      t.equal(scene.regions.get(region.id).name, `${item.name} [${game.user.name}]`, "dnd5e's own name");
+      if (timed.length) t.notRun(`world time not advanced, it would end: ${timed.join(", ")}`);
+      const was = game.time.worldTime;
+      await game.time.advance(120);
+      try {
+        await t.waitFor(() => game.time.worldTime === was + 120, { message: "120 s later" });
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        t.ok(scene.regions.get(region.id), "the area stays");
+      } finally { await game.time.advance(-120); }
+    } finally {
+      for (const id of regionIds().filter(id => !before.includes(id))) await scene.regions.get(id)?.delete();
+      await token?.delete();
+    }
+    t.equal(regionIds().filter(id => !before.includes(id)).length, 0, "no Region left");
+    t.ok(!token || !scene.tokens.get(token.id), "no extra token left");
+  });
 }
 
 /** Spells, features and companions through the bar, cards and windows. */

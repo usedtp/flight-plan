@@ -20,8 +20,8 @@
     "live": "checks"
   },
   "spells": {
-    "files": ["scripts/selftest-spells.mjs", "scripts/spells.mjs", "scripts/spell-core.mjs", "scripts/extra.mjs", "scripts/compel.mjs", "scripts/constraints.mjs", "scripts/fear.mjs", "scripts/sources.mjs", "scripts/companions.mjs", "scripts/companion-core.mjs"],
-    "node": ["tests/spells.mjs", "tests/companions.mjs"],
+    "files": ["scripts/selftest-spells.mjs", "scripts/spells.mjs", "scripts/spell-core.mjs", "scripts/extra.mjs", "scripts/compel.mjs", "scripts/constraints.mjs", "scripts/fear.mjs", "scripts/sources.mjs", "scripts/companions.mjs", "scripts/companion-core.mjs", "scripts/areas.mjs", "scripts/game-clock.mjs"],
+    "node": ["tests/spells.mjs", "tests/companions.mjs", "tests/game-clock.mjs"],
     "live": "spells"
   },
   "holds": {

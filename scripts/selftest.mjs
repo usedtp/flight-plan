@@ -1,3 +1,4 @@
+import { registerAreaHooks } from "./areas.mjs";
 import { clearEffects } from "./blocks.mjs";
 import { log } from "./diag.mjs";
 import { onActivityUsed, onDisengage } from "./disengage.mjs";
@@ -25,7 +26,7 @@ import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
 import { jumpSteps, jumpUiSteps } from "./selftest-jumps.mjs";
 import { teleportSteps, teleportUiSteps } from "./selftest-teleports.mjs";
-import { speedEffectSteps, compelSteps, spellSteps, companionSteps, spellUiSteps } from "./selftest-spells.mjs";
+import { speedEffectSteps, compelSteps, spellSteps, companionSteps, spellUiSteps, areaSteps } from "./selftest-spells.mjs";
 import { mountSteps, mountUiSteps } from "./selftest-mounts.mjs";
 import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
 
@@ -532,6 +533,7 @@ export async function suite(t) {
     await spellSteps(t, h);
     await companionSteps(t, h);
     await spellUiSteps(t, h);
+    await areaSteps(t, h);
     await h.leave();
   });
   await t.feature("holds", async () => {
@@ -644,6 +646,8 @@ export async function dryRunSetup() {
   registerFeatureButtons();
   registerHouseRules();
   registerCompanionHooks();
+  // B97: the area hooks are the branch's own, so a dry run casts and counts areas with this build.
+  registerAreaHooks();
   // 0.24.0 (17b): the route approval setting, route cards, and the request cards Waiting for you answers through.
   registerApprovalSetting();
   registerApprovalButtons();

@@ -24,6 +24,7 @@ import { cantOpportunityAttack } from "./blocks.mjs";
 import { forcedMove } from "./forced.mjs";
 import { ensureHaltStatus, openStrike } from "./strikes.mjs";
 import { registerCompanionHooks, turnGroup } from "./companions.mjs";
+import { registerAreaHooks } from "./areas.mjs";
 import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 
 Hooks.once("init", () => {
@@ -91,6 +92,7 @@ const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => f
 
 registerFeatureHooks(() => renderPanel());
 registerCompanionHooks();
+registerAreaHooks();
 hook("dnd5e.postUseActivity", onActivityUsed);
 hook("canvasReady", () => { drawPlans(); renderPanel(); });
 hook("updateToken", (doc, change) => {
