@@ -1006,8 +1006,15 @@ export async function goalSteps(t, h) {
       Placement.place = place0;
       const region = results?.templates?.[0]; // M40 ok: the usage results' templates are the Regions dnd5e returned
       t.equal(region?.documentName, "Region", `a cast makes a Region: ${JSON.stringify(results?.templates)}`); // M40 ok: the same returned Regions, in the failure message
+      const nameNow = () => canvas.scene.regions.get(region.id)?.name ?? "no Region";
+      await t.waitFor(() => nameNow().endsWith(" left"), { timeout: 5000, message: "the cast area shows its time left" })
+        .catch(err => { throw new Error(`${err.message}; "${nameNow()}"`); });
+      const castName = nameNow();
       await turnOf(ft);
-      t.ok(canvas.scene.regions.get(region.id), "the area is still there on the fighter's turn");
+      // The turn handler has run on this Region once its count has moved (the ally is last: the fighter's turn is a new round).
+      await t.waitFor(() => nameNow() !== castName, { timeout: 5000, message: "the turn change reached the area" })
+        .catch(err => { throw new Error(`${err.message}; at the cast "${castName}", now "${nameNow()}", round ${combat.round}, order ${Array.from(combat.turns, c => c.token?.name)}`); });
+      t.ok(canvas.scene.regions.get(region.id) && nameNow().endsWith(" left"), `the area is still there on the fighter's turn: "${nameNow()}"`);
       t.equal(allyFocus().length, 1, `the ally still concentrates: ${Array.from(h.ally.actor.effects, e => e.name)}`);
       const live = canvas.scene.regions.get(region.id);
       const inside = c => !!live.polygonTree?.testPoint({ x: (c.x + 0.5) * SQ, y: (c.y + 0.5) * SQ, elevation: 0 });
@@ -1065,6 +1072,7 @@ export async function goalSteps(t, h) {
       t.ok(!inside({ x, y }), `the first square is outside the area: ${row.dataset.stand}`);
       await press(t, "wspot", '[data-fp="wspot"][data-spot="0"]');
       await until(() => session?.lit?.length === 1, () => `one lit square: ${JSON.stringify(session?.lit)}`);
+      t.equal(`${session.lit[0].x},${session.lit[0].y}`, `${x * SQ},${y * SQ}`, `the lit square is that exit square: ${JSON.stringify(session.lit)}`);
       await clickMap(x, y);
       await h.apply();
       await until(() => getPlan(ft)?.goal?.id === "hazard", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);

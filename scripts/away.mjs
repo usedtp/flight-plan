@@ -2,7 +2,7 @@
  * The Get away, Stay safe and Get somewhere steps of a goal on the open planner (05b 18.5, B76): this reads the scene;
  * away-core.mjs works out the spots; the planner lights the square and the player clicks it.
  */
-import { remainingFor, speedFor, reachOf } from "./tokens.mjs";
+import { remainingFor, speedFor } from "./tokens.mjs";
 import { hinderScene } from "./hinder.mjs";
 import { canSee } from "./sight.mjs";
 import { mountCost } from "./mounts-core.mjs";
@@ -21,9 +21,8 @@ const bodyOf = t => ({ ...cellOf(t), width: t.width, height: t.height, name: t.n
 function sceneFor(tokenDoc) {
   const size = canvas.grid.size;
   const { creatures, hazards } = hinderScene(tokenDoc);
-  const gm = !!game.user?.isGM;
-  // Players only reason about the enemies they can see.
-  const enemies = creatures.filter(c => c.side === "enemy" && (gm || c.t.object?.isVisible !== false));
+  // areaCreatures already gives a player only the enemies they can see, with an assumed 5 ft reach.
+  const enemies = creatures.filter(c => c.side === "enemy");
   const occupied = Array.from(tokenDoc.parent?.tokens ?? []).filter(t => t.id !== tokenDoc.id && !t.hidden).map(bodyOf);
   const mid = p => ({ x: (p.x + 0.5) * size, y: (p.y + 0.5) * size });
   const walls = (canvas.walls?.placeables?.length ?? 0) > 0;
@@ -33,7 +32,7 @@ function sceneFor(tokenDoc) {
     { x: from.x * size, y: from.y * size }, { x: to.x * size, y: to.y * size }, { type: "sight", mode: "any" });
   return {
     hazards, occupied, sees,
-    enemies: enemies.map(c => ({ ...c, reach: gm ? reachOf(c.t.actor) : 5 })),
+    enemies,
     cover: (e, s) => (sees(e, s) ? coverLevel(e, s, lineBlocked) : 3),
     blocked: walls ? (from, to) => !!CONFIG.Canvas.polygonBackends.move.testCollision(mid(from), mid(to), { type: "move", mode: "any" }) : null,
     bounds: { width: Math.floor(canvas.dimensions.width / size), height: Math.floor(canvas.dimensions.height / size) }
