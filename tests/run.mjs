@@ -1742,10 +1742,21 @@ await test("18.6 Bind target: none until the goblin is Grappled, Incapacitated o
     assert.deepEqual(GT.bindTargets(scout({ creatures: [critter("g", "Goblin", "humanoid", { conditions: [c] })] })).map(x => x.id), ["g"], c);
   }
 });
-await test("18.6 Influence DC: 15 or the Intelligence score, the higher", async () => {
+await test("18.6 Influence DC: 15 or the Intelligence score, the higher, on the GM's card", async () => {
   const M = await import("../scripts/mounts-core.mjs");
   assert.equal(M.influenceDc(5), 15);
   assert.equal(M.influenceDc(19), 19);
+  const E = await import("../scripts/explore.mjs");
+  const had = { game: globalThis.game, from: globalThis.fromUuid };
+  globalThis.game = { ...had.game, users: { get: () => undefined }, time: { worldTime: 0 } };
+  try {
+    for (const [name, int, dc] of [["Ogre", 5, 15], ["Mind Flayer", 19, 19]]) {
+      const target = { id: "t", name, disposition: -1, actor: { system: { abilities: { int: { value: int } } }, getFlag: () => undefined } };
+      globalThis.fromUuid = async () => ({ uuid: "r", id: "r", name: "Test Fighter", actor: {}, parent: { tokens: new Map([["t", target]]) } });
+      await E.onUrgeMessage({ tokenUuid: "r", targetId: "t", how: "persuade", ask: "let us pass" });
+      assert.match(chat.at(-1).content, new RegExp(`DC ${dc} Persuasion`), name);
+    }
+  } finally { globalThis.game = had.game; globalThis.fromUuid = had.from; }
 });
 await test("18.6 Influence hows: Calm a Beast or Monstrosity only when one is there", () => {
   const human = scout(), beast = scout({ creatures: [critter("g", "Goblin", "humanoid"), critter("w", "Wolf", "beast")] });
