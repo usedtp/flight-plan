@@ -759,6 +759,84 @@ await test("B85: leftBehind lists what differs from setup, and nothing when noth
   assert.equal(list.length, 7, text);
 });
 
+/* B101: moving the world clock from a self-test goes through one guard. A day of 24 h, sunrise 6, sunset 18. */
+const calendar = { days: { minutesPerHour: 60, secondsPerMinute: 60 }, sunrise: () => 6, sunset: () => 18,
+  timeToComponents: s => ({ year: 0, day: Math.floor(s / 86400), hour: Math.floor(s % 86400 / 3600), minute: Math.floor(s % 3600 / 60), second: s % 60 }) };
+const NOON = 12 * 3600;
+const timed = (name, { trackable = true, ends = true, expired = false, value = Infinity, secondsRemaining } = {}) => ({
+  name, isExpiryTrackable: trackable, duration: { expired, value, secondsRemaining },
+  isExpiryEvent: event => { assert.equal(event, "updateWorldTime", name); return ends; } });
+const holder = (name, effects = [], items = []) => ({ name, effects, items });
+const listOf = (tokens, extra = {}) => ({ name: "Map", active: false, isView: false, tokens, ...extra });
+const worldOf = ({ actors = [], scenes = [], items = [], now = NOON } = {}) => ({ actors, scenes, items, time: { worldTime: now, calendar } });
+
+await test("B101: timeRisks lists exactly the effects that passing time would end", async () => {
+  const { timeRisks } = await import("../scripts/selftest.mjs");
+  const hero = holder("Hero", [
+    timed("Ends at the limit", { value: 2, secondsRemaining: 120 }),
+    timed("Lasts one second more", { value: 3, secondsRemaining: 121 }),
+    timed("Counted in turns", { value: 2 }),
+    timed("Ends on an event", {}),
+    timed("Event that time does not satisfy", { ends: false }),
+    timed("Short but time does not end it", { value: 1, secondsRemaining: 6, ends: false }),
+    timed("Switched off", { value: 1, secondsRemaining: 6, trackable: false }),
+    timed("Already over", { value: 1, secondsRemaining: 0, expired: true })
+  ], [{ name: "Ring", effects: [timed("On an item", { value: 1, secondsRemaining: 60 })] }]);
+  const loose = holder("Loose Wolf", [timed("Wolf effect", { value: 1, secondsRemaining: 60 })]);
+  const linked = holder("Linked", [timed("Never seen through a linked token", {})]);
+  const scenes = [listOf([{ name: "Wolf", actorLink: false, actor: loose }, { name: "Linked", actorLink: true, actor: linked }, { name: "Marker", actorLink: false, actor: null }])];
+  const items = [{ name: "Loose Potion", effects: [timed("In the sidebar", { value: 1, secondsRemaining: 60 })] }];
+  const risks = timeRisks(120, worldOf({ actors: [hero], scenes, items }));
+  assert.deepEqual(risks, ["Hero: Ends at the limit", "Hero: Counted in turns", "Hero: Ends on an event", "Hero, Ring: On an item",
+    "Loose Wolf: Wolf effect", "Loose Potion: In the sidebar"]);
+});
+
+await test("B101: timeRisks refuses to pass sunrise, sunset or midnight (dnd5e gives uses back), and nothing else", async () => {
+  const { timeRisks } = await import("../scripts/selftest.mjs");
+  const at = (h, m) => timeRisks(120, worldOf({ now: h * 3600 + m * 60 }));
+  assert.deepEqual(at(5, 59), ["the clock would pass sunrise"]);
+  assert.deepEqual(at(5, 58), ["the clock would pass sunrise"], "landing on it counts");
+  assert.deepEqual(at(6, 0), [], "already past it");
+  assert.deepEqual(at(17, 59), ["the clock would pass sunset"]);
+  assert.deepEqual(at(23, 59), ["the clock would pass midnight"]);
+  assert.deepEqual(at(12, 0), []);
+});
+
+await test("B101: timeRisks lists a Dark Vision Check light that would burn out", async () => {
+  const { timeRisks } = await import("../scripts/selftest.mjs");
+  const lit = (name, burn) => ({ name, actorLink: true, flags: { "dark-vision-check": { lit: { name: "Torch", litAt: NOON - 3500, burn } } } });
+  const tokens = [lit("Short", 3600), lit("Long", 7200), lit("No end", null), { name: "Dark", actorLink: true, flags: {} }];
+  assert.deepEqual(timeRisks(120, worldOf({ scenes: [listOf(tokens, { active: true })] })), ["Short: Torch burns out"]);
+  assert.deepEqual(timeRisks(120, worldOf({ scenes: [listOf(tokens, { isView: true })] })), ["Short: Torch burns out"]);
+  assert.deepEqual(timeRisks(120, worldOf({ scenes: [listOf(tokens)] })), [], "Dark Vision Check only burns the active or viewed scene");
+});
+
+await test("B101: safeAdvance moves the clock and puts it back, or does not run the step", async () => {
+  const { safeAdvance } = await import("../scripts/selftest.mjs");
+  const moves = [], saved = { time: game.time, actors: game.actors, scenes: game.scenes, items: game.items };
+  const world = worldOf();
+  world.time.advance = async s => { moves.push(s); world.time.worldTime += s; };
+  Object.assign(game, world);
+  const t = { notRun: reason => { throw new Error("NOT RUN " + reason); }, waitFor: async fn => { assert.ok(fn(), "the clock moved"); } };
+  try {
+    let seen = null;
+    await safeAdvance(t, 120, async () => { seen = game.time.worldTime; });
+    assert.equal(seen, NOON + 120, "the body runs with the clock moved");
+    assert.deepEqual(moves, [120, -120]);
+    moves.length = 0;
+    await assert.rejects(safeAdvance(t, 120, async () => { throw new Error("boom"); }), /boom/);
+    assert.deepEqual(moves, [120, -120], "put back after a failed body");
+    moves.length = 0;
+    game.actors = [holder("Hero", [timed("Haste", { value: 1, secondsRemaining: 60 })])];
+    let ran = false;
+    await assert.rejects(safeAdvance(t, 120, async () => { ran = true; }), /NOT RUN world time not advanced, it would end: Hero: Haste/);
+    assert.deepEqual([moves, ran], [[], false]);
+    game.actors = [];
+    for (const bad of [0, -60]) await assert.rejects(safeAdvance(t, bad, async () => {}), /forward/);
+    assert.deepEqual(moves, []);
+  } finally { Object.assign(game, saved); }
+});
+
 // Last on purpose: dryRunSetup replaces the local message handler and adds a second set of hooks.
 await test("dry run: the branch copy hears dnd5e.postUseActivity and records Disengage from Patient Defense (B47)", async () => {
   reset();
