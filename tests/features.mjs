@@ -837,6 +837,57 @@ await test("B101: safeAdvance moves the clock and puts it back, or does not run 
   } finally { Object.assign(game, saved); }
 });
 
+/** Runs the real suite on a world that accepts anything; features and steps are recorded, their bodies not run. */
+async function suiteFeatures(only) {
+  const { suite } = await import("../scripts/selftest.mjs");
+  const anything = () => {
+    const kept = new Map();
+    return new Proxy(function () {}, {
+      get: (_, k) => {
+        if (k === "then") return undefined;
+        if (k === Symbol.toPrimitive) return () => 0;
+        if (k === Symbol.iterator) return function* () {};
+        if (!kept.has(k)) kept.set(k, anything());
+        return kept.get(k);
+      },
+      apply: () => anything()
+    });
+  };
+  const features = [];
+  const base = { only, feature: async id => { features.push(id); }, step: async () => {} };
+  const t = new Proxy(base, { get: (o, k) => k in o ? o[k] : k === "then" ? undefined : (o[k] = anything()) });
+  const names = ["game", "canvas", "CONFIG", "CONST", "foundry", "ui", "Hooks"];
+  const had = names.map(n => [n, Object.getOwnPropertyDescriptor(globalThis, n)]);
+  try {
+    for (const n of names) Object.defineProperty(globalThis, n, { configurable: true, writable: true, value: anything() });
+    await suite(t);
+  } finally {
+    for (const [n, d] of had) { if (d) Object.defineProperty(globalThis, n, d); else delete globalThis[n]; }
+  }
+  return features;
+}
+const EVERY_RUN = ["bar", "spells", "jumps", "scenarios"];
+
+await test("B103: the rare list in the suite is the features marked rare in tests/features.json", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { RARE } = await import("../scripts/selftest.mjs");
+  const map = JSON.parse(readFileSync(new URL("./features.json", import.meta.url), "utf8"));
+  const marked = Object.values(map).filter(f => f.rare === true).map(f => f.live);
+  assert.deepEqual([...marked].sort(), ["checks", "holds", "mounts", "movement", "reactions", "teleports", "walls"], "marked rare");
+  assert.deepEqual([...(RARE ?? [])].sort(), [...marked].sort(), "RARE in selftest.mjs");
+});
+
+await test("B103: a run with no part list (the run after a release) leaves the rare parts out", async () => {
+  assert.deepEqual((await suiteFeatures(null)).sort(), [...EVERY_RUN].sort());
+  assert.deepEqual((await suiteFeatures(undefined)).sort(), [...EVERY_RUN].sort());
+});
+
+await test("B103: a run that names a rare part runs it, and no other rare part", async () => {
+  // The runner itself skips what only leaves out; the suite only decides about the rare ones.
+  assert.deepEqual((await suiteFeatures(["walls"])).sort(), [...EVERY_RUN, "walls"].sort());
+  assert.deepEqual((await suiteFeatures(["holds", "bar"])).sort(), [...EVERY_RUN, "holds"].sort());
+});
+
 // Last on purpose: dryRunSetup replaces the local message handler and adds a second set of hooks.
 await test("dry run: the branch copy hears dnd5e.postUseActivity and records Disengage from Patient Defense (B47)", async () => {
   reset();
