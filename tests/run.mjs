@@ -1522,5 +1522,153 @@ await test("18.4 summon spots: a helper or steed beside you, a fighting summon b
   assert.equal(Math.max(Math.abs(inRange[0].stand.x - 20), Math.abs(inRange[0].stand.y)), 1, `range 120: beside it: ${JSON.stringify(inRange[0])}`);
 });
 
+// ---------- 05b section 18.5: Get away, Stay safe, Get somewhere (0.33.0, B76) ----------
+const walker = (o = {}) => mk({ speeds: { walk: 30 }, teleports: [], water: false, climbable: false, holds: [], athlete: false, ...o });
+const l2 = (goal, s) => GT.level2(goal, s).map(c => c.label);
+await test("18.5 hows apply: Movement shows only the hows this creature has", () => {
+  assert.deepEqual(l2("movement", walker()), ["Walk", "Crawl", "Long Jump", "High Jump", "Dash"]);
+  assert.deepEqual(l2("movement", walker({ speeds: { walk: 30, fly: 30 } })), ["Walk", "Crawl", "Long Jump", "High Jump", "Fly", "Dash"]);
+  assert.deepEqual(l2("movement", walker({ speeds: { walk: 30, climb: 30, swim: 30, burrow: 10 }, teleports: ["Misty Step"] })),
+    ["Walk", "Climb", "Swim", "Crawl", "Long Jump", "High Jump", "Burrow", "Dash", "Teleport"]);
+  assert.deepEqual(l2("movement", walker({ climbable: true })), ["Walk", "Climb", "Crawl", "Long Jump", "High Jump", "Dash"], "something to climb, no water");
+  assert.deepEqual(l2("movement", walker({ water: true })), ["Walk", "Swim", "Crawl", "Long Jump", "High Jump", "Dash"], "water, nothing to climb");
+  assert.deepEqual(GT.level2("movement", walker({ teleports: ["Misty Step"] })).find(c => c.id === "teleport").line2, "Misty Step");
+});
+await test("18.5 Retreat and Leave a hazard hows", () => {
+  assert.deepEqual(l2("retreat", walker()), ["Disengage then move", "Dash", "Disengage and Dash"]);
+  assert.deepEqual(l2("retreat", walker({ speeds: { walk: 30, fly: 30 }, teleports: ["Misty Step"], water: true, climbable: true })),
+    ["Disengage then move", "Dash", "Disengage and Dash", "Teleport", "Climb", "Swim", "Fly"]);
+  assert.deepEqual(l2("hazard", walker()), ["Walk", "Long Jump", "High Jump", "Dash"]);
+  assert.deepEqual(l2("hazard", walker({ climbable: true, water: true, teleports: ["Misty Step"] })), ["Walk", "Long Jump", "High Jump", "Climb", "Swim", "Dash", "Teleport"]);
+});
+await test("18.5 Sneak away rows: Hide as a Bonus Action only with a feature for it", () => {
+  const rogue = GT.level2("sneakAway", walker({ features: ["Cunning Action"] }));
+  assert.deepEqual(rogue.map(c => c.id), ["both", "moveHide", "disengage"]);
+  assert.deepEqual(rogue.map(c => c.label), ["Disengage, move, Hide", "Move, Hide", "Disengage, move"]);
+  assert.equal(rogue[0].line2, "Hide as a Bonus Action");
+  assert.equal(rogue[1].line2, "Opportunity Attack risk");
+  assert.equal(rogue[2].line2, "Hide next turn");
+  assert.deepEqual(GT.level2("sneakAway", walker()).map(c => c.id), ["moveHide", "disengage"], "a fighter cannot do both this turn");
+  assert.deepEqual(GT.level2("sneakAway", walker({ features: ["Nimble Escape"] })).map(c => c.id), ["both", "moveHide", "disengage"]);
+});
+await test("18.5 Hide, Take cover, Escape and the goals with no level 2", () => {
+  assert.deepEqual(l2("hide", walker()), ["Hide action"]);
+  assert.deepEqual(l2("hide", walker({ features: ["Cunning Action"] })), ["Hide action", "Hide as a Bonus Action"]);
+  assert.deepEqual(l2("cover", walker()), ["Move behind it", "Drop prone behind it"]);
+  assert.match(GT.level2("cover", walker())[1].line2, /ranged attacks against you have Disadvantage/);
+  const held = walker({ conditions: ["grappled"], holds: [{ skill: "ath", dc: 12 }, { skill: "acr", dc: 12 }] });
+  assert.deepEqual(l2("escape", held), ["Strength (Athletics)", "Dexterity (Acrobatics)"]);
+  assert.deepEqual(GT.level2("escape", held).map(c => [c.id, c.line2]), [["ath", "escape DC 12"], ["acr", "escape DC 12"]]);
+  for (const id of ["dodge", "prone", "standUp", "mount", "dismount"]) assert.deepEqual(GT.level2(id, held), [], `${id} has no level 2`);
+});
+await test("18.5 steps: moves end with The path and Rest of turn; Stand up and Drop prone", () => {
+  const ids = (g, c = null, s = walker()) => GT.stepsFor(g, c, null, s).map(x => x.id);
+  assert.deepEqual(ids("retreat"), ["way", "go", "path", "rest"]);
+  assert.deepEqual(ids("sneakAway"), ["spot", "path", "roll"]);
+  assert.match(GT.stepsFor("sneakAway").at(-1).label, /DC 15 Dexterity \(Stealth\)/);
+  assert.deepEqual(ids("hazard"), ["how", "go", "path", "rest"]);
+  assert.deepEqual(ids("cover"), ["spot", "path", "rest"]);
+  assert.deepEqual(ids("movement"), ["how", "path", "rest"]);
+  assert.deepEqual(ids("escape"), ["check"]);
+  assert.deepEqual(ids("dodge"), ["rest"]);
+  assert.deepEqual(ids("prone"), ["done"]);
+  const up = GT.stepsFor("standUp", null, null, walker({ conditions: ["prone"] }));
+  assert.equal(up[0].cost, 15, JSON.stringify(up));
+  assert.match(up[0].label, /15 ft/);
+  assert.equal(GT.stepsFor("standUp", null, null, walker({ athlete: true }))[0].cost, 5, "Athlete");
+  assert.equal(GT.stepsFor("standUp", null, null, walker({ speeds: { walk: 25 } }))[0].cost, 12);
+});
+await test("18.5 summarise reads Speeds and Athlete from the actor and the scene facts from the context", () => {
+  const actor = { type: "character", system: { attributes: { movement: { speeds: { walk: 25, fly: 10 } } } }, items: [{ type: "feat", name: "Athlete", system: {} }] };
+  const s = GT.summarise(actor, { water: true, climbable: false, teleports: ["Misty Step"], holds: [{ skill: "ath", dc: 11 }] });
+  assert.equal(s.speeds.walk, 25);
+  assert.equal(s.speeds.fly, 10);
+  assert.equal(s.athlete, true);
+  assert.equal(s.water, true);
+  assert.equal(s.climbable, false);
+  assert.deepEqual(s.teleports, ["Misty Step"]);
+  assert.deepEqual(s.holds, [{ skill: "ath", dc: 11 }]);
+});
+const dist = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+await test("18.5 hiding spots: only squares no enemy sees, nearest first", async () => {
+  const C = await import("../scripts/away-core.mjs");
+  const you = { x: 5, y: 5 }, goblins = [{ id: "a", x: 10, y: 5 }, { id: "b", x: 10, y: 8 }];
+  const only = C.hideSpots({ you, speed: 30, enemies: goblins, sees: (e, s) => !(s.x === 3 && s.y === 8), occupied: goblins });
+  assert.deepEqual(only.map(s => s.stand), [{ x: 3, y: 8 }]);
+  // One goblin sees (3,8), the other does not: not a hiding spot.
+  const one = C.hideSpots({ you, speed: 30, enemies: goblins, sees: (e, s) => e.id === "a" || !(s.x === 3 && s.y === 8), occupied: goblins });
+  assert.deepEqual(one, []);
+  const two = C.hideSpots({ you, speed: 30, enemies: goblins, sees: (e, s) => !((s.x === 3 && s.y === 8) || (s.x === 4 && s.y === 5)), occupied: goblins });
+  assert.deepEqual(two.map(s => s.stand), [{ x: 4, y: 5 }, { x: 3, y: 8 }], "5 ft before 15 ft");
+  assert.match(two[0].line2, /move 5 ft/);
+});
+const growth = [];
+for (let x = 3; x <= 8; x++) for (let y = 3; y <= 7; y++) growth.push({ x, y });
+await test("18.5 hazard exit: squares outside the area, nearest first", async () => {
+  const C = await import("../scripts/away-core.mjs");
+  const you = { x: 7, y: 5 };
+  const out = C.hazardSquares({ you, speed: 30, hazards: [{ name: "Spike Growth", squares: growth }] });
+  assert.ok(out.length > 0);
+  assert.ok(out.every(s => !growth.some(c => c.x === s.stand.x && c.y === s.stand.y)), JSON.stringify(out));
+  assert.equal(dist(out[0].stand, you), 2, `nearest outside square is 10 ft east: ${JSON.stringify(out[0])}`);
+  assert.equal(out[0].stand.x, 9);
+  const costs = out.map(s => dist(s.stand, you));
+  assert.deepEqual(costs, [...costs].sort((a, b) => a - b));
+  assert.match(out[0].line2, /outside Spike Growth/);
+  assert.deepEqual(C.hazardSquares({ you, speed: 5, hazards: [{ name: "Spike Growth", squares: growth }] }), [], "no way out within 5 ft");
+  const two = C.hazardSquares({ you, speed: 30, hazards: [{ name: "Spike Growth", squares: growth }, { name: "Fog", squares: [{ x: 9, y: 5 }] }] });
+  assert.ok(!two.some(s => s.stand.x === 9 && s.stand.y === 5), "outside every area");
+});
+await test("18.5 hazard name with time: the area is read by its spell, so a renamed Region gives the same squares", async () => {
+  const H = await import("../scripts/hinder.mjs");
+  const had = { canvas: globalThis.canvas, from: globalThis.fromUuidSync, game: globalThis.game };
+  globalThis.fromUuidSync = u => (u === "Item.spike" ? { name: "Spike Growth", system: { activities: [{ damage: { parts: [{}] } }] } } : null);
+  globalThis.canvas = { grid: { size: 100, distance: 5 } };
+  globalThis.game = { ...(had.game ?? {}), combats: [], combat: null };
+  const region = name => ({ name, flags: { dnd5e: { item: "Item.spike" } }, polygonTree: { testPoint: p => Math.hypot(p.x - 550, p.y - 550) <= 200 } });
+  const read = name => H.hinderScene({ id: "t", _source: { x: 500, y: 500, elevation: 0 }, width: 1, height: 1, disposition: 1, parent: { regions: [region(name)], tokens: [] } }).hazards;
+  try {
+    const plain = read("Spike Growth"), timed = read("Spike Growth [GM]: 9 rounds left");
+    assert.ok(plain.length === 1 && plain[0].squares.length > 4, JSON.stringify(plain));
+    assert.deepEqual(timed, plain);
+    assert.equal(timed[0].name, "Spike Growth", "the label is the spell's name");
+    const C = await import("../scripts/away-core.mjs");
+    const exits = hazards => C.hazardSquares({ you: { x: 5, y: 5 }, speed: 30, hazards });
+    assert.ok(exits(plain).length > 0);
+    assert.deepEqual(exits(timed), exits(plain), "the same exit squares with the time in the Region name");
+  } finally { globalThis.canvas = had.canvas; globalThis.fromUuidSync = had.from; globalThis.game = had.game; }
+});
+await test("18.5 retreat spots: out of reach and sight first, then farthest from the nearest enemy; none in reach", async () => {
+  const C = await import("../scripts/away-core.mjs");
+  const you = { x: 5, y: 5 }, goblin = { id: "a", x: 6, y: 5 };
+  const got = C.retreatSpots({ you, speed: 30, enemies: [goblin], reach: 5, sees: (e, s) => !(s.x === 2 && s.y === 5), occupied: [goblin] });
+  assert.deepEqual(got[0].stand, { x: 2, y: 5 }, "the only unseen square comes first");
+  assert.match(got[0].line2, /out of sight/);
+  assert.ok(got.every(s => dist(s.stand, goblin) > 1), "never within the enemy's reach");
+  assert.equal(dist(got[1].stand, goblin), 7, `then the farthest: ${JSON.stringify(got[1])}`);
+  const long = C.retreatSpots({ you, speed: 30, enemies: [goblin], reach: 10, sees: () => true, occupied: [goblin] });
+  assert.ok(long.length && long.every(s => dist(s.stand, goblin) > 2), "a 10 ft reach");
+});
+await test("18.5 cover spots: behind cover from the most enemies first; no cover, not listed", async () => {
+  const C = await import("../scripts/away-core.mjs");
+  const you = { x: 5, y: 5 }, goblins = [{ id: "a", x: 10, y: 5 }, { id: "b", x: 10, y: 8 }];
+  const level = { "4,5": { a: 1, b: 0 }, "3,8": { a: 2, b: 3 }, "5,2": { a: 3, b: 3 } };
+  const got = C.coverSpots({ you, speed: 30, enemies: goblins, cover: (e, s) => level[`${s.x},${s.y}`]?.[e.id] ?? 0, occupied: goblins });
+  assert.deepEqual(got.map(s => s.stand), [{ x: 5, y: 2 }, { x: 3, y: 8 }, { x: 4, y: 5 }]);
+  assert.match(got[0].line2, /Total Cover from 2/);
+  assert.match(got[1].line2, /Three-Quarters Cover from 1/);
+  assert.match(got[2].line2, /Half Cover from 1/);
+});
+await test("18.5 cover lines on a grid (DMG p47): corners of the best attacker corner; 1-2 blocked Half, 3 or 4 Three-Quarters", async () => {
+  const C = await import("../scripts/away-core.mjs");
+  const e = { x: 10, y: 5 }, s = { x: 2, y: 5 };
+  assert.equal(C.coverLevel(e, s, () => false), 0);
+  assert.equal(C.coverLevel(e, s, (from, to) => to.y === 5), 1, "two corners blocked from every attacker corner");
+  assert.equal(C.coverLevel(e, s, (from, to) => !(to.x === 3 && to.y === 6)), 2, "three blocked");
+  assert.equal(C.coverLevel(e, s, () => true), 2, "all four lines blocked is still Three-Quarters here; Total Cover is out of sight");
+  // The attacker picks the corner: one clear corner beats three blocked ones.
+  assert.equal(C.coverLevel(e, s, (from, to) => !(from.x === 10 && from.y === 5)), 0);
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
