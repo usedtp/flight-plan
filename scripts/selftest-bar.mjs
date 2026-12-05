@@ -1126,7 +1126,7 @@ export async function goalSteps(t, h) {
       const check = await cardWith("fp-check-failure", before);
       t.equal(state(check).dc, 15, JSON.stringify(state(check)));
       t.equal(state(check).roll.key, "per", JSON.stringify(state(check)));
-      t.equal(state(check).mode, "disadvantage", `a Hostile creature: ${JSON.stringify(state(check))}, disposition ${gt.disposition}`);
+      await until(() => state(check).mode === "disadvantage", () => `a Hostile creature: ${JSON.stringify(state(check))}, disposition ${gt.disposition}`);
       before = lastWith("fp-urge-clear");
       await cardButton(t, check, "fp-check-failure");
       await cardWith("fp-urge-clear", before);
@@ -1152,17 +1152,21 @@ export async function goalSteps(t, h) {
       await until(() => q('[data-fp="choice"][data-choice="hidden"]'), () => `level 2 (bar shows: ${shown()})`);
       await press(t, "choice", '[data-fp="choice"][data-choice="hidden"]');
       await until(() => q('[data-fp="xspot"][data-spot="0"]') && q('[data-fp="xact"][data-act="roll"]'), () => `spots and roll: ${q(".fp-goal")?.textContent}`);
-      const row = q('[data-fp="xspot"][data-spot="0"]');
-      t.ok(row.offsetParent, "the first spot row is visible");
+      // A spot that is not the fighter's own square: a click on that one adds no point to the path.
+      const own = `${ft._source.x / SQ},${ft._source.y / SQ}`;
+      const row = Array.from(document.querySelectorAll(`${BAR} [data-fp="xspot"]`)).find(r => r.dataset.stand !== own);
+      t.ok(row?.offsetParent, `a visible spot away from ${own}: ${q(".fp-goal")?.textContent}`);
       t.ok(q('[data-fp="xact"][data-act="roll"]').textContent.includes("Roll Perception"), q('[data-fp="xact"][data-act="roll"]').textContent);
       const [x, y] = row.dataset.stand.split(",").map(Number);
-      await press(t, "xspot", '[data-fp="xspot"][data-spot="0"]');
+      await press(t, "xspot", `[data-fp="xspot"][data-spot="${row.dataset.spot}"]`);
       await until(() => session?.lit?.length === 1, () => `one lit square: ${JSON.stringify(session?.lit)}`);
       t.equal(`${session.lit[0].x},${session.lit[0].y}`, `${x * SQ},${y * SQ}`, `the lit square is that spot: ${JSON.stringify(session.lit)}`);
       await clickMap(x, y);
       await h.apply();
       await until(() => getPlan(ft)?.goal?.id === "search", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
       t.equal(getPlan(ft).goal.choice, "hidden", JSON.stringify(getPlan(ft).goal));
+      const last = getPlan(ft).legs[0].waypoints.at(-1);
+      t.equal(`${last.x / SQ},${last.y / SQ}`, `${x},${y}`, `the path ends on the spot: ${JSON.stringify(getPlan(ft).legs)}`);
     } finally {
       await stopPlanning(false);
       await ft.unsetFlag(MODULE_ID, "plan");

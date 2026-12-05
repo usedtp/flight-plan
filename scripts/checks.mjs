@@ -107,8 +107,8 @@ export function checkCard(check, name, options = []) {
 }
 
 /** GM side: ask for a check or save. roll = { type: "ability"|"skill"|"save", key } */
-export async function postCheckCard(tokenDoc, { roll, dc, title, reason = "", purpose = "test", data = null }) {
-  const check = { tokenUuid: tokenDoc.uuid, roll, dc, title, reason, purpose, data, mode: null, result: null, resolved: false, used: [], notes: [] };
+export async function postCheckCard(tokenDoc, { roll, dc, title, reason = "", purpose = "test", data = null, mode = null }) {
+  const check = { tokenUuid: tokenDoc.uuid, roll, dc, title, reason, purpose, data, mode, result: null, resolved: false, used: [], notes: [] };
   const options = openOptions(check, tokenDoc);
   return postCard({
     ...checkCard(check, label(tokenDoc), options),

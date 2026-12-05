@@ -6,7 +6,7 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { handlers, markAllowed, notifyOwners, postCard } from "./cards.mjs";
-import { checkHandlers, postCheckCard, setMode } from "./checks.mjs";
+import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { label, remainingFor } from "./tokens.mjs";
 import { bodyOf, sceneFor } from "./away.mjs";
 import { doorSquare } from "./goal-scene.mjs";
@@ -217,13 +217,12 @@ export function registerExploreButtons(gmOnly) {
     if (!roller || !target?.actor) return;
     await markAllowed(m, URGE, "Hesitant");
     const ask = m.getFlag(MODULE_ID, "ask");
-    const message = await postCheckCard(roller, {
+    // The mode goes on with the first write: a second one could overwrite a result pressed in between.
+    await postCheckCard(roller, {
       roll: { type: "skill", key: URGE_SKILLS[m.getFlag(MODULE_ID, "how")] }, dc: influenceDc(target.actor.system?.abilities?.int?.value), title: "Influence",
       reason: `Urging ${label(target)}${ask ? `: ${ask}` : ""}. On a failure: 24 hours before trying again.`,
-      purpose: "urge", data: { targetId: target.id }
+      purpose: "urge", data: { targetId: target.id }, mode: attitudeMode(attitudeOf(target))
     });
-    const mode = attitudeMode(attitudeOf(target));
-    if (mode) await setMode(message, mode);
   });
   handlers["fp-urge-clear"] = gmOnly(async m => {
     const { roller, target } = await pair(m);
