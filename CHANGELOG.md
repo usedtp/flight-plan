@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0
+- **Search**: pick what to find (hidden creature or object, state of mind, ailment, tracks or food), who if it is a creature, a spot, then roll the skill.
+- **Study**: recall a creature (its type picks the skill), see through an illusion, escape Maze, or a trap, magic or other lore. Keen Mind says Bonus Action too.
+- **Utilize**: ordinary gear you carry, or a door nearby: slow enemies down, bind a held creature, climb or anchor, block or open the way, signal.
+- **Influence**: pick how, which creature, and say what you ask. The GM answers willing, unwilling or hesitant; hesitant asks a check, and a failure means 24 hours.
+
 ## 0.33.0
 - **Retreat** and **Sneak away**: pick how, then the best squares are listed. Retreat: out of enemy reach, out of sight first. Sneak away: squares no enemy can see, then Ask to Hide (DC 15 Stealth). "Disengage, move, Hide" shows only with Cunning Action or Nimble Escape.
 - **Leave a hazard**: pick how (Walk, Long Jump, High Jump, Climb, Swim, Dash, Teleport); squares outside the area are listed nearest first.

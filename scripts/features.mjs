@@ -4,6 +4,7 @@
  */
 import { log } from "./diag.mjs";
 import { keepAloft, onDismountMessage, onInfluenceMessage, onMountDashMessage, onMountEffect, onMountCombatStart, onMountForced, onMountMessage, onMountMove, onTokenGone, onTokenHud, registerMountButtons } from "./mounts.mjs";
+import { onUrgeMessage, registerExploreButtons } from "./explore.mjs";
 import { afterForced } from "./forced.mjs";
 import { dropLinked } from "./spaces.mjs";
 import { isSkipped, skipEntry, turnGroup } from "./companions.mjs";
@@ -232,7 +233,7 @@ export function onFeatureMessage(msg) {
     extraOffer: onExtraMessage, extraSkip: onSkipMessage, ready: onReadyMessage, readied: onReadiedMessage,
     routeRequest: onRouteRequest, routeWithdraw: onRouteWithdraw, undash: onUndashMessage,
     dash: onDashMessage, feather: onFeatherMessage, charge: onChargeMessage, stepWind: onStepMessage,
-    mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, mountDash: onMountDashMessage,
+    mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, urge: onUrgeMessage, mountDash: onMountDashMessage,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
   }[msg.type];
   if (!fn) return false;
@@ -326,6 +327,7 @@ export function registerFeatureButtons() {
   handlers["fp-plate"] = (m, button) => answerPlate(m, button);
   registerHoldButtons(handlers, gmOnly);
   registerMountButtons(gmOnly);
+  registerExploreButtons(gmOnly);
   // The Nimble Escape card.
   handlers["fp-hide"] = gmOnly(async m => {
     await onHideMessage({ tokenUuid: m.getFlag(MODULE_ID, "tokenUuid") });

@@ -27,6 +27,7 @@ import { summaryFor } from "./goal-scene.mjs";
 import { dragChange, freshHinder, hinderInfo, hinderLit, isHinder } from "./hinder.mjs";
 import { assistInfo, assistLit, freshAssist, isAssist } from "./help.mjs";
 import { awayInfo, awayLit, freshAway, isAway } from "./away.mjs";
+import { exploreInfo, exploreLit, freshExplore, isExplore } from "./explore.mjs";
 import { requestDrag } from "./grapple.mjs";
 
 /** The planning session, or null. */
@@ -75,6 +76,7 @@ export function startPlanning(tokenDoc, onChange) {
     area: null,        // what the AoE steps show now (aoe.mjs aoeInfo), or null
     hinder: freshHinder(), // the Grapple and Shove picks (05b 18.3); who is pick.target
     away: freshAway(),     // the spot picked for a Get away or Stay safe goal (05b 18.5)
+    explore: freshExplore(), // who and which spot, for Search, Study, Utilize and Influence (05b 18.6)
     held: null,        // what those steps show now (hinder.mjs hinderInfo), or null
     assist: freshAssist(), // the Help, Protect and Summon picks (05b 18.4); the ally is pick.target
     aid: null,         // what those steps show now (help.mjs assistInfo), or null
@@ -309,6 +311,7 @@ export function setGoal(id) {
   session.hinder = freshHinder();
   session.assist = freshAssist();
   session.away = freshAway();
+  session.explore = freshExplore();
   session.pick = { use: null, target: null, dash: false, card: null }; // card: the level 3 spell or item picked (B60 builds on it)
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
@@ -332,6 +335,7 @@ export function setGoalChoice(id) {
   session.aoe = freshAoe();
   session.hinder = freshHinder();
   session.away = freshAway();
+  session.explore = freshExplore();
   if (isHow(session.goal)) applyHow(session.goal, session.choice);
   record("planner.goalChoice", { token: session.tokenDoc.uuid, goal: session.goal, choice: session.choice });
   redraw(); session.onChange?.();
@@ -357,9 +361,18 @@ export function setAway(spot) {
   record("planner.away", { token: session.tokenDoc.uuid, goal: session.goal, spot: session.away.spot });
   redraw(); session.onChange?.();
 }
+/** A press on a creature or spot of Search, Study, Utilize or Influence (05b 18.6). */
+export function setExplore(kind, value) {
+  if (!session) return;
+  if (kind === "who") session.explore = freshExplore();
+  session.explore[kind] = kind === "spot" ? Number(value) : value;
+  record("planner.explore", { token: session.tokenDoc.uuid, goal: session.goal, kind, value });
+  redraw(); session.onChange?.();
+}
 /** Level 3 card (a spell or item): one picked. */
 export function setGoalCard(name) {
   if (!session) return;
+  session.explore = freshExplore();
   session.aoe = freshAoe();
   session.assist = freshAssist();
   return pickGoal({ card: session.pick.card === name ? null : name });
@@ -411,6 +424,7 @@ export function goalState() {
     hinder: session.held,
     assist: session.aid,
     away: session.out,
+    explore: session.found,
     lit: session.lit
   };
 }
@@ -448,6 +462,12 @@ function aidNow(t) {
 function outNow(t) {
   if (!isAway(session.goal)) return null;
   return awayInfo(t, session.goal, session.choice, session.away, summaryFor(t));
+}
+
+/** The Search, Study, Utilize and Influence steps for the picks so far; null for any other goal. */
+function exploreNow(t) {
+  if (!isExplore(session.goal)) return null;
+  return exploreInfo(t, session.goal, session.choice, { ...session.explore, card: session.pick.card }, summaryFor(t));
 }
 
 /** Recompute the lit squares only when the goal, a pick or the current leg's points change. */
@@ -817,6 +837,11 @@ function redraw() {
   try { session.out = outNow(t); } catch (err) { session.out = null; log().warn("planner: could not work out the way out", { message: err.message }); }
   if (session.out?.shown) {
     session.lit = awayLit(session.out);
+    session.litKey = "";
+  }
+  try { session.found = exploreNow(t); } catch (err) { session.found = null; log().warn("planner: could not work out the search or the item", { message: err.message }); }
+  if (session.found?.shown) {
+    session.lit = exploreLit(session.found);
     session.litKey = "";
   }
   drawLit(size);

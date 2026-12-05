@@ -65,7 +65,7 @@ const GOAL_LIST = [
   { id: "dismount", label: "Dismount", group: "somewhere", when: s => !!s.mount?.mounted },
   { id: "search", label: "Search", group: "explore", when: () => true },
   { id: "study", label: "Study", group: "explore", when: () => true },
-  { id: "utilize", label: "Utilize", group: "explore", when: s => !!(s.gear || s.objectNear) },
+  { id: "utilize", label: "Utilize", group: "explore", when: s => (s.utility ? utilizeRows(s).length > 0 : !!(s.gear || s.objectNear)) },
   { id: "influence", label: "Influence", group: "social", when: () => true }
 ];
 export const goalById = id => GOAL_LIST.find(g => g.id === id) ?? null;
@@ -168,9 +168,90 @@ function awayRows(goal, s) {
   return null;
 }
 
+/* ---- 18.6 Exploration and Social interaction ---- */
+
+/** PHB Search table: what you try to detect, and the skill. */
+export const SEARCH_SKILLS = {
+  hidden: { label: "A hidden creature or object", name: "Perception", key: "prc" }, mind: { label: "A creature's state of mind", name: "Insight", key: "ins" },
+  ailment: { label: "An ailment or cause of death", name: "Medicine", key: "med" }, tracks: { label: "Tracks or food", name: "Survival", key: "sur" }
+};
+const SKILLS = { arc: "Arcana", his: "History", inv: "Investigation", nat: "Nature", rel: "Religion" };
+/** PHB Areas of Knowledge: the skill for recalling a creature, by its type. */
+const BY_TYPE = {
+  aberration: "arc", construct: "arc", elemental: "arc", fey: "arc", monstrosity: "arc", giant: "his", humanoid: "his",
+  beast: "nat", dragon: "nat", ooze: "nat", plant: "nat", celestial: "rel", fiend: "rel", undead: "rel"
+};
+export function studySkill(type) {
+  const key = BY_TYPE[String(type ?? "").toLowerCase()] ?? "arc";
+  return { key, label: SKILLS[key] };
+}
+export const LORE_SKILLS = {
+  "A trap": { key: "inv", name: "Investigation" }, "Magic": { key: "arc", name: "Arcana" }, "History": { key: "his", name: "History" },
+  "Nature": { key: "nat", name: "Nature" }, "Religion": { key: "rel", name: "Religion" }
+};
+/** Ordinary gear used with the Utilize action (PHB equipment; knowledge/rules-2024.md "Utilize gear in combat"). */
+const GEAR = {
+  slow: { "caltrops": "5 ft square within 5 ft, DC 15 Dexterity save", "ball bearings": "10 ft square within 10 ft, DC 10 Dexterity save",
+    "oil": "pour on a 5 ft square within 5 ft", "hunting trap": "set a trap, fixed to something solid" },
+  bind: { "manacles": "DC 13 Dexterity (Sleight of Hand), Small or Medium, within 5 ft", "chain": "DC 13 Strength (Athletics), within 5 ft",
+    "rope": "DC 10 Dexterity (Sleight of Hand), tie a knot" },
+  anchor: { "grappling hook": "catch within 50 ft, DC 13 Dexterity (Acrobatics)", "climber's kit": "anchor yourself: no fall over 25 ft" },
+  way: { "iron spikes": "jam a door, or tie off a rope", "spikes, iron": "jam a door, or tie off a rope" },
+  signal: { "bell": "heard 60 ft", "signal whistle": "heard 600 ft" }
+};
+const DOOR_ROW = "A stuck door, lever, crank or drawbridge";
+export const GEAR_CHECKS = {
+  "manacles": { key: "slt", name: "Sleight of Hand", dc: 13 }, "chain": { key: "ath", name: "Athletics", dc: 13 },
+  "rope": { key: "slt", name: "Sleight of Hand", dc: 10 }, "grappling hook": { key: "acr", name: "Acrobatics", dc: 13 }
+};
+const UTILIZE = [["slow", "Slow enemies down"], ["bind", "Bind a creature"], ["anchor", "Climb or anchor"], ["way", "Block or open the way"], ["signal", "Signal"]];
+const carried = (choice, s) => (s.utility ?? []).filter(n => GEAR[choice]?.[String(n).toLowerCase()]);
+/** Creatures that can be bound: Grappled, Incapacitated or Restrained (PHB Manacles, Chain, Rope). */
+export const bindTargets = (summary = {}) => (summary.creatures ?? []).filter(c => (c.conditions ?? []).some(x => ["grappled", "incapacitated", "restrained"].includes(x)));
+function utilizeRows(s) {
+  return UTILIZE.map(([id, label]) => {
+    const gear = carried(id, s);
+    const door = id === "way" && !!s.doorNear;
+    if ((!gear.length && !door) || (id === "bind" && !bindTargets(s).length)) return null;
+    return { id, label, line2: [...gear, ...(door ? ["a door nearby"] : [])].join(", ") };
+  }).filter(Boolean);
+}
+const URGES = [["persuade", "Persuade", "Charisma (Persuasion), it must understand you", "per"], ["deceive", "Deceive", "Charisma (Deception), it must understand you", "dec"],
+  ["intimidate", "Intimidate", "Charisma (Intimidation)", "itm"], ["amuse", "Amuse", "Charisma (Performance)", "prf"],
+  ["calm", "Calm a Beast or Monstrosity", "Wisdom (Animal Handling)", "ani"]];
+export const URGE_SKILLS = Object.fromEntries(URGES.map(u => [u[0], u[3]]));
+
+function exploreRows(goal, s) {
+  const creatures = s.creatures ?? [];
+  if (goal === "search") return Object.entries(SEARCH_SKILLS).filter(([id]) => creatures.length || (id !== "mind" && id !== "ailment"))
+    .map(([id, k]) => ({ id, label: k.label, line2: `Wisdom (${k.name})` }));
+  if (goal === "study") return [
+    ...(creatures.length ? [{ id: "recall", label: "Recall a creature", line2: "the DM says what you know" }] : []),
+    ...((s.illusions ?? []).length ? [{ id: "illusion", label: "Is it an illusion?", line2: "Intelligence (Investigation) vs spell save DC" }] : []),
+    ...(s.inMaze ? [{ id: "maze", label: "Escape Maze", line2: "Intelligence (Investigation) DC 20" }] : []),
+    { id: "lore", label: "A trap, magic or other lore" }];
+  if (goal === "utilize") return utilizeRows(s);
+  if (goal === "influence") return URGES.filter(([id]) => id !== "calm" || creatures.some(c => ["beast", "monstrosity"].includes(c.type)))
+    .map(([id, label, line2]) => ({ id, label, line2 }));
+  return null;
+}
+
+/** Level 3 of Utilize (the gear for that use) and of Study (which lore or illusion). */
+function exploreCards(goal, choice, s) {
+  const row = (name, line2) => ({ name, line2, when: "Action", item: false, concentration: false, warning: null });
+  if (goal === "utilize") return [
+    ...carried(choice, s).map(n => row(n, `Utilize action, ${GEAR[choice][String(n).toLowerCase()]}`)),
+    ...(choice === "way" && s.doorNear ? [row(DOOR_ROW, "Utilize action")] : [])];
+  if (goal === "study" && choice === "lore") return Object.entries(LORE_SKILLS).map(([name, k]) => row(name, `Intelligence (${k.name})`));
+  if (goal === "study" && choice === "illusion") return (s.illusions ?? []).map(n => row(n, "Intelligence (Investigation) vs spell save DC"));
+  return [];
+}
+const quickStudy = s => (s?.features ?? []).includes("Keen Mind");
+const studyCheck = s => step("check", `The check: ${quickStudy(s) ? "Action or Bonus Action (Quick Study)" : "Action"}`);
+
 /** Level 2: the narrowing choice, only those that have something to pick at level 3. */
 export function level2(goal, summary = {}) {
-  const away = awayRows(goal, summary);
+  const away = awayRows(goal, summary) ?? exploreRows(goal, summary);
   if (away) return away;
   if (goal === "baAttack") return (summary.bonusAttacks ?? []).map(n => ({ id: n, label: n }));
   if (goal === "grapple") return [{ id: "unarmed", label: "Unarmed Strike", line2: "One of your attacks, a free hand" },
@@ -209,6 +290,7 @@ export function level3(goal, choice, summary = {}) {
   const sorted = rows => rows.map((r, i) => ({ r, i })).sort((a, b) => (WHEN_ORDER[a.r.when] ?? 9) - (WHEN_ORDER[b.r.when] ?? 9) || a.i - b.i).map(x => x.r);
   if (goal === "endCondition") return sorted(waysFor(choice, summary));
   if (goal === "summon") return sorted(summonSpells(choice, summary).map(x => spellRow(x, summary)));
+  if (goal === "utilize" || goal === "study") return exploreCards(goal, choice, summary);
   if (!TAG_OF[goal]) return [];
   if (goal === "illusion") {
     const row = ILLUSIONS.find(r => r.id === choice);
@@ -260,6 +342,11 @@ const STEPS = {
   endCondition: () => [...PATH],
   summon: () => [step("spell", "The spell"), step("where", "Where it appears"), step("rest", "Rest of turn")],
   movement: () => [step("how", "How"), ...PATH],
+  search: choice => [...(choice === "mind" || choice === "ailment" ? [step("who", "Who")] : []), step("spot", "Spot with a clear line, out of enemy reach"), ...PATH, step("check", "The check")],
+  study: (choice, spell, s) => [...(choice === "maze" ? [] : [step("which", "Which one")]), studyCheck(s)],
+  utilize: choice => (choice === "signal" || choice === "anchor" ? [step("item", "Which item"), step("rest", "Rest of turn")]
+    : [step("item", "Which item"), ...(choice === "bind" ? [step("who", "Who")] : []), step("spot", "Spot, best first"), ...PATH]),
+  influence: () => [step("who", "Which creature"), step("ask", "What you ask"), step("check", "The check, if the DM says hesitant")],
   dodge: () => [step("rest", "Rest of turn")]
 };
 /** Stand up, Mount and Dismount cost half your Speed (Stand up: 5 ft with Athlete). */
@@ -393,6 +480,9 @@ export function summarise(actor, ctx = {}) {
     name: actor?.name ?? "", kind: actor?.type ?? "npc",
     conditions: arr(actor?.statuses).map(norm), concentratingOn: effect ? String(effect.name).replace(/^concentrating:\s*/i, "") || null : null,
     spells, items, features, bonusAttacks, grappleAttacks,
+    utility: all.filter(i => ["consumable", "loot", "tool", "equipment", "weapon"].includes(i.type) && !arr(i.system?.properties).includes("mgc")
+      && Object.values(GEAR).some(use => use[norm(i.name)])).map(i => i.name),
+    creatures: ctx.creatures ?? [], illusions: ctx.illusions ?? [], inMaze: !!ctx.inMaze, doorNear: !!ctx.doorNear,
     downAlly: !!ctx.downAlly, choiceAllies: !!ctx.choiceAllies,
     gear: all.some(i => ["consumable", "loot", "tool", "equipment"].includes(i.type)),
     objectNear: !!ctx.objectNear, mount: ctx.mount ?? { near: false, mounted: false }, hazard: !!ctx.hazard, allyConditions: ctx.allyConditions ?? [],
