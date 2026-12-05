@@ -1578,6 +1578,16 @@ await test("18.5 steps: moves end with The path and Rest of turn; Stand up and D
   assert.equal(GT.stepsFor("standUp", null, null, walker({ athlete: true }))[0].cost, 5, "Athlete");
   assert.equal(GT.stepsFor("standUp", null, null, walker({ speeds: { walk: 25 } }))[0].cost, 12);
 });
+await test("18.5 the buttons of the goals that need no square: Stand up and Escape; other goals have none", async () => {
+  const A = await import("../scripts/away.mjs");
+  const up = A.awayInfo({}, "standUp", null, { spot: null }, walker({ conditions: ["prone"] }));
+  assert.deepEqual(up.actions.map(a => [a.id, a.line2]), [["standUp", "Stand up: costs 15 ft"]]);
+  const held = walker({ holds: [{ skill: "acr", dc: 13, effectId: "eff1" }] });
+  const out = A.awayInfo({}, "escape", "acr", { spot: null }, held);
+  assert.deepEqual(out.actions.map(a => [a.id, a.label, a.effect, a.skill, a.line2]), [["escape", "Roll Acrobatics", "eff1", "acr", "Uses your action, escape DC 13"]]);
+  assert.equal(A.awayInfo({}, "escape", null, { spot: null }, held), null, "nothing until the skill is picked");
+  assert.equal(A.awayInfo({}, "attack", null, { spot: null }, held), null);
+});
 await test("18.5 summarise reads Speeds and Athlete from the actor and the scene facts from the context", () => {
   const actor = { type: "character", system: { attributes: { movement: { speeds: { walk: 25, fly: 10 } } } }, items: [{ type: "feat", name: "Athlete", system: {} }] };
   const s = GT.summarise(actor, { water: true, climbable: false, teleports: ["Misty Step"], holds: [{ skill: "ath", dc: 11 }] });

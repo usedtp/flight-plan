@@ -18,6 +18,8 @@
  * Also on the summary: downAlly (an ally at 0 Hit Points), choiceAllies (the setting).
  */
 
+import { standUpCost } from "./geometry.mjs";
+
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
   { id: "hurt", label: "Hurt enemies" },
@@ -133,8 +135,43 @@ const SUMMONS = [["beside", "Fight beside you", "summon beast"], ["steed", "A st
 const summonSpells = (id, s) => (s.spells ?? []).filter(x => (x.level ?? 0) <= MAX_SPELL_LEVEL && SUMMONS.some(k => k[0] === id && k[2] === String(x.name).toLowerCase()));
 function summonKinds(s) { return SUMMONS.filter(([id]) => summonSpells(id, s).length).map(([id, label]) => ({ id, label })); }
 
+/* ---- 18.5 Get away, Stay safe, Get somewhere: level 2 is the how ---- */
+
+const SKILL_ROWS = { ath: "Strength (Athletics)", acr: "Dexterity (Acrobatics)", slt: "Dexterity (Sleight of Hand)" };
+/** A Bonus Action for Hide (PHB: Cunning Action; MM: Nimble Escape). */
+const quickHide = s => (s.features ?? []).some(n => ["cunning action", "nimble escape"].includes(String(n).toLowerCase()));
+/** Every how, with when the creature has it (18.5: shows only when it applies). */
+const HOW = {
+  walk: ["Walk"], climb: ["Climb", s => (s.speeds?.climb ?? 0) > 0 || !!s.climbable], swim: ["Swim", s => (s.speeds?.swim ?? 0) > 0 || !!s.water],
+  crawl: ["Crawl"], longjump: ["Long Jump"], highjump: ["High Jump"], fly: ["Fly", s => (s.speeds?.fly ?? 0) > 0],
+  burrow: ["Burrow", s => (s.speeds?.burrow ?? 0) > 0], dash: ["Dash"], teleport: ["Teleport", s => (s.teleports ?? []).length > 0],
+  disengageMove: ["Disengage then move"], disengageDash: ["Disengage and Dash"]
+};
+const HOWS = {
+  movement: ["walk", "climb", "swim", "crawl", "longjump", "highjump", "fly", "burrow", "dash", "teleport"],
+  hazard: ["walk", "longjump", "highjump", "climb", "swim", "dash", "teleport"],
+  retreat: ["disengageMove", "dash", "disengageDash", "teleport", "climb", "swim", "fly"]
+};
+const howRows = (goal, s) => HOWS[goal].filter(id => !HOW[id][1] || HOW[id][1](s))
+  .map(id => ({ id, label: HOW[id][0], ...(id === "teleport" ? { line2: s.teleports.join(", ") } : {}) }));
+
+function awayRows(goal, s) {
+  if (HOWS[goal]) return howRows(goal, s);
+  if (goal === "sneakAway") return [
+    ...(quickHide(s) ? [{ id: "both", label: "Disengage, move, Hide", line2: "Hide as a Bonus Action" }] : []),
+    { id: "moveHide", label: "Move, Hide", line2: "Opportunity Attack risk" },
+    { id: "disengage", label: "Disengage, move", line2: "Hide next turn" }];
+  if (goal === "hide") return [{ id: "action", label: "Hide action" }, ...(quickHide(s) ? [{ id: "bonus", label: "Hide as a Bonus Action" }] : [])];
+  if (goal === "cover") return [{ id: "behind", label: "Move behind it" },
+    { id: "prone", label: "Drop prone behind it", line2: "Prone: ranged attacks against you have Disadvantage; more cover from a low wall is the DM's call" }];
+  if (goal === "escape") return (s.holds ?? []).map(h => ({ id: h.skill, label: SKILL_ROWS[h.skill] ?? h.skill, line2: h.dc ? `escape DC ${h.dc}` : "escape DC set by the GM" }));
+  return null;
+}
+
 /** Level 2: the narrowing choice, only those that have something to pick at level 3. */
 export function level2(goal, summary = {}) {
+  const away = awayRows(goal, summary);
+  if (away) return away;
   if (goal === "baAttack") return (summary.bonusAttacks ?? []).map(n => ({ id: n, label: n }));
   if (goal === "grapple") return [{ id: "unarmed", label: "Unarmed Strike", line2: "One of your attacks, a free hand" },
     ...(summary.grappleAttacks ?? []).map(n => ({ id: n, label: n, line2: "Its grapple attack" }))];
@@ -205,6 +242,14 @@ const STEPS = {
   attack: () => [step("who", "Who"), step("with", "With what"), step("where", "Where"), step("how", "How"), step("after", "And after")],
   spellDamage: spellSteps, control: spellSteps, debuff: spellSteps, buff: spellSteps, healing: spellSteps,
   retreat: () => [step("way", "Way out"), step("go", "Squares far from enemies or out of sight"), ...PATH],
+  sneakAway: () => [step("spot", "Hiding spot, best first"), step("path", "The path"), step("roll", "DC 15 Dexterity (Stealth)")],
+  hazard: () => [step("how", "How"), step("go", "Squares outside the hazard, nearest first"), ...PATH],
+  cover: () => [step("spot", "Spot behind cover"), ...PATH],
+  escape: () => [step("check", "The check against the escape DC")],
+  prone: () => [step("done", "Drop prone: free")],
+  standUp: (c, sp, s) => [halfSpeed("Stand up", s)],
+  mount: (c, sp, s) => [halfSpeed("Mount", s)],
+  dismount: (c, sp, s) => [halfSpeed("Dismount", s)],
   hide: () => [step("spot", "Spot out of every enemy's sight"), step("cover", "The GM confirms cover"), ...PATH, step("roll", "DC 15 Dexterity (Stealth)")],
   grapple: () => [step("who", "Who"), step("path", "The path"), step("after", "And after")],
   shove: choice => [step("who", "Who"), ...(choice === "push" ? [step("spots", "Spots, best first")] : []), step("path", "The path"), step("after", "And after")],
@@ -217,6 +262,11 @@ const STEPS = {
   movement: () => [step("how", "How"), ...PATH],
   dodge: () => [step("rest", "Rest of turn")]
 };
+/** Stand up, Mount and Dismount cost half your Speed (Stand up: 5 ft with Athlete). */
+function halfSpeed(what, summary) {
+  const cost = standUpCost(summary?.speeds?.walk ?? 30, what === "Stand up" && !!summary?.athlete) ?? 0;
+  return { id: "cost", label: `${what}: costs ${cost} ft`, cost };
+}
 /** The steps a goal asks, in order. Goals not built yet in this release return only their end: Rest of turn. */
 export function stepsFor(goal, choice = null, spell = null, summary = null) {
   if (!goalById(goal)) return [];
@@ -279,6 +329,12 @@ const LONG = ["minute", "hour", "day", "week", "month", "year"];
 const isLong = item => LONG.includes(item.system?.activation?.type ?? arr(item.system?.activities).map(a => a.activation?.type).find(Boolean));
 const actionOf = item => ACTION[arr(item.system?.activities).map(a => a.activation?.type).find(Boolean) ?? item.system?.activation?.type] ?? "Action";
 
+const speedsOf = actor => {
+  const movement = actor?.system?.attributes?.movement ?? {};
+  const from = movement.speeds ?? movement;
+  return Object.fromEntries(["walk", "fly", "swim", "climb", "burrow"].map(k => [k, Number(from[k]) || 0]));
+};
+
 /**
  * A summary from an actor's data.
  * @param {object} actor
@@ -340,6 +396,8 @@ export function summarise(actor, ctx = {}) {
     downAlly: !!ctx.downAlly, choiceAllies: !!ctx.choiceAllies,
     gear: all.some(i => ["consumable", "loot", "tool", "equipment"].includes(i.type)),
     objectNear: !!ctx.objectNear, mount: ctx.mount ?? { near: false, mounted: false }, hazard: !!ctx.hazard, allyConditions: ctx.allyConditions ?? [],
-    allies: ctx.allies ?? [], helper: ctx.helper ?? null
+    allies: ctx.allies ?? [], helper: ctx.helper ?? null,
+    speeds: speedsOf(actor), athlete: features.some(n => norm(n) === "athlete"),
+    teleports: ctx.teleports ?? [], water: !!ctx.water, climbable: !!ctx.climbable, holds: ctx.holds ?? []
   };
 }

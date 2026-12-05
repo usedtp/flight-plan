@@ -993,7 +993,7 @@ export async function goalSteps(t, h) {
     const made = await t.items(h.ally.actor, "dnd5e.spells24", ["Spike Growth"]);
     const Placement = dnd5e.canvas.TemplatePlacement;
     const place0 = Placement.place;
-    const concentrating = () => Array.from(h.ally.actor.effects).filter(e => e.statuses.has("concentrating"));
+    const allyFocus = () => Array.from(h.ally.actor.effects).filter(e => e.statuses.has("concentrating"));
     try {
       await place(ft, 5, 5);
       await place(h.ally, 12, 1);
@@ -1008,7 +1008,7 @@ export async function goalSteps(t, h) {
       t.equal(region?.documentName, "Region", `a cast makes a Region: ${JSON.stringify(results?.templates)}`); // M40 ok: the same returned Regions, in the failure message
       await turnOf(ft);
       t.ok(canvas.scene.regions.get(region.id), "the area is still there on the fighter's turn");
-      t.equal(concentrating().length, 1, `the ally still concentrates: ${Array.from(h.ally.actor.effects, e => e.name)}`);
+      t.equal(allyFocus().length, 1, `the ally still concentrates: ${Array.from(h.ally.actor.effects, e => e.name)}`);
       const live = canvas.scene.regions.get(region.id);
       const inside = c => !!live.polygonTree?.testPoint({ x: (c.x + 0.5) * SQ, y: (c.y + 0.5) * SQ, elevation: 0 });
       t.ok(inside({ x: 5, y: 5 }), "the fighter stands inside it");
@@ -1031,7 +1031,7 @@ export async function goalSteps(t, h) {
       await place(h.ally, was.ax / SQ, was.ay / SQ);
     }
     t.equal(Array.from(canvas.scene.regions).filter(r => !before.includes(r.id)).length, 0, "no Region left");
-    t.equal(concentrating().length, 0, "no Concentration left");
+    t.equal(allyFocus().length, 0, "no Concentration left");
     t.ok(!combat.combatants.some(c => c.tokenId === h.ally.id), "ally out of the combat again");
     t.equal(combat.combatant?.tokenId, ft.id, "still the fighter's turn");
   });

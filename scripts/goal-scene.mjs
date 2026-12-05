@@ -8,6 +8,9 @@ import { activeCombat, tokenDistance } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
 import { accepts, controlOf, mountOf, rideable } from "./mounts.mjs";
 import { summarise } from "./goal-tree.mjs";
+import { holdsOn } from "./grapple.mjs";
+import { teleportOn, teleportsOf } from "./teleport.mjs";
+import { answerOf } from "./walls-core.mjs";
 
 /** Conditions of allies the goal End a condition can ask about (05b 18.4). */
 const ENDABLE = ["poisoned", "blinded", "deafened", "paralyzed", "grappled", "charmed"];
@@ -59,6 +62,40 @@ function choiceAllies() {
   catch { return false; /* not registered: off */ }
 }
 
+/** What walls within a move say is beyond them: water to swim, something to climb (the GM's wall answers). */
+function terrainNear(tokenDoc) {
+  const size = canvas.grid.size;
+  const at = { x: tokenDoc._source.x + (tokenDoc.width * size) / 2, y: tokenDoc._source.y + (tokenDoc.height * size) / 2 };
+  const reach = 8 * size;
+  const near = ([ax, ay, bx, by]) => {
+    const dx = bx - ax, dy = by - ay;
+    const k = Math.max(0, Math.min(1, ((at.x - ax) * dx + (at.y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(at.x - ax - k * dx, at.y - ay - k * dy) <= reach;
+  };
+  const types = new Set();
+  for (const wall of tokenDoc.parent?.walls ?? []) {
+    const ground = wall.getFlag?.(MODULE_ID, "ground");
+    if (!ground || !near(wall.c)) continue;
+    for (const side of Object.values(ground)) { const a = answerOf(side); if (a) types.add(a.type); }
+  }
+  return { water: types.has("swim"), climbable: types.has("climb") };
+}
+
+/** The checks that end a grapple or restraint on this creature, one per skill (as the bar's Escape buttons). */
+function escapesOf(tokenDoc) {
+  return holdsOn(tokenDoc).flatMap(h => (h.skills?.length ? h.skills : h.skills === null ? ["ath"] : []).map(skill => ({ skill, dc: h.dc ?? null, effectId: h.effect.id })));
+}
+
+/** The facts for the hows and the checks (05b 18.5). Guarded: what cannot be read is not offered. */
+function awayFacts(tokenDoc) {
+  const read = (what, fn, none) => { try { return fn(); } catch (err) { log().warn(`goal-scene: could not read ${what}`, { message: err.message }); return none; } };
+  return {
+    ...read("the walls", () => terrainNear(tokenDoc), {}),
+    holds: read("the holds", () => escapesOf(tokenDoc), []),
+    teleports: read("teleports", () => (teleportOn() ? teleportsOf(tokenDoc).map(x => x.name) : []), [])
+  };
+}
+
 /** The goal-tree summary of a token (05b 18.0). */
 export function summaryFor(tokenDoc) {
   const combat = activeCombat(tokenDoc.parent);
@@ -72,6 +109,6 @@ export function summaryFor(tokenDoc) {
   let mount = { near: false, mounted: false };
   try { mount = { mounted: !!mountOf(tokenDoc), near: rideable(tokenDoc).some(m => gm || accepts(m, tokenDoc)) }; } catch (err) { log().warn("goal-scene: could not read mounts", { message: err.message }); }
   const downAlly = allies.some(t => Number(t.actor.system?.attributes?.hp?.value) <= 0 && Number(t.actor.system?.attributes?.hp?.max) > 0);
-  return summarise(tokenDoc.actor, { mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), helper,
+  return summarise(tokenDoc.actor, { mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), helper, ...awayFacts(tokenDoc),
     allies: allies.map(t => ({ id: t.id, name: t.name })) });
 }

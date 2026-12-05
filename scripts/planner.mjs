@@ -26,6 +26,7 @@ import { aoeInfo, aoePick, drawArea, freshAoe } from "./aoe.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { dragChange, freshHinder, hinderInfo, hinderLit, isHinder } from "./hinder.mjs";
 import { assistInfo, assistLit, freshAssist, isAssist } from "./help.mjs";
+import { awayInfo, awayLit, freshAway, isAway } from "./away.mjs";
 import { requestDrag } from "./grapple.mjs";
 
 /** The planning session, or null. */
@@ -73,6 +74,7 @@ export function startPlanning(tokenDoc, onChange) {
     aoe: freshAoe(),   // the AoE steps' picks (05b 18.2)
     area: null,        // what the AoE steps show now (aoe.mjs aoeInfo), or null
     hinder: freshHinder(), // the Grapple and Shove picks (05b 18.3); who is pick.target
+    away: freshAway(),     // the spot picked for a Get away or Stay safe goal (05b 18.5)
     held: null,        // what those steps show now (hinder.mjs hinderInfo), or null
     assist: freshAssist(), // the Help, Protect and Summon picks (05b 18.4); the ally is pick.target
     aid: null,         // what those steps show now (help.mjs assistInfo), or null
@@ -306,6 +308,7 @@ export function setGoal(id) {
   session.aoe = freshAoe();
   session.hinder = freshHinder();
   session.assist = freshAssist();
+  session.away = freshAway();
   session.pick = { use: null, target: null, dash: false, card: null }; // card: the level 3 spell or item picked (B60 builds on it)
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
@@ -328,7 +331,30 @@ export function setGoalChoice(id) {
   session.assist = freshAssist();
   session.aoe = freshAoe();
   session.hinder = freshHinder();
+  session.away = freshAway();
+  if (isHow(session.goal)) applyHow(session.goal, session.choice);
   record("planner.goalChoice", { token: session.tokenDoc.uuid, goal: session.goal, choice: session.choice });
+  redraw(); session.onChange?.();
+}
+/** Goals whose level 2 is a how (05b 18.5): it sets how the next points are travelled. */
+const isHow = goal => goal === "movement" || goal === "hazard" || goal === "retreat" || goal === "sneakAway";
+function applyHow(goal, how) {
+  const move = { walk: "", climb: "climb", swim: "swim", crawl: "crawl", longjump: "longjump", highjump: "highjump", fly: "fly", burrow: "burrow" };
+  const trait = how === "teleport" ? teleportsOf(session.tokenDoc)[0] : null;
+  const action = trait ? `tp:${trait.id}` : move[how] ?? "";
+  session.jump = { longjump: "long", highjump: "high" }[action] ?? null;
+  session.teleport = trait ? { id: trait.id, name: trait.name, range: trait.range } : null;
+  session.action = trait ? "blink" : session.jump ? "jump" : MOVE_ACTIONS[action] ? action : null;
+  session.elevation = null;
+  session.pick.dash = how === "dash" || how === "disengageDash";
+  const disengage = ["disengageMove", "disengageDash", "both", "disengage"].includes(how);
+  session.avoid = disengage ? avoidFor(session.tokenDoc).find(a => a.id === "disengage") ?? null : null;
+}
+/** A press on a spot or button of a Get away or Stay safe goal. */
+export function setAway(spot) {
+  if (!session) return;
+  session.away.spot = Number(spot);
+  record("planner.away", { token: session.tokenDoc.uuid, goal: session.goal, spot: session.away.spot });
   redraw(); session.onChange?.();
 }
 /** Level 3 card (a spell or item): one picked. */
@@ -384,6 +410,7 @@ export function goalState() {
     area: session.area,
     hinder: session.held,
     assist: session.aid,
+    away: session.out,
     lit: session.lit
   };
 }
@@ -415,6 +442,12 @@ function heldNow(t) {
 function aidNow(t) {
   if (!isAssist(session.goal)) return null;
   return assistInfo(t, session.goal, session.choice, { ally: session.pick.target, card: session.pick.card }, session.assist, summaryFor(t));
+}
+
+/** The Get away and Stay safe steps for the picks so far; null for any other goal. */
+function outNow(t) {
+  if (!isAway(session.goal)) return null;
+  return awayInfo(t, session.goal, session.choice, session.away, summaryFor(t));
 }
 
 /** Recompute the lit squares only when the goal, a pick or the current leg's points change. */
@@ -779,6 +812,11 @@ function redraw() {
   try { session.aid = aidNow(t); } catch (err) { session.aid = null; log().warn("planner: could not work out Help, Protect or Summon", { message: err.message }); }
   if (session.aid) {
     session.lit = assistLit(session.aid);
+    session.litKey = "";
+  }
+  try { session.out = outNow(t); } catch (err) { session.out = null; log().warn("planner: could not work out the way out", { message: err.message }); }
+  if (session.out?.shown) {
+    session.lit = awayLit(session.out);
     session.litKey = "";
   }
   drawLit(size);
