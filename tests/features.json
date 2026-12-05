@@ -2,12 +2,14 @@
   "movement": {
     "files": ["scripts/selftest-movement.mjs", "scripts/execute.mjs", "scripts/pricing.mjs", "scripts/override.mjs", "scripts/plan.mjs", "scripts/planner.mjs", "scripts/proposals.mjs", "scripts/movement-core.mjs", "scripts/movement-traits.mjs", "scripts/movement-log.mjs", "scripts/geometry.mjs", "scripts/tokens.mjs", "scripts/spaces.mjs", "scripts/falls.mjs", "scripts/diag.mjs"],
     "node": ["tests/run.mjs", "tests/planner.mjs", "tests/movement.mjs", "tests/drag.mjs"],
-    "live": "movement"
+    "live": "movement",
+    "rare": true
   },
   "reactions": {
     "files": ["scripts/selftest-reactions.mjs", "scripts/features.mjs", "scripts/reaction.mjs", "scripts/npc-oa.mjs", "scripts/oa-skip.mjs", "scripts/blocks.mjs", "scripts/block-traits.mjs", "scripts/sight.mjs", "scripts/hide.mjs", "scripts/hide-core.mjs", "scripts/strikes.mjs", "scripts/strike-core.mjs", "scripts/avoid.mjs", "scripts/avoid-core.mjs", "scripts/disengage.mjs", "scripts/effects.mjs"],
     "node": ["tests/features.mjs", "tests/hide.mjs", "tests/strikes.mjs", "tests/planner.mjs"],
-    "live": "reactions"
+    "live": "reactions",
+    "rare": true
   },
   "bar": {
     "files": ["scripts/selftest-bar.mjs", "scripts/panel.mjs", "scripts/layout.mjs", "scripts/dismiss.mjs", "scripts/drag.mjs", "scripts/cards.mjs", "scripts/approval.mjs", "scripts/requests.mjs", "scripts/report.mjs", "scripts/goals.mjs", "scripts/goal-core.mjs", "scripts/goal-scene.mjs", "scripts/goal-tree.mjs", "scripts/aoe.mjs", "scripts/area-core.mjs", "scripts/hinder.mjs", "scripts/hinder-core.mjs", "scripts/help.mjs", "scripts/help-core.mjs", "scripts/away.mjs", "scripts/away-core.mjs", "scripts/explore.mjs", "scripts/explore-core.mjs"],
@@ -17,7 +19,8 @@
   "checks": {
     "files": ["scripts/selftest-checks.mjs", "scripts/features.mjs", "scripts/checks.mjs", "scripts/roll-options.mjs", "scripts/roll-traits.mjs"],
     "node": ["tests/features.mjs", "tests/movement.mjs"],
-    "live": "checks"
+    "live": "checks",
+    "rare": true
   },
   "spells": {
     "files": ["scripts/selftest-spells.mjs", "scripts/spells.mjs", "scripts/spell-core.mjs", "scripts/extra.mjs", "scripts/compel.mjs", "scripts/constraints.mjs", "scripts/fear.mjs", "scripts/sources.mjs", "scripts/companions.mjs", "scripts/companion-core.mjs", "scripts/areas.mjs", "scripts/game-clock.mjs"],
@@ -27,7 +30,8 @@
   "holds": {
     "files": ["scripts/selftest-holds.mjs", "scripts/grapple.mjs", "scripts/hold-core.mjs", "scripts/hold-bar.mjs", "scripts/forced.mjs"],
     "node": ["tests/holds.mjs"],
-    "live": "holds"
+    "live": "holds",
+    "rare": true
   },
   "jumps": {
     "files": ["scripts/selftest-jumps.mjs", "scripts/jump.mjs", "scripts/jump-core.mjs"],
@@ -37,17 +41,20 @@
   "teleports": {
     "files": ["scripts/selftest-teleports.mjs", "scripts/teleport.mjs", "scripts/teleport-core.mjs"],
     "node": ["tests/teleport.mjs"],
-    "live": "teleports"
+    "live": "teleports",
+    "rare": true
   },
   "walls": {
     "files": ["scripts/selftest-walls.mjs", "scripts/walls.mjs", "scripts/walls-core.mjs"],
     "node": ["tests/walls.mjs"],
-    "live": "walls"
+    "live": "walls",
+    "rare": true
   },
   "mounts": {
     "files": ["scripts/selftest-mounts.mjs", "scripts/mounts.mjs", "scripts/mounts-core.mjs"],
     "node": ["tests/mounts.mjs"],
-    "live": "mounts"
+    "live": "mounts",
+    "rare": true
   },
   "scenarios": {
     "files": ["scripts/scenarios.mjs"],

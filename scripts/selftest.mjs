@@ -34,7 +34,8 @@ import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
  * This file builds the sandbox (a test fighter with Speed 30 and a test goblin in a hidden combat) and the helpers
  * every feature file shares, then runs each feature file's steps as one feature (t.feature, B80). Each feature starts
- * from the setup state (h.reset), never relies on an earlier one, and runs alone with dryRun({ ..., only: ["<id>"] }):
+ * from the setup state (h.reset), never relies on an earlier one, and runs alone with dryRun({ ..., only: ["<id>"] }).
+ * The RARE ones below run only when `only` names them:
  *   selftest-movement.mjs   paths, running out, Roll back, GM overrides, the movement core
  *   selftest-reactions.mjs  Opportunity Attacks, Reactions, blocks, sight, Hide, Sentinel, Polearm Master
  *   selftest-bar.mjs        the bar, its buttons and windows, card buttons, the planner
@@ -131,7 +132,21 @@ export function leftBehind({ cast, scene, setup, getPlan: planOf = getPlan }) {
   return out;
 }
 
+/**
+ * Rare features (B103, 17c Part 11): they never caught a real bug, so they run only when the run names them in `only`
+ * (checks/batch.py does when a change reaches one). The run after a release leaves them out. Same list as "rare" in
+ * tests/features.json.
+ */
+export const RARE = ["checks", "holds", "mounts", "movement", "reactions", "teleports", "walls"];
+
+/** From here on, t.feature passes over a rare feature the run does not name. */
+function leaveRareOut(t) {
+  const feature = t.feature.bind(t);
+  t.feature = async (id, fn) => { if (!RARE.includes(id) || t.only?.includes(id)) await feature(id, fn); };
+}
+
 export async function suite(t) {
+  leaveRareOut(t);
   // Lit everywhere, so sight depends only on walls and conditions.
   await t.scene({ width: 1400, height: 1000, grid: { size: SQ }, environment: { globalLight: { enabled: true } } });
   const fighter = await t.actor({
