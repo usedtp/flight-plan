@@ -1728,7 +1728,7 @@ await test("18.6 summarise keeps ordinary gear apart from magic items and reads 
   const it = (type, name, system = {}) => ({ type, name, system });
   const actor = { type: "character", system: { attributes: { movement: { speeds: { walk: 30 } } } }, items: [
     it("consumable", "Caltrops"), it("loot", "Spikes, Iron"), it("loot", "Rope"), it("equipment", "Chain Mail", { type: { value: "heavy" } }),
-    it("equipment", "Wand of Web", { type: { value: "wand" } }), it("loot", "Rope of Climbing", { properties: ["mgc"] }), it("consumable", "Oil of Sharpness")] };
+    it("equipment", "Wand of Web", { type: { value: "wand" } }), it("loot", "Rope of Climbing", { properties: ["mgc"] }), it("loot", "Chain", { properties: ["mgc"] }), it("consumable", "Oil of Sharpness")] };
   const s = GT.summarise(actor, { creatures: [critter("g", "Goblin", "humanoid")], illusions: ["Silent Image"], inMaze: true, doorNear: true });
   assert.deepEqual(s.utility, ["Caltrops", "Spikes, Iron", "Rope"]);
   assert.deepEqual(s.creatures.map(c => c.id), ["g"]);
@@ -1802,6 +1802,18 @@ await test("18.6 spots within reach of a thing: beside the target, nearest first
   assert.ok(out.length && out.every(s => Math.max(Math.abs(s.stand.x - 9), Math.abs(s.stand.y - 5)) === 1), JSON.stringify(out));
   assert.match(out[0].line2, /move 15 ft/);
   assert.deepEqual(C.nearSpots({ you: { x: 0, y: 0 }, speed: 10, enemies: [goblin], target: goblin, within: 5, occupied: [goblin] }), [], "too far");
+});
+
+await test("18.6 a check card can be posted with the GM's mode already on it (one write, no race)", async () => {
+  const K = await import("../scripts/checks.mjs");
+  const had = globalThis.game;
+  globalThis.game = { ...had, users: [], settings: { get: () => false } };
+  try {
+    await K.postCheckCard({ uuid: "t1", name: "Test Fighter", actor: null, testUserPermission: () => false }, { roll: { type: "skill", key: "per" }, dc: 15, title: "Influence", mode: "disadvantage" });
+    const sent = chat.at(-1);
+    assert.equal(sent.flags["flight-plan"].check.mode, "disadvantage");
+    assert.match(sent.content, /GM: Disadvantage/);
+  } finally { globalThis.game = had; }
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);
