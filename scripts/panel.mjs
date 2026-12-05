@@ -40,7 +40,8 @@ import { goalById, goalItems, goalTree, GROUPS, level2, level3, stepsFor } from 
 import { summaryFor } from "./goal-scene.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
 import { mountCost } from "./mounts-core.mjs";
-import { dismountHere, lastPoint, mountable, mountHere, setGoalCard, setGoalChoice } from "./planner.mjs";
+import { dismountHere, lastPoint, mountable, mountHere, setAway, setGoalCard, setGoalChoice } from "./planner.mjs";
+import { requestEscape as askEscape } from "./grapple.mjs";
 import { openExtraMenu, readyMove, readyOf, requestReadied, skipExtra } from "./extra.mjs";
 import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
@@ -156,6 +157,7 @@ function goalCards(goal, summary, state) {
   if (state?.area) cards += aoeCard(state.area, row);
   if (state?.hinder) cards += hinderCard(state.hinder, row);
   if (state?.assist) cards += assistCard(state.assist, row);
+  if (state?.away) cards += awayCard(state.away, row);
   const steps = stepsFor(goal.id, state?.choice ?? null, spell, summary);
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><div class="fp-fold">${fold}</div>${cards}${steps.length ? `<ol>${steps.map(x => `<li>${esc(x.label)}</li>`).join("")}</ol>` : ""}</div>`;
 }
@@ -221,6 +223,17 @@ function assistCard(info, row) {
   else if (info.step === "spots") body = info.spots.map((s, i) => row("sspot", `data-spot="${i}" data-stand="${s.stand.x},${s.stand.y}"`, { label: `Spot ${i + 1}`, line2: s.line2 }, info.spot === i)).join("") || '<div class="fp-warn">No spot within reach.</div>';
   else return done;
   return `${done}<div class="fp-card"><span class="fp-pill">${esc(info.title)}</span>${body}</div>`;
+}
+
+/** The Get away and Stay safe steps (05b 18.5): spots best first, then the buttons that need no square. */
+function awayCard(info, row) {
+  const card = (title, body) => `<div class="fp-card"><span class="fp-pill">${esc(title)}</span>${body}</div>`;
+  const spots = info.choice && !info.actions.some(a => a.id === "escape")
+    ? card(info.title, info.spots.map((s, i) => row("wspot", `data-spot="${i}" data-stand="${s.stand.x},${s.stand.y}"`, { label: `Spot ${i + 1}`, line2: s.line2 }, info.spot === i)).join("")
+      || '<div class="fp-warn">No spot within your movement. Try Dash, or another way.</div>') : "";
+  const acts = info.actions.length ? card(info.goal === "escape" ? "The check" : "Do it",
+    info.actions.map(a => row("wact", `data-act="${a.id}" data-effect="${esc(a.effect ?? "")}" data-skill="${esc(a.skill ?? "")}"`, a, false)).join("")) : "";
+  return `${spots}${acts}${info.note ? `<div class="fp-warn">${esc(info.note)}</div>` : ""}`;
 }
 
 const btn = (fp, icon, text, title = "", cls = "") =>
@@ -629,6 +642,16 @@ export const renderPanel = () => log().guard("panel", () => {
   const ask = (type, what, extra = {}) => { if (sendToGM({ type, tokenUuid: t.uuid, ...extra }) !== "sent") ui.notifications.warn(`Flight Plan: no GM is online to apply ${what}.`); };
   on("stand", () => ask("standUp", "Stand up"));
   on("drop", () => ask("dropProne", "Drop prone"));
+  for (const b of el.querySelectorAll("[data-fp=wspot]")) b.addEventListener("click", () => log().guard("panel.wspot", () => setAway(b.dataset.spot)));
+  // 05b 18.5: the buttons of Escape, Drop prone, Stand up, Mount, Dismount and Hide. A drawn path is saved first.
+  const act = {
+    escape: b => askEscape(t, b.dataset.effect, b.dataset.skill), hide: () => requestHide(t),
+    drop: () => ask("dropProne", "Drop prone"), standUp: () => ask("standUp", "Stand up"), mount: () => mountNow(t), dismount: () => dismountNow(rider ?? t)
+  };
+  for (const b of el.querySelectorAll("[data-fp=wact]")) b.addEventListener("click", () => log().guard("panel.wact", async () => {
+    if (isPlanning()) await stopPlanning(true);
+    return act[b.dataset.act]?.(b);
+  }));
   on("lower", () => changeElevation(-canvas.grid.distance));
   on("raise", () => changeElevation(canvas.grid.distance));
   on("drophere", () => setProne("drop"));

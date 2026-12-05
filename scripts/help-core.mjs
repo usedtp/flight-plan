@@ -5,7 +5,7 @@
 const FEET = 5;
 const box = c => ({ x: c.x, y: c.y, w: c.width ?? 1, h: c.height ?? 1 });
 /** Squares between a square and a creature: 0 inside it, 1 beside it. */
-function squaresTo(s, c) {
+export function squaresTo(s, c) {
   const b = box(c);
   return Math.max(b.x - s.x, s.x - (b.x + b.w - 1), b.y - s.y, s.y - (b.y + b.h - 1), 0);
 }
@@ -13,7 +13,7 @@ const centre = c => ({ x: c.x + (c.width ?? 1) / 2, y: c.y + (c.height ?? 1) / 2
 const line = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Free squares within movement (or within a range) of where you stand. */
-function reachable({ you, speed, occupied = [], blocked = null, bounds = null }) {
+export function reachable({ you, speed, occupied = [], blocked = null, bounds = null }) {
   const out = [];
   const n = Math.floor(speed / FEET);
   for (let x = you.x - n; x <= you.x + n; x++) {

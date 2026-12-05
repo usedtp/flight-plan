@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.33.0
+- **Retreat** and **Sneak away**: pick how, then the best squares are listed. Retreat: out of enemy reach, out of sight first. Sneak away: squares no enemy can see, then Ask to Hide (DC 15 Stealth). "Disengage, move, Hide" shows only with Cunning Action or Nimble Escape.
+- **Leave a hazard**: pick how (Walk, Long Jump, High Jump, Climb, Swim, Dash, Teleport); squares outside the area are listed nearest first.
+- **Take cover** and **Hide**: spots behind cover from the most enemies, or out of every enemy's sight.
+- **Movement** shows only the ways this creature has. **Escape (Grappled)** shows the check and its DC. **Drop prone**, **Stand up**, **Mount** and **Dismount** have their button and what it costs.
+- Climb and Swim show with that Speed, or when a nearby wall's answer is Climb or Water.
+
 ## 0.32.1
 - Self-tests only: one guard before a test moves the world clock. If anything in the world would end or be given back, that step is not run. Nothing changes at the table.
 

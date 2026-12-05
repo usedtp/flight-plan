@@ -731,7 +731,7 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
     const { readFileSync } = await import("node:fs");
     const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
     // The nine goal bar steps use the same wrapper (not callable here without a world).
-    assert.equal(read("selftest-bar.mjs").split("await h.layoutStep(").length - 1, 9, "the 9 goal bar steps are layout steps: 20 not run in all");
+    assert.equal(read("selftest-bar.mjs").split("await h.layoutStep(").length - 1, 10, "the 10 goal bar steps are layout steps: 21 not run in all");
     assert.equal(read("selftest-bar.mjs").split("assertOneBar(t);").length - 1, 2, "both installed-panel steps check there is one bar");
     assert.ok(read("selftest.mjs").includes("if (dry() && !t.layout && !document.querySelector"), "asked for layout, the picker is pressed: no select fallback");
   } finally { delete globalThis.flightPlanDryRun; delete globalThis.location; }
@@ -891,6 +891,27 @@ await test("dry run: the branch copy hears dnd5e.postUseActivity and records Dis
     for (let i = 0; i < 5; i++) await tick();
     assert.equal(T.ledger(ft).disengaged, true, `Patient Defense sets disengaged, ledger: ${JSON.stringify(T.ledger(ft))}, errors: ${JSON.stringify(errors)}`);
   } finally { delete globalThis.flightPlanDryRunHooks; delete globalThis.flightPlanDryRun; }
+});
+
+await test("B76: a bar step starts clean after an earlier one left a Speed effect: the effect is gone before the fresh turn waits for 30 ft", async () => {
+  const { buttonSteps } = await import("../scripts/selftest-bar.mjs");
+  const left = { id: "slow", getFlag: (m, k) => k === "speed" };
+  const other = { id: "own", getFlag: () => undefined };
+  const effects = [left, other];
+  const ft = { getFlag: () => undefined, unsetFlag: async () => {}, actor: { effects, deleteEmbeddedDocuments: async (type, ids) => { for (const id of ids) effects.splice(effects.findIndex(e => e.id === id), 1); } } };
+  const gt = { getFlag: () => undefined, unsetFlag: async () => {}, actor: { effects: [] } };
+  const steps = [];
+  const t = { step: async (name, fn) => { steps.push({ name, fn }); } };
+  let seen = null;
+  const stop = new Error("stop after the fresh turn");
+  const h = new Proxy({ ft, gt, SQ: 100, fresh: async () => { seen = effects.map(e => e.id); throw stop; } }, { get: (o, k) => k in o ? o[k] : () => {} });
+  const had = globalThis.game;
+  globalThis.game = { ...(had ?? {}), settings: { get: () => true } };
+  try {
+    await buttonSteps(t, h);
+    await assert.rejects(steps[0].fn(), stop);
+  } finally { globalThis.game = had; }
+  assert.deepEqual(seen, ["own"], "only the creature's own effect is left when the fresh turn starts");
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

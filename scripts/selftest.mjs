@@ -373,10 +373,10 @@ export async function suite(t) {
     if (!on) return;
     await closePlanner();
     untarget();
-    await fresh();
-    await place(gt, 12, 8);
     await clearEffects(ft);
     await clearEffects(gt);
+    await fresh();
+    await place(gt, 12, 8);
     await wipePlans();
     await selectToken(ft);
     try { await fn(); }

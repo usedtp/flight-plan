@@ -28,6 +28,7 @@ import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalFromOldPlan, goalTree, level2, level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { dragSpotsFor, grappleTargetsFor, hinderScene } from "./hinder.mjs";
+import { awayInfo } from "./away.mjs";
 import { onDragMessage } from "./grapple.mjs";
 
 /*
@@ -100,9 +101,10 @@ export async function buttonSteps(t, h) {
   const { SQ, cardButton, cardWith, dialog, east, fighter, fresh, ft, goblin, gt, lastWith, left, press, selectToken: select, state, until, square: where } = h;
   const buttonStep = (name, fn) => t.step(`Bar: ${name}`, async () => {
     if (!game.settings.get(MODULE_ID, "enabled")) return;
-    await fresh();
+    // Before the fresh turn: a Speed effect an earlier step left would keep it waiting for 30 ft.
     await clearEffects(ft);
     await clearEffects(gt);
+    await fresh();
     await select(ft);
     await fn();
   });
@@ -153,17 +155,19 @@ export async function buttonSteps(t, h) {
 
   await buttonStep("Effects: Speed minus 10 ft, no Opportunity Attacks, remove all", async () => {
     if (!effectsOn()) return;
-    await press(t, "effects");
-    await dialog(t, { title: "Effects", fields: { what: "speed", preset: "", kind: "minus", feet: 10, until: "removed" } });
-    await until(() => left(ft) === 20, `20 ft left, got ${left(ft)}`);
-    await select(ft);
-    await press(t, "effects");
-    await dialog(t, { title: "Effects", fields: { what: "oa", until: "removed" } });
-    await until(() => cantOpportunityAttack(ft), "no Opportunity Attacks");
-    await select(ft);
-    await press(t, "effects");
-    await dialog(t, { title: "Effects", fields: { what: "clear" } });
-    await until(() => !cantOpportunityAttack(ft) && left(ft) === 30, `all removed, ${left(ft)} ft left`);
+    try {
+      await press(t, "effects");
+      await dialog(t, { title: "Effects", fields: { what: "speed", preset: "", kind: "minus", feet: 10, until: "removed" } });
+      await until(() => left(ft) === 20, `20 ft left, got ${left(ft)}`);
+      await select(ft);
+      await press(t, "effects");
+      await dialog(t, { title: "Effects", fields: { what: "oa", until: "removed" } });
+      await until(() => cantOpportunityAttack(ft), "no Opportunity Attacks");
+      await select(ft);
+      await press(t, "effects");
+      await dialog(t, { title: "Effects", fields: { what: "clear" } });
+      await until(() => !cantOpportunityAttack(ft) && left(ft) === 30, `all removed, ${left(ft)} ft left`);
+    } finally { await clearEffects(ft); }
   });
 
   await buttonStep("Compel: can't move, then back to automatic", async () => {
@@ -983,6 +987,110 @@ export async function goalSteps(t, h) {
     }
     t.ok(!idsIn("away").includes("hazard") && !created.some(r => canvas.scene.regions.get(r.id)), `after cleanup: ${idsIn("away")}`);
   });
+
+  await cleanStep("Away (18.5): an ally's Spike Growth with Concentration stays when the turn passes to the fighter inside it; the first exit square is outside the Region", async () => {
+    const { combat, turnOf, view } = h;
+    const was = { x: ft._source.x, y: ft._source.y, ax: h.ally._source.x, ay: h.ally._source.y };
+    const before = Array.from(canvas.scene.regions, r => r.id);
+    const [entry] = await combat.createEmbeddedDocuments("Combatant", [{ tokenId: h.ally.id, sceneId: h.ally.parent.id, actorId: h.ally.actor.id, initiative: 1 }]);
+    const made = await t.items(h.ally.actor, "dnd5e.spells24", ["Spike Growth"]);
+    const Placement = dnd5e.canvas.TemplatePlacement;
+    const place0 = Placement.place;
+    const allyFocus = () => Array.from(h.ally.actor.effects).filter(e => e.statuses.has("concentrating"));
+    try {
+      await place(ft, 5, 5);
+      await place(h.ally, 12, 1);
+      view();
+      await turnOf(h.ally);
+      const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
+      // Only the player's map clicks are replaced: a whole use, so dnd5e starts the Concentration and makes the Region (M12).
+      Placement.place = async () => [{ type: "circle", x: 5.5 * SQ, y: 5.5 * SQ, radius: 4 * SQ, rotation: 0 }];
+      const results = await activity.use({ subsequentActions: false, consume: false }, { configure: false });
+      Placement.place = place0;
+      const region = results?.templates?.[0]; // M40 ok: the usage results' templates are the Regions dnd5e returned
+      t.equal(region?.documentName, "Region", `a cast makes a Region: ${JSON.stringify(results?.templates)}`); // M40 ok: the same returned Regions, in the failure message
+      const nameNow = () => canvas.scene.regions.get(region.id)?.name ?? "no Region";
+      await t.waitFor(() => nameNow().endsWith(" left"), { timeout: 5000, message: "the cast area shows its time left" })
+        .catch(err => { throw new Error(`${err.message}; "${nameNow()}"`); });
+      const castName = nameNow();
+      await turnOf(ft);
+      // The turn handler has run on this Region once its count has moved (the ally is last: the fighter's turn is a new round).
+      await t.waitFor(() => nameNow() !== castName, { timeout: 5000, message: "the turn change reached the area" })
+        .catch(err => { throw new Error(`${err.message}; at the cast "${castName}", now "${nameNow()}", round ${combat.round}, order ${Array.from(combat.turns, c => c.token?.name)}`); });
+      t.ok(canvas.scene.regions.get(region.id) && nameNow().endsWith(" left"), `the area is still there on the fighter's turn: "${nameNow()}"`);
+      t.equal(allyFocus().length, 1, `the ally still concentrates: ${Array.from(h.ally.actor.effects, e => e.name)}`);
+      const live = canvas.scene.regions.get(region.id);
+      const inside = c => !!live.polygonTree?.testPoint({ x: (c.x + 0.5) * SQ, y: (c.y + 0.5) * SQ, elevation: 0 });
+      t.ok(inside({ x: 5, y: 5 }), "the fighter stands inside it");
+      const summary = summaryFor(ft);
+      const tree = goalTree(summary);
+      t.ok(tree.groups.find(g => g.id === "away")?.goals.some(g => g.id === "hazard"), `Leave a hazard on the fighter's turn: ${JSON.stringify(tree.groups.find(g => g.id === "away"))}`);
+      const info = awayInfo(ft, "hazard", "walk", { spot: null }, summary);
+      t.ok(info?.spots.length > 0, `exit squares: ${JSON.stringify(info)}`);
+      t.ok(info.spots.every(x => !inside(x.stand)), `every exit square is outside the Region: ${JSON.stringify(info.spots)}`);
+      t.ok(info.spots[0].line2.includes("outside Spike Growth"), `line 2 names the spell: ${info.spots[0].line2}`);
+    } finally {
+      Placement.place = place0;
+      for (const r of Array.from(canvas.scene.regions).filter(r => !before.includes(r.id))) await r.delete();
+      await t.dropEffects(h.ally.actor, e => e.statuses.has("concentrating"));
+      for (const i of made) await h.ally.actor.items.get(i.id)?.delete();
+      view();
+      await turnOf(ft);
+      await entry.delete();
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(h.ally, was.ax / SQ, was.ay / SQ);
+    }
+    t.equal(Array.from(canvas.scene.regions).filter(r => !before.includes(r.id)).length, 0, "no Region left");
+    t.equal(allyFocus().length, 0, "no Concentration left");
+    t.ok(!combat.combatants.some(c => c.tokenId === h.ally.id), "ally out of the combat again");
+    t.equal(combat.combatant?.tokenId, ft.id, "still the fighter's turn");
+  });
+
+  await h.layoutStep("Hazard bar: Leave a hazard, Walk, first exit square, its square, Apply saves a path that ends outside the area", async () => {
+    // M44: reads the planner's own lit square while the installed bar is pressed.
+    if (globalThis.flightPlanDryRun) t.notRun("reads the planner's own state: installed run only");
+    const was = { x: ft._source.x, y: ft._source.y };
+    const q = sel => document.querySelector(`${BAR} ${sel}`);
+    const made = await t.items(fighter, "dnd5e.spells24", ["Spike Growth"]);
+    const Placement = dnd5e.canvas.TemplatePlacement;
+    const place0 = Placement.place;
+    let created = [];
+    try {
+      await place(ft, 5, 5);
+      await ft.clearMovementHistory?.();
+      const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
+      Placement.place = async () => [{ type: "circle", x: 5.5 * SQ, y: 5.5 * SQ, radius: 3 * SQ, rotation: 0 }];
+      created = await Placement.fromActivity(activity) ?? [];
+      Placement.place = place0;
+      t.equal(created[0]?.documentName, "Region", `a cast makes a Region: ${created.map(c => c.documentName)}`);
+      const inside = c => !!created[0].polygonTree?.testPoint({ x: (c.x + 0.5) * SQ, y: (c.y + 0.5) * SQ, elevation: 0 });
+      await h.selectToken(ft);
+      await press(t, "goal-hazard");
+      await until(() => q('[data-fp="choice"][data-choice="walk"]'), () => `level 2 (bar shows: ${shown()})`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="walk"]');
+      await until(() => q('[data-fp="wspot"][data-spot="0"]'), () => `exit squares: ${q(".fp-goal")?.textContent}`);
+      const row = q('[data-fp="wspot"][data-spot="0"]');
+      t.ok(row.offsetParent, "the first spot row is visible");
+      const [x, y] = row.dataset.stand.split(",").map(Number);
+      t.ok(!inside({ x, y }), `the first square is outside the area: ${row.dataset.stand}`);
+      await press(t, "wspot", '[data-fp="wspot"][data-spot="0"]');
+      await until(() => session?.lit?.length === 1, () => `one lit square: ${JSON.stringify(session?.lit)}`);
+      t.equal(`${session.lit[0].x},${session.lit[0].y}`, `${x * SQ},${y * SQ}`, `the lit square is that exit square: ${JSON.stringify(session.lit)}`);
+      await clickMap(x, y);
+      await h.apply();
+      await until(() => getPlan(ft)?.goal?.id === "hazard", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
+      const last = getPlan(ft).legs[0].waypoints.at(-1);
+      t.equal(`${last.x / SQ},${last.y / SQ}`, `${x},${y}`, `the path ends on the exit square: ${JSON.stringify(getPlan(ft).legs)}`);
+    } finally {
+      Placement.place = place0;
+      await stopPlanning(false);
+      for (const r of created) await canvas.scene.regions.get(r.id)?.delete();
+      for (const i of made) await i.delete();
+      await ft.unsetFlag(MODULE_ID, "plan");
+      await place(ft, was.x / SQ, was.y / SQ);
+    }
+    t.ok(!created.some(r => canvas.scene.regions.get(r.id)) && !getPlan(ft), "area and plan gone");
+  }, { proposals: false });
 
   if (!game.modules.get("table-rules")?.active) {
     await t.step("Allies step setting: one value in Table Rules", async () => t.notRun("Table Rules is not active in this world"));
