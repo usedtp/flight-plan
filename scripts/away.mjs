@@ -15,10 +15,10 @@ export const isAway = goal => SPOT_GOALS.includes(goal) || ACT_GOALS.includes(go
 export const freshAway = () => ({ spot: null });
 
 const cellOf = t => ({ x: Math.round(t._source.x / canvas.grid.size), y: Math.round(t._source.y / canvas.grid.size) });
-const bodyOf = t => ({ ...cellOf(t), width: t.width, height: t.height, name: t.name });
+export const bodyOf = t => ({ ...cellOf(t), width: t.width, height: t.height, name: t.name });
 
 /** Walls, creatures and sight, as the spot searches need them. */
-function sceneFor(tokenDoc) {
+export function sceneFor(tokenDoc) {
   const size = canvas.grid.size;
   const { creatures, hazards } = hinderScene(tokenDoc);
   // areaCreatures already gives a player only the enemies they can see, with an assumed 5 ft reach.

@@ -96,6 +96,34 @@ function awayFacts(tokenDoc) {
   };
 }
 
+/** The nearest door within six squares, as a square, or null. A secret door is the GM's alone. */
+export function doorSquare(tokenDoc) {
+  const size = canvas.grid.size;
+  const at = { x: tokenDoc._source.x / size, y: tokenDoc._source.y / size };
+  const doors = Array.from(tokenDoc.parent?.walls ?? []).filter(w => w.door === 1 || (w.door === 2 && game.user?.isGM))
+    .map(w => ({ x: Math.floor((w.c[0] + w.c[2]) / 2 / size), y: Math.floor((w.c[1] + w.c[3]) / 2 / size), name: "the door" }))
+    .map(d => ({ ...d, far: Math.max(Math.abs(d.x - at.x), Math.abs(d.y - at.y)) }))
+    .filter(d => d.far <= 6).sort((a, b) => a.far - b.far);
+  return doors[0] ?? null;
+}
+
+const ATTITUDE = { 1: "friendly", [-1]: "hostile" };
+/** The facts for Search, Study, Utilize and Influence (05b 18.6). Guarded: what cannot be read is not offered. */
+function exploreFacts(tokenDoc) {
+  const read = (what, fn, none) => { try { return fn(); } catch (err) { log().warn(`goal-scene: could not read ${what}`, { message: err.message }); return none; } };
+  const gm = !!game.user?.isGM;
+  return {
+    creatures: read("creatures", () => Array.from(tokenDoc.parent?.tokens ?? [])
+      .filter(t => t.id !== tokenDoc.id && t.actor && !t.hidden && (gm || t.object?.isVisible !== false) && tokenDistance(tokenDoc, t) <= 120)
+      .map(t => ({ id: t.id, name: t.name, type: t.actor.system?.details?.type?.value ?? (t.actor.type === "character" ? "humanoid" : ""),
+        conditions: Array.from(t.actor.statuses ?? [], lower), attitude: ATTITUDE[t.disposition] ?? "indifferent" })), []),
+    illusions: read("illusions", () => [...new Set(Array.from(tokenDoc.parent?.regions ?? []).map(r => (r.flags?.dnd5e?.item ? fromUuidSync(r.flags.dnd5e.item) : null))
+      .filter(i => i?.system?.school === "ill").map(i => i.name))], []),
+    inMaze: read("the effects", () => Array.from(tokenDoc.actor?.effects ?? []).some(e => !e.disabled && lower(e.name).includes("maze")), false),
+    doorNear: read("doors", () => !!doorSquare(tokenDoc), false)
+  };
+}
+
 /** The goal-tree summary of a token (05b 18.0). */
 export function summaryFor(tokenDoc) {
   const combat = activeCombat(tokenDoc.parent);
@@ -109,6 +137,6 @@ export function summaryFor(tokenDoc) {
   let mount = { near: false, mounted: false };
   try { mount = { mounted: !!mountOf(tokenDoc), near: rideable(tokenDoc).some(m => gm || accepts(m, tokenDoc)) }; } catch (err) { log().warn("goal-scene: could not read mounts", { message: err.message }); }
   const downAlly = allies.some(t => Number(t.actor.system?.attributes?.hp?.value) <= 0 && Number(t.actor.system?.attributes?.hp?.max) > 0);
-  return summarise(tokenDoc.actor, { mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), helper, ...awayFacts(tokenDoc),
+  return summarise(tokenDoc.actor, { mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), helper, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
     allies: allies.map(t => ({ id: t.id, name: t.name })) });
 }

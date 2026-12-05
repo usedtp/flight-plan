@@ -40,8 +40,9 @@ import { goalById, goalItems, goalTree, GROUPS, level2, level3, stepsFor } from 
 import { summaryFor } from "./goal-scene.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
 import { mountCost } from "./mounts-core.mjs";
-import { dismountHere, lastPoint, mountable, mountHere, setAway, setGoalCard, setGoalChoice } from "./planner.mjs";
+import { dismountHere, lastPoint, mountable, mountHere, setAway, setExplore, setGoalCard, setGoalChoice } from "./planner.mjs";
 import { requestEscape as askEscape } from "./grapple.mjs";
+import { requestUrge } from "./explore.mjs";
 import { openExtraMenu, readyMove, readyOf, requestReadied, skipExtra } from "./extra.mjs";
 import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
@@ -158,6 +159,7 @@ function goalCards(goal, summary, state) {
   if (state?.hinder) cards += hinderCard(state.hinder, row);
   if (state?.assist) cards += assistCard(state.assist, row);
   if (state?.away) cards += awayCard(state.away, row);
+  if (state?.explore) cards += exploreCard(state.explore, row);
   const steps = stepsFor(goal.id, state?.choice ?? null, spell, summary);
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><div class="fp-fold">${fold}</div>${cards}${steps.length ? `<ol>${steps.map(x => `<li>${esc(x.label)}</li>`).join("")}</ol>` : ""}</div>`;
 }
@@ -234,6 +236,18 @@ function awayCard(info, row) {
   const acts = info.actions.length ? card(info.goal === "escape" ? "The check" : "Do it",
     info.actions.map(a => row("wact", `data-act="${a.id}" data-effect="${esc(a.effect ?? "")}" data-skill="${esc(a.skill ?? "")}"`, a, false)).join("")) : "";
   return `${spots}${acts}${info.note ? `<div class="fp-warn">${esc(info.note)}</div>` : ""}`;
+}
+
+/** Search, Study, Utilize and Influence (05b 18.6): who, then spots best first, then the roll or the question. */
+function exploreCard(info, row) {
+  const card = (title, body) => `<div class="fp-card"><span class="fp-pill">${esc(title)}</span>${body}</div>`;
+  const done = info.done.map(d => `<div class="fp-fold">${esc(d)}</div>`).join("");
+  let body = "";
+  if (info.step === "who") body = card("Who", info.rows.map(r => row("xwho", `data-token="${esc(r.id)}"`, r, false)).join("") || '<div class="fp-warn">Nobody you can see.</div>');
+  if (info.step === "spots") body = card(info.title, info.spots.map((s, i) => row("xspot", `data-spot="${i}" data-stand="${s.stand.x},${s.stand.y}"`, { label: `Spot ${i + 1}`, line2: s.line2 }, info.spot === i)).join("")
+    || '<div class="fp-warn">No spot within your movement.</div>');
+  const acts = info.actions.length ? card("The check", info.actions.map(a => row("xact", `data-act="${a.id}" data-skill="${esc(a.skill ?? "")}" data-target="${esc(a.target ?? "")}" data-how="${esc(a.how ?? "")}"`, a, false)).join("")) : "";
+  return `${done}${body}${acts}${info.note ? `<div class="fp-warn">${esc(info.note)}</div>` : ""}`;
 }
 
 const btn = (fp, icon, text, title = "", cls = "") =>
@@ -651,6 +665,13 @@ export const renderPanel = () => log().guard("panel", () => {
   for (const b of el.querySelectorAll("[data-fp=wact]")) b.addEventListener("click", () => log().guard("panel.wact", async () => {
     if (isPlanning()) await stopPlanning(true);
     return act[b.dataset.act]?.(b);
+  }));
+  for (const b of el.querySelectorAll("[data-fp=xwho]")) b.addEventListener("click", () => log().guard("panel.xwho", () => setExplore("who", b.dataset.token)));
+  for (const b of el.querySelectorAll("[data-fp=xspot]")) b.addEventListener("click", () => log().guard("panel.xspot", () => setExplore("spot", b.dataset.spot)));
+  for (const b of el.querySelectorAll("[data-fp=xact]")) b.addEventListener("click", () => log().guard("panel.xact", async () => {
+    const { act: what, skill, target, how } = b.dataset;
+    if (isPlanning()) await stopPlanning(true);
+    return what === "urge" ? requestUrge(t, target, how) : t.actor.rollSkill({ skill });
   }));
   on("lower", () => changeElevation(-canvas.grid.distance));
   on("raise", () => changeElevation(canvas.grid.distance));
