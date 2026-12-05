@@ -1703,7 +1703,7 @@ await test("18.6 Keen Mind: the check line says Action or Bonus Action (Quick St
   assert.deepEqual(GT.stepsFor("study", "recall", null, scout()).map(x => x.id), ["which", "check"], "no move step");
   assert.deepEqual(GT.stepsFor("study", "maze", null, scout()).map(x => x.id), ["check"]);
 });
-const wand = { name: "Wand of Web", kind: "magic", tags: ["control"], scopes: ["aoe"], action: "Magic action", charges: 7 };
+const wand = { name: "Wand of Web", kind: "magic", tags: ["control"], scopes: ["single"], action: "Magic action", charges: 7 };
 const bound = () => scout({ utility: ["Caltrops", "Rope"], items: [wand], creatures: [critter("g", "Goblin", "humanoid", { conditions: ["grappled"] })] });
 await test("18.6 Utilize gear only: Caltrops slow enemies down, Rope binds; a Wand of Web stays under Control", () => {
   const s = bound();
@@ -1711,8 +1711,8 @@ await test("18.6 Utilize gear only: Caltrops slow enemies down, Rope binds; a Wa
   assert.deepEqual(GT.level3("utilize", "slow", s).map(r => r.name), ["Caltrops"]);
   assert.match(GT.level3("utilize", "slow", s)[0].line2, /Utilize action.*5 ft square within 5 ft/);
   assert.match(GT.level3("utilize", "bind", s)[0].line2, /DC 10 Dexterity \(Sleight of Hand\)/);
-  assert.deepEqual(GT.level2("control", s).map(c => c.id), ["aoe"]);
-  assert.deepEqual(GT.level3("control", "aoe", s).map(r => r.name), ["Wand of Web"]);
+  assert.deepEqual(GT.level2("control", s).map(c => c.id), ["single"]);
+  assert.deepEqual(GT.level3("control", "single", s).map(r => r.name), ["Wand of Web"]);
   assert.ok(!["slow", "bind", "anchor", "way", "signal"].some(c => GT.level3("utilize", c, s).some(r => r.name === "Wand of Web")));
 });
 await test("18.6 Utilize rows: only for gear carried or a door nearby; the goal follows them", () => {
