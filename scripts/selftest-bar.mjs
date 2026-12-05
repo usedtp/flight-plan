@@ -1105,7 +1105,9 @@ export async function goalSteps(t, h) {
       const names = choice => level3("utilize", choice, now()).map(r => r.name);
       t.ok(names("slow").includes("Caltrops") && names("bind").includes("Rope"), `slow ${names("slow")}, bind ${names("bind")}`);
       const all = ["slow", "bind", "anchor", "way", "signal"].flatMap(names);
-      t.ok(!all.includes("Wand of Web") && level3("control", "aoe", now()).some(r => r.name === "Wand of Web"), `utilize ${all}; control ${level3("control", "aoe", now()).map(r => r.name)}`);
+      // A magic item is listed as Single target (summarise), whatever area its spell has.
+      const control = level3("control", "single", now()).map(r => r.name);
+      t.ok(!all.includes("Wand of Web") && control.includes("Wand of Web"), `utilize ${all}; control ${control}`);
     } finally {
       await goblin.toggleStatusEffect("grappled", { active: false });
       for (const i of made) await i.delete();
