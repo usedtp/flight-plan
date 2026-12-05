@@ -101,9 +101,10 @@ export async function buttonSteps(t, h) {
   const { SQ, cardButton, cardWith, dialog, east, fighter, fresh, ft, goblin, gt, lastWith, left, press, selectToken: select, state, until, square: where } = h;
   const buttonStep = (name, fn) => t.step(`Bar: ${name}`, async () => {
     if (!game.settings.get(MODULE_ID, "enabled")) return;
-    await fresh();
+    // Before the fresh turn: a Speed effect an earlier step left would keep it waiting for 30 ft.
     await clearEffects(ft);
     await clearEffects(gt);
+    await fresh();
     await select(ft);
     await fn();
   });
@@ -154,17 +155,19 @@ export async function buttonSteps(t, h) {
 
   await buttonStep("Effects: Speed minus 10 ft, no Opportunity Attacks, remove all", async () => {
     if (!effectsOn()) return;
-    await press(t, "effects");
-    await dialog(t, { title: "Effects", fields: { what: "speed", preset: "", kind: "minus", feet: 10, until: "removed" } });
-    await until(() => left(ft) === 20, `20 ft left, got ${left(ft)}`);
-    await select(ft);
-    await press(t, "effects");
-    await dialog(t, { title: "Effects", fields: { what: "oa", until: "removed" } });
-    await until(() => cantOpportunityAttack(ft), "no Opportunity Attacks");
-    await select(ft);
-    await press(t, "effects");
-    await dialog(t, { title: "Effects", fields: { what: "clear" } });
-    await until(() => !cantOpportunityAttack(ft) && left(ft) === 30, `all removed, ${left(ft)} ft left`);
+    try {
+      await press(t, "effects");
+      await dialog(t, { title: "Effects", fields: { what: "speed", preset: "", kind: "minus", feet: 10, until: "removed" } });
+      await until(() => left(ft) === 20, `20 ft left, got ${left(ft)}`);
+      await select(ft);
+      await press(t, "effects");
+      await dialog(t, { title: "Effects", fields: { what: "oa", until: "removed" } });
+      await until(() => cantOpportunityAttack(ft), "no Opportunity Attacks");
+      await select(ft);
+      await press(t, "effects");
+      await dialog(t, { title: "Effects", fields: { what: "clear" } });
+      await until(() => !cantOpportunityAttack(ft) && left(ft) === 30, `all removed, ${left(ft)} ft left`);
+    } finally { await clearEffects(ft); }
   });
 
   await buttonStep("Compel: can't move, then back to automatic", async () => {
