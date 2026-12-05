@@ -29,6 +29,7 @@ import { goalFromOldPlan, goalTree, level2, level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { dragSpotsFor, grappleTargetsFor, hinderScene } from "./hinder.mjs";
 import { awayInfo } from "./away.mjs";
+import { onUrgeMessage, urgeWait } from "./explore.mjs";
 import { onDragMessage } from "./grapple.mjs";
 
 /*
@@ -740,7 +741,7 @@ export async function approvalSteps(t, h) {
  * The fighter stands at (1,5) with 30 ft (cleanStep). Squares are "col,row" of the token's top-left corner.
  */
 export async function goalSteps(t, h) {
-  const { BAR, SQ, cleanStep, clickMap, feat, fighter, ft, goblin, gt, place, press, shown, until, wallAt } = h;
+  const { BAR, SQ, cardButton, cardWith, cleanStep, clickMap, feat, fighter, ft, goblin, gt, lastWith, place, press, shown, state, until, wallAt } = h;
   const pressKey = h.key;
   const key = s => `${s.x / SQ},${s.y / SQ}`;
   // The planner's own wall and creature constraint, so these steps run the path the bar runs (reviewer, M14).
@@ -1090,6 +1091,84 @@ export async function goalSteps(t, h) {
       await place(ft, was.x / SQ, was.y / SQ);
     }
     t.ok(!created.some(r => canvas.scene.regions.get(r.id)) && !getPlan(ft), "area and plan gone");
+  }, { proposals: false });
+
+  await cleanStep("Explore (18.6): Caltrops and Rope from the pack read into Utilize; a grappled goblin adds Bind a creature; a Wand of Web stays out", async () => {
+    const made = await t.items(fighter, "dnd5e.equipment24", ["Caltrops", "Rope", "Wand of Web"]);
+    const now = () => summaryFor(ft);
+    const ids = () => level2("utilize", now()).map(c => c.id);
+    try {
+      t.ok(ids().includes("slow") && !ids().includes("bind"), `Caltrops, nobody to bind yet: ${ids()}; creatures ${JSON.stringify(now().creatures)}`);
+      await goblin.toggleStatusEffect("grappled", { active: true });
+      await until(() => goblin.statuses.has("grappled"), "goblin Grappled");
+      t.ok(ids().includes("bind"), `grappled goblin: ${ids()}; creatures ${JSON.stringify(now().creatures)}`);
+      const names = choice => level3("utilize", choice, now()).map(r => r.name);
+      t.ok(names("slow").includes("Caltrops") && names("bind").includes("Rope"), `slow ${names("slow")}, bind ${names("bind")}`);
+      const all = ["slow", "bind", "anchor", "way", "signal"].flatMap(names);
+      t.ok(!all.includes("Wand of Web") && level3("control", "aoe", now()).some(r => r.name === "Wand of Web"), `utilize ${all}; control ${level3("control", "aoe", now()).map(r => r.name)}`);
+    } finally {
+      await goblin.toggleStatusEffect("grappled", { active: false });
+      for (const i of made) await i.delete();
+    }
+    await until(() => !goblin.statuses.has("grappled"), "goblin free");
+  });
+
+  await cleanStep("Influence (18.6): asking the goblin posts a GM card; Hesitant asks a Persuasion check at DC 15; a failure sets a 24 hour wait the GM can clear", async () => {
+    const ask = () => onUrgeMessage({ type: "urge", tokenUuid: ft.uuid, targetId: gt.id, how: "persuade", ask: "let us pass", from: game.user.id });
+    try {
+      t.ok(!urgeWait(ft, gt), "no wait at the start");
+      let before = lastWith("fp-urge-check");
+      await ask();
+      const card = await cardWith("fp-urge-check", before);
+      t.ok(card.content.includes("let us pass") && card.content.includes("DC 15") && card.content.includes('data-action="fp-urge-willing"') && card.content.includes('data-action="fp-urge-no"'), card.content);
+      before = lastWith("fp-check-failure");
+      await cardButton(t, card, "fp-urge-check");
+      const check = await cardWith("fp-check-failure", before);
+      t.equal(state(check).dc, 15, JSON.stringify(state(check)));
+      t.equal(state(check).roll.key, "per", JSON.stringify(state(check)));
+      t.equal(state(check).mode, "disadvantage", `a Hostile creature: ${JSON.stringify(state(check))}, disposition ${gt.disposition}`);
+      before = lastWith("fp-urge-clear");
+      await cardButton(t, check, "fp-check-failure");
+      await cardWith("fp-urge-clear", before);
+      t.ok(urgeWait(ft, gt), `a wait after the failure: ${JSON.stringify(gt.actor.flags?.[MODULE_ID])}`);
+      before = lastWith("fp-urge-clear");
+      await ask();
+      const waiting = await cardWith("fp-urge-clear", before);
+      t.ok(!waiting.content.includes('data-action="fp-urge-check"') && /wait/i.test(waiting.content), waiting.content);
+      await cardButton(t, waiting, "fp-urge-clear");
+      await until(() => !urgeWait(ft, gt), () => `wait cleared: ${JSON.stringify(gt.actor.flags?.[MODULE_ID])}`);
+    } finally { await gt.actor.unsetFlag(MODULE_ID, "urgedBy"); }
+  });
+
+  await h.layoutStep("Explore bar: Search, A hidden creature or object, first spot, its square, Apply saves the goal; Roll Perception is offered", async () => {
+    // M44: reads the planner's own lit square while the installed bar is pressed.
+    if (globalThis.flightPlanDryRun) t.notRun("reads the planner's own state: installed run only");
+    const was = { x: ft._source.x, y: ft._source.y };
+    const q = sel => document.querySelector(`${BAR} ${sel}`);
+    try {
+      await ft.clearMovementHistory?.();
+      await h.selectToken(ft);
+      await press(t, "goal-search");
+      await until(() => q('[data-fp="choice"][data-choice="hidden"]'), () => `level 2 (bar shows: ${shown()})`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="hidden"]');
+      await until(() => q('[data-fp="xspot"][data-spot="0"]') && q('[data-fp="xact"][data-act="roll"]'), () => `spots and roll: ${q(".fp-goal")?.textContent}`);
+      const row = q('[data-fp="xspot"][data-spot="0"]');
+      t.ok(row.offsetParent, "the first spot row is visible");
+      t.ok(q('[data-fp="xact"][data-act="roll"]').textContent.includes("Roll Perception"), q('[data-fp="xact"][data-act="roll"]').textContent);
+      const [x, y] = row.dataset.stand.split(",").map(Number);
+      await press(t, "xspot", '[data-fp="xspot"][data-spot="0"]');
+      await until(() => session?.lit?.length === 1, () => `one lit square: ${JSON.stringify(session?.lit)}`);
+      t.equal(`${session.lit[0].x},${session.lit[0].y}`, `${x * SQ},${y * SQ}`, `the lit square is that spot: ${JSON.stringify(session.lit)}`);
+      await clickMap(x, y);
+      await h.apply();
+      await until(() => getPlan(ft)?.goal?.id === "search", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
+      t.equal(getPlan(ft).goal.choice, "hidden", JSON.stringify(getPlan(ft).goal));
+    } finally {
+      await stopPlanning(false);
+      await ft.unsetFlag(MODULE_ID, "plan");
+      await place(ft, was.x / SQ, was.y / SQ);
+    }
+    t.ok(!getPlan(ft), "plan gone");
   }, { proposals: false });
 
   if (!game.modules.get("table-rules")?.active) {

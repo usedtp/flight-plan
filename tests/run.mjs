@@ -1680,5 +1680,129 @@ await test("18.5 cover lines on a grid (DMG p47): corners of the best attacker c
   assert.equal(C.coverLevel(e, s, (from, to) => !(from.x === 10 && from.y === 5)), 0);
 });
 
+// ---------- 05b section 18.6: Exploration and Social interaction (0.34.0, B76) ----------
+const critter = (id, name, type, o = {}) => ({ id, name, type, conditions: [], attitude: "hostile", ...o });
+const scout = (o = {}) => mk({ creatures: [critter("g", "Goblin", "humanoid")], utility: [], illusions: [], inMaze: false, doorNear: false, ...o });
+const rows = (goal, s) => GT.level2(goal, s).map(c => c.label);
+await test("18.6 Study type skill: the creature's type picks the skill (PHB Areas of Knowledge)", () => {
+  assert.equal(GT.studySkill("undead").label, "Religion");
+  assert.equal(GT.studySkill("beast").label, "Nature");
+  assert.equal(GT.studySkill("monstrosity").label, "Arcana");
+  assert.equal(GT.studySkill("giant").label, "History");
+  assert.equal(GT.studySkill("undead").key, "rel");
+});
+await test("18.6 Study contextual: no illusion and not in Maze shows neither row; with them both show", () => {
+  assert.deepEqual(rows("study", scout()), ["Recall a creature", "A trap, magic or other lore"]);
+  assert.deepEqual(rows("study", scout({ illusions: ["Silent Image"], inMaze: true })), ["Recall a creature", "Is it an illusion?", "Escape Maze", "A trap, magic or other lore"]);
+  assert.deepEqual(rows("study", scout({ creatures: [] })), ["A trap, magic or other lore"], "no creature to recall");
+});
+await test("18.6 Keen Mind: the check line says Action or Bonus Action (Quick Study); without it, Action", () => {
+  const check = s => GT.stepsFor("study", "recall", null, s).find(x => x.id === "check").label;
+  assert.match(check(scout({ features: ["Keen Mind"] })), /Action or Bonus Action \(Quick Study\)/);
+  assert.equal(check(scout()), "The check: Action");
+  assert.deepEqual(GT.stepsFor("study", "recall", null, scout()).map(x => x.id), ["which", "check"], "no move step");
+  assert.deepEqual(GT.stepsFor("study", "maze", null, scout()).map(x => x.id), ["check"]);
+});
+const wand = { name: "Wand of Web", kind: "magic", tags: ["control"], scopes: ["aoe"], action: "Magic action", charges: 7 };
+const bound = () => scout({ utility: ["Caltrops", "Rope"], items: [wand], creatures: [critter("g", "Goblin", "humanoid", { conditions: ["grappled"] })] });
+await test("18.6 Utilize gear only: Caltrops slow enemies down, Rope binds; a Wand of Web stays under Control", () => {
+  const s = bound();
+  assert.deepEqual(GT.level2("utilize", s).map(c => [c.id, c.label, c.line2]), [["slow", "Slow enemies down", "Caltrops"], ["bind", "Bind a creature", "Rope"]]);
+  assert.deepEqual(GT.level3("utilize", "slow", s).map(r => r.name), ["Caltrops"]);
+  assert.match(GT.level3("utilize", "slow", s)[0].line2, /Utilize action.*5 ft square within 5 ft/);
+  assert.match(GT.level3("utilize", "bind", s)[0].line2, /DC 10 Dexterity \(Sleight of Hand\)/);
+  assert.deepEqual(GT.level2("control", s).map(c => c.id), ["aoe"]);
+  assert.deepEqual(GT.level3("control", "aoe", s).map(r => r.name), ["Wand of Web"]);
+  assert.ok(!["slow", "bind", "anchor", "way", "signal"].some(c => GT.level3("utilize", c, s).some(r => r.name === "Wand of Web")));
+});
+await test("18.6 Utilize rows: only for gear carried or a door nearby; the goal follows them", () => {
+  assert.deepEqual(rows("utilize", scout({ utility: ["Grappling Hook", "Spikes, Iron", "Bell"] })), ["Climb or anchor", "Block or open the way", "Signal"]);
+  assert.deepEqual(rows("utilize", scout({ doorNear: true })), ["Block or open the way"]);
+  assert.deepEqual(rows("utilize", scout({ utility: ["Rope"] })), [], "nobody to bind");
+  const explore = s => labels(GT.goalTree(s), "explore");
+  assert.deepEqual(explore(scout()), ["Search", "Study"]);
+  assert.deepEqual(explore(scout({ utility: ["Caltrops"] })), ["Search", "Study", "Utilize"]);
+  assert.deepEqual(explore(scout({ doorNear: true })), ["Search", "Study", "Utilize"]);
+});
+await test("18.6 summarise keeps ordinary gear apart from magic items and reads the scene facts", () => {
+  const it = (type, name, system = {}) => ({ type, name, system });
+  const actor = { type: "character", system: { attributes: { movement: { speeds: { walk: 30 } } } }, items: [
+    it("consumable", "Caltrops"), it("loot", "Spikes, Iron"), it("loot", "Rope"), it("equipment", "Chain Mail", { type: { value: "heavy" } }),
+    it("equipment", "Wand of Web", { type: { value: "wand" } }), it("loot", "Rope of Climbing", { properties: ["mgc"] }), it("consumable", "Oil of Sharpness")] };
+  const s = GT.summarise(actor, { creatures: [critter("g", "Goblin", "humanoid")], illusions: ["Silent Image"], inMaze: true, doorNear: true });
+  assert.deepEqual(s.utility, ["Caltrops", "Spikes, Iron", "Rope"]);
+  assert.deepEqual(s.creatures.map(c => c.id), ["g"]);
+  assert.deepEqual(s.illusions, ["Silent Image"]);
+  assert.equal(s.inMaze, true);
+  assert.equal(s.doorNear, true);
+});
+await test("18.6 Bind target: none until the goblin is Grappled, Incapacitated or Restrained", () => {
+  assert.deepEqual(GT.bindTargets(scout()), []);
+  for (const c of ["grappled", "incapacitated", "restrained"]) {
+    assert.deepEqual(GT.bindTargets(scout({ creatures: [critter("g", "Goblin", "humanoid", { conditions: [c] })] })).map(x => x.id), ["g"], c);
+  }
+});
+await test("18.6 Influence DC: 15 or the Intelligence score, the higher", async () => {
+  const M = await import("../scripts/mounts-core.mjs");
+  assert.equal(M.influenceDc(5), 15);
+  assert.equal(M.influenceDc(19), 19);
+});
+await test("18.6 Influence hows: Calm a Beast or Monstrosity only when one is there", () => {
+  const human = scout(), beast = scout({ creatures: [critter("g", "Goblin", "humanoid"), critter("w", "Wolf", "beast")] });
+  assert.deepEqual(rows("influence", human), ["Persuade", "Deceive", "Intimidate", "Amuse"]);
+  assert.deepEqual(rows("influence", beast), ["Persuade", "Deceive", "Intimidate", "Amuse", "Calm a Beast or Monstrosity"]);
+  assert.match(GT.level2("influence", human)[0].line2, /Persuasion.*it must understand you/);
+  assert.match(GT.level2("influence", human)[1].line2, /Deception.*it must understand you/);
+  assert.doesNotMatch(GT.level2("influence", human)[2].line2, /understand/);
+  assert.deepEqual(GT.stepsFor("influence", "persuade", null, human).map(x => x.id), ["who", "ask", "check"], "no move step");
+});
+await test("18.6 Search: four finds with their skill; the path and the check come last", () => {
+  assert.deepEqual(GT.level2("search", scout()).map(c => [c.id, c.line2]),
+    [["hidden", "Wisdom (Perception)"], ["mind", "Wisdom (Insight)"], ["ailment", "Wisdom (Medicine)"], ["tracks", "Wisdom (Survival)"]]);
+  assert.deepEqual(GT.level2("search", scout({ creatures: [] })).map(c => c.id), ["hidden", "tracks"]);
+  assert.deepEqual(GT.stepsFor("search", "mind", null, scout()).map(x => x.id), ["who", "spot", "path", "rest", "check"]);
+  assert.deepEqual(GT.stepsFor("search", "hidden", null, scout()).map(x => x.id), ["spot", "path", "rest", "check"]);
+  assert.deepEqual(GT.stepsFor("utilize", "slow", null, scout()).map(x => x.id), ["item", "spot", "path", "rest"]);
+  assert.deepEqual(GT.stepsFor("utilize", "signal", null, scout()).map(x => x.id), ["item", "rest"]);
+});
+await test("18.6 who rows and checks without a map: Study recall and maze, Influence by how", async () => {
+  const E = await import("../scripts/explore.mjs");
+  const s = scout({ creatures: [critter("g", "Goblin", "humanoid"), critter("w", "Wolf", "beast", { attitude: "indifferent" })] });
+  const info = (goal, choice, picks = {}) => E.exploreInfo({}, goal, choice, { who: null, spot: null, card: null, ...picks }, s);
+  assert.equal(info("study", "recall").step, "who");
+  assert.deepEqual(info("study", "recall").rows.map(r => [r.id, r.line2]), [["g", "History"], ["w", "Nature"]]);
+  assert.deepEqual(info("study", "recall", { who: "w" }).actions.map(a => [a.id, a.label, a.skill]), [["roll", "Roll Nature", "nat"]]);
+  assert.match(info("study", "maze").actions[0].line2, /DC 20/);
+  assert.equal(info("study", "maze").actions[0].skill, "inv");
+  assert.deepEqual(info("study", "lore", { card: "A trap" }).actions.map(a => a.skill), ["inv"]);
+  assert.deepEqual(info("study", "lore").actions, [], "nothing to roll until a lore is picked");
+  assert.deepEqual(info("influence", "persuade").rows.map(r => [r.id, r.line2]), [["g", "Hostile"], ["w", "Indifferent"]]);
+  assert.deepEqual(info("influence", "calm").rows.map(r => r.id), ["w"]);
+  const urge = info("influence", "persuade", { who: "g" }).actions[0];
+  assert.deepEqual([urge.id, urge.target, urge.how], ["urge", "g", "persuade"]);
+  assert.match(urge.line2, /DC 15 or its Intelligence/);
+  assert.equal(E.exploreInfo({}, "attack", null, { who: null, spot: null, card: null }, s), null);
+});
+await test("18.6 search spots: a clear line to the target, out of enemy reach first", async () => {
+  const C = await import("../scripts/explore-core.mjs");
+  const you = { x: 5, y: 5 }, goblin = { id: "g", x: 8, y: 5 };
+  const out = C.searchSpots({ you, speed: 30, enemies: [goblin], target: goblin, sees: s => s.x <= 6, occupied: [goblin] });
+  assert.ok(out.length && out.every(s => s.stand.x <= 6), JSON.stringify(out));
+  assert.deepEqual(out[0].stand, you, "out of reach and no move");
+  assert.match(out[0].line2, /clear line.*out of enemy reach.*stay here/);
+  const blind = C.searchSpots({ you, speed: 30, enemies: [goblin], target: goblin, sees: s => s.y === 3, occupied: [goblin] });
+  assert.ok(blind.every(s => s.stand.y === 3) && blind[0].stand.x === 5, JSON.stringify(blind));
+  const free = C.searchSpots({ you: { x: 7, y: 5 }, speed: 30, enemies: [goblin], target: null, occupied: [goblin] });
+  assert.ok(Math.abs(free[0].stand.x - 8) > 1 || Math.abs(free[0].stand.y - 5) > 1, "first spot is out of reach: " + JSON.stringify(free[0]));
+});
+await test("18.6 spots within reach of a thing: beside the target, nearest first", async () => {
+  const C = await import("../scripts/explore-core.mjs");
+  const goblin = { id: "g", x: 9, y: 5 };
+  const out = C.nearSpots({ you: { x: 5, y: 5 }, speed: 30, enemies: [goblin], target: goblin, within: 5, occupied: [goblin] });
+  assert.ok(out.length && out.every(s => Math.max(Math.abs(s.stand.x - 9), Math.abs(s.stand.y - 5)) === 1), JSON.stringify(out));
+  assert.match(out[0].line2, /move 15 ft/);
+  assert.deepEqual(C.nearSpots({ you: { x: 0, y: 0 }, speed: 10, enemies: [goblin], target: goblin, within: 5, occupied: [goblin] }), [], "too far");
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
