@@ -383,15 +383,6 @@ export async function areaSteps(t, h) {
   });
 
   await t.step("Area: out of combat no count", async () => {
-    // Advancing world time ends timed effects anywhere in the world: do not do that to Mick's creatures.
-    // At risk, on world and unlinked token actors: an effect that is on (a disabled one cannot run out) and not over
-    // yet, with a duration not known to last more than the 120 s, or with only an expiry event that passing time
-    // satisfies outside combat (ActiveEffect#isExpiryEvent).
-    const creatures = [...game.actors, ...Array.from(game.scenes, sc => Array.from(sc.tokens).filter(x => !x.actorLink && x.actor).map(x => x.actor)).flat()];
-    const timed = creatures.flatMap(a => Array.from(a.allApplicableEffects())
-      .filter(e => e.active && !e.duration?.expired && (Number.isFinite(e.duration?.value) ? !(e.duration.secondsRemaining > 120)
-        : ["roundStart", "turnStart", "combatEnd", "roundEnd", "turnEnd"].includes(e.duration?.expiry) && !a.inCombat))
-      .map(e => `${a.name}: ${e.name}`));
     const before = regionIds();
     const hermit = await t.actor({
       name: "Test Hermit", type: "character",
@@ -408,14 +399,10 @@ export async function areaSteps(t, h) {
       const area = await stored(region);
       t.equal(area.end, null, `no count: ${JSON.stringify(area)}`);
       t.equal(scene.regions.get(region.id).name, `${item.name} [${game.user.name}]`, "dnd5e's own name");
-      if (timed.length) t.notRun(`world time not advanced, it would end: ${timed.join(", ")}`);
-      const was = game.time.worldTime;
-      await game.time.advance(120);
-      try {
-        await t.waitFor(() => game.time.worldTime === was + 120, { message: "120 s later" });
+      await h.safeAdvance(t, 120, async () => {
         await new Promise(resolve => setTimeout(resolve, 1500));
         t.ok(scene.regions.get(region.id), "the area stays");
-      } finally { await game.time.advance(-120); }
+      });
     } finally {
       for (const id of regionIds().filter(id => !before.includes(id))) await scene.regions.get(id)?.delete();
       await token?.delete();

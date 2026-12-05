@@ -52,6 +52,65 @@ const BAR = "#flight-plan-panel";
 const dry = () => !!globalThis.flightPlanDryRun;
 const namesOf = list => Array.from(list, d => d.name).sort().join(", ");
 
+/** dnd5e gives uses back when the clock passes one of these (CalendarData5e.handleTimePassage). Landing on one counts. */
+function boundaries(seconds, { worldTime, calendar }) {
+  const was = calendar.timeToComponents(worldTime), then = calendar.timeToComponents(worldTime + seconds);
+  if (was.year !== then.year || was.day !== then.day) return ["midnight"];
+  const { minutesPerHour: mph, secondsPerMinute: spm } = calendar.days;
+  const hour = c => c.hour + (c.minute + c.second / spm) / mph;
+  return ["sunrise", "sunset"].filter(name => {
+    if (!(name in calendar)) return false;
+    const at = calendar[name](then);
+    return hour(was) < at && hour(then) >= at;
+  });
+}
+
+/**
+ * What moving the world clock forward by `seconds` would change for good (B101): winding it back restores none of it.
+ * Empty means safe. Effects answer for themselves (isExpiryTrackable, isExpiryEvent, so dnd5e's own rules count);
+ * dnd5e gives uses back past midnight, sunrise or sunset; Dark Vision Check puts out lights that have burned down.
+ */
+export function timeRisks(seconds, world = game) {
+  const risks = [];
+  const effects = (owner, list) => {
+    for (const e of list ?? []) {
+      const d = e.duration ?? {};
+      if (!e.isExpiryTrackable || d.expired || (Number.isFinite(d.value) && d.secondsRemaining > seconds)) continue;
+      if (e.isExpiryEvent("updateWorldTime", {})) risks.push(`${owner}: ${e.name}`);
+    }
+  };
+  const unlinked = Array.from(world.scenes, sc => Array.from(sc.tokens).filter(x => !x.actorLink && x.actor).map(x => x.actor)).flat();
+  for (const actor of [...world.actors, ...unlinked]) {
+    effects(actor.name, actor.effects);
+    for (const item of actor.items) effects(`${actor.name}, ${item.name}`, item.effects);
+  }
+  for (const item of world.items) effects(item.name, item.effects);
+  for (const name of boundaries(seconds, world.time)) risks.push(`the clock would pass ${name}`);
+  for (const scene of Array.from(world.scenes).filter(sc => sc.active || sc.isView)) {
+    for (const token of scene.tokens) {
+      const lit = token.flags?.["dark-vision-check"]?.lit;
+      if (lit?.burn && world.time.worldTime + seconds >= (lit.litAt ?? 0) + lit.burn) risks.push(`${token.name}: ${lit.name} burns out`);
+    }
+  }
+  return risks;
+}
+
+/**
+ * The only way a self-test moves the world clock (preflight M50): forward by `seconds`, run `body`, wind it back.
+ * Anything it would end for good in Mick's world records the step as not run instead.
+ */
+export async function safeAdvance(t, seconds, body) {
+  if (!(seconds > 0)) throw new Error(`safeAdvance only moves the clock forward, not ${seconds} s`);
+  const risks = timeRisks(seconds);
+  if (risks.length) t.notRun(`world time not advanced, it would end: ${risks.join(", ")}`);
+  const was = game.time.worldTime;
+  await game.time.advance(seconds);
+  try {
+    await t.waitFor(() => game.time.worldTime === was + seconds, { message: `${seconds} s later` });
+    return await body();
+  } finally { await game.time.advance(-seconds); }
+}
+
 /**
  * What differs from the setup state (B85): the fighter's and the goblin's square, elevation, effects, items and plan,
  * and the test scene's token and drawing counts. `cast` holds each creature as it was set up, `setup` the counts.
@@ -340,7 +399,7 @@ export async function suite(t) {
     lastCard, wallAt, unhide, spearFor, stab, cardAbout, unhalt,
     newest, cardWith, lastWith, left, square, scene, until, pause, whereLeft, messages, ids, newCard, dropEffects,
     useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, waypoint, apply, key, shiftWheel,
-    statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, ally: null
+    statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, safeAdvance, ally: null
   };
 
   // Somebody on the fighter's side, out of the way until a step needs it.
