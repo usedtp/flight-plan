@@ -15,6 +15,7 @@ import { answeredChains, onWallAsk, setAnswer, wallCrossingOn } from "./walls.mj
 
 /** Crossing walls (0.19.0). */
 export async function wallSteps(t, h) {
+  await t.step("B103 probe: fails on purpose (live row, never merged)", async () => { t.equal("probe", "passes", "B103 live row probe"); });
   const { SQ, atXY: at, card, clear, drop, east, fighter, ft, gt, run, side, sits, turnOf, view } = h;
   // Crossing walls (0.19.0). Walls are removed before tokens are placed again.
   if (wallCrossingOn()) {
