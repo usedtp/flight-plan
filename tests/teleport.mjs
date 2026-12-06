@@ -132,22 +132,16 @@ function afraid() {
   return pc;
 }
 const toward = [{ ...at(0), action: "blink" }, { ...at(3), action: "blink" }];
-await test("B31 frightenedTeleport block: a teleport toward the source is refused", () => {
+await test("B31 frightenedTeleport: block refuses a teleport toward the source, allow passes it (walking stays blocked), house rules off acts as block", () => {
   const pc = afraid();
   settings.set("homebrew", true); settings.set("frightenedTeleport", "block");
   const c = CT.checkPath(pc, toward, { teleport: true });
-  assert.deepEqual([c.stopBefore, c.why], [1, "Frightened: can't move closer"]);
-});
-await test("B31 frightenedTeleport allow: a teleport toward the source passes, walking does not", () => {
-  const pc = afraid();
-  settings.set("homebrew", true); settings.set("frightenedTeleport", "allow");
-  assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, null);
-  assert.equal(CT.checkPath(pc, toward).stopBefore, 1, "walking is still blocked");
-});
-await test("B31 frightenedTeleport allow with house rules off acts as block", () => {
-  const pc = afraid();
-  settings.set("homebrew", false); settings.set("frightenedTeleport", "allow");
-  assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, 1);
+  assert.deepEqual([c.stopBefore, c.why], [1, "Frightened: can't move closer"], "block");
+  settings.set("frightenedTeleport", "allow");
+  assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, null, "allow: the teleport passes");
+  assert.equal(CT.checkPath(pc, toward).stopBefore, 1, "allow: walking is still blocked");
+  settings.set("homebrew", false);
+  assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, 1, "house rules off: block");
 });
 await test("B31 allow: a compelled limit still refuses a teleport", async () => {
   const pc = afraid();

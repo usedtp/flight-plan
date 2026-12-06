@@ -278,14 +278,12 @@ await test("B33 a stop inside Spirit Guardians names the area on the card", asyn
   const free = makeToken({ id: "pc", x: 0, speed: 30 });
   await E.executePlan({ tokenUuid: free.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
   assert.equal([...chat.values()].filter(m => m.flags["flight-plan"].kind === "overspeed").length, 0, "the same path with no area does not stop");
-});
-await test("B33 a stop with no area keeps the plain title", async () => {
   reset();
-  const pc = makeToken({ id: "pc", x: 0, speed: 10 });
-  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
-  const card = [...chat.values()].find(m => m.flags["flight-plan"].kind === "overspeed");
-  assert.match(card.content, /Movement ran out/);
-  assert.doesNotMatch(card.content, /halves Speed/);
+  const slow = makeToken({ id: "pc", x: 0, speed: 10 });
+  await E.executePlan({ tokenUuid: slow.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
+  const plain = [...chat.values()].find(m => m.flags["flight-plan"].kind === "overspeed");
+  assert.match(plain.content, /Movement ran out/);
+  assert.doesNotMatch(plain.content, /halves Speed| in Spirit Guardians/, "a stop with no area keeps the plain title");
 });
 await test("Ask GM to allow: Allow sets the override, Refuse does not", async () => {
   reset();
