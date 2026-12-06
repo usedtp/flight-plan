@@ -274,6 +274,26 @@ delete flags.plan;
   assert.equal(P.session.note, "over the table", "note restored");
   await P.stopPlanning(false);
 
+  // B59: the GM planning for a player's token ("GM can propose paths") keeps the pick and the note in the suggestion.
+  {
+    game.user.isGM = true; game.settings.get = (m, k) => k === "gmProposals"; t.hasPlayerOwner = true;
+    delete flags.proposal; delete flags.plan;
+    P.startPlanning(t, () => {});
+    assert.equal(P.session.asProposal, true, "the GM's plan is a suggestion");
+    click(50, 350);
+    P.setAvoid("disengage");
+    P.setNote(" over the table ");
+    await P.stopPlanning(true);
+    assert.equal(flags.proposal.avoid?.id, "disengage", `the pick saved with the suggestion: ${JSON.stringify(flags.proposal)}`);
+    assert.equal(flags.proposal.note, "over the table", `the note saved with the suggestion: ${JSON.stringify(flags.proposal)}`);
+    assert.equal(flags.plan, undefined, "a suggestion is not the player's plan");
+    P.startPlanning(t, () => {});
+    assert.equal(P.session.avoid?.id, "disengage", "the GM sees the pick again");
+    assert.equal(P.session.note, "over the table", "the GM sees the note again");
+    await P.stopPlanning(false);
+    game.user.isGM = false; game.settings.get = () => false; t.hasPlayerOwner = false; delete flags.proposal;
+  }
+
   // Teleporting never provokes; Flyby: flying out of reach provokes nothing, walking out does (GM moving an NPC, 17g.5).
   const from = { x: 0, y: 0, elevation: 0 };
   assert.deepEqual(AVM.pathOAs(t, [from, { x: 0, y: 300, elevation: 0, action: "blink" }], 1, { gm: false }).list, [], "teleport");

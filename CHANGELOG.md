@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.37.1
+- **GM suggestion keeps the Avoid pick and the note**: when "GM can propose paths" is on, the GM's suggestion for a player keeps the Avoid pick and the "Something else..." note, and they become the player's plan when the player accepts or edits it.
+
 ## 0.37.0
 - **Frightened: teleport toward the source** (house rule in Table Rules): Block (default) or Allow. Allow lets a Frightened creature teleport closer to what it fears; walking closer stays blocked. Acts only with "Allow house rules" on.
 - **Haste: apply Lethargy when Haste ends** (house rule in Table Rules): The GM applies it (default) or Automatically. Automatic: when a Haste spell ends, the target gets Lethargy (Incapacitated, Speed 0 until the end of its next turn). A Potion of Speed never causes it. Acts only with "Allow house rules" on.

@@ -3,7 +3,8 @@
  * The GM plans a path for a player character and sends it. The player sees it drawn on the map
  * and chooses Accept, Edit or Decline. Accepting makes it their plan; nothing moves until they run it.
  *
- * Stored on the token: flags.flight-plan.proposal = { legs, by, status: "draft"|"sent", t }
+ * Stored on the token: flags.flight-plan.proposal = { legs, by, status: "draft"|"sent", t, avoid, note }
+ * avoid and note (17g, B59) are the Avoid pick and the "Something else..." note; they become the plan's on Accept or Edit.
  */
 import { MODULE_ID, CHANNEL, record, sendToGM } from "./movement-log.mjs";
 import { label } from "./tokens.mjs";
@@ -24,11 +25,11 @@ export function getProposal(tokenDoc) {
   return legs.length ? { ...p, legs } : null;
 }
 
-export async function saveProposal(tokenDoc, legs, status = "draft") {
+export async function saveProposal(tokenDoc, legs, status = "draft", { avoid = null, note = "" } = {}) {
   const clean = (legs ?? []).filter(l => l?.waypoints?.length);
   await tokenDoc.unsetFlag(MODULE_ID, "proposal");
   if (!clean.length) return;
-  await tokenDoc.setFlag(MODULE_ID, "proposal", { legs: clean, by: game.user.id, status, t: Date.now() });
+  await tokenDoc.setFlag(MODULE_ID, "proposal", { legs: clean, by: game.user.id, status, t: Date.now(), avoid, note });
 }
 
 /** GM: send the draft to the player. */
@@ -51,7 +52,7 @@ export async function withdrawProposal(tokenDoc) {
 export async function acceptProposal(tokenDoc) {
   const p = getProposal(tokenDoc);
   if (!p) return;
-  await savePlan(tokenDoc, p.legs, { armed: false });
+  await savePlan(tokenDoc, p.legs, { armed: false, avoid: p.avoid ?? null, note: p.note ?? "" });
   await tokenDoc.unsetFlag(MODULE_ID, "proposal");
   sendToGM({ type: "proposalReply", tokenUuid: tokenDoc.uuid, answer: "accepted" });
   record("proposal.accepted", { token: tokenDoc.uuid });
@@ -68,7 +69,7 @@ export async function declineProposal(tokenDoc) {
 export async function takeProposalForEdit(tokenDoc) {
   const p = getProposal(tokenDoc);
   if (!p) return;
-  await savePlan(tokenDoc, p.legs, { armed: false });
+  await savePlan(tokenDoc, p.legs, { armed: false, avoid: p.avoid ?? null, note: p.note ?? "" });
   await tokenDoc.unsetFlag(MODULE_ID, "proposal");
   sendToGM({ type: "proposalReply", tokenUuid: tokenDoc.uuid, answer: "is editing" });
 }

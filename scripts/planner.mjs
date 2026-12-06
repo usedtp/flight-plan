@@ -67,8 +67,8 @@ export function startPlanning(tokenDoc, onChange) {
     picking: null,     // passengers still to place: {point, queue:[id]}
     elevation: null,   // height of the next point; null: same as the last one
     pending: null,     // Drop prone or Stand up before the leg's first point
-    avoid: !asProposal ? saved?.avoid ?? null : null, // Avoid row pick (17g.3): {id, label, cost, kind}
-    note: !asProposal ? saved?.note ?? "" : "",       // "Something else...": a note for the GM (17g.1)
+    avoid: saved?.avoid ?? null, // Avoid row pick (17g.3): {id, label, cost, kind}
+    note: saved?.note ?? "",       // "Something else...": a note for the GM (17g.1)
     goal: null,        // goal id (17i), set by the bar's goal buttons
     choice: null,      // level 2 of the goal tree (05b 18.0)
     pick: { use: null, target: null, dash: false, card: null }, // 17i: weapon or spell id, target token id, Dash planned; level 3 card
@@ -130,7 +130,7 @@ export async function stopPlanning(save = true) {
   if (view) view.style.cursor = "";
   gfx?.clear(); labels?.removeChildren().forEach(c => c.destroy());
   if (save) {
-    if (s.asProposal) await saveProposal(s.tokenDoc, s.legs, "draft");
+    if (s.asProposal) await saveProposal(s.tokenDoc, s.legs, "draft", { avoid: s.avoid, note: s.note });
     else await savePlan(s.tokenDoc, s.legs, { avoid: s.avoid, note: s.note, goal: goalWords(s) });
     if (drag) requestDrag(s.tokenDoc, drag);
     record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
