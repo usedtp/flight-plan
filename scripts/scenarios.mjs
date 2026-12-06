@@ -1051,6 +1051,15 @@ const waiting = {
  * signs in as Test Player and Claude presses. The setup stays when the GM signs out (Test Bench keep), a dark scene
  * Test Player owns: wizard A with an owl whose token has vision on, wizard B with an owl whose vision is off.
  */
+/**
+ * Put the scenario's combat on the wanted turn. An update, even to the same turn, makes Foundry show the world's other
+ * started combat again, and the bar goes with it (B111, found live): update only when it differs, then show ours.
+ */
+const turnTo = async (d, turn) => {
+  if (d.combat.turn !== turn) { await d.combat.update({ turn }, { turnEvents: false }); await sleep(300); }
+  keep(d);
+};
+
 /** In the dark the bar is drawn again after the token is selected (vision refresh): wait for it, then confirm. */
 const barAbout = async (d, h, token, turn) => {
   try { await h.t.until(() => barName().startsWith(token.name), "the bar is about " + token.name, { timeout: 5000 }); } catch { /* reported below */ }
@@ -1092,21 +1101,21 @@ const playerSight = {
       id: "owl-on",
       instruction: "Look at the Targets card on Test Player's wizard A bar, for Debuff, Single target, Mind Spike.",
       expected: "A row for Walk Goblin A, 30 ft, with the line Through your familiar's eyes (house rule): your Bonus Action.",
-      prepare: async (d, h) => { await d.combat.update({ turn: 0 }, { turnEvents: false }); await focus(d, h, d.ft); },
+      prepare: async (d, h) => { await turnTo(d, 0); await focus(d, h, d.ft); },
       check: (d, h) => barAbout(d, h, d.ft, 0)
     },
     {
       id: "not-on-screen",
       instruction: "Look at the Targets card on wizard A's bar, for Debuff, Single target, Ray of Sickness.",
       expected: "No row for Walk Goblin A: it is in the dark and not on the player's screen.",
-      prepare: async (d, h) => { await d.combat.update({ turn: 0 }, { turnEvents: false }); await focus(d, h, d.ft); },
+      prepare: async (d, h) => { await turnTo(d, 0); await focus(d, h, d.ft); },
       check: (d, h) => barAbout(d, h, d.ft, 0)
     },
     {
       id: "owl-off",
       instruction: "Look at the Targets card on wizard B's bar (its owl's vision is off), for Debuff, Single target, Mind Spike.",
       expected: "No row for Walk Goblin B, even though the owl sees it.",
-      prepare: async (d, h) => { await d.combat.update({ turn: 1 }, { turnEvents: false }); await focus(d, h, d.token); },
+      prepare: async (d, h) => { await turnTo(d, 1); await focus(d, h, d.token); },
       check: (d, h) => barAbout(d, h, d.token, 1)
     }
   ]
