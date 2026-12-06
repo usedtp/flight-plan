@@ -96,7 +96,7 @@ await test("Table Rules: registered with allow key homebrew, its house rules, on
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
   hubActive = true; F.registerHouseRules(); hubActive = false;
-  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking"]]);
+  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking"]]);
   assert.deepEqual([hubCalls[0][1].rules.at(-1).type, game.settings.get("flight-plan", "flanking")], ["boolean", false], "Flanking is off by default");
 });
 await test("only a Reaction activity marks the Reaction", async () => {
@@ -1132,6 +1132,74 @@ await test("B76: a bar step starts clean after an earlier one left a Speed effec
     await assert.rejects(steps[0].fn(), stop);
   } finally { globalThis.game = had; }
   assert.deepEqual(seen, ["own"], "only the creature's own effect is left when the fresh turn starts");
+});
+
+/* B62: the Table Rules diagonal row. 0 is every diagonal 5 ft, 4 is 5, 10, 5, 5 is 10, 5, 10. */
+const settingsWrites = async (world, act) => {
+  const writes = [], had = { set: game.settings.set, user: game.user, scenes: game.scenes };
+  const resets = [];
+  settings.clear();
+  F.registerFeatureSettings();
+  for (const [k, v] of Object.entries(world.settings)) settings.set(k, v);
+  game.user = { ...had.user, isActiveGM: world.activeGM ?? true };
+  game.scenes = ["a", "b"].map(id => ({ reset: () => resets.push(id) }));
+  game.settings.set = async (m, k, v) => { writes.push(`${m}.${k}=${v}`); settings.set(k, v); };
+  try { await act(); } finally { game.settings.set = had.set; game.user = had.user; game.scenes = had.scenes; }
+  return { writes, resets };
+};
+const changed = key => registered.find(r => r.key === `flight-plan.${key}`).data.onChange;
+
+await test("B62 diagonals: what the row writes to Foundry's rule, with the house rule switch on and off", async () => {
+  const D = await import("../scripts/diagonals.mjs");
+  const want = [["phb", true, 0], ["dmg", true, 4], ["foundry", true, null], ["dmg", false, 0], ["phb", false, null], ["foundry", false, null]];
+  for (const [row, homebrew, value] of want) assert.equal(D.coreFor(row, homebrew), value, `row ${row}, switch ${homebrew}`);
+});
+await test("B62 diagonals: a change in Foundry's own settings moves the row; As set in Foundry never moves", async () => {
+  const D = await import("../scripts/diagonals.mjs");
+  const want = [["phb", true, 4, "dmg"], ["dmg", true, 0, "phb"], ["dmg", true, 5, "foundry"], ["phb", true, 0, "phb"],
+    ["foundry", true, 4, "foundry"], ["foundry", false, 0, "foundry"], ["dmg", false, 0, "dmg"], ["dmg", false, 5, "foundry"], ["phb", false, 4, "foundry"]];
+  for (const [row, homebrew, value, next] of want) assert.equal(D.rowAfterCore(row, homebrew, value), next, `row ${row}, switch ${homebrew}, Foundry ${value}`);
+});
+await test("B62 diagonals: the row is registered As set in Foundry and listed in Table Rules with three choices", async () => {
+  settings.clear();
+  F.registerFeatureSettings();
+  const data = registered.find(r => r.key === "flight-plan.diagonals").data;
+  assert.deepEqual([data.default, data.scope, Object.keys(data.choices)], ["foundry", "world", ["foundry", "phb", "dmg"]]);
+  hubCalls.length = 0; hubActive = true;
+  try { F.registerHouseRules(); } finally { hubActive = false; }
+  const rule = hubCalls[0][1].rules.find(r => r.key === "diagonals");
+  assert.deepEqual([rule.type, rule.label, rule.choices], ["choice", "Diagonal movement", { foundry: "As set in Foundry (default)", phb: "5 ft each", dmg: "Alternate 5 and 10" }]);
+});
+await test("B62 diagonals: choosing the row writes Foundry's rule only for the active GM with house rules on, and only a change", async () => {
+  const run = async world => (await settingsWrites(world, () => changed("diagonals")())).writes;
+  assert.deepEqual(await run({ settings: { homebrew: true, diagonals: "dmg", gridDiagonals: 0 } }), ["core.gridDiagonals=4"]);
+  assert.deepEqual(await run({ settings: { homebrew: true, diagonals: "phb", gridDiagonals: 4 } }), ["core.gridDiagonals=0"]);
+  assert.deepEqual(await run({ settings: { homebrew: true, diagonals: "dmg", gridDiagonals: 4 } }), [], "already so");
+  assert.deepEqual(await run({ settings: { homebrew: true, diagonals: "foundry", gridDiagonals: 5 } }), [], "As set in Foundry");
+  assert.deepEqual(await run({ settings: { homebrew: false, diagonals: "dmg", gridDiagonals: 5 } }), [], "switch off");
+  assert.deepEqual(await run({ settings: { homebrew: true, diagonals: "dmg", gridDiagonals: 0 }, activeGM: false }), [], "another browser");
+});
+await test("B62 diagonals: the switch going off returns to 5 ft only when the row set 5, 10, 5; going on puts the row back", async () => {
+  const run = async world => (await settingsWrites(world, () => changed("homebrew")())).writes;
+  assert.deepEqual(await run({ settings: { homebrew: false, diagonals: "dmg", gridDiagonals: 4 } }), ["core.gridDiagonals=0"]);
+  assert.deepEqual(await run({ settings: { homebrew: true, diagonals: "dmg", gridDiagonals: 0 } }), ["core.gridDiagonals=4"]);
+  assert.deepEqual(await run({ settings: { homebrew: false, diagonals: "foundry", gridDiagonals: 4 } }), [], "your own Foundry choice");
+  assert.deepEqual(await run({ settings: { homebrew: false, diagonals: "dmg", gridDiagonals: 5 } }), [], "not the row's value");
+  assert.deepEqual(await run({ settings: { homebrew: true, diagonals: "foundry", gridDiagonals: 4 } }), [], "first load");
+  assert.deepEqual(await run({ settings: { homebrew: false, diagonals: "dmg", gridDiagonals: 4 }, activeGM: false }), [], "another browser");
+});
+await test("B62 diagonals: a new Foundry rule rebuilds every scene in every browser; only the active GM moves the row", async () => {
+  hooks.delete("createSetting"); hooks.delete("updateSetting");
+  F.registerFeatureHooks();
+  const fire = (name, key) => Promise.all((hooks.get(name) ?? []).map(f => f({ key })));
+  for (const name of ["createSetting", "updateSetting"]) {
+    const gm = await settingsWrites({ settings: { homebrew: true, diagonals: "phb", gridDiagonals: 4 } }, () => fire(name, "core.gridDiagonals"));
+    assert.deepEqual(gm, { writes: ["flight-plan.diagonals=dmg"], resets: ["a", "b"] }, name);
+    const player = await settingsWrites({ settings: { homebrew: true, diagonals: "phb", gridDiagonals: 4 }, activeGM: false }, () => fire(name, "core.gridDiagonals"));
+    assert.deepEqual(player, { writes: [], resets: ["a", "b"] }, `${name} in a player's browser`);
+    const other = await settingsWrites({ settings: { homebrew: true, diagonals: "phb", gridDiagonals: 4 } }, () => fire(name, "core.time"));
+    assert.deepEqual(other, { writes: [], resets: [] }, `${name} of another setting`);
+  }
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);
