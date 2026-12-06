@@ -85,7 +85,7 @@ export async function compelSteps(t, h) {
       await game.settings.set(MODULE_ID, "homebrew", true);
       await game.settings.set(MODULE_ID, "frightenedTeleport", "block");
       const hop = [{ ...origin(ft), action: "blink" }, { ...east(5), action: "blink" }];
-      t.equal(checkPath(ft, hop, { teleport: true }).stopBefore, 1, "block: refused"); // asserts: scripts/constraints.mjs checkPath
+      t.equal(checkPath(ft, hop, { teleport: true }).stopBefore, 1, "block: refused"); // asserts: scripts/constraints.mjs:69
       await game.settings.set(MODULE_ID, "frightenedTeleport", "allow");
       t.equal(checkPath(ft, hop, { teleport: true }).stopBefore, null, "allow: a teleport passes");
       t.equal(pricePlan(ft, [east(5)]).end, 0, "allow: walking closer is still red");
@@ -174,7 +174,7 @@ export async function spellSteps(t, h) {
         await new Promise(r => setTimeout(r, 600)); // M44 ok: the hook had time to fire
         t.equal(lethargy().length, 0, "a Potion of Speed leaves no Lethargy");
         const haste = await effectOn(fighter, { name: "Hasted", origin: "Compendium.dnd5e.spells24.Item.phbsplHaste00000" });
-        await haste.delete(); // asserts: scripts/spells.mjs onHasteEnd
+        await haste.delete(); // asserts: scripts/spells.mjs:111
         await t.waitFor(() => lethargy().length === 1, { message: `Lethargy after Haste ended: ${fighter.effects.map(e => e.name)}` });
         t.ok(fighter.statuses.has("incapacitated"), "Incapacitated");
       } finally {
