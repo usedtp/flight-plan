@@ -121,5 +121,44 @@ await test("a failing teleport check reaches the logger and lets dnd5e carry on"
   assert.ok(errors.some(e => e[0] === "teleport check"));
 });
 
+// B31: Frightened teleport house rule (05d section 20.1)
+const CT = await import("../scripts/constraints.mjs");
+function afraid() {
+  reset();
+  const pc = mover({ id: "pc", x: 0 });
+  const orc = mover({ id: "orc", x: 400, y: 200, owner: false, disposition: -1 });
+  pc.actor.statuses.add("frightened");
+  pc.actor.effects = [{ name: "Frightened", statuses: new Set(["frightened"]), getSourceActor: () => orc.actor }];
+  return pc;
+}
+const toward = [{ ...at(0), action: "blink" }, { ...at(3), action: "blink" }];
+await test("B31 frightenedTeleport block: a teleport toward the source is refused", () => {
+  const pc = afraid();
+  settings.set("homebrew", true); settings.set("frightenedTeleport", "block");
+  const c = CT.checkPath(pc, toward, { teleport: true });
+  assert.deepEqual([c.stopBefore, c.why], [1, "Frightened: can't move closer"]);
+});
+await test("B31 frightenedTeleport allow: a teleport toward the source passes, walking does not", () => {
+  const pc = afraid();
+  settings.set("homebrew", true); settings.set("frightenedTeleport", "allow");
+  assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, null);
+  assert.equal(CT.checkPath(pc, toward).stopBefore, 1, "walking is still blocked");
+});
+await test("B31 frightenedTeleport allow with house rules off acts as block", () => {
+  const pc = afraid();
+  settings.set("homebrew", false); settings.set("frightenedTeleport", "allow");
+  assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, 1);
+});
+await test("B31 allow: a compelled limit still refuses a teleport", async () => {
+  const pc = afraid();
+  settings.set("homebrew", true); settings.set("frightenedTeleport", "allow");
+  await pc.setFlag("flight-plan", "compelled", { kind: "stay" });
+  assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, 1);
+});
+await test("B31 the teleport check passes the teleport flag to checkPath", () => {
+  const src = fs.readFileSync(new URL("../scripts/teleport.mjs", import.meta.url), "utf8");
+  assert.match(src, /checkPath\(t, \[\{ \.\.\.from \}, \{ \.\.\.to \}\], \{ teleport: true \}\)/);
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

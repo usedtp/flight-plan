@@ -1,5 +1,6 @@
 // Reactions, overrides, check cards and wiring (0.8.0). Run: node tests/features.mjs
 import assert from "node:assert/strict";
+import fs from "node:fs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
@@ -96,8 +97,8 @@ await test("Table Rules: registered with allow key homebrew, its house rules, on
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
   hubActive = true; F.registerHouseRules(); hubActive = false;
-  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking"]]);
-  assert.deepEqual([hubCalls[0][1].rules.at(-1).type, game.settings.get("flight-plan", "flanking")], ["boolean", false], "Flanking is off by default");
+  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking", "frightenedTeleport", "hasteLethargy"]]);
+  assert.deepEqual([game.settings.get("flight-plan", "flanking"), game.settings.get("flight-plan", "frightenedTeleport"), game.settings.get("flight-plan", "hasteLethargy")], [false, "block", "manual"], "defaults: Flanking off, Frightened block, Haste manual");
 });
 await test("only a Reaction activity marks the Reaction", async () => {
   reset();
@@ -205,6 +206,57 @@ await test("Movement ran out card has a GM-only Allow anyway", async () => {
   const pc = makeToken({ id: "pc", x: 0, speed: 10 });
   await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
   assert.match([...chat.values()][0].content, /data-action="fp-allow"\s+data-fp-gm="1"/);
+});
+// B32 Haste Lethargy and B33 area stop card (05d sections 20.2, 20.3)
+const SP = await import("../scripts/spells.mjs");
+const HASTE_ORIGIN = "Compendium.dnd5e.spells24.Item.phbsplHaste00000";
+function hasted(origin = HASTE_ORIGIN) {
+  const made = [];
+  const actor = { uuid: "Actor.h", items: [], effects: [], statuses: new Set(), collection: { has: () => true }, id: "h", documentName: "Actor",
+    createEmbeddedDocuments: async (type, data) => { made.push(...data); return data; } };
+  return { made, actor, effect: { name: "Hasted", origin, parent: actor } };
+}
+await test("B32 hasteLethargy auto: Hasted from the Haste spell ending applies Lethargy", async () => {
+  reset(); settings.set("homebrew", true); settings.set("hasteLethargy", "auto");
+  const { made, effect } = hasted();
+  await SP.onHasteEnd(effect);
+  assert.equal(made.length, 1);
+  const l = made[0];
+  assert.deepEqual([l.name, l.statuses, l.duration.expiry], ["Lethargy", ["incapacitated"], "targetEnd"]);
+  assert.deepEqual([l.system.changes[0].key, l.system.changes[0].type, l.system.changes[0].value], ["system.attributes.movement.multiplier", "override", 0]);
+});
+await test("B32 hasteLethargy manual, house rules off, Potion of Speed origin and a deleted actor apply nothing", async () => {
+  reset();
+  settings.set("homebrew", true); settings.set("hasteLethargy", "manual");
+  let h = hasted(); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "manual");
+  settings.set("hasteLethargy", "auto"); settings.set("homebrew", false);
+  h = hasted(); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "house rules off");
+  settings.set("homebrew", true);
+  h = hasted("Compendium.dnd5e.equipment24.Item.dmgPotionOfSpeed"); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "Potion of Speed");
+  h = hasted(); h.actor.collection = { has: () => false }; await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "actor deleted");
+});
+await test("B32 the deleteActiveEffect hook calls onHasteEnd", () => {
+  const src = fs.readFileSync(new URL("../scripts/features.mjs", import.meta.url), "utf8");
+  assert.match(src, /onHasteEnd\(effect\)/);
+});
+await test("B33 a stop inside Spirit Guardians names the area on the card", async () => {
+  reset();
+  const caster = makeToken({ id: "cleric", x: 100, owner: false, disposition: -1 });
+  await caster.setFlag("flight-plan", "aura", { id: "spirit-guardians", excluded: [] });
+  const pc = makeToken({ id: "pc", x: 0, speed: 20 });
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 700, y: 0 }], from: "gm" });
+  const card = [...chat.values()].find(m => m.flags["flight-plan"].kind === "overspeed");
+  assert.ok(card, "a stop card was posted");
+  assert.match(card.title ?? card.flavor ?? card.content, /Spirit Guardians/);
+  assert.match(card.content, /Spirit Guardians halves Speed here/);
+});
+await test("B33 a stop with no area keeps the plain title", async () => {
+  reset();
+  const pc = makeToken({ id: "pc", x: 0, speed: 10 });
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
+  const card = [...chat.values()].find(m => m.flags["flight-plan"].kind === "overspeed");
+  assert.match(card.content, /Movement ran out/);
+  assert.doesNotMatch(card.content, /halves Speed/);
 });
 await test("Ask GM to allow: Allow sets the override, Refuse does not", async () => {
   reset();
