@@ -15,9 +15,10 @@ import { reactionUsed } from "./reaction.mjs";
 import { canSee } from "./sight.mjs";
 import { polearmReach } from "./strike-core.mjs";
 import { guardButton, isHalted, liftHalt, onStrikeMessage, polearmHolders } from "./strikes.mjs";
-import { ledger, origin, remainingFor, speedFor } from "./tokens.mjs";
+import { ledger, origin, reachTester, remainingFor, speedFor } from "./tokens.mjs";
 import { oaWarning, setAvoid, startPlanning, stopPlanning, summary, undoPoint } from "./planner.mjs";
 import { avoidFor, pathOAs } from "./avoid.mjs";
+import { reachRings } from "./reach.mjs";
 
 /** Leaving reach pauses for the Opportunity Attack; Disengage does not. */
 export async function reachSteps(t, h) {
@@ -40,6 +41,32 @@ export async function reachSteps(t, h) {
     t.ok(resolvePause(planId, "continue"), "Continue accepted");
     await done;
     await t.waitFor(() => at(2 * SQ, 2 * SQ), { timeout: 10000, message: "token finishes the path" });
+  });
+
+  await t.step("leaving a 10 ft reach pauses for the Opportunity Attack whatever reach the player picked (17j)", async () => {
+    const [glaive] = await t.items(goblin, "dnd5e.equipment24", ["Glaive"]);
+    try {
+      await fighter.unsetFlag(MODULE_ID, "knownReach"); // M31: the pick is replaced, not merged
+      await fighter.setFlag(MODULE_ID, "knownReach", { [gt.actorId]: 5 });
+      await turnOf(gt);
+      await place(ft, 4, 2);
+      await turnOf(ft);
+      await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: "30 ft at the start of the turn" });
+      await gt.update({ x: 6 * SQ, y: 2 * SQ }); // 10 ft from the fighter: inside the Glaive's reach, outside the picked 5 ft
+      await t.waitFor(() => gt.x === 6 * SQ && gt.y === 2 * SQ, { message: "goblin 10 ft from the fighter" });
+      const before = card("oa")?.id;
+      const done = run([{ x: 2 * SQ, y: 2 * SQ }]);
+      const msg = await t.waitFor(() => (card("oa")?.id !== before ? card("oa") : null), { timeout: 10000, message: "Opportunity Attack card" })
+        .catch(err => { throw new Error(`${err.message}; token at ${ft.x},${ft.y}`); });
+      t.equal(JSON.stringify(msg.getFlag(MODULE_ID, "hostiles")), JSON.stringify([gt.uuid]), "the card is about the goblin: the pause uses its real reach, the pick of 5 ft is ignored");
+      t.ok(at(4 * SQ, 2 * SQ), "token waits where it is, 10 ft from the goblin");
+      t.ok(resolvePause(msg.getFlag(MODULE_ID, "planId"), "continue"), "Continue accepted");
+      await done;
+      await t.waitFor(() => at(2 * SQ, 2 * SQ), { timeout: 10000, message: "token finishes the path" });
+    } finally {
+      await fighter.unsetFlag(MODULE_ID, "knownReach");
+      await glaive.delete();
+    }
   });
 
   await t.step("after Disengage, leaving reach does not pause", async () => {
@@ -631,6 +658,31 @@ export async function avoidSteps(t, h) {
       t.equal(pathOAs(ft, [at(1, 5), at(1, 8)], 1, { gm: true }).list.map(o => o.names.join(",")).join(";"), "Test Goblin", "walking that path provokes");
       t.equal(pathOAs(ft, [at(1, 5), at(1, 8, "blink")], 1, { gm: true }).list.length, 0, "teleporting the same path never provokes");
     } finally { await glaive.delete(); }
+  });
+
+  await step("Planning: the reach rings follow the player's pick, and the GM's follow the real reach (17j)", async () => {
+    const [glaive] = await t.items(goblin, "dnd5e.equipment24", ["Glaive"]);
+    try {
+      await place(gt, 3, 5);
+      await fighter.unsetFlag(MODULE_ID, "knownReach"); // M31: the pick is replaced, not merged
+      await fighter.setFlag(MODULE_ID, "knownReach", { [gt.actorId]: 10 });
+      const ring = gm => reachRings(ft, { gm }).find(r => r.id === gt.id);
+      // The squares the module's own reach test says are inside 10 ft, counted here without the goblin's own square.
+      const inside = reach => { const test = reachTester(ft, () => reach); let n = 0;
+        for (let dx = -4; dx <= 4; dx++) for (let dy = -4; dy <= 4; dy++) if ((dx || dy) && test({ x: gt._source.x + dx * SQ, y: gt._source.y + dy * SQ, elevation: gt._source.elevation, width: 1, height: 1 }, gt)) n++;
+        return n; };
+      t.equal(ring(false)?.feet, 10, `player ring at the picked reach: ${JSON.stringify(reachRings(ft, { gm: false }).map(r => [r.name, r.feet]))}`);
+      t.equal(ring(false)?.squares.length, inside(10), "player ring squares are the squares inside 10 ft");
+      t.equal(ring(true)?.feet, 10, "GM ring is the real reach (Glaive 10 ft)");
+      await fighter.unsetFlag(MODULE_ID, "knownReach");
+      await fighter.setFlag(MODULE_ID, "knownReach", { [gt.actorId]: 5 });
+      t.equal(ring(false)?.feet, 5, "player pick 5 ft: ring at 5 ft");
+      t.equal(ring(false)?.squares.length, inside(5), "player ring squares are the squares inside 5 ft");
+      t.equal(ring(true)?.feet, 10, "the GM ring ignores the pick");
+    } finally {
+      await fighter.unsetFlag(MODULE_ID, "knownReach");
+      await glaive.delete();
+    }
   });
 
   await step("Avoid row: only what the fighter has, with its cost (Cunning Action yes, the Haste spell no, its Hasted effect yes)", async () => {
