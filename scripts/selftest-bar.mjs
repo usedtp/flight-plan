@@ -1934,12 +1934,12 @@ export async function goalSteps(t, h) {
     // asserts: scripts/features.mjs:195 (setting), scripts/features.mjs:261 (Table Rules row)
     if (!game.modules.get("table-rules")?.active) t.notRun("Table Rules is not active in this world");
     const hub = game.modules.get("table-rules").api;
-    // The api only registers, lists and opens; the write is Table Rules' own applyChanges (scripts/sync.mjs:53), the one its window saves with.
-    const { applyChanges } = await import(`${location.origin}/modules/table-rules/scripts/sync.mjs`);
+    // Table Rules 0.2.0 api.applyChanges is the write its window saves with (table-rules scripts/sync.mjs:53).
+    if (typeof hub.applyChanges !== "function") t.notRun("Table Rules is older than 0.2.0");
     const was = game.settings.get(MODULE_ID, "familiarSight");
     try {
       await game.settings.set(MODULE_ID, "familiarSight", "off");
-      await applyChanges([{ moduleId: MODULE_ID, key: "familiarSight", value: "both" }], { whisper: true });
+      await hub.applyChanges([{ moduleId: MODULE_ID, key: "familiarSight", value: "both" }], { whisper: true });
       await h.waitIs(t, "Flight Plan's value", () => game.settings.get(MODULE_ID, "familiarSight"), "both");
       const rule = hub.rules().find(m => m.moduleId === MODULE_ID)?.rules?.find(r => r.key === "familiarSight");
       t.equal(rule?.value, "both", `Table Rules reads the same: ${JSON.stringify(rule)}`);

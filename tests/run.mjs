@@ -2352,7 +2352,7 @@ await test("21 player Targets card: the screen rule, the owl's vision switch, an
     detectionModes: { lightPerception: { testVisibility: (source, m, cfg) => seen.has(`${source.object.id}>${cfg.object?.id}`) } },
     polygonBackends: { sight: { testCollision: () => false } }
   };
-  game.combat = { id: "c1", started: true, scene: null, round: 1, turn: 0, combatants: scene.tokens.map(t => ({ id: `c-${t.id}`, tokenId: t.id })),
+  game.combat = { id: "c1", started: true, scene: null, round: 1, turn: 0, combatants: scene.tokens.filter(t => t.id !== "owl").map(t => ({ id: `c-${t.id}`, tokenId: t.id })), // the owl is left out so the rows are the goblins only
     combatant: { id: "c-wiz", tokenId: "wiz" } };
   game.settings.get = (m, k) => ({ homebrew: true, familiarSight: "both" })[k];
   const ids = rows => rows.map(r => r.id);

@@ -4,6 +4,7 @@
 import { log } from "./diag.mjs";
 import { MODULE_ID, record } from "./movement-log.mjs";
 import { activeCombat, label } from "./tokens.mjs";
+import { familiarSightMode } from "./familiar-sight.mjs";
 import { companionInfo, companionsMovingWith, companionsOn, movesWith, placements, TYPES, wentBack } from "./companion-core.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -24,8 +25,23 @@ export async function setCompanion(tokenDoc, ownerUuid, type) {
   // The owner's player can only move a token they own.
   const without = Array.from(game.users ?? []).filter(u => !u.isGM && owner?.testUserPermission?.(u, "OWNER") && !tokenDoc.testUserPermission?.(u, "OWNER"));
   if (without.length) ui.notifications.warn(`Flight Plan: give ${without.map(u => u.name).join(", ")} Owner permission on ${label(tokenDoc)}.`);
+  if (type === "familiar") warnNoVision([tokenDoc]);
   const combat = activeCombat(tokenDoc.parent);
   if (combat) await placeCompanions(combat);
+}
+
+/** 05d 21.3: a familiar whose token has vision off cannot give its player the house rule's rows. The GM decides; nothing is written. */
+function warnNoVision(tokens) {
+  if (familiarSightMode() === "off") return;
+  const bad = tokens.filter(t => !t.sight?.enabled);
+  if (bad.length) ui.notifications.warn(`Flight Plan: turn on vision for ${bad.map(label).join(", ")} so its player can use what it sees (house rule: seeing through a familiar's eyes).`);
+}
+
+/** Active GM, on ready: warn once for the familiars of the active scene marked before this release. */
+export function checkFamiliarVision() {
+  if (!game.user?.isActiveGM) return;
+  const scene = game.scenes?.active ?? globalThis.canvas?.scene;
+  warnNoVision(Array.from(scene?.tokens ?? []).filter(t => t.actor && companionInfo(t)?.type === "familiar"));
 }
 
 /** Active GM: put placed companions right after their owners in Initiative. */
