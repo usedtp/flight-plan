@@ -1051,6 +1051,12 @@ const waiting = {
  * signs in as Test Player and Claude presses. The setup stays when the GM signs out (Test Bench keep), a dark scene
  * Test Player owns: wizard A with an owl whose token has vision on, wizard B with an owl whose vision is off.
  */
+/** In the dark the bar is drawn again after the token is selected (vision refresh): wait for it, then confirm. */
+const barAbout = async (d, h, token, turn) => {
+  try { await h.t.until(() => barName().startsWith(token.name), "the bar is about " + token.name, { timeout: 5000 }); } catch { /* reported below */ }
+  return result(barName().startsWith(token.name) && d.combat.turn === turn, `bar about "${barName()}", turn ${d.combat.turn} (bar shows: ${barShows()})`);
+};
+
 const playerSight = {
   id: "familiar-player", title: "Familiar sight: what a player sees", summary: "Dark scene, two wizards with owls (vision on and off), a goblin 30 ft from each.",
   settings: [{ key: "enabled", value: true }, { key: "barHidden", value: null }, { key: "homebrew", value: true }, { key: "familiarSight", value: "both" }],
@@ -1087,21 +1093,21 @@ const playerSight = {
       instruction: "Look at the Targets card on Test Player's wizard A bar, for Debuff, Single target, Mind Spike.",
       expected: "A row for Walk Goblin A, 30 ft, with the line Through your familiar's eyes (house rule): your Bonus Action.",
       prepare: async (d, h) => { await d.combat.update({ turn: 0 }, { turnEvents: false }); await focus(d, h, d.ft); },
-      check: d => result(barName().startsWith(d.ft.name) && d.combat.turn === 0, `bar about "${barName()}", turn ${d.combat.turn}`)
+      check: (d, h) => barAbout(d, h, d.ft, 0)
     },
     {
       id: "not-on-screen",
       instruction: "Look at the Targets card on wizard A's bar, for Debuff, Single target, Ray of Sickness.",
       expected: "No row for Walk Goblin A: it is in the dark and not on the player's screen.",
       prepare: async (d, h) => { await d.combat.update({ turn: 0 }, { turnEvents: false }); await focus(d, h, d.ft); },
-      check: d => result(barName().startsWith(d.ft.name), `bar about "${barName()}"`)
+      check: (d, h) => barAbout(d, h, d.ft, 0)
     },
     {
       id: "owl-off",
       instruction: "Look at the Targets card on wizard B's bar (its owl's vision is off), for Debuff, Single target, Mind Spike.",
       expected: "No row for Walk Goblin B, even though the owl sees it.",
       prepare: async (d, h) => { await d.combat.update({ turn: 1 }, { turnEvents: false }); await focus(d, h, d.token); },
-      check: d => result(barName().startsWith(d.token.name) && d.combat.turn === 1, `bar about "${barName()}", turn ${d.combat.turn}`)
+      check: (d, h) => barAbout(d, h, d.token, 1)
     }
   ]
 };
