@@ -1800,7 +1800,7 @@ export async function goalSteps(t, h) {
     const was = { tokenVision: scene.tokenVision, light: scene.environment.globalLight.enabled, dark: scene.environment.darknessLevel };
     const rules = { homebrew: game.settings.get(MODULE_ID, "homebrew"), sight: game.settings.get(MODULE_ID, "familiarSight") };
     const pos = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
-    const spells = await t.items(fighter, "dnd5e.spells24", ["Mind Sliver", "Fire Bolt", "Summon Beast"]);
+    const spells = await t.items(fighter, "dnd5e.spells24", ["Mind Spike", "Fire Bolt", "Unseen Servant"]);
     for (const i of spells) await i.update({ "system.prepared": 1 });
     const owlActor = await t.actor({ name: "Test Sight Owl", type: "npc", system: { attributes: { hp: { value: 2, max: 2 }, senses: { ranges: { darkvision: 120 } } } },
       flags: { [MODULE_ID]: { companion: { owner: fighter.uuid, type: "familiar" } } }, prototypeToken: { actorLink: true, disposition: 1 } });
@@ -1848,11 +1848,11 @@ export async function goalSteps(t, h) {
   const row = () => hq(`[data-fp="sight"][data-token="${gt.id}"]`);
   const FAM = "Through your familiar's eyes (house rule)";
 
-  await h.layoutStep("Familiar sight bar: Mind Sliver's Targets card lists the goblin only through the owl's eyes (rule on), with the house-rule line", async () => {
+  await h.layoutStep("Familiar sight bar: Mind Spike's Targets card lists the goblin only through the owl's eyes (rule on), with the house-rule line", async () => {
     // asserts: scripts/planner.mjs:461 (sightNow), scripts/panel.mjs:169 (sightCard), scripts/familiar-sight.mjs:73 (seesFor)
     await darkWith(async ({ setRule }) => {
       await setRule("off");
-      await openTargets("Mind Sliver");
+      await openTargets("Mind Spike");
       t.ok(!row(), `rule off: no goblin row (card: ${hq(".fp-goal")?.textContent})`);
       t.ok(hq(".fp-goal")?.textContent.includes("No creature you can target from here."), "rule off: the card says so");
       await setRule("both");
@@ -1865,12 +1865,12 @@ export async function goalSteps(t, h) {
     // asserts: scripts/familiar-sight.mjs:41 (clearPath), scripts/planner.mjs:461 (sightNow)
     await darkWith(async ({ setRule, sightWall }) => {
       await setRule("both");
-      await openTargets("Mind Sliver");
+      await openTargets("Mind Spike");
       await h.waitIs(t, "no wall: the goblin row is listed", () => !!row()?.offsetParent, true);
       await stopPlanning(false);
       await sightWall();
       await h.selectToken(ft);
-      await openTargets("Mind Sliver");
+      await openTargets("Mind Spike");
       await h.waitHas(t, "the empty line", () => hq(".fp-goal")?.textContent, ["No creature you can target from here."]);
       t.ok(!row(), "behind the wall: no goblin row");
     });
@@ -1880,7 +1880,7 @@ export async function goalSteps(t, h) {
     // asserts: scripts/planner.mjs:483 (goalWords steps), scripts/planner.mjs:143 (writeLook on Apply), scripts/familiar-sight.mjs:122 (writeLook)
     await darkWith(async ({ owl, setRule }) => {
       await setRule("both");
-      await openTargets("Mind Sliver");
+      await openTargets("Mind Spike");
       await h.waitIs(t, "the goblin row is listed", () => !!row()?.offsetParent, true);
       await press(t, "sight", `[data-fp="sight"][data-token="${gt.id}"]`);
       await clickMap(2, 5);
@@ -1909,19 +1909,19 @@ export async function goalSteps(t, h) {
     });
   }, { proposals: false });
 
-  await h.layoutStep("Familiar sight bar: Summon Beast's spots beside the goblin come through the owl's eyes (rule on) and are none with the rule off", async () => {
+  await h.layoutStep("Familiar sight bar: Unseen Servant's spots beside the wizard come through the owl's eyes (rule on) and are none with the rule off", async () => {
     // asserts: scripts/help.mjs:53 (spaceVerdict filter), scripts/familiar-sight.mjs:94 (spaceVerdict)
     await darkWith(async ({ setRule }) => {
       const open = async () => {
         await h.selectToken(ft);
         await press(t, "goal-summon");
-        await press(t, "choice", '[data-fp="choice"][data-choice="beside"]');
-        await until(() => hq('[data-fp="card"][data-card="Summon Beast"]')?.offsetParent, () => `the spell row (bar shows: ${shown()})`);
-        await press(t, "card", '[data-fp="card"][data-card="Summon Beast"]');
+        await press(t, "choice", '[data-fp="choice"][data-choice="helper"]');
+        await until(() => hq('[data-fp="card"][data-card="Unseen Servant"]')?.offsetParent, () => `the spell row (bar shows: ${shown()})`);
+        await press(t, "card", '[data-fp="card"][data-card="Unseen Servant"]');
       };
       await setRule("both");
       await open();
-      await h.waitHas(t, "a spot beside the goblin, through the owl", () => hq(".fp-goal")?.textContent, ["beside Test Goblin", FAM]);
+      await h.waitHas(t, "a spot beside you, through the owl", () => hq(".fp-goal")?.textContent, ["beside you", FAM]);
       await stopPlanning(false);
       await setRule("off");
       await open();
@@ -1934,10 +1934,12 @@ export async function goalSteps(t, h) {
     // asserts: scripts/features.mjs:195 (setting), scripts/features.mjs:261 (Table Rules row)
     if (!game.modules.get("table-rules")?.active) t.notRun("Table Rules is not active in this world");
     const hub = game.modules.get("table-rules").api;
+    // The api only registers, lists and opens; the write is Table Rules' own applyChanges (scripts/sync.mjs:53), the one its window saves with.
+    const { applyChanges } = await import(`${location.origin}/modules/table-rules/scripts/sync.mjs`);
     const was = game.settings.get(MODULE_ID, "familiarSight");
     try {
       await game.settings.set(MODULE_ID, "familiarSight", "off");
-      await hub.applyChanges([{ moduleId: MODULE_ID, key: "familiarSight", value: "both" }], { whisper: true });
+      await applyChanges([{ moduleId: MODULE_ID, key: "familiarSight", value: "both" }], { whisper: true });
       await h.waitIs(t, "Flight Plan's value", () => game.settings.get(MODULE_ID, "familiarSight"), "both");
       const rule = hub.rules().find(m => m.moduleId === MODULE_ID)?.rules?.find(r => r.key === "familiarSight");
       t.equal(rule?.value, "both", `Table Rules reads the same: ${JSON.stringify(rule)}`);

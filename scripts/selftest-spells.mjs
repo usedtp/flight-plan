@@ -153,7 +153,7 @@ export async function compelSteps(t, h) {
 
 /** Spells and features (0.16.0). */
 export async function spellSteps(t, h) {
-  const { arrives, card, clear, east, effectOn, fighter, fresh, ft, goblin, gt, held, noPause, run, turnOf, upright } = h;
+  const { SQ, arrives, card, clear, east, effectOn, fighter, fresh, ft, goblin, gt, held, noPause, run, turnOf, upright } = h;
   // Spells and features (0.16.0).
   if (featureMovesOn()) {
     await t.step("a Haste effect doubles Speed", async () => {

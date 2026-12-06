@@ -2229,7 +2229,7 @@ await test("B61 live wrappers measure squares with Foundry's grid", async () => 
 // ---------- 05d section 20: see through a familiar's eyes (B72) ----------
 const FSC = await import("../scripts/familiar-sight-core.mjs");
 const FSV = await import("../scripts/familiar-sight.mjs");
-const base20 = { clear: true, inRange: true, needsSight: true, spell: "Mind Sliver", youSee: false, mode: "both", looking: false,
+const base20 = { clear: true, inRange: true, needsSight: true, spell: "Mind Spike", youSee: false, mode: "both", looking: false,
   familiar: { feet: 30, awake: true }, familiarSees: true, onTurn: true, bonusFree: true, flagFresh: false };
 await test("20 setting default: familiarSightMode is off when nothing is set, and with the master off", () => {
   const had = globalThis.game.settings;
