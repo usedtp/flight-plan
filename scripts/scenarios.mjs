@@ -1060,9 +1060,18 @@ const turnTo = async (d, turn) => {
   keep(d);
 };
 
-/** In the dark the bar is drawn again after the token is selected (vision refresh): wait for it, then confirm. */
+/**
+ * Something in the world (another started combat) makes Foundry show a different combat just after the token is selected,
+ * and the bar is gone. The check shows ours again and selects the token once more, up to 4 times, then judges (B111, found live).
+ */
 const barAbout = async (d, h, token, turn) => {
-  try { await h.t.until(() => barName().startsWith(token.name), "the bar is about " + token.name, { timeout: 5000 }); } catch { /* reported below */ }
+  for (let i = 0; i < 4 && !barName().startsWith(token.name); i++) {
+    if (game.combat?.id !== d.combat.id) keep(d);
+    token.object?.release();
+    await sleep(150);
+    h.control(token);
+    try { await h.t.until(() => barName().startsWith(token.name), `the bar is about ${token.name}`, { timeout: 1500 }); } catch { /* tried again, judged below */ }
+  }
   return result(barName().startsWith(token.name) && d.combat.turn === turn, `bar about "${barName()}", turn ${d.combat.turn} (bar shows: ${barShows()})`);
 };
 
