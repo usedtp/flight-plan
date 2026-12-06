@@ -378,6 +378,35 @@ await test("GM proposal: Decline keeps the player's own plan", async () => {
   assert.equal(PR.getProposal(pc), null);
   assert.deepEqual(pc.getFlag("flight-plan", "plan").legs[0].waypoints, [{ x: 0, y: 100 }]);
 });
+await test("B59 GM proposal: the Avoid pick and the note go with the suggestion and become the plan on Accept", async () => {
+  const pc = add(makeToken({ id: "pc59", x: 0, y: 0 }));
+  await pc.setFlag("flight-plan", "plan", { legs: [{ waypoints: [{ x: 0, y: 100 }] }], avoid: { id: "old", label: "Old", kind: "x" }, note: "player note" });
+  const pick = { id: "disengage", label: "Disengage", cost: "Action", kind: "disengage" };
+  await PR.saveProposal(pc, [{ waypoints: [{ x: 300, y: 0 }] }], "draft", { avoid: pick, note: "swing on the chandelier" });
+  assert.deepEqual(PR.getProposal(pc).avoid, pick, "pick kept in the draft");
+  assert.equal(PR.getProposal(pc).note, "swing on the chandelier", "note kept in the draft");
+  await PR.sendProposal(pc);
+  assert.deepEqual(PR.getProposal(pc).avoid, pick, "pick kept when sent");
+  assert.equal(PR.getProposal(pc).note, "swing on the chandelier", "note kept when sent");
+  await PR.acceptProposal(pc);
+  assert.deepEqual(pc.getFlag("flight-plan", "plan").avoid, pick, "the plan has the GM's pick, not the player's old one");
+  assert.equal(pc.getFlag("flight-plan", "plan").note, "swing on the chandelier");
+  // A suggestion with neither replaces the player's old pick and note.
+  await pc.setFlag("flight-plan", "plan", { legs: [{ waypoints: [{ x: 0, y: 100 }] }], avoid: { id: "old", label: "Old", kind: "x" }, note: "player note" });
+  await PR.saveProposal(pc, [{ waypoints: [{ x: 300, y: 0 }] }], "sent");
+  await PR.acceptProposal(pc);
+  assert.equal(pc.getFlag("flight-plan", "plan").avoid, null, "no pick in the suggestion: no pick in the plan");
+  assert.equal(pc.getFlag("flight-plan", "plan").note, "");
+});
+await test("B59 GM proposal: Edit loads the pick and the note into the player's plan", async () => {
+  const pc = add(makeToken({ id: "pc59b", x: 0, y: 0 }));
+  const pick = { id: "disengage", label: "Disengage", cost: "Action", kind: "disengage" };
+  await PR.saveProposal(pc, [{ waypoints: [{ x: 300, y: 0 }] }], "sent", { avoid: pick, note: "over the table" });
+  await PR.takeProposalForEdit(pc);
+  assert.deepEqual(pc.getFlag("flight-plan", "plan").avoid, pick);
+  assert.equal(pc.getFlag("flight-plan", "plan").note, "over the table");
+  assert.equal(PR.getProposal(pc), null);
+});
 await test("NPCs never get proposals (GM plans them directly)", async () => {
   const npc = add(makeToken({ id: "npc20", x: 0, y: 0, owner: false, disposition: -1 }));
   assert.equal(PR.plansAsProposal(npc), false);

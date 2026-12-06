@@ -15,12 +15,12 @@ import { jumpingOn } from "./jump.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { getOverride, onAllowRequest } from "./override.mjs";
 import { hideBar, renderPanel } from "./panel.mjs";
-import { endSquare, session, startPlanning, stopPlanning } from "./planner.mjs";
+import { endSquare, session, setNote, startPlanning, stopPlanning } from "./planner.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { teleportOn } from "./teleport.mjs";
 import { allMessages, answerWaiting, changeRoute, getRequest, isOpen, onRouteRequest, onRouteWithdraw, waitingCount, waitingList } from "./approval.mjs";
-import { getProposal, withdrawProposal } from "./proposals.mjs";
+import { acceptProposal, getProposal, withdrawProposal } from "./proposals.mjs";
 import { onExtraRequest } from "./requests.mjs";
 import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs";
 import { ledger, remainingFor, tokenDistance } from "./tokens.mjs";
@@ -599,6 +599,26 @@ export async function layoutSteps(t, h) {
     await press(t, "apply");
     await until(() => getPlan(ft)?.avoid?.id === "disengage", () => `the pick saved with the plan: ${JSON.stringify(getPlan(ft))}`);
   }, { proposals: false });
+
+  // B59 (0.37.1): "GM can propose paths" on, so the GM's plan for the player-owned fighter is a suggestion; it keeps the pick and the note.
+  await layoutStep("Avoid row: a GM suggestion keeps the Avoid pick and the note, and Accept makes them the plan", async () => {
+    await savePlan(ft, []); // no plan: the pick the Accept leaves must come from the suggestion
+    await place(gt, 2, 5);
+    await plan();
+    t.equal(session?.asProposal, true, "the GM's plan is a suggestion (GM can propose paths is on)");
+    await clickMap(1, 8);
+    await press(t, "avoid", `[data-fp="avoid"][data-avoid="disengage"]`);
+    await until(() => status().includes("No Opportunity Attacks: Disengage."), () => `pick shown on the bar: "${status()}"`);
+    setNote("over the table");
+    await press(t, "apply");
+    await until(() => getProposal(ft)?.avoid?.id === "disengage", () => `the pick saved with the suggestion: ${JSON.stringify(getProposal(ft))}`);
+    t.equal(getProposal(ft)?.note, "over the table", `the note saved with the suggestion: ${JSON.stringify(getProposal(ft))}`);
+    t.equal(getPlan(ft), null, `a suggestion is not the player's plan: ${JSON.stringify(getPlan(ft))}`);
+    await acceptProposal(ft);
+    await until(() => getPlan(ft)?.avoid?.id === "disengage", () => `Accept made the pick the plan's: ${JSON.stringify(getPlan(ft))}`);
+    t.equal(getPlan(ft)?.note, "over the table", `Accept made the note the plan's: ${JSON.stringify(getPlan(ft))}`);
+    t.equal(getProposal(ft), null, "the suggestion is used up");
+  }, { proposals: true });
 }
 
 /**
