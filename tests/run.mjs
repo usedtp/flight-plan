@@ -553,7 +553,7 @@ await test("the bar draws for a token that has a saved plan", async () => {
   const errors = [];
   lg.guard = async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } };
   let html = "";
-  const element = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, querySelector: () => null, querySelectorAll: () => [],
+  const element = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, querySelector: () => ({ hidden: true, addEventListener() {}, setAttribute() {}, contains: () => false, querySelector: () => null }), querySelectorAll: () => [],
     append() {}, appendChild() {}, prepend() {}, addEventListener() {}, setAttribute() {}, remove() {},
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
     set innerHTML(v) { if (v.includes("fp-main")) html = v; } });
@@ -573,6 +573,11 @@ await test("the bar draws for a token that has a saved plan", async () => {
   assert.ok(/data-row="g-hurt" data-fp-menu="goals" hidden[^>]*>[\s\S]*?data-fp="goal-attack"/.test(flat), "goal rows hidden under Goals");
   assert.ok(/data-row="speed" data-fp-menu="fix" hidden[^>]*>[\s\S]*?data-fp="plus"/.test(flat), "5 ft in the hidden Fix menu");
   assert.ok(/fp-head">[\s\S]*?data-fp="reaction"/.test(flat), "Reaction chip in the header");
+  // 0.39.3: a title strip like a Foundry window: title, menu and close in the strip, not in the name row.
+  assert.ok(/fp-titlebar">\s*<span class="fp-title">Flight Plan<\/span>[\s\S]*?data-fp="menu"[\s\S]*?data-fp="dismiss"/.test(flat), "title strip has the title, the menu and close");
+  const mainRow = flat.slice(flat.indexOf('class="fp-main"'), flat.indexOf('class="fp-rows"'));
+  assert.ok(!mainRow.includes('data-fp="dismiss"') && !mainRow.includes("fp-report"), "no close button and no report row in the name row");
+  assert.ok(!flat.includes("fp-grip"), "no grip dots");
   assert.ok(flat.includes('data-fp="goals"') && flat.includes('data-fp="fix"') && !flat.includes('data-fp="more"'), "GM toggles: Goals and Fix");
   assert.ok(!/data-fp="switch/.test(flat), "no Switch to buttons");
   lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene;
@@ -612,7 +617,7 @@ const src = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8
 await test("layout: every data-fp the bar draws has one place", () => {
   const panel = src("panel.mjs");
   const names = new Set([...panel.matchAll(/\baddButton\(\s*"([a-z]+)"/g), ...panel.matchAll(/data-fp="([a-z]+)"/g)].map(m => m[1]));
-  for (const drawnByLayout of ["pick", "wait", "choice", "card", "aoemust", "aoeok", "aoeskip", "aoeyou", "aoeallies", "aoeally", "aoespot"]) names.delete(drawnByLayout); // choice and card sit in the goal cards (05b 18.0), not in a layout row
+  for (const drawnByLayout of ["pick", "wait", "choice", "card", "aoemust", "aoeok", "aoeskip", "aoeyou", "aoeallies", "aoeally", "aoespot", "menu", "report-error", "report-unclear", "reset-pos"]) names.delete(drawnByLayout); // choice and card sit in the goal cards (05b 18.0), not in a layout row
   assert.ok(names.size > 50, `found ${names.size} names`);
   const missing = [...names].filter(n => !L.PLACE[n]);
   assert.deepEqual(missing, [], "names with no place");
@@ -684,12 +689,11 @@ await test("picker: GM rows NPCs and PCs in order; defeated NPCs out; same names
   assert.deepEqual(L.pickerRows(mine, { gm: false }).map(r => `${r.label}: ${r.items.map(i => i.text).join(", ")}`), ["You run: Test Fighter, Test Wolf"]);
   assert.deepEqual(L.pickerRows(mine.map(x => ({ ...x, owned: x.id === "b" })), { gm: false }), [], "hidden with only one");
 });
-await test("17e: the bar is placed only after the Error and Unclear row is in", () => {
-  const slot = { kids: [], append(x) { this.kids.push(x); } };
-  let seen = null;
-  L.finishBar({ id: "bar" }, slot, "report", () => { seen = [...slot.kids]; });
-  assert.deepEqual(seen, ["report"], "report row in when placed");
-  assert.ok(/finishBar\(/.test(src("panel.mjs")) && !/applyPos\(el\);\s*\n\s*el\.append\(reportBar/.test(src("panel.mjs")), "panel uses finishBar");
+await test("0.39.3: Error and Unclear are in the title strip menu and the bar is placed after the strip is built", () => {
+  const panel = src("panel.mjs");
+  assert.ok(/data-fp="report-error"[\s\S]*?Report: Error/.test(panel) && /data-fp="report-unclear"[\s\S]*?Report: Unclear/.test(panel) && /data-fp="reset-pos"[\s\S]*?Reset bar position/.test(panel), "menu items");
+  assert.ok(!/reportBar\(/.test(panel) && !/fp-report-slot/.test(panel), "no Error and Unclear row in the name row");
+  assert.ok(panel.indexOf("addTitleDrag(el)") > panel.indexOf("el.innerHTML") && panel.indexOf("applyPos(el)") > panel.indexOf("addTitleDrag(el)"), "strip built, then dragged, then placed");
 });
 
 /* ---- 0.25.0 How row, Opportunity Attack warning, Avoid row (05 section 17g) ---- */

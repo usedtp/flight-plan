@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.3
+- **The bar has a title strip** like a Foundry window: "Flight Plan" at the left, a ⋮ options menu and a ✕ close button at the top right. Press and hold empty space in the strip and drag to move the bar; double-click it to put the bar back.
+- Error and Unclear moved into the ⋮ menu (Report: Error, Report: Unclear), next to Reset bar position. The name row now holds only the name, feet left and Reaction.
+- The grip dots and the ✕ in the middle of the name row are gone.
+
 ## 0.39.2
 - **Fix**: a two-line row in the bar (spell name over its line 2) no longer draws its second line over the next row. The row grows to fit both lines.
 

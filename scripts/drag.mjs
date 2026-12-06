@@ -1,7 +1,7 @@
 /**
- * Lets the user drag the Flight Plan bar anywhere on screen by its grip.
+ * Lets the user drag the Flight Plan bar anywhere on screen by its title strip.
  * Position is saved per user (client setting "panelPos") and kept across reloads.
- * Double-click the grip to put the bar back in its default spot. The bar is kept fully on screen
+ * Double-click the strip to put the bar back in its default spot. The bar is kept fully on screen
  * when the window is resized.
  */
 import { log } from "./diag.mjs";
@@ -41,23 +41,24 @@ export function applyPos(el) {
   el.style.bottom = "auto";
 }
 
-/** Grip at the start of the bar. Call after each render (the bar's HTML is rebuilt). */
-export function addGrip(el) {
-  const main = el.querySelector(".fp-main");
-  if (!main || main.querySelector(".fp-grip")) return;
-  const grip = document.createElement("span");
-  grip.className = "fp-grip";
-  grip.title = "Drag to move this bar. Double-click to put it back.";
-  grip.innerHTML = '<i class="fa-solid fa-grip-vertical"></i>';
-  main.prepend(grip);
+/** Put the bar back in its default spot. */
+export async function resetPos(el) {
+  await game.settings.set(MODULE_ID, KEY, null);
+  applyPos(el);
+}
 
-  grip.addEventListener("dblclick", ev => {
+/** The title strip is the handle, like a Foundry window: press and hold empty space in it and drag. Call after each render. */
+export function addTitleDrag(el) {
+  const strip = el.querySelector(".fp-titlebar");
+  if (!strip) return;
+  strip.title = "Drag to move this bar. Double-click to put it back.";
+  strip.addEventListener("dblclick", ev => {
+    if (ev.target.closest("button")) return;
     ev.preventDefault();
-    log().guard("bar reset", async () => { await game.settings.set(MODULE_ID, KEY, null); applyPos(el); });
+    log().guard("bar reset", () => resetPos(el));
   });
-
-  grip.addEventListener("pointerdown", ev => {
-    if (ev.button !== 0) return;
+  strip.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0 || ev.target.closest("button")) return;
     ev.preventDefault();
     const r = el.getBoundingClientRect();
     const dx = ev.clientX - r.left;
