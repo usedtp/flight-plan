@@ -441,6 +441,9 @@ export function registerFeatureHooks(rerender = () => {}) {
   // The bar shows Hidden.
   hook("createActiveEffect", () => rerender());
   hook("deleteActiveEffect", () => rerender());
+  // B83: goals read the creature's items (spells, weapons, gear), so the bar redraws when one is added, changed or removed.
+  const onCreature = item => { if (item?.parent?.documentName === "Actor") rerender(); };
+  for (const name of ["createItem", "updateItem", "deleteItem"]) hook(name, onCreature);
   hook("updateCombatant", () => rerender());
   hook("combatTurnChange", async (combat, prior, current) => {
     if (!game.user.isActiveGM) return;
