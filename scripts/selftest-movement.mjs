@@ -213,3 +213,86 @@ export async function diagonalSteps(t, h) {
     });
   }
 }
+
+/** B62: the Table Rules diagonal row writes Foundry's rule, the open map follows it, and Flight Plan prices a path with it. */
+export async function diagonalRowStep(t, h) {
+  const { clear, east, ft, run, sits } = h;
+  // asserts: scripts/diagonals.mjs:38 (row written), :46 (switch), :52 (scenes rebuilt), :56 (row follows), scripts/features.mjs:208 (Table Rules row)
+  await h.freshStep("B62 diagonal row: set in Table Rules it writes Foundry's rule and the path cost, switch off goes back to 5 ft, a Foundry change moves the row, put back", async () => {
+    if (!game.modules.get("table-rules")?.active) t.notRun("Table Rules is not active in this world");
+    const hub = game.modules.get("table-rules").api;
+    const { EQUIDISTANT: FIVE, ALTERNATING_1: ALT, ALTERNATING_2: OTHER } = CONST.GRID_DIAGONALS;
+    const core = () => game.settings.get("core", "gridDiagonals");
+    const row = () => game.settings.get(MODULE_ID, "diagonals");
+    const was = { core: core(), row: row(), master: game.settings.get("table-rules", "allowHouseRules"), allow: hub.rules().map(m => [m.moduleId, m.allowKey, m.allowed]) };
+    const win = () => foundry.applications.instances.get("table-rules")?.element;
+    const box = () => win()?.querySelector(`[name="rule:${MODULE_ID}:diagonals"]`);
+    const wait = (pred, what) => t.waitFor(pred, { timeout: 10000, message: `${what}; Foundry ${core()}, map ${canvas.grid?.diagonals}, row ${row()}` });
+    // Nothing here rebuilds the scene itself: the map must follow on its own.
+    const follows = (rule, what) => wait(() => core() === rule && canvas.grid.diagonals === rule, `${what}: rule ${rule}`);
+    const open = async () => {
+      await foundry.applications.instances.get("table-rules")?.close();
+      hub.open();
+      await wait(box, `Table Rules lists Diagonal movement: ${win()?.textContent}`);
+    };
+    const save = async (master, value) => {
+      await open();
+      const tick = win().querySelector('[name="master"]');
+      t.ok(tick.offsetParent && win().querySelector('button[type="submit"]').offsetParent, "the master switch and Save are visible");
+      if (tick.checked !== master) tick.click();
+      if (value) {
+        await wait(() => !box().disabled, "rule row enabled");
+        box().value = value;
+      }
+      win().querySelector('button[type="submit"]').click();
+      await wait(() => !win(), "Table Rules saved and closed");
+    };
+    // Three diagonals: 15 ft at 5 each, 20 ft at 5, 10, 5.
+    const costs = async feet => {
+      await clear();
+      await run([east(4, 2)]);
+      await sits(ft, 4, 2);
+      await wait(() => remainingFor(ft, ["walk"]) === 30 - feet, `${30 - feet} ft left, ${remainingFor(ft, ["walk"])} are`);
+    };
+    try {
+      await game.settings.set(MODULE_ID, "diagonals", "foundry");
+      await game.settings.set("table-rules", "allowHouseRules", false);
+      await game.settings.set(MODULE_ID, "homebrew", false);
+      await game.settings.set("core", "gridDiagonals", FIVE);
+      await follows(FIVE, "start");
+      await open();
+      t.equal(box().value, "foundry", "shown As set in Foundry");
+
+      await save(true, "dmg");
+      await follows(ALT, "Alternate 5 and 10 saved in Table Rules");
+      await costs(20);
+
+      await save(false);
+      await follows(FIVE, "house rules switched off");
+      t.equal(row(), "dmg", "the row keeps its value");
+      await costs(15);
+
+      await save(true);
+      await follows(ALT, "house rules switched on again");
+
+      await game.settings.set("core", "gridDiagonals", OTHER);
+      await wait(() => row() === "foundry", "10, 5, 10 chosen in Foundry: row As set in Foundry");
+      await follows(OTHER, "Foundry's own choice stays");
+
+      await game.settings.set(MODULE_ID, "diagonals", "dmg");
+      await follows(ALT, "row set again");
+      await game.settings.set("core", "gridDiagonals", FIVE);
+      await wait(() => row() === "phb", "5 ft chosen in Foundry: row 5 ft each");
+      await follows(FIVE, "5 ft stays");
+    } finally {
+      await foundry.applications.instances.get("table-rules")?.close();
+      await game.settings.set(MODULE_ID, "diagonals", "foundry");
+      await game.settings.set("table-rules", "allowHouseRules", was.master);
+      for (const [id, key, value] of was.allow) await game.settings.set(id, key, value);
+      await game.settings.set("core", "gridDiagonals", was.core);
+      await game.settings.set(MODULE_ID, "diagonals", was.row);
+    }
+    t.equal(core(), was.core, "diagonal rule put back");
+    t.equal(row(), was.row, "row put back");
+  });
+}

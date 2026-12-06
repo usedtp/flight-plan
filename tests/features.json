@@ -1,7 +1,7 @@
 {
   "movement": {
-    "files": ["scripts/selftest-movement.mjs", "scripts/execute.mjs", "scripts/pricing.mjs", "scripts/override.mjs", "scripts/plan.mjs", "scripts/planner.mjs", "scripts/proposals.mjs", "scripts/movement-core.mjs", "scripts/movement-traits.mjs", "scripts/movement-log.mjs", "scripts/geometry.mjs", "scripts/tokens.mjs", "scripts/spaces.mjs", "scripts/falls.mjs", "scripts/diag.mjs"],
-    "node": ["tests/run.mjs", "tests/planner.mjs", "tests/movement.mjs", "tests/drag.mjs"],
+    "files": ["scripts/selftest-movement.mjs", "scripts/execute.mjs", "scripts/pricing.mjs", "scripts/override.mjs", "scripts/plan.mjs", "scripts/planner.mjs", "scripts/proposals.mjs", "scripts/movement-core.mjs", "scripts/movement-traits.mjs", "scripts/movement-log.mjs", "scripts/geometry.mjs", "scripts/tokens.mjs", "scripts/spaces.mjs", "scripts/falls.mjs", "scripts/diagonals.mjs", "scripts/diag.mjs"],
+    "node": ["tests/run.mjs", "tests/planner.mjs", "tests/movement.mjs", "tests/drag.mjs", "tests/features.mjs"],
     "live": "movement",
     "rare": true
   },
