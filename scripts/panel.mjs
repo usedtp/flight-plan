@@ -18,9 +18,9 @@ import { openTeleportMenu } from "./teleport.mjs";
 import { constraintText } from "./constraints.mjs";
 import { openCompelMenu } from "./compel.mjs";
 import { postCheckCard } from "./checks.mjs";
-import { reportBar } from "./report.mjs";
+import { openReport } from "./report.mjs";
 import { askBeyond } from "./walls.mjs";
-import { addGrip, applyPos } from "./drag.mjs";
+import { addTitleDrag, applyPos, resetPos } from "./drag.mjs";
 import { isDisengaged, requestDisengage } from "./disengage.mjs";
 import { movedLegs, requestBack, requestExtraMovement, undoLastLeg } from "./requests.mjs";
 import { reactionUsed, toggleReaction, trackingOn } from "./reaction.mjs";
@@ -35,7 +35,7 @@ import { NO_CLIMB_CHECK } from "./movement-traits.mjs";
 import { dashButton, featureMovesOn, hasted, onRetreat, playerDashButton, retreating } from "./spells.mjs";
 import { allMessages, answerWaiting, getRequest, needsApproval, takeBack, waitingCount, waitingList } from "./approval.mjs";
 import { openCompanionMenu, switchTo } from "./companions.mjs";
-import { finishBar, layoutBar, pickerRows } from "./layout.mjs";
+import { layoutBar, pickerRows } from "./layout.mjs";
 import { goalById, goalItems, goalTree, GROUPS, level2, level3, stepsFor } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
@@ -579,20 +579,38 @@ export const renderPanel = () => log().guard("panel", () => {
   const goalBox = goal ? goalCards(goal, mine, goalState()) : "";
   const concentration = !planning && tree.concentration ? `<div class="fp-conc" data-fp-conc>${esc(tree.concentration)}</div>` : "";
 
+  // Title strip like a Foundry window: title at the left, menu and close at the right, drag by the strip.
+  const strip = `<div class="fp-titlebar"><span class="fp-title">Flight Plan</span><span class="fp-bar-tools">`
+    + `<button type="button" class="fp-menu-btn" data-fp="menu" aria-haspopup="true" aria-expanded="false" title="Options"><i class="fa-solid fa-ellipsis-vertical"></i></button>${head("dismiss")}</span>`
+    + `<div class="fp-menu" hidden><button type="button" data-fp="report-error" title="Report something wrong: cost, path, pause, or numbers.">Report: Error</button>`
+    + `<button type="button" data-fp="report-unclear" title="Report something hard to understand.">Report: Unclear</button>`
+    + `<button type="button" data-fp="reset-pos" title="Put the bar back in its default spot.">Reset bar position</button></div></div>`;
   el.innerHTML = `
+    ${strip}
     ${waitHtml}
     ${picker}
     <div class="fp-main">
       <span class="fp-name">${esc(label(t))}</span>
       <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${dashes.length ? ` · Dashed${dashes.length > 1 ? ` x${dashes.length}` : ""}` : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
-      <span class="fp-right fp-head">${head("reaction")}<span class="fp-report-slot"></span>${head("dismiss")}</span>
+      <span class="fp-right fp-head">${head("reaction")}</span>
     </div>
     ${concentration}${goalBox}
     <div class="fp-rows">${rows}</div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
-  addGrip(el);
-  // 17e: place the bar only after the Error and Unclear row is in.
-  finishBar(el, el.querySelector(".fp-report-slot"), reportBar({ source: "panel", kind: "panel", text: [`${label(t)}: ${left} ft left`, status], flags: { token: t.uuid, lastMove: t.getFlag(MODULE_ID, "lastMove"), plan } }), applyPos);
+  addTitleDrag(el);
+  const reportCtx = { source: "panel", kind: "panel", text: [`${label(t)}: ${left} ft left`, status], flags: { token: t.uuid, lastMove: t.getFlag(MODULE_ID, "lastMove"), plan } };
+  applyPos(el);
+  const menu = el.querySelector(".fp-menu");
+  const menuBtn = el.querySelector("[data-fp=menu]");
+  const setMenu = open => {
+    menu.hidden = !open;
+    menuBtn.setAttribute("aria-expanded", String(open));
+    if (open) setTimeout(() => document.addEventListener("click", ev => { if (!menu.contains(ev.target)) setMenu(false); }, { once: true }), 0);
+  };
+  menuBtn.addEventListener("click", ev => { ev.stopPropagation(); setMenu(menu.hidden); });
+  for (const [fp, fn] of [["report-error", () => openReport("error", reportCtx)], ["report-unclear", () => openReport("unclear", reportCtx)], ["reset-pos", () => resetPos(el)]]) {
+    el.querySelector(`[data-fp=${fp}]`).addEventListener("click", () => { setMenu(false); log().guard(`panel.${fp}`, fn); });
+  }
 
   for (const b of el.querySelectorAll("[data-fp=how]")) {
     b.addEventListener("click", () => log().guard("panel.how", () => (b.dataset.how === "other" ? openNote() : setAction(b.dataset.how))));

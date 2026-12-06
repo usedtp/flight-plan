@@ -25,11 +25,17 @@
 .fp-form label { display: block; margin: 6px 0; }
 .fp-form input, .fp-form select { width: 100%; }
 #flight-plan-panel.fp-moved { transform: none; }
-#flight-plan-panel .fp-grip { cursor: grab; opacity: 0.6; padding: 0 2px; touch-action: none; user-select: none; }
-#flight-plan-panel .fp-grip:hover { opacity: 1; }
-#flight-plan-panel.fp-dragging, #flight-plan-panel.fp-dragging .fp-grip { cursor: grabbing; }
-#flight-plan-panel button.fp-dismiss { padding: 0 6px; }
-#flight-plan-panel button.fp-dismiss i { margin: 0; }
+/* Title strip like a Foundry window: title left, menu and close right; the whole strip is the drag handle. */
+#flight-plan-panel .fp-titlebar { position: relative; display: flex; align-items: center; gap: 4px; margin: -6px -10px 4px; padding: 3px 6px 3px 10px; border-bottom: 1px solid #555; border-radius: 8px 8px 0 0; background: rgba(255, 255, 255, 0.06); cursor: grab; touch-action: none; user-select: none; }
+#flight-plan-panel .fp-title { flex: 1 1 auto; font-size: 12px; font-weight: bold; opacity: 0.9; }
+#flight-plan-panel .fp-bar-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+#flight-plan-panel .fp-bar-tools button { width: 24px; height: 24px; line-height: 22px; padding: 0; background: transparent; border-color: transparent; cursor: pointer; }
+#flight-plan-panel .fp-bar-tools button:hover { background: rgba(255, 255, 255, 0.12); }
+#flight-plan-panel .fp-bar-tools button i { margin: 0; }
+#flight-plan-panel .fp-menu { position: absolute; right: 6px; top: 100%; z-index: 2; display: flex; flex-direction: column; gap: 2px; padding: 4px; background: #14141a; border: 1px solid #555; border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
+#flight-plan-panel .fp-menu[hidden] { display: none; }
+#flight-plan-panel .fp-menu button { text-align: left; }
+#flight-plan-panel.fp-dragging, #flight-plan-panel.fp-dragging .fp-titlebar { cursor: grabbing; }
 .flight-plan-card .fp-muted { opacity: 0.55; }
 .flight-plan-card button.fp-give { margin-top: 4px; font-size: 11px; }
 .fp-reaction-used { margin-left: 4px; opacity: 0.8; }

@@ -80,7 +80,7 @@ export async function hideBarStep(t, h) {
       menu.click();
       await t.waitFor(() => bar().querySelector(".fp-menu:not([hidden])"), { message: "menu open" });
       const items = [...bar().querySelectorAll(".fp-menu button")].map(b => b.textContent.trim());
-      t.deepEqual(items, ["Report: Error", "Report: Unclear", "Reset bar position"], `menu items: ${items}`);
+      t.equal(items.join(" | "), "Report: Error | Report: Unclear | Reset bar position", "menu items");
       menu.click();
       await t.waitFor(() => !bar().querySelector(".fp-menu:not([hidden])"), { message: "menu closed" });
       // Drag by empty space in the strip.
