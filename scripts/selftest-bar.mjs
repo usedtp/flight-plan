@@ -1738,7 +1738,7 @@ export async function goalSteps(t, h) {
   }, { proposals: false });
 
   await h.layoutStep("Reach ring bar: planning draws a ring labelled with the reach the player picked for the goblin (17j)", async () => {
-    // asserts: scripts/planner.mjs drawReach (reachLayer.fpLabels, drawing "flight-plan-reach"), scripts/reach.mjs reachRings
+    // asserts: scripts/planner.mjs:815 (label pushed to reachLayer.fpLabels), :793 (reset), scripts/reach.mjs:36 (reachRings)
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
     const made = await equip(goblin, ["Glaive"]);
     const drawing = () => canvas.interface.children.find(c => c.name === "flight-plan-reach" && !c.destroyed); // M31 ok: emptied below, before this step plans

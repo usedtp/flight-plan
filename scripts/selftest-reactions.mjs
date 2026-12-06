@@ -43,7 +43,7 @@ export async function reachSteps(t, h) {
     await t.waitFor(() => at(2 * SQ, 2 * SQ), { timeout: 10000, message: "token finishes the path" });
   });
 
-  // asserts: scripts/execute.mjs:114 (the pause uses reachTester's real reach, not the pick), :412 (card flags.hostiles)
+  // asserts: scripts/execute.mjs:114 (the pause uses reachTester's real reach, not the pick), :421 (card flags.hostiles)
   await t.step("leaving a 10 ft reach pauses for the Opportunity Attack whatever reach the player picked (17j)", async () => {
     const [glaive] = await t.items(goblin, "dnd5e.equipment24", ["Glaive"]);
     try {
@@ -661,7 +661,7 @@ export async function avoidSteps(t, h) {
     } finally { await glaive.delete(); }
   });
 
-  // asserts: scripts/reach.mjs reachRings (feet, squares), thoughtReach
+  // asserts: scripts/reach.mjs:36 (reachRings feet, squares), :17 (thoughtReach)
   await step("Planning: the reach rings follow the player's pick, and the GM's follow the real reach (17j)", async () => {
     const [glaive] = await t.items(goblin, "dnd5e.equipment24", ["Glaive"]);
     try {
