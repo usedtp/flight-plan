@@ -217,6 +217,7 @@ export async function diagonalSteps(t, h) {
 /** B62: the Table Rules diagonal row writes Foundry's rule, the open map follows it, and Flight Plan prices a path with it. */
 export async function diagonalRowStep(t, h) {
   const { clear, east, ft, run, sits } = h;
+  // asserts: scripts/diagonals.mjs:38 (row written), :46 (switch), :52 (scenes rebuilt), :55 (row follows), scripts/features.mjs:208 (Table Rules row)
   await h.freshStep("B62 diagonal row: set in Table Rules it writes Foundry's rule and the path cost, switch off goes back to 5 ft, a Foundry change moves the row, put back", async () => {
     if (!game.modules.get("table-rules")?.active) t.notRun("Table Rules is not active in this world");
     const hub = game.modules.get("table-rules").api;

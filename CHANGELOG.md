@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.36.0
+- **Diagonal movement** (house rule in Table Rules): As set in Foundry (default, changes nothing), 5 ft each, or Alternate 5 and 10. It sets Foundry's grid diagonal rule and open maps follow at once, with no reload. With "Allow house rules" off, a 5 and 10 set by this rule goes back to 5 ft. A change made in Foundry's own settings moves the row to match.
+
 ## 0.35.2
 - **Diagonals**: pushes, pulls and compelled paths now follow the world's grid diagonal setting. Under 5, 10, 5 ft a 30 ft diagonal push is 4 squares, not 6. A push that can't land exactly goes over (10 ft is 2 squares, 15 ft). A compelled path never goes past the creature's movement. The "moved" note and Dwarven Plate count the same way.
 

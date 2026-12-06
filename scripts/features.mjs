@@ -35,6 +35,7 @@ import { allowTeleport, bringButton, bringDoneButton, onBringMessage, onDnd5ePos
 import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMessage, onReadiedMessage, onSkipMessage, planExtra, requestReadied, skipButton, allowExtraButton, allyButton, onTurnStartReady } from "./extra.mjs";
 import { answerCard, onWallAsk } from "./walls.mjs";
 import { refreshPlanner } from "./planner.mjs";
+import { DIAGONAL_CHOICES, onCoreDiagonals, onDiagonalRow, onDiagonalSwitch } from "./diagonals.mjs";
 import { featherButton, onChargeAttack, onChargeMessage, onDashActivity, onDashMessage, onUndashMessage, onFeatherMessage, onLevitateEnd, onStepActivity, onStepMessage, onWaterWalk, carryButton, clearCarries } from "./spells.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
@@ -184,10 +185,17 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: !game.modules.get("table-rules")?.active, type: Boolean, default: false,
     onChange: () => rerender()
   });
+  add("diagonals", {
+    name: "Diagonal movement (house rule)",
+    hint: "Sets Foundry's grid diagonal rule. As set in Foundry: Flight Plan leaves it alone.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "foundry", choices: DIAGONAL_CHOICES,
+    onChange: () => log().guard("diagonal row", onDiagonalRow)
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
-    scope: "world", config: !game.modules.get("table-rules")?.active, type: Boolean, default: false
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: Boolean, default: false,
+    onChange: () => log().guard("diagonal switch", onDiagonalSwitch)
   });
 }
 
@@ -197,6 +205,10 @@ export function registerHouseRules() {
   if (hub?.active) hub.api?.register(MODULE_ID, {
     title: "Flight Plan", allowKey: "homebrew",
     rules: [{
+      key: "diagonals", type: "choice", label: "Diagonal movement",
+      hint: "Sets Foundry's grid diagonal rule. With house rules switched off, a 5 and 10 set here goes back to 5 ft.",
+      phb: "PHB 2024: every diagonal square is 5 ft. DMG p47 optional rule: alternate 5 and 10.", choices: DIAGONAL_CHOICES
+    }, {
       key: "areaSlow", type: "choice", label: "Halved Speed inside an area during a move",
       hint: "Spirit Guardians and similar.", phb: "PHB: does not say. Flight Plan halves.",
       choices: { halve: "Halve (default)", doubleCost: "Each foot costs 1 extra" }
@@ -420,6 +432,10 @@ export function registerFeatureHooks(rerender = () => {}) {
   Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); } });
   hook("renderCombatTracker", markTracker);
+  // Foundry's diagonal rule: the first change creates the setting, later ones update it.
+  const diagonals = async setting => { if (await onCoreDiagonals(setting)) { refreshPlanner(); rerender(); } };
+  hook("createSetting", diagonals);
+  hook("updateSetting", diagonals);
   // A wall answered or changed: reprice the path being drawn and the bar.
   hook("updateWall", () => { refreshPlanner(); rerender(); });
   // The bar shows Hidden.
