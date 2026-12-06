@@ -23,7 +23,7 @@ import { allMessages, answerWaiting, changeRoute, getRequest, isOpen, onRouteReq
 import { acceptProposal, getProposal, withdrawProposal } from "./proposals.mjs";
 import { onExtraRequest } from "./requests.mjs";
 import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs";
-import { ledger, remainingFor, tokenDistance } from "./tokens.mjs";
+import { isTurnOf, ledger, remainingFor, tokenDistance } from "./tokens.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalFromOldPlan, goalTree, level2, level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
@@ -1815,6 +1815,8 @@ export async function goalSteps(t, h) {
       await scene.update({ tokenVision: true, "environment.globalLight.enabled": false, "environment.darknessLevel": 1 });
       await game.settings.set(MODULE_ID, "homebrew", true);
       await place(ft, 1, 5); await place(gt, 7, 5); await place(owl, 6, 5);
+      await h.turnOf(ft);
+      t.ok(isTurnOf(ft), "it is the wizard's turn (the Bonus Action rule on your own turn)");
       await fullMove();
       await h.selectToken(ft);
       t.equal(canSee(ft, gt), false, "the wizard alone can't see the goblin in the dark");

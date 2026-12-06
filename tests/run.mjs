@@ -2303,15 +2303,15 @@ await test("20 the look flag: written on Apply, fresh in the same combat, cleare
     assert.equal(flagsOf.has("wiz.seeingThrough"), false, "cleared at turn start");
   } finally { game.combat = had; }
 });
-await test("20 Table Rules row and the Flight Plan setting are the one registration the spec names", async () => {
+await test("20 wiring smoke check (not coverage): the setting, the Table Rules row and the turn-start clear are written in features.mjs", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../scripts/features.mjs", import.meta.url), "utf8");
   assert.ok(src.includes('type: String, default: "both", choices: FAMILIAR_SIGHT_CHOICES,'), "setting: choice, default both, the shared choices");
-  assert.ok(src.includes('key: "familiarSight", type: "choice", label: "Seeing through a familiar\'s eyes"') || src.includes("key: \"familiarSight\", type: \"choice\", label: \"Seeing through a familiar's eyes\""), "Table Rules row");
+  assert.ok(src.includes('key: "familiarSight", type: "choice", label: "Seeing through a familiar\'s eyes"'), "Table Rules row");
   assert.ok(src.includes("choices: FAMILIAR_SIGHT_CHOICES\n    }, {\n      key: \"frightenedTeleport\""), "the row uses the same choices object");
   assert.ok(src.includes("await clearLook(cb);"), "the look ends at the caster's turn start");
 });
-await test("20 the Feather Fall, Attack, Summon and Misty Step code reads the verdict (the lines that do the work)", async () => {
+await test("20 wiring smoke check (not coverage): Feather Fall, Attack, Summon and Misty Step call the verdict; live steps prove the behaviour", async () => {
   const { readFileSync } = await import("node:fs");
   const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
   assert.ok(read("spells.mjs").includes("seesFor(caster, faller, { spell: FEATHER_FALL.spell, range: FEATHER_FALL.range }).ok"), "Feather Fall");
