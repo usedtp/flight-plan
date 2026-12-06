@@ -695,9 +695,6 @@ await test("0.39.3: Error and Unclear are in the title strip menu and the bar is
   assert.ok(!/reportBar\(/.test(panel) && !/fp-report-slot/.test(panel), "no Error and Unclear row in the name row");
   assert.ok(panel.indexOf("addTitleDrag(el)") > panel.indexOf("el.innerHTML") && panel.indexOf("applyPos(el)") > panel.indexOf("addTitleDrag(el)"), "strip built, then dragged, then placed");
 });
-  assert.deepEqual(seen, ["report"], "report row in when placed");
-  assert.ok(/finishBar\(/.test(src("panel.mjs")) && !/applyPos\(el\);\s*\n\s*el\.append\(reportBar/.test(src("panel.mjs")), "panel uses finishBar");
-});
 
 /* ---- 0.25.0 How row, Opportunity Attack warning, Avoid row (05 section 17g) ---- */
 const AV = await import("../scripts/avoid-core.mjs");
