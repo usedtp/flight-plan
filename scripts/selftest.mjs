@@ -641,6 +641,29 @@ export async function suite(t) {
     await h.leave();
   });
 
+  /* B104: the step helpers themselves, on the real world. Outside any feature, so every live run has them. */
+  const probe = {};
+  await h.freshStep("fresh creatures: one is made for the step, joins the combat, and the waits read what they assert", async make => {
+    probe.counts = [scene.tokens.size, combat.combatants.size].join();
+    const token = await make({ name: "Fresh Probe", type: "npc", at: [6, 1], system: { attributes: { hp: { value: 5, max: 5 } } } });
+    probe.ids = { actor: token.actorId, token: token.id };
+    t.equal(combat.combatants.filter(c => c.tokenId === token.id).length, 1, "one combatant for it");
+    await token.update({ x: 7 * SQ }, { animate: false });
+    await h.waitIs(t, "Fresh Probe position", () => `${token._source.x},${token._source.y}`, `${7 * SQ},${SQ}`);
+    const before = ids();
+    await ChatMessage.create({ content: "<p>Fresh Probe waits</p>", speaker: { alias: "Fresh Probe", actor: token.actorId, scene: scene.id } });
+    const said = await h.cardSays(t, before, m => m.speaker?.actor === token.actorId, ["Fresh Probe waits"]);
+    await said.update({ content: "<p>Fresh Probe moved on</p>" });
+    await h.waitHas(t, "Fresh Probe card", () => said.content, ["moved on"]);
+  });
+  await t.step("fresh creatures: gone after their step, the shared creatures stay", async () => {
+    t.ok(probe.ids, "the step before made a creature");
+    t.ok(!game.actors.has(probe.ids.actor), `actor ${probe.ids.actor} removed`);
+    t.ok(!scene.tokens.has(probe.ids.token), `token ${probe.ids.token} removed`);
+    t.equal([scene.tokens.size, combat.combatants.size].join(), probe.counts, "tokens and combatants as before it");
+    t.ok(game.actors.has(fighter.id) && scene.tokens.has(ft.id), "the fighter is still there");
+  });
+
   if (!globalThis.flightPlanDryRun) {
     await t.step("other modules can call api.forcedMove", async () => {
       t.equal(typeof game.modules.get(MODULE_ID).api?.forcedMove, "function", "api");

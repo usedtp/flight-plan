@@ -888,6 +888,152 @@ await test("B103: a run that names a rare part runs it, and no other rare part",
   assert.deepEqual((await suiteFeatures(["holds", "bar"])).sort(), [...EVERY_RUN, "holds"].sort());
 });
 
+/* ---- B104: fresh creatures per step and waits on the asserted thing (selftest.mjs). ---- */
+
+/** The parts of the runner the helpers use. until() has the shape of usedtp Logger's t.until, with turns instead of time. */
+function stepRunner() {
+  const world = { SQ: 100, actors: new Map(), scene: { id: "s9", tokens: new Map() }, combat: { combatants: new Map() } };
+  const steps = [], log = [];
+  let n = 0;
+  world.combat.createEmbeddedDocuments = async (type, list) => list.map(d => {
+    const c = { id: "c" + ++n, ...d };
+    world.combat.combatants.set(c.id, c); log.push(`+${type} ${d.tokenId}`); return c;
+  });
+  world.combat.deleteEmbeddedDocuments = async (type, ids) => { for (const id of ids) { world.combat.combatants.delete(id); log.push(`-${type}`); } };
+  world.scene.deleteEmbeddedDocuments = async (type, ids) => { for (const id of ids) { world.scene.tokens.delete(id); log.push(`-${type}`); } };
+  const t = {
+    step: async (name, fn) => { steps.push({ name, fn }); },
+    actor: async data => {
+      const a = { id: "a" + ++n, ...data, delete: async () => { world.actors.delete(a.id); log.push("-Actor"); } };
+      world.actors.set(a.id, a); return a;
+    },
+    token: async (actor, { x, y }) => {
+      const d = { id: "t" + ++n, name: actor.name, actorId: actor.id, actor, _source: { x, y } };
+      world.scene.tokens.set(d.id, d); return d;
+    },
+    until: async (fn, message) => {
+      for (let i = 0; i < 20; i++) { const v = await fn(); if (v) return v; await tick(); }
+      throw new Error(`timed out waiting for ${typeof message === "function" ? message() : message}`);
+    }
+  };
+  const sizes = () => [world.actors.size, world.scene.tokens.size, world.combat.combatants.size];
+  return { t, world, steps, log, sizes };
+}
+
+await test("B104: a fresh step makes its creatures, with a combatant, and removes them afterwards, newest documents first", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  const own = await r.t.actor({ name: "Shared" });
+  await r.t.token(own, { x: 0, y: 0 });
+  let inside = null;
+  await freshStep(r.t, r.world, "probe", async make => {
+    const a = await make({ name: "Fresh A", type: "npc", at: [6, 1] });
+    const b = await make({ name: "Fresh B", type: "npc", at: [7, 1], combat: false });
+    inside = { sizes: r.sizes(), a: [a._source.x, a._source.y], actorA: a.actor.name, linked: a.actor.prototypeToken?.actorLink, own: b.actor.id !== a.actor.id, extra: "at" in a.actor || "combat" in a.actor,
+      fighting: [...r.world.combat.combatants.values()].map(c => [c.tokenId === a.id, c.sceneId, c.actorId === a.actorId, c.initiative]) };
+  });
+  assert.equal(r.steps[0].name, "probe");
+  await r.steps[0].fn();
+  assert.deepEqual(inside, { sizes: [3, 3, 1], a: [600, 100], actorA: "Fresh A", linked: true, own: true, extra: false, fighting: [[true, "s9", true, 1]] });
+  assert.deepEqual(r.sizes(), [1, 1, 0], "only the shared creature is left");
+  assert.deepEqual(r.log.filter(l => l.startsWith("-")), ["-Combatant", "-Token", "-Token", "-Actor", "-Actor"]);
+});
+
+await test("B104: every run of a fresh step gets new creatures", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  const seen = [];
+  const body = async make => { seen.push((await make({ name: "F", at: [1, 1] })).actor.id); };
+  await freshStep(r.t, r.world, "one", body);
+  await freshStep(r.t, r.world, "two", body);
+  for (const s of r.steps) await s.fn();
+  assert.equal(new Set(seen).size, 2, `two actors: ${seen}`);
+  assert.deepEqual(r.sizes(), [0, 0, 0]);
+});
+
+await test("B104: a fresh step that fails still removes its creatures and fails with its own error", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  const boom = new Error("boom");
+  await freshStep(r.t, r.world, "fails", async make => { await make({ name: "F", at: [1, 1] }); throw boom; });
+  await assert.rejects(r.steps[0].fn(), e => e === boom);
+  assert.deepEqual(r.sizes(), [0, 0, 0]);
+});
+
+await test("B104: a creature that cannot be removed fails the step by name, and the others are still removed", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  const body = fail => async make => {
+    const a = await make({ name: "Stuck", at: [1, 1] });
+    await make({ name: "Loose", at: [2, 1] });
+    a.actor.delete = async () => {};
+    if (fail) throw new Error("boom");
+  };
+  await freshStep(r.t, r.world, "stuck", body(false));
+  await assert.rejects(r.steps[0].fn(), /left behind: actor Stuck$/);
+  assert.deepEqual(r.sizes(), [1, 0, 0]);
+  r.world.actors.clear();
+  await freshStep(r.t, r.world, "stuck and fails", body(true));
+  await assert.rejects(r.steps[1].fn(), /boom; also left behind: actor Stuck$/);
+});
+
+await test("B104: a delete that throws is reported with its reason", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  await freshStep(r.t, r.world, "refused", async make => {
+    const a = await make({ name: "Held", at: [1, 1] });
+    a.actor.delete = async () => { throw new Error("no permission"); };
+  });
+  await assert.rejects(r.steps[0].fn(), /left behind: actor Held \(no permission\)$/);
+  assert.deepEqual(r.sizes(), [1, 0, 0]);
+});
+
+await test("B104: waitIs waits for the asserted value itself and says what it saw", async () => {
+  const { waitIs } = await import("../scripts/selftest.mjs");
+  const { t } = stepRunner();
+  let reads = 0;
+  await waitIs(t, "speed", () => (++reads < 4 ? 30 : 15), 15);
+  assert.equal(reads, 4, "it kept reading until the value came");
+  await waitIs(t, "square", () => ({ x: 1, y: 2 }), { x: 1, y: 2 });
+  await waitIs(t, "nothing left", () => 0, 0);
+  await assert.rejects(waitIs(t, "speed", () => 30, 15), /speed: expected 15, got 30$/);
+  await assert.rejects(waitIs(t, "plan", () => undefined, null), /plan: expected null, got undefined$/);
+});
+
+await test("B104: waitHas waits until the text has every part", async () => {
+  const { waitHas } = await import("../scripts/selftest.mjs");
+  const { t } = stepRunner();
+  let reads = 0;
+  const text = await waitHas(t, "bar", () => (++reads < 3 ? "15 ft left" : "15 ft left, Prone"), ["15 ft", "Prone"]);
+  assert.equal(text, "15 ft left, Prone");
+  assert.equal(reads, 3);
+  await assert.rejects(waitHas(t, "bar", () => "15 ft left", ["15 ft", "Prone"]), /bar: no "Prone" in "15 ft left"$/);
+  await assert.rejects(waitHas(t, "bar", () => undefined, ["Prone"]), /bar: no "Prone" in ""$/);
+  await assert.rejects(waitHas(t, "bar", () => "anything", []), /bar: no text asked for/);
+});
+
+await test("B104: cardSays waits for a new card whose own text is there, not an old or an unfinished one", async () => {
+  const { cardSays } = await import("../scripts/selftest.mjs");
+  const { t } = stepRunner();
+  const old = { id: "old", kind: "check", content: "Allowed" };
+  const unfinished = { id: "new", kind: "check", content: "Waiting" };
+  const other = { id: "other", kind: "oa", content: "Allowed" };
+  const messages = [old, unfinished, other];
+  let reads = 0;
+  const list = () => { if (++reads === 3) unfinished.content = "Allowed by the GM"; return messages; };
+  const found = await cardSays(t, new Set(["old"]), m => m.kind === "check", ["Allowed"], list);
+  assert.equal(found, unfinished);
+  assert.equal(reads, 3);
+  await assert.rejects(cardSays(t, new Set(["old", "new"]), m => m.kind === "check", ["Allowed"], () => messages), /new card saying "Allowed"; new cards that match: none$/);
+  await assert.rejects(cardSays(t, new Set(["old"]), m => m.kind === "check", ["Refused"], () => messages), /new card saying "Refused"; new cards that match: "Allowed by the GM"$/);
+});
+
+await test("B104: the suite hands the helpers to the feature files", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../scripts/selftest.mjs", import.meta.url), "utf8");
+  for (const name of ["freshStep", "waitIs", "waitHas", "cardSays"]) assert.match(src, new RegExp(`\\bh\\.${name}\\b`), `h.${name} is set and used or handed out`);
+});
+
 // Last on purpose: dryRunSetup replaces the local message handler and adds a second set of hooks.
 await test("dry run: the branch copy hears dnd5e.postUseActivity and records Disengage from Patient Defense (B47)", async () => {
   reset();
