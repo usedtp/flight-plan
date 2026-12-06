@@ -1925,7 +1925,7 @@ export async function goalSteps(t, h) {
       await stopPlanning(false);
       await setRule("off");
       await open();
-      await h.waitHas(t, "rule off: no spot fits", () => hq(".fp-goal")?.textContent, ["No spot fits"]);
+      await h.waitHas(t, "rule off: no spot", () => hq(".fp-goal")?.textContent, ["No spot within reach."]); // panel.mjs: the Summon card's empty line
       t.ok(!hq(".fp-goal")?.textContent.includes(FAM), "rule off: no familiar line");
     });
   }, { proposals: false });
