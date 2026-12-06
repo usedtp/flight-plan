@@ -3,16 +3,18 @@
  * Called by selftest.mjs in the run order; shared helpers come in `h` (built once in selftest.mjs).
  */
 import { accept, rollCheck } from "./checks.mjs";
+import { suggestPath } from "./compel.mjs";
 import { isDisengaged, setDisengaged } from "./disengage.mjs";
 import { forcedMove, swapPlaces } from "./forced.mjs";
 import { grappleOn, holdsOn, keepHold, onDragMessage, onEscapeMessage } from "./grapple.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { remainingFor, speedFor } from "./tokens.mjs";
+import { withDiagonals } from "./selftest-movement.mjs";
 
 /** Forced movement, Grappled and Restrained, dragging (0.11.0). */
 export async function holdSteps(t, h) {
-  const { SQ, atXY: at, card, drop, east, effectOn, fighter, ft, goblin, grappled, gt, held, noPause, oaCards, side, sits } = h;
+  const { SQ, atXY: at, card, drop, east, effectOn, fighter, ft, goblin, grappled, gt, held, noPause, oaCards, place, side, sits, turnOf } = h;
   await t.step("a push of 10 ft uses no movement and provokes nothing; a pull stops next to the source", async () => {
     await side();
     const before = oaCards();
@@ -32,6 +34,34 @@ export async function holdSteps(t, h) {
       t.equal(r.stoppedBy, "wall", "stopped by the wall");
       await sits(ft, 5, 5);
     } finally { await wall.delete(); }
+  });
+
+  // asserts: scripts/hold-core.mjs forcedPath (stop square), scripts/forced.mjs runForced (moved), scripts/compel.mjs suggestPath
+  await t.step("B110 diagonal push and compelled path follow the grid's rule: 5 ft diagonals and 5, 10, 5", async () => {
+    // The goblin is north-west of the fighter at column 3 row 3. `to` is the column and row the fighter ends on.
+    const rules = [
+      { rule: CONST.GRID_DIAGONALS.EQUIDISTANT, rows: [{ push: 10, to: 5, moved: 10, path: 15, pathTo: 6 }, { push: 30, to: 9, moved: 30, path: 30, pathTo: 9 }] },
+      { rule: CONST.GRID_DIAGONALS.ALTERNATING_1, rows: [{ push: 10, to: 5, moved: 15, path: 15, pathTo: 5 }, { push: 30, to: 7, moved: 30, path: 30, pathTo: 7 }] }
+    ];
+    for (const r of rules) {
+      await withDiagonals(t, h, r.rule, async () => {
+        for (const row of r.rows) {
+          // Placed on the goblin's turn, so no movement is used.
+          await side();
+          await turnOf(gt);
+          await place(gt, 2, 2);
+          await place(ft, 3, 3);
+          await turnOf(ft);
+          await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: `30 ft at the start of the turn; ${remainingFor(ft, ["walk"])} ft is left` });
+          const path = suggestPath(ft, { kind: "away", source: gt.id }, row.path);
+          t.equal(JSON.stringify(path.map(p => [p.x / SQ, p.y / SQ])), JSON.stringify([[row.pathTo, row.pathTo]]), `rule ${r.rule}: compelled path of ${row.path} ft`);
+          const got = await forcedMove(ft, { from: gt, feet: row.push, noAsk: true });
+          t.equal(JSON.stringify([got.moved, got.stoppedBy]), JSON.stringify([row.moved, null]), `rule ${r.rule}: ${row.push} ft push: ${JSON.stringify(got)}`);
+          await sits(ft, row.to, row.to);
+          t.equal(remainingFor(ft, ["walk"]), 30, `rule ${r.rule}: a push uses no movement`);
+        }
+      });
+    }
   });
 
   await t.step("swapping places costs the mover 5 ft", async () => {

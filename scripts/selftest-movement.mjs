@@ -156,7 +156,7 @@ export async function ranOutCardStep(t, h) {
 }
 
 /** Run `body` under a grid diagonal rule, then put the world's own rule back. The scene is rebuilt: Foundry reads the rule when it builds a grid. */
-async function withDiagonals(t, h, rule, body) {
+export async function withDiagonals(t, h, rule, body) {
   const was = game.settings.get("core", "gridDiagonals");
   const apply = async value => {
     await game.settings.set("core", "gridDiagonals", value);
