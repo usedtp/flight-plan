@@ -2034,6 +2034,21 @@ await test("18.8 flanking in Protect: reorders the guard spots, only with the ru
   const all = flankers => H.guardSpots({ ...base, flankers, limit: 99 }).map(q => `${q.stand.x},${q.stand.y}`).sort();
   assert.deepEqual(all([other, ally]), all([]), "the same spots, only reordered");
 });
+await test("18.8 flanking by hand: a Large foe, adjacent sides do not count, and the house rule master switch", async () => {
+  const FC = await import("../scripts/flank-core.mjs");
+  const FS = await import("../scripts/flank.mjs");
+  const big = { x: 5, y: 5, width: 2, height: 2 };
+  assert.equal(FC.flanks({ x: 4, y: 5 }, { x: 7, y: 6 }, big), true, "opposite sides of a Large foe");
+  assert.equal(FC.flanks({ x: 4, y: 5 }, { x: 5, y: 4 }, big), false, "two adjacent sides");
+  assert.equal(FC.flanks({ x: 3, y: 5 }, { x: 7, y: 5 }, big), false, "you are not beside it");
+  const had = globalThis.game.settings;
+  try {
+    for (const [flanking, homebrew, want] of [[true, true, true], [true, false, false], [false, true, false]]) {
+      globalThis.game.settings = { get: (m, k) => ({ flanking, homebrew })[k] };
+      assert.equal(FS.flankingOn(), want, `flanking ${flanking}, homebrew ${homebrew}`);
+    }
+  } finally { globalThis.game.settings = had; }
+});
 await test("18.8 the Where step says Flank when a flanking square is lit", () => {
   const where = s => GT.stepsFor("attack", null, null, s).find(x => x.id === "where").label;
   assert.ok(where({ flank: true }).includes("Flank: Flanking (house rule)"), where({ flank: true }));
