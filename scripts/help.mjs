@@ -2,7 +2,7 @@
  * The Help, Protect an ally and Summon steps of a goal on the open planner (05b 18.4, B93): this reads the scene;
  * help-core.mjs works out the spots; the planner lights the square and the player clicks it.
  */
-import { remainingFor, tokenDistance } from "./tokens.mjs";
+import { gridFeet, remainingFor, tokenDistance } from "./tokens.mjs";
 import { areaCreatures } from "./aoe.mjs";
 import { canFlank, flankingOn } from "./flank.mjs";
 import { guardSpots, helpAllies, helpSpots, summonSpots } from "./help-core.mjs";
@@ -38,7 +38,7 @@ export function assistInfo(tokenDoc, goal, choice, pick, picks, summary) {
   const s = sceneFor(tokenDoc);
   const you = bodyOf(tokenDoc);
   const speed = remainingFor(tokenDoc, ["walk"]);
-  const base = { you, occupied: s.occupied, blocked: s.blocked, bounds: s.bounds };
+  const base = { you, occupied: s.occupied, blocked: s.blocked, bounds: s.bounds, feet: gridFeet };
   const info = { goal, choice, step: "spots", rows: [], spots: [], spot: picks.spot, done: [], title: "Spots, best first" };
   if (goal === "summon") {
     const spell = summary.spells.find(x => x.name === pick.card);

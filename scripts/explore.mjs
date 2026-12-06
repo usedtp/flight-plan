@@ -7,7 +7,7 @@
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { handlers, markAllowed, notifyOwners, postCard } from "./cards.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
-import { label, remainingFor } from "./tokens.mjs";
+import { gridFeet, label, remainingFor } from "./tokens.mjs";
 import { bodyOf, sceneFor } from "./away.mjs";
 import { doorSquare } from "./goal-scene.mjs";
 import { nearSpots, searchSpots, slowSpots } from "./explore-core.mjs";
@@ -35,7 +35,7 @@ function whoStep(info, list, line2, who) {
 function spotsFor(tokenDoc, info, find) {
   if (!tokenDoc?.parent) return;
   const s = sceneFor(tokenDoc);
-  const base = { you: bodyOf(tokenDoc), speed: remainingFor(tokenDoc, ["walk"]), occupied: s.occupied, blocked: s.blocked, bounds: s.bounds, enemies: s.enemies };
+  const base = { you: bodyOf(tokenDoc), speed: remainingFor(tokenDoc, ["walk"]), occupied: s.occupied, blocked: s.blocked, bounds: s.bounds, enemies: s.enemies, feet: gridFeet };
   info.step = "spots";
   info.spots = find(base, s);
 }

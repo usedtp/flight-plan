@@ -2,7 +2,7 @@
  * The Get away, Stay safe and Get somewhere steps of a goal on the open planner (05b 18.5, B76): this reads the scene;
  * away-core.mjs works out the spots; the planner lights the square and the player clicks it.
  */
-import { remainingFor, speedFor } from "./tokens.mjs";
+import { gridFeet, remainingFor, speedFor } from "./tokens.mjs";
 import { hinderScene } from "./hinder.mjs";
 import { canSee } from "./sight.mjs";
 import { mountCost } from "./mounts-core.mjs";
@@ -68,7 +68,7 @@ export function awayInfo(tokenDoc, goal, choice, picks, summary) {
   const s = sceneFor(tokenDoc);
   const dash = choice === "dash" || choice === "disengageDash";
   const speed = remainingFor(tokenDoc, ["walk"]) + (dash ? speedFor(tokenDoc.actor, ["walk"]) : 0);
-  const base = { you: bodyOf(tokenDoc), speed, occupied: s.occupied, blocked: s.blocked, bounds: s.bounds, enemies: s.enemies };
+  const base = { you: bodyOf(tokenDoc), speed, occupied: s.occupied, blocked: s.blocked, bounds: s.bounds, enemies: s.enemies, feet: gridFeet };
   if (goal === "retreat") info.spots = retreatSpots({ ...base, sees: s.sees });
   if (goal === "hide" || goal === "sneakAway") info.spots = hideSpots({ ...base, sees: s.sees });
   if (goal === "hazard") info.spots = hazardSquares({ ...base, hazards: s.hazards });

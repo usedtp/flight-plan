@@ -3,7 +3,7 @@
  * the scene; hinder-core.mjs works out the spots; the planner lights the square and the player clicks it.
  */
 import { log } from "./diag.mjs";
-import { remainingFor } from "./tokens.mjs";
+import { gridFeet, remainingFor } from "./tokens.mjs";
 import { floorAt } from "./pricing.mjs";
 import { areaCreatures } from "./aoe.mjs";
 import { dragExtra, parseEscapeDC, unarmedDC } from "./hold-core.mjs";
@@ -55,7 +55,7 @@ export function hinderScene(tokenDoc) {
 export function grappleTargetsFor(tokenDoc, reach = 5, { own = false } = {}) {
   const { creatures } = hinderScene(tokenDoc);
   const you = bodyOf(tokenDoc);
-  return own ? creatures.filter(c => c.side === "enemy" && feetBetween(you, c) <= reach) : grappleTargets(you, creatures, reach);
+  return own ? creatures.filter(c => c.side === "enemy" && feetBetween(you, c, gridFeet) <= reach) : grappleTargets(you, creatures, reach, gridFeet);
 }
 
 /** Feet a creature would fall if put on a square: the floor under it now, less the floor there. */
@@ -82,7 +82,7 @@ function spotInput(tokenDoc, targetDoc) {
     you: bodyOf(tokenDoc), target: bodyOf(targetDoc), speed: remainingFor(tokenDoc, ["walk"]), hazards, ledge: ledgeFor(targetDoc),
     allies: creatures.filter(c => c.side === "ally" && c.id !== targetDoc.id), occupied,
     blocked: walls ? (from, to) => !!CONFIG.Canvas.polygonBackends.move.testCollision(centre(from), centre(to), { type: "move", mode: "any" }) : null,
-    bounds: { width: Math.floor(canvas.dimensions.width / size), height: Math.floor(canvas.dimensions.height / size) }, limit: SPOTS
+    bounds: { width: Math.floor(canvas.dimensions.width / size), height: Math.floor(canvas.dimensions.height / size) }, limit: SPOTS, feet: gridFeet
   };
 }
 
@@ -105,7 +105,7 @@ function standSquares(tokenDoc, targetDoc) {
     for (let y = target.y - 1; y <= target.y + (target.height ?? 1); y++) {
       if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height || occupied.some(c => c.x === x && c.y === y)) continue;
       if (x >= target.x && x < target.x + (target.width ?? 1) && y >= target.y && y < target.y + (target.height ?? 1)) continue;
-      if (Math.max(Math.abs(x - you.x), Math.abs(y - you.y)) * 5 > speed) continue;
+      if (input.feet(x - you.x, y - you.y) > speed) continue;
       out.push({ x, y });
     }
   }
@@ -156,7 +156,7 @@ export function hinderInfo(tokenDoc, goal, choice, who, picks) {
   info.shown = shown;
   if (goal === "shove") {
     const path = [bodyOf(target), ...(shown ? [shown.to] : [])];
-    info.note = oaNote({ you: shown?.stand ? { ...bodyOf(tokenDoc), ...shown.stand } : bodyOf(tokenDoc), path, ledge: ledgeFor(target) });
+    info.note = oaNote({ you: shown?.stand ? { ...bodyOf(tokenDoc), ...shown.stand } : bodyOf(tokenDoc), path, ledge: ledgeFor(target), feet: gridFeet });
   }
   return info;
 }

@@ -29,8 +29,8 @@ export async function pathSteps(t, h) {
     t.ok(plan, "the rest is saved as a plan");
     const last = plan.legs[0].waypoints.at(-1);
     t.equal(last.x, 12 * SQ, "saved plan ends at the planned point");
-    const msg = await t.waitFor(() => card("overspeed"), { message: "Movement ran out card" });
-    t.ok(msg.content.includes('data-action="fp-rollback"'), "card has Roll back");
+    const msg = await t.waitFor(() => { const m = card("overspeed"); return m?.content.includes('data-action="fp-rollback"') ? m : null; }, { message: `Movement ran out card with Roll back; card: ${card("overspeed")?.content}` });
+    t.ok(msg.content.includes('data-action="fp-rollback"'), "card has Roll back"); // M13 ok: the wait above waits for this text
   });
 
   await t.step("Roll back undoes the move and restores the plan", async () => {
@@ -151,7 +151,7 @@ export async function ranOutCardStep(t, h) {
     const card = await newCard(before, "overspeed");
     await cardButton(t, card, "fp-allow");
     await until(() => ft._source.x === 9 * SQ, () => where(ft));
-    t.ok(card.content.includes("GM: allowed"), "card says allowed");
+    await until(() => card.content.includes("GM: allowed"), () => `card says allowed; card: ${card.content}`);
   });
 }
 
@@ -180,7 +180,7 @@ export async function diagonalSteps(t, h) {
     { name: "diagonals 5, 10, 5 ft", rule: CONST.GRID_DIAGONALS.ALTERNATING_1, three: 20, dmg: 30, two: 15, reaches: false }
   ];
   for (const r of rules) {
-    // asserts: scripts/help-core.mjs reachable (spot cost), scripts/help.mjs assistInfo (passes the grid's measure), scripts/tokens.mjs reachTester
+    // asserts: scripts/help-core.mjs:30 (spot cost), scripts/help.mjs:41 (passes the grid's measure), scripts/tokens.mjs:206 (reach)
     await h.freshStep(`B61 ${r.name}: path cost, reach, distance and the lit Help spot on a diagonal`, async make => {
       await withDiagonals(t, h, r.rule, async () => {
         const left = want => t.waitFor(() => remainingFor(ft, ["walk"]) === want, { timeout: 10000, message: `${want} ft left; ${remainingFor(ft, ["walk"])} ft is left` });
