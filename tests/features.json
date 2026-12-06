@@ -6,7 +6,7 @@
     "rare": true
   },
   "reactions": {
-    "files": ["scripts/selftest-reactions.mjs", "scripts/features.mjs", "scripts/reaction.mjs", "scripts/npc-oa.mjs", "scripts/oa-skip.mjs", "scripts/blocks.mjs", "scripts/block-traits.mjs", "scripts/sight.mjs", "scripts/hide.mjs", "scripts/hide-core.mjs", "scripts/strikes.mjs", "scripts/strike-core.mjs", "scripts/avoid.mjs", "scripts/avoid-core.mjs", "scripts/disengage.mjs", "scripts/effects.mjs"],
+    "files": ["scripts/selftest-reactions.mjs", "scripts/features.mjs", "scripts/reaction.mjs", "scripts/npc-oa.mjs", "scripts/oa-skip.mjs", "scripts/blocks.mjs", "scripts/block-traits.mjs", "scripts/sight.mjs", "scripts/hide.mjs", "scripts/hide-core.mjs", "scripts/strikes.mjs", "scripts/strike-core.mjs", "scripts/avoid.mjs", "scripts/avoid-core.mjs", "scripts/reach.mjs", "scripts/disengage.mjs", "scripts/effects.mjs"],
     "node": ["tests/features.mjs", "tests/hide.mjs", "tests/strikes.mjs", "tests/planner.mjs"],
     "live": "reactions",
     "rare": true
