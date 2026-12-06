@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.0
+- **Familiars**: their own goal list. They never attack. Touch spells go through them (your touch spell, its Reaction, within 100 ft); when both can do a goal, pick Your touch spell or It does it. New goals Disengage, Dash and See through its eyes.
+- **Primal Companion**: its own goal list. Attack asks Command it or Instead of one of your attacks; other orders say Command it: your Bonus Action. Dodge, Take cover and Movement are free.
+- **Controlled mounts**: Dodge, Disengage, Take cover, Movement, Dash. A Find Steed adds its Healing, Debuff or Teleport Bonus Action (once per Long Rest).
+- **Beasts and independent mounts**: Healing only if the stat block has it.
+- **Flanking** house rule (off by default, needs house rules allowed): flanking squares are marked on the Attack map, and listed first for Help and Protect an ally.
+- Self-test: rarely changing parts run only when named; new steps use creatures of their own.
+
 ## 0.34.0
 - **Search**: pick what to find (hidden creature or object, state of mind, ailment, tracks or food), who if it is a creature, a spot, then roll the skill.
 - **Study**: recall a creature (its type picks the skill), see through an illusion, escape Maze, or a trap, magic or other lore. Keen Mind says Bonus Action too.

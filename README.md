@@ -176,6 +176,8 @@ A wall on the map may be a wall, a cliff or a water's edge. When a path reaches 
 
 ## Companions
 
+On the bar, a familiar, Primal Companion or controlled mount shows only what it can do (2024 PHB). A familiar never attacks and can deliver your touch spell within 100 ft. A controlled mount can Dodge, Disengage, Take cover, Move and Dash; a Find Steed adds its type's Bonus Action. A beast heals only with what its stat block has.
+
 Select the creature, press **Companion of...** on the GM bar, pick the type and owner. The owner's player needs Owner permission on it. It must be in the combat.
 
 | Type | Turn |
@@ -242,6 +244,7 @@ With usedtp Test Bench active, the GM can walk 11 Flight Plan scenarios (about 2
 | Mounting while Prone (house rule) | Stand up first | Or allowed. Needs house rules allowed. Shown in Table Rules when it is on |
 | More than one rider per mount (house rule) | Off | Needs house rules allowed. Shown in Table Rules when it is on |
 | A controlled mount after its rider dismounts (house rule) | Takes turns | Or no turn until the next round. Needs house rules allowed. Shown in Table Rules when it is on |
+| Flanking (house rule) | Off | You and an ally on opposite sides of a foe: marks the flanking squares on the Attack map and lists them first for Help and Protect an ally. Needs house rules allowed. Shown in Table Rules when it is on |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install
