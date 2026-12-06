@@ -9,6 +9,19 @@
 /** A player's warning assumes this reach: a character does not necessarily know an enemy's reach (Mick 2026-11-30). */
 export const PLAYER_REACH = 5;
 
+/** The reaches a player can pick for what the character thinks an enemy has (05a 17j): 5, 10 or 15 ft. */
+export const REACH_PICKS = [5, 10, 15];
+
+/**
+ * The reach a player's character thinks a kind of enemy has: the pick, else 5 ft (17j.4). Pure.
+ * @param {Record<string, number>|undefined} known  the mover's knownReach flag, by kind
+ * @param {string} kind                             the enemy's kind (reach.mjs kindOf)
+ */
+export function thoughtReachCore(known, kind) {
+  const r = Number(known?.[kind]);
+  return REACH_PICKS.includes(r) ? r : PLAYER_REACH;
+}
+
 /**
  * Ways to avoid an Opportunity Attack, in the order the Avoid row shows them. Checked names (M16, M24).
  * kind "disengage": no Opportunity Attacks for the rest of the turn. kind "fly": flying out of reach provokes nothing.

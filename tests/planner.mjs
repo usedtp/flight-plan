@@ -270,7 +270,7 @@ delete flags.plan;
     Object.assign(t.actor, { getFlag: (m, k) => astore[k], setFlag: async (m, k, v) => { astore[k] = { ...(astore[k] ?? {}), ...structuredClone(v) }; } });
     gob.actorId = "ga";
     const tick = () => new Promise(r => setTimeout(r, 0));
-    const waypoints = () => P.session.legs[0].waypoints.length;
+    const spots = () => JSON.stringify(P.session.legs[0].waypoints.map(w => [w.x, w.y]));
     gob._source.x = 200; gob.object.isVisible = true;
     P.refreshPlanner();
     assert.deepEqual(names(), [], "no pick: the goblin 10 ft away gives no warning");
@@ -283,14 +283,14 @@ delete flags.plan;
     game.user.isGM = true; P.refreshPlanner();
     assert.deepEqual(names(), ["Test Goblin"], "GM: real 10 ft, the pick ignored");
     // GM: no menu, the click plans as today.
-    const gmBefore = waypoints();
     click(250, 50);
     assert.equal(P.reachMenu(), null, "the GM gets no menu");
-    assert.equal(waypoints(), gmBefore + 1, "GM click on the goblin's square plans a point as today");
-    P.undoPoint();
+    assert.equal(spots(), "[[200,0]]", "GM click on the goblin's square moves the end square there, as today");
+    click(50, 350);
     game.user.isGM = false; delete astore.knownReach; P.refreshPlanner();
     assert.deepEqual(names(), [], "back to no pick");
     // Rings: the player's at the picked reach, the GM's at the real reach; 10 ft is 5 by 5 squares without the goblin's own.
+    gob._source.y = 300; // on the map, so no ring square is off the canvas
     const ring = (o) => RM.reachRings(t, o).find(r => r.id === "g");
     assert.equal(ring({ gm: false }).feet, 5, "player ring with no pick");
     assert.equal(ring({ gm: false }).squares.length, 8, "5 ft: the eight squares around");
@@ -299,20 +299,22 @@ delete flags.plan;
     assert.equal(ring({ gm: false }).squares.length, 24, "10 ft: 5 by 5 squares minus the goblin's own");
     assert.equal(ring({ gm: true }).feet, 10, "GM ring is the real reach");
     delete astore.knownReach;
+    gob._source.y = 0;
     // The menu: a click on the goblin's square adds no point; picking saves at once and updates the warning.
-    const before = waypoints();
+    const before = spots();
+    assert.equal(before, "[[0,300]]", "the planned path before the menu");
     click(250, 50);
     const menu = P.reachMenu();
     assert.equal(menu?.name, "Test Goblin", `menu opened: ${JSON.stringify(menu)}`);
     assert.equal(menu.now, 5, "no pick: 5 ft is marked");
-    assert.equal(waypoints(), before, "that click added no waypoint");
+    assert.equal(spots(), before, "that click did not move the end square");
     const box = menu.items.find(i => i.feet === 10);
     click(box.x + box.w / 2, box.y + box.h / 2);
     await tick();
     assert.equal(astore.knownReach?.ga, 10, `pick saved on the actor: ${JSON.stringify(astore)}`);
     assert.equal(P.reachMenu(), null, "the menu closes after the pick");
     assert.deepEqual(names(), ["Test Goblin"], "the warning follows the pick");
-    assert.equal(waypoints(), before, "picking added no waypoint");
+    assert.equal(spots(), before, "picking did not move the end square");
     click(250, 50);
     assert.equal(P.reachMenu()?.now, 10, "the current pick is marked");
     key("Escape");
@@ -323,15 +325,15 @@ delete flags.plan;
     click(900, 900); // elsewhere
     assert.equal(P.reachMenu(), null, "a click elsewhere closes it");
     assert.equal(astore.knownReach?.ga, 10, "and leaves the pick as it was");
-    assert.equal(waypoints(), before, "and adds no point");
+    assert.equal(spots(), before, "and plans nothing");
     // An enemy the player cannot see: no ring, no menu, the click plans as today.
     gob.object.isVisible = false; P.refreshPlanner();
     assert.equal(ring({ gm: false }), undefined, "no ring for an unseen enemy");
     click(250, 50);
     assert.equal(P.reachMenu(), null, "no menu for an unseen enemy");
-    assert.equal(waypoints(), before + 1, "the click adds a waypoint as today");
+    assert.equal(spots(), "[[200,0]]", "the click moves the end square there as today");
     gob.object.isVisible = true; delete astore.knownReach; gob._source.x = 100;
-    P.undoPoint(); P.refreshPlanner();
+    click(50, 350); P.refreshPlanner();
   }
 
   // The pick and the note are saved with the plan and come back when planning again.

@@ -6,9 +6,10 @@
  */
 import { findOpportunityAttacks } from "./geometry.mjs";
 import { provokeExempt } from "./hide-core.mjs";
-import { hostilesOf, ledger, reachOf, reachTester } from "./tokens.mjs";
+import { hostilesOf, ledger, reachTester } from "./tokens.mjs";
 import { teleportOn, teleportsOf } from "./teleport.mjs";
-import { activationCost, avoidOptions, PLAYER_REACH } from "./avoid-core.mjs";
+import { activationCost, avoidOptions } from "./avoid-core.mjs";
+import { thoughtReach } from "./reach.mjs";
 
 const list = c => (Array.isArray(c) ? c : Array.from(c?.values?.() ?? []));
 /**
@@ -46,7 +47,7 @@ export function pathOAs(tokenDoc, steps, end = steps.length - 1, { gm = !!game.u
   if (ledger(tokenDoc).disengaged) return { list: [], why: "Disengaged" };
   if (avoid?.kind === "disengage") return { list: [], why: avoid.label };
   const hostiles = hostilesOf(tokenDoc).filter(h => gm || h.object?.isVisible !== false);
-  const inReach = reachTester(tokenDoc, h => (gm ? reachOf(h.actor) : PLAYER_REACH));
+  const inReach = reachTester(tokenDoc, h => thoughtReach(tokenDoc, h, { gm }));
   const names = Array.from(tokenDoc.actor?.items ?? [], i => i.name);
   const marked = steps.map(s => ({ ...s, teleport: s.teleport || s.action === "blink" }));
   const found = findOpportunityAttacks(marked, hostiles, inReach, end, (h, next) => provokeExempt(names, next.action));

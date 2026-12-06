@@ -12,10 +12,10 @@ import { log } from "./diag.mjs";
 import { canSee } from "./sight.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { occupantAt } from "./spaces.mjs";
-import { activeCombat, canReact, hostilesOf, origin, reachOf, reachTester, tokenDistance } from "./tokens.mjs";
+import { activeCombat, canReact, hostilesOf, origin, reachTester, tokenDistance } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
 import { featsOf, litGoal, shadeFor, useOf, usesForGoal } from "./goal-core.mjs";
-import { PLAYER_REACH } from "./avoid-core.mjs";
+import { thoughtReach } from "./reach.mjs";
 import { canFlank, flankingOn } from "./flank.mjs";
 import { flanksAny } from "./flank-core.mjs";
 
@@ -87,7 +87,7 @@ export function litSquares(from, { goal, use = null, target = null, prior = [], 
   if (left < feet - EPS) return [];
   const feats = featsFor(from);
   const hostiles = seenHostiles(from, gm);
-  const inReach = reachTester(from, h => (gm ? reachOf(h.actor) : PLAYER_REACH));
+  const inReach = reachTester(from, h => thoughtReach(from, h, { gm }));
   const near = reachTester(from, () => 5);
   // 18.8 Flanking (house rule): melee weapons and Unarmed Strike only.
   const flankers = goal === "next" && use?.kind === "weapon" && target && flankingOn() ? flankersFor(from, target) : [];
