@@ -1737,6 +1737,32 @@ export async function goalSteps(t, h) {
     }
   }, { proposals: false });
 
+  await h.layoutStep("Reach ring bar: planning draws a ring labelled with the reach the player picked for the goblin (17j)", async () => {
+    // asserts: scripts/planner.mjs:815 (label pushed to reachLayer.fpLabels), :793 (reset), scripts/reach.mjs:36 (reachRings)
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    const made = await equip(goblin, ["Glaive"]);
+    const drawing = () => canvas.interface.children.find(c => c.name === "flight-plan-reach" && !c.destroyed); // M31 ok: emptied below, before this step plans
+    const words = () => (drawing()?.fpLabels ?? []).join(" / ");
+    if (drawing()) drawing().fpLabels = []; // an earlier closed planner keeps its drawing
+    try {
+      await place(ft, 1, 5);
+      await place(gt, 3, 5);
+      await fullMove();
+      await ft.actor.unsetFlag(MODULE_ID, "knownReach"); // M31: the pick is replaced, not merged
+      await ft.actor.setFlag(MODULE_ID, "knownReach", { [gt.actorId]: 10 });
+      await h.selectToken(ft);
+      await press(t, "goal-attack");
+      await h.waitIs(t, "the reach ring label", words, "Test Goblin 10 ft");
+    } finally {
+      await stopPlanning(false);
+      await ft.actor.unsetFlag(MODULE_ID, "knownReach");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      for (const i of made) await i.delete();
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
   await h.layoutStep("Flanking setting: off by default, shown off in Table Rules, set on there reads in Flight Plan, put back", async () => {
     // asserts: scripts/features.mjs:181 (setting), :226 (Table Rules row)
     if (!game.modules.get("table-rules")?.active) t.notRun("Table Rules is not active in this world");

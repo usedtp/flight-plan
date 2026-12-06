@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.38.0
+- **Reach you think**: while you plan, each enemy you can see gets a dashed red ring round the squares in the reach your character thinks it has, labelled with the name and the reach. Click an enemy to pick 5, 10 or 15 ft. The pick is kept for that kind of creature by that character, across fights, and feeds the Opportunity Attack warning, the area spots and the Get away squares. With no pick it is 5 ft, as before. A click on an enemy opens the menu instead of adding a point there; Escape or a click elsewhere closes it. The GM sees every ring at the real reach and gets no menu. When the move runs, the pause still uses the real reach.
+
 ## 0.37.1
 - **GM suggestion keeps the Avoid pick and the note**: when "GM can propose paths" is on, the GM's suggestion for a player keeps the Avoid pick and the "Something else..." note, and they become the player's plan when the player accepts or edits it.
 

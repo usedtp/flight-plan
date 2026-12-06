@@ -29,11 +29,13 @@ import { assistInfo, assistLit, freshAssist, isAssist } from "./help.mjs";
 import { awayInfo, awayLit, freshAway, isAway } from "./away.mjs";
 import { exploreInfo, exploreLit, freshExplore, isExplore } from "./explore.mjs";
 import { requestDrag } from "./grapple.mjs";
+import { enemyAt, menuLayout, reachRings, setReachPick, thoughtReach } from "./reach.mjs";
 
 /** The planning session, or null. */
 export let session = null;
 let gfx = null;
 let labels = null;
+let reachLayer = null; // the reach rings (05a 17j), its own drawing "flight-plan-reach"
 let downAt = null;
 const listeners = [];
 
@@ -129,6 +131,7 @@ export async function stopPlanning(save = true) {
   document.removeEventListener("keydown", onKey, true);
   if (view) view.style.cursor = "";
   gfx?.clear(); labels?.removeChildren().forEach(c => c.destroy());
+  if (reachLayer && !reachLayer.destroyed) { reachLayer.removeChildren().forEach(c => c.destroy()); reachLayer.fpLabels = []; }
   if (save) {
     if (s.asProposal) await saveProposal(s.tokenDoc, s.legs, "draft", { avoid: s.avoid, note: s.note });
     else await savePlan(s.tokenDoc, s.legs, { avoid: s.avoid, note: s.note, goal: goalWords(s) });
@@ -668,7 +671,11 @@ function onKey(ev) {
   if (ev.key === "[" || ev.key === "]") {
     if (ev.target?.closest?.("input, textarea, [contenteditable]")) return;
     ev.stopPropagation(); ev.preventDefault(); changeElevation((ev.key === "]" ? 1 : -1) * canvas.grid.distance);
-  } else if (ev.key === "Escape") { ev.stopPropagation(); ev.preventDefault(); stopPlanning(true); }
+  } else if (ev.key === "Escape") {
+    ev.stopPropagation(); ev.preventDefault();
+    if (session.reachMenu) closeReachMenu(); // 05a 17j: Escape closes the menu first, planning goes on
+    else stopPlanning(true);
+  }
   else if (ev.key === "Enter") { ev.stopPropagation(); ev.preventDefault(); stopPlanning(true); }
   else if (ev.key === "Backspace" || ev.key === "Delete" || (ev.key === "z" && (ev.metaKey || ev.ctrlKey))) {
     if (ev.target?.closest?.("input, textarea, [contenteditable]")) return; // typing in chat
@@ -696,6 +703,10 @@ function onPointerUp(ev) {
     const corner = { x: p.x - (passenger.width * size) / 2, y: p.y - (passenger.height * size) / 2 };
     return placePassenger(passenger.object?.getSnappedPosition?.(corner) ?? corner);
   }
+  // 05a 17j: the menu is open (a button picks, anywhere else closes it), or a player clicked a seen enemy (opens it).
+  if (session.reachMenu) return reachMenuClick(p);
+  const seen = enemyAt(t, p);
+  if (seen) return openReachMenu(seen);
   const topLeft = { x: p.x - (t.width * size) / 2, y: p.y - (t.height * size) / 2 };
   const snapped = t.object?.getSnappedPosition?.(topLeft) ?? topLeft;
   const leg = session.legs[session.current];
@@ -733,6 +744,94 @@ function onPointerUp(ev) {
   // The GM is asked at once what is beyond an unanswered wall.
   const ask = session.preview?.[session.current]?.wallAsk;
   if (ask && game.user.isGM) openWallWindow(t, ask.wallId, ask.side);
+}
+
+/* ---- 05a 17j: reach you think. A click on a seen enemy opens a menu: 5, 10 or 15 ft. ---- */
+
+/** The open menu for the bar and the tests: who, the reach now thought, the three buttons; or null. */
+export function reachMenu() {
+  const m = session?.reachMenu;
+  if (!m) return null;
+  return { id: m.hostile.id, name: m.hostile.name, now: thoughtReach(session.tokenDoc, m.hostile, { gm: false }), items: menuLayout(m.hostile, canvas.grid.size).items };
+}
+
+function openReachMenu(hostile) {
+  session.reachMenu = { hostile };
+  record("planner.reachMenu", { token: session.tokenDoc.uuid, enemy: hostile.uuid });
+  redraw(); session.onChange?.();
+}
+
+export function closeReachMenu() {
+  if (!session?.reachMenu) return;
+  session.reachMenu = null;
+  redraw(); session.onChange?.();
+}
+
+/** A click while the menu is open: a button picks that reach, anywhere else closes the menu and plans nothing. */
+function reachMenuClick(p) {
+  const hit = reachMenu().items.find(i => p.x >= i.x && p.x <= i.x + i.w && p.y >= i.y && p.y <= i.y + i.h);
+  return hit ? pickReach(hit.feet) : closeReachMenu();
+}
+
+/** Save the pick at once, then redraw the rings and the warning. */
+export async function pickReach(feet) {
+  const s = session;
+  const m = s?.reachMenu;
+  if (!m) return;
+  s.reachMenu = null;
+  try { await setReachPick(s.tokenDoc, m.hostile, feet); }
+  catch (err) { log().warn("planner: could not save the reach pick", { message: err.message }); ui.notifications.warn("Flight Plan: could not save the reach you picked."); }
+  record("planner.reach", { token: s.tokenDoc.uuid, enemy: m.hostile.uuid, feet });
+  if (session !== s) return;
+  redraw(); s.onChange?.();
+}
+
+/** The reach rings: a dashed red outline round the squares in each seen enemy's reach, labelled with it. */
+function drawReach(size) {
+  if (!reachLayer || reachLayer.destroyed) { reachLayer = new PIXI.Container(); reachLayer.name = "flight-plan-reach"; (canvas.interface ?? canvas.stage).addChild(reachLayer); }
+  reachLayer.removeChildren().forEach(c => c.destroy());
+  reachLayer.fpLabels = [];
+  let rings = [];
+  try { rings = reachRings(session.tokenDoc); } catch (err) { log().warn("planner: could not work out the reach rings", { message: err.message }); }
+  const g = new PIXI.Graphics();
+  reachLayer.addChild(g);
+  const style = new PIXI.TextStyle({ fontSize: Math.max(12, size / 5), fill: 0xff9a9a, stroke: 0x000000, strokeThickness: 4, fontWeight: "bold", align: "center" });
+  for (const ring of rings) {
+    const key = (x, y) => `${Math.round(x / size)},${Math.round(y / size)}`;
+    const inside = new Set(ring.squares.map(q => key(q.x, q.y)));
+    for (let dx = 0; dx < ring.width; dx++) for (let dy = 0; dy < ring.height; dy++) inside.add(key(ring.at.x + dx * size, ring.at.y + dy * size));
+    // The outline is the edges of the ring's squares that face a square outside it.
+    for (const q of ring.squares) {
+      const edges = [[0, -1, q.x, q.y, q.x + size, q.y], [1, 0, q.x + size, q.y, q.x + size, q.y + size], [0, 1, q.x, q.y + size, q.x + size, q.y + size], [-1, 0, q.x, q.y, q.x, q.y + size]];
+      for (const [nx, ny, ax, ay, bx, by] of edges) {
+        if (inside.has(key(q.x + nx * size, q.y + ny * size))) continue;
+        drawSegment({ x: ax, y: ay }, { x: bx, y: by }, OVER, 3, 0.9, true, g);
+      }
+    }
+    const text = `${ring.name} ${ring.feet} ft`;
+    const label = new PIXI.Text(text, style.clone());
+    label.anchor.set(0.5, 1); label.position.set(ring.at.x + (ring.width * size) / 2, ring.at.y - 4);
+    reachLayer.addChild(label);
+    reachLayer.fpLabels.push(text);
+  }
+}
+
+/** The open menu: the enemy's name and one button per reach, the one now thought marked. */
+function drawReachMenu(size, note) {
+  const m = session.reachMenu;
+  if (!m) return;
+  const now = thoughtReach(session.tokenDoc, m.hostile, { gm: false });
+  const box = menuLayout(m.hostile, size);
+  note(`${m.hostile.name} reach you think`, { x: box.title.x + (size * 1.2) / 2, y: box.title.y + 8 }, 0xffffff, 0.5);
+  for (const i of box.items) {
+    const marked = i.feet === now;
+    gfx.lineStyle({ width: 2, color: 0xffffff, alpha: 1 });
+    gfx.beginFill(marked ? OK : 0x222222, 0.9);
+    gfx.drawRect(i.x, i.y, i.w, i.h);
+    gfx.endFill();
+    note(`${i.feet} ft`, { x: i.x + i.w / 2, y: i.y + i.h / 2 }, 0xffffff, 0.5);
+  }
+  gfx.lineStyle(0);
 }
 
 /** A moved teleport end square stays a teleport; landing spaces picked for passengers move with the destination. */
@@ -854,6 +953,7 @@ function redraw() {
     session.litKey = "";
   }
   drawLit(size);
+  drawReach(size);
   if (session.area) drawArea(labels, session.area, size, drawSegment);
   session.preview = [];
   session.legs.forEach((leg, li) => {
@@ -906,6 +1006,7 @@ function redraw() {
       oa: oa.list, oaWhy: oa.why
     });
   });
+  drawReachMenu(size, note);
 }
 
 /** Redraw when the token or movement left changes. */

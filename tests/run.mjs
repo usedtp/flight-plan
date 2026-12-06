@@ -718,6 +718,12 @@ await test("17g.3 Avoid row: only what the creature has, each with its cost; che
   assert.equal(AV.activationCost("none", 0), null);
   for (const a of AV.AVOID) assert.ok(a.page && a.cost && a.label, `rule ${a.id} cites a page`);
 });
+await test("17j core: thoughtReachCore gives the picked reach for a kind, 5 ft with no pick", () => {
+  assert.equal(AV.thoughtReachCore({}, "ogre"), 5, "no pick");
+  assert.equal(AV.thoughtReachCore({ ogre: 10 }, "ogre"), 10, "picked kind");
+  assert.equal(AV.thoughtReachCore({ ogre: 10 }, "goblin"), 5, "another kind");
+  assert.equal(AV.thoughtReachCore(undefined, "ogre"), 5, "no flag at all");
+});
 await test("17g.2 and 17g.4: warning and route words", () => {
   assert.equal(AV.PLAYER_REACH, 5, "players assume 5 ft reach");
   assert.equal(AV.warningText(["Test Goblin", "Test Ally"]), "This path provokes an Opportunity Attack: Test Goblin, Test Ally.");
@@ -1995,6 +2001,42 @@ await test("18.7 summaryFor reads who the creature is: familiar and its owner wi
     assert.equal(GS.summaryFor(pet).helper, "controlledMount");
     assert.equal(GS.summaryFor(owner).helper, null, "an ordinary character");
   } finally { globalThis.game.settings = had; scene.tokens.length = 0; combat.combatants.length = 0; }
+});
+
+// ---------- 05a section 17j: reach you think (B52) ----------
+await test("17j kind shared by actor, AoE reach and lit squares use the pick for a player, the GM keeps real reach", async () => {
+  const RC = await import("../scripts/reach.mjs");
+  const AOE = await import("../scripts/aoe.mjs");
+  const GO = await import("../scripts/goals.mjs");
+  const dims = canvas.dimensions;
+  canvas.dimensions = { width: 2000, height: 1200 };
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const glaive = { id: "gl", name: "Glaive", type: "weapon", system: { equipped: true, range: { reach: 10 } } };
+  try {
+    const me = add(makeToken({ id: "b52me", x: 8 * GRID, y: 5 * GRID }));
+    const store = {};
+    Object.assign(me.actor, { getFlag: (m, k) => store[k], setFlag: async (m, k, v) => { store[k] = { ...(store[k] ?? {}), ...structuredClone(v) }; } });
+    const g1 = add(makeToken({ id: "b52g1", x: 5 * GRID, y: 5 * GRID, disposition: -1, owner: false, weapons: [glaive] }));
+    const g2 = add(makeToken({ id: "b52g2", x: 5 * GRID, y: 9 * GRID, disposition: -1, owner: false, weapons: [glaive] }));
+    const orc = add(makeToken({ id: "b52orc", x: 1 * GRID, y: 1 * GRID, disposition: -1, owner: false, weapons: [glaive] }));
+    g1.actorId = g2.actorId = "ga"; orc.actorId = "oa";
+    // No pick: 5 ft everywhere, the same as before B52.
+    assert.equal(RC.thoughtReach(me, g1, { gm: false }), 5, "no pick");
+    assert.equal(AOE.areaCreatures(me, { gm: false }).find(c => c.id === "b52g1").reach, 5, "AoE reach with no pick");
+    const lit = () => GO.litSquares(me, { goal: "away", use: null, target: null, budget: 30, gm: false });
+    const spot = q => q.x === 7 * GRID && q.y === 5 * GRID; // 10 ft from the goblin at column 5
+    assert.ok(lit().some(spot), "10 ft from the goblin is outside an assumed 5 ft reach: lit");
+    await RC.setReachPick(me, g1, 10);
+    assert.equal(store.knownReach?.ga, 10, `saved on the mover's actor: ${JSON.stringify(store)}`);
+    assert.equal(RC.thoughtReach(me, g2, { gm: false }), 10, "another token of the same actor");
+    assert.equal(RC.thoughtReach(me, orc, { gm: false }), 5, "another kind");
+    assert.equal(AOE.areaCreatures(me, { gm: false }).find(c => c.id === "b52g1").reach, 10, "AoE reach uses the pick");
+    assert.ok(!lit().some(spot), "with a 10 ft pick that square is inside the reach: not lit");
+    await RC.setReachPick(me, g1, 15);
+    assert.equal(RC.thoughtReach(me, g1, { gm: true }), 10, "the GM sees the real reach, the pick is ignored");
+    assert.equal(RC.thoughtReach(me, orc, { gm: true }), 10, "the GM: the orc's own real reach");
+    assert.equal(AOE.areaCreatures(me, { gm: true }).find(c => c.id === "b52g1").reach, 10, "GM AoE reach is real");
+  } finally { canvas.dimensions = dims; scene.tokens.length = 0; combat.combatants.length = 0; }
 });
 
 // ---------- 05b section 18.8: Flanking house rule (B77) ----------

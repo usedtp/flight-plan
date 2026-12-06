@@ -3,9 +3,9 @@
  * here; area-core.mjs works out the spots; the planner draws the preview and the player clicks the square.
  */
 import { log } from "./diag.mjs";
-import { activeCombat, gridFeet, reachOf, remainingFor } from "./tokens.mjs";
+import { activeCombat, gridFeet, remainingFor } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
-import { PLAYER_REACH } from "./avoid-core.mjs";
+import { thoughtReach } from "./reach.mjs";
 import { areaKind, aoeSpots, FEET } from "./area-core.mjs";
 import { allyChoices, stepsFor } from "./goal-tree.mjs";
 
@@ -23,7 +23,7 @@ export function areaCreatures(tokenDoc, { gm = !!game.user?.isGM } = {}) {
     .map(t => {
       const enemy = isHostile(tokenDoc.disposition, t.disposition);
       return { t, id: t.id, name: t.name, side: enemy ? "enemy" : "ally", x: Math.round(t._source.x / size), y: Math.round(t._source.y / size), width: t.width, height: t.height,
-        reach: enemy ? (gm ? reachOf(t.actor) : PLAYER_REACH) : FEET };
+        reach: enemy ? thoughtReach(tokenDoc, t, { gm }) : FEET };
     })
     // A fallen enemy is not worth an area; a fallen ally still must not be hit.
     .filter(c => c.side === "ally" || !(Number(c.t.actor.system?.attributes?.hp?.value) <= 0 && Number(c.t.actor.system?.attributes?.hp?.max) > 0));
