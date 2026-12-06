@@ -238,6 +238,7 @@ export async function diagonalRowStep(t, h) {
     const save = async (master, value) => {
       await open();
       const tick = win().querySelector('[name="master"]');
+      t.ok(tick.offsetParent && win().querySelector('button[type="submit"]').offsetParent, "the master switch and Save are visible");
       if (tick.checked !== master) tick.click();
       if (value) {
         await wait(() => !box().disabled, "rule row enabled");
