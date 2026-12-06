@@ -1046,7 +1046,67 @@ const waiting = {
   ]
 };
 
-export const scenarios = [picker, paths, goals, avoid, waiting, walls, teleport, jumps, hidden, reaction, checkCard, bar, overrides, companion, mounts];
+/**
+ * B111 walk (05d 21.4): what a player sees on the Targets card for a familiar's eyes. Built by Gamemaster Alt, then Mick
+ * signs in as Test Player and Claude presses. The setup stays when the GM signs out (Test Bench keep), a dark scene
+ * Test Player owns: wizard A with an owl whose token has vision on, wizard B with an owl whose vision is off.
+ */
+const playerSight = {
+  id: "familiar-player", title: "Familiar sight: what a player sees", summary: "Dark scene, two wizards with owls (vision on and off), a goblin 30 ft from each.",
+  settings: [{ key: "enabled", value: true }, { key: "barHidden", value: null }, { key: "homebrew", value: true }, { key: "familiarSight", value: "both" }],
+  setup: async t => {
+    const player = game.users.getName("Test Player");
+    if (!player) throw new Error('The user "Test Player" is missing from this world');
+    await t.scene({ width: 1400, height: 1000, grid: { size: SQ }, tokenVision: true, navigation: true, ownership: { default: 2 },
+      environment: { globalLight: { enabled: false }, darknessLevel: 1 } });
+    const mine = { default: 0, [player.id]: 3 };
+    const wizard = (name, row) => t.actor({ name, type: "character", ownership: mine,
+      system: { attributes: { movement: { walk: 30 }, hp: { value: 20, max: 20 } } },
+      prototypeToken: { actorLink: true, disposition: 1, sight: { enabled: true, visionMode: "basic" } } });
+    const owl = (name, wiz, vision) => t.actor({ name, type: "npc", ownership: mine,
+      system: { attributes: { movement: { walk: 30 }, hp: { value: 2, max: 2 }, senses: { ranges: { darkvision: 120 } } } },
+      flags: { [MODULE_ID]: { companion: { owner: wiz.uuid, type: "familiar" } } },
+      prototypeToken: { actorLink: true, disposition: 1, sight: { enabled: vision, range: 120, visionMode: "darkvision" } } });
+    const goblin = name => t.actor({ name, type: "npc", system: { attributes: { movement: { walk: 30 }, hp: { value: 7, max: 7 } } },
+      prototypeToken: { actorLink: true, disposition: CONST.TOKEN_DISPOSITIONS.HOSTILE, sight: { enabled: false } } });
+    const wizA = await wizard("Walk Wizard A"), wizB = await wizard("Walk Wizard B");
+    for (const w of [wizA, wizB]) for (const i of await t.items(w, "dnd5e.spells24", ["Mind Spike", "Ray of Sickness"])) await i.update({ "system.prepared": 1 });
+    const owlA = await owl("Walk Owl A", wizA, true), owlB = await owl("Walk Owl B", wizB, false);
+    const gobA = await goblin("Walk Goblin A"), gobB = await goblin("Walk Goblin B");
+    const wa = await t.token(wizA, { x: 1 * SQ, y: 3 * SQ }), wb = await t.token(wizB, { x: 1 * SQ, y: 8 * SQ });
+    const ga = await t.token(gobA, { x: 7 * SQ, y: 3 * SQ }), gb = await t.token(gobB, { x: 7 * SQ, y: 8 * SQ });
+    await t.token(owlA, { x: 6 * SQ, y: 3 * SQ });
+    await t.token(owlB, { x: 6 * SQ, y: 8 * SQ });
+    const combat = await t.combat([wa, wb, ga, gb]);
+    const homes = new Map([[wa.id, [1, 3]], [wb.id, [1, 8]], [ga.id, [7, 3]], [gb.id, [7, 8]]]);
+    return { ft: wa, token: wb, gt: ga, gb, combat, homes, player };
+  },
+  steps: [
+    {
+      id: "owl-on",
+      instruction: "Look at the Targets card on Test Player's wizard A bar, for Debuff, Single target, Mind Spike.",
+      expected: "A row for Walk Goblin A, 30 ft, with the line Through your familiar's eyes (house rule): your Bonus Action.",
+      prepare: async (d, h) => { await d.combat.update({ turn: 0 }, { turnEvents: false }); await focus(d, h, d.ft); },
+      check: d => result(barName().startsWith(d.ft.name) && d.combat.turn === 0, `bar about "${barName()}", turn ${d.combat.turn}`)
+    },
+    {
+      id: "not-on-screen",
+      instruction: "Look at the Targets card on wizard A's bar, for Debuff, Single target, Ray of Sickness.",
+      expected: "No row for Walk Goblin A: it is in the dark and not on the player's screen.",
+      prepare: async (d, h) => { await d.combat.update({ turn: 0 }, { turnEvents: false }); await focus(d, h, d.ft); },
+      check: d => result(barName().startsWith(d.ft.name), `bar about "${barName()}"`)
+    },
+    {
+      id: "owl-off",
+      instruction: "Look at the Targets card on wizard B's bar (its owl's vision is off), for Debuff, Single target, Mind Spike.",
+      expected: "No row for Walk Goblin B, even though the owl sees it.",
+      prepare: async (d, h) => { await d.combat.update({ turn: 1 }, { turnEvents: false }); await focus(d, h, d.token); },
+      check: d => result(barName().startsWith(d.token.name) && d.combat.turn === 1, `bar about "${barName()}", turn ${d.combat.turn}`)
+    }
+  ]
+};
+
+export const scenarios = [picker, paths, goals, avoid, waiting, walls, teleport, jumps, hidden, reaction, checkCard, bar, overrides, companion, mounts, playerSight];
 
 /* -------------------------------------------- */
 /*  Registration                                */
