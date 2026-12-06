@@ -3,12 +3,13 @@
  * Called by selftest.mjs in the run order; shared helpers come in `h` (built once in selftest.mjs).
  */
 import { rollback } from "./execute.mjs";
+import { reachTester, remainingFor, tokenDistance } from "./tokens.mjs";
+import { assistInfo, assistLit } from "./help.mjs";
 import { onStandUp } from "./features.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { answerAllow, getOverride, onAllowRequest, setMovementLeft, setOverride } from "./override.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
-import { remainingFor } from "./tokens.mjs";
 
 /** Walking a path, running out of movement, Roll back. */
 export async function pathSteps(t, h) {
@@ -152,4 +153,63 @@ export async function ranOutCardStep(t, h) {
     await until(() => ft._source.x === 9 * SQ, () => where(ft));
     t.ok(card.content.includes("GM: allowed"), "card says allowed");
   });
+}
+
+/** Run `body` under a grid diagonal rule, then put the world's own rule back. The scene is rebuilt: Foundry reads the rule when it builds a grid. */
+async function withDiagonals(t, h, rule, body) {
+  const was = game.settings.get("core", "gridDiagonals");
+  const apply = async value => {
+    await game.settings.set("core", "gridDiagonals", value);
+    h.scene.reset();
+    await t.waitFor(() => canvas.scene?.id === h.scene.id && canvas.grid.diagonals === value, { timeout: 10000, message: `grid diagonal rule ${value}; the grid has ${canvas.grid?.diagonals}` });
+  };
+  try {
+    await apply(rule);
+    await body();
+  } finally {
+    await apply(was);
+    t.equal(game.settings.get("core", "gridDiagonals"), was, "diagonal rule put back");
+  }
+}
+
+/** B61: path cost, reach, distance and a lit spot on a diagonal, under 5 ft diagonals and under 5/10/5. */
+export async function diagonalSteps(t, h) {
+  const { SQ, clear, east, ft, gt, place, run, sits } = h;
+  const rules = [
+    { name: "every diagonal 5 ft", rule: CONST.GRID_DIAGONALS.EQUIDISTANT, three: 15, dmg: 25, two: 10, reaches: true },
+    { name: "diagonals 5, 10, 5 ft", rule: CONST.GRID_DIAGONALS.ALTERNATING_1, three: 20, dmg: 30, two: 15, reaches: false }
+  ];
+  for (const r of rules) {
+    // asserts: scripts/help-core.mjs reachable (spot cost), scripts/help.mjs assistInfo (passes the grid's measure), scripts/tokens.mjs reachTester
+    await h.freshStep(`B61 ${r.name}: path cost, reach, distance and the lit Help spot on a diagonal`, async make => {
+      await withDiagonals(t, h, r.rule, async () => {
+        const left = want => t.waitFor(() => remainingFor(ft, ["walk"]) === want, { timeout: 10000, message: `${want} ft left; ${remainingFor(ft, ["walk"])} ft is left` });
+        await clear();
+        await run([east(4, 2)]);
+        await sits(ft, 4, 2);
+        await left(30 - r.three);
+        // DMG 2024 p47: the count of diagonals runs on across the whole path.
+        await clear();
+        await run([east(2, 4), east(5, 4), east(6, 3)]);
+        await sits(ft, 6, 3);
+        await left(30 - r.dmg);
+
+        await clear();
+        await place(gt, 2, 4);
+        t.equal(reachTester(ft, () => 5)(ft._source, gt), true, "1 diagonal is inside 5 ft reach");
+        await place(gt, 3, 3);
+        t.equal(tokenDistance(ft, gt), r.two, "distance over 2 diagonals");
+        t.equal(reachTester(ft, () => 10)(ft._source, gt), r.reaches, "2 diagonals inside 10 ft reach");
+
+        await place(gt, 12, 8);
+        const ally = await make({ name: "B61 Ally", at: [4, 2], prototypeToken: { disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY } });
+        const info = spot => assistInfo(ft, "help", "check", { ally: ally.id, card: null }, { spot, enemy: null }, null);
+        const first = info(0);
+        const seen = JSON.stringify(first?.spots);
+        t.equal(JSON.stringify(first.spots[0]?.stand), JSON.stringify({ x: 3, y: 3 }), `first spot beside the ally: ${seen}`);
+        t.equal(first.spots[0].line2, `move ${r.two} ft`, `spot text: ${seen}`);
+        t.equal(JSON.stringify(assistLit(first)?.map(c => [c.x, c.y])), JSON.stringify([[3 * SQ, 3 * SQ]]), "the lit square is 2 diagonals away");
+      });
+    });
+  }
 }

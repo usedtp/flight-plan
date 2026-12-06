@@ -19,7 +19,7 @@ import { registerRequestButtons } from "./requests.mjs";
 import { applyPlan, barShows, barStatus, endScenario, fillWindow, keyPress, mapClick, mapTexts, mapWaypoint, pressBar, scenarios } from "./scenarios.mjs";
 import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor } from "./tokens.mjs";
-import { pathSteps, overrideSteps, coreSteps, ranOutCardStep } from "./selftest-movement.mjs";
+import { pathSteps, overrideSteps, coreSteps, ranOutCardStep, diagonalSteps } from "./selftest-movement.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep, avoidSteps } from "./selftest-reactions.mjs";
 import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps, goalSteps } from "./selftest-bar.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
@@ -638,6 +638,7 @@ export async function suite(t) {
     await overrideSteps(t, h);
     await coreSteps(t, h);
     await ranOutCardStep(t, h);
+    await diagonalSteps(t, h);
     await h.leave();
   });
   await t.feature("reactions", async () => {
