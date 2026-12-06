@@ -137,9 +137,13 @@ export function leftBehind({ cast, scene, setup, getPlan: planOf = getPlan }) {
 
 /** Wait until read() equals `want` (compared as JSON). The wait is the assertion, so nothing is asserted after waiting on something else. */
 export async function waitIs(t, what, read, want, options) {
+  const text = value => JSON.stringify(value, (key, v) => {
+    if (v instanceof Set || v instanceof Map) throw new Error(`${what}: compare a list, not a ${v.constructor.name} (Array.from)`);
+    return typeof v === "number" && !Number.isFinite(v) ? `${v}` : v;
+  })?.replace(/^"(NaN|-?Infinity)"$/, "$1");
+  const wanted = text(want);
   let got;
-  await t.until(() => JSON.stringify(got = read()) === JSON.stringify(want),
-    () => `${what}: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`, options);
+  await t.until(() => text(got = read()) === wanted, () => `${what}: expected ${wanted}, got ${text(got)}`, options);
   return got;
 }
 
@@ -484,7 +488,6 @@ export async function suite(t) {
     useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, waypoint, apply, key, shiftWheel,
     statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, safeAdvance, ally: null
   };
-  Object.assign(h, { waitIs, waitHas, cardSays, freshStep: (name, fn) => freshStep(t, { SQ, scene, combat, actors: game.actors }, name, fn) });
 
   // Somebody on the fighter's side, out of the way until a step needs it.
   const allyActor = await t.actor({
@@ -713,7 +716,7 @@ export async function suite(t) {
   /* B104: the step helpers themselves, on the real world. Outside any feature, so every live run has them. */
   const probe = {};
   await h.freshStep("fresh creatures: one is made for the step, joins the combat, and the waits read what they assert", async make => {
-    // asserts: scripts/selftest.mjs:176 (combatant made), :139 (waitIs), :156 (cardSays), :147 (waitHas)
+    // asserts: scripts/selftest.mjs:180 (combatant made), :139 (waitIs), :160 (cardSays), :151 (waitHas)
     probe.counts = [scene.tokens.size, combat.combatants.size].join();
     const token = await make({ name: "Fresh Probe", type: "npc", at: [6, 1], system: { attributes: { hp: { value: 5, max: 5 } } } });
     probe.ids = { actor: token.actorId, token: token.id };
@@ -727,7 +730,7 @@ export async function suite(t) {
     await h.waitHas(t, "Fresh Probe card", () => said.content, ["moved on"]);
   });
   await t.step("fresh creatures: gone after their step, the shared creatures stay", async () => {
-    // asserts: scripts/selftest.mjs:179 (freshStep removes combatants, tokens, actors)
+    // asserts: scripts/selftest.mjs:183 (freshStep removes combatants, tokens, actors)
     t.ok(probe.ids, "the step before made a creature");
     t.ok(!game.actors.has(probe.ids.actor), `actor ${probe.ids.actor} removed`);
     t.ok(!scene.tokens.has(probe.ids.token), `token ${probe.ids.token} removed`);
