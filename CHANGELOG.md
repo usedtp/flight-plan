@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.39.2
+- **Fix**: a two-line row in the bar (spell name over its line 2) no longer draws its second line over the next row. The row grows to fit both lines.
+
 ## 0.39.1
 - **Fix**: the Targets card no longer lists a creature a player cannot see (an Invisible one, or one in the dark). A creature only the familiar sees is listed for a player only when the familiar's token has vision on.
 - The GM gets a warning when a familiar is marked, or on load, if its token has vision off (house rule: seeing through a familiar's eyes). Nothing is changed for you.

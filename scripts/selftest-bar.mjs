@@ -1946,4 +1946,22 @@ export async function goalSteps(t, h) {
     } finally { await game.settings.set(MODULE_ID, "familiarSight", was); }
     t.equal(game.settings.get(MODULE_ID, "familiarSight"), was, "put back");
   });
+
+  await t.step("Layout: a two-line row keeps line 2 inside its button", async () => {
+    // asserts: styles/flight-plan.css .fp-opt, .fp-l1, .fp-l2 (a row of two lines is as tall as both)
+    const own = !document.getElementById("flight-plan-panel");
+    const host = document.getElementById("flight-plan-panel") ?? Object.assign(document.body.appendChild(document.createElement("div")), { id: "flight-plan-panel" });
+    const card = host.appendChild(document.createElement("div"));
+    card.className = "fp-card";
+    card.innerHTML = '<button class="fp-opt"><span class="fp-l1">Mind Spike</span><small class="fp-l2">Action, Concentration</small></button>';
+    try {
+      const b = card.querySelector("button").getBoundingClientRect();
+      const l1 = card.querySelector(".fp-l1").getBoundingClientRect();
+      const l2 = card.querySelector(".fp-l2").getBoundingClientRect();
+      t.ok(b.height > 0 && l1.height > 0 && l2.height > 0, `the test row is laid out, not hidden: ${b.height}, ${l1.height}, ${l2.height}`);
+      t.ok(b.height >= l1.height + l2.height - 0.5, `the row (${b.height}) is as tall as both lines (${l1.height} + ${l2.height})`);
+      t.ok(l2.bottom <= b.bottom + 0.5, `line 2 bottom ${l2.bottom} is inside the button bottom ${b.bottom}`);
+      t.ok(l2.top >= l1.bottom - 0.5, `line 2 top ${l2.top} starts below line 1 bottom ${l1.bottom}`);
+    } finally { card.remove(); if (own) host.remove(); }
+  });
 }
