@@ -3,6 +3,7 @@
  * dnd5e's Teleport activity does the move from its chat card; Flight Plan checks it. Teleports can also be
  * planned on the map. Uses of a feature (slots, charges) stay with dnd5e.
  */
+import { spaceVerdict } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
@@ -77,7 +78,8 @@ export function teleportProblem(tokenDoc, from, to, trait = null, { range = null
   if (max && feet > max + 1e-6) return { kind: "range", why: `${name} ${Math.round(feet)} ft: range ${max} ft` };
   const region = regionBlock(regionsAt(tokenDoc, from, to));
   if (region) return { kind: "region", why: `${name}: blocked by ${region}` };
-  if (trait?.sight && canSee(tokenDoc, tokenDoc, { from, to, unhidden: true }) === false) {
+  if (trait?.sight && canSee(tokenDoc, tokenDoc, { from, to, unhidden: true }) === false
+    && !(trait.id === "misty-step" && spaceVerdict(tokenDoc, to, { from, spell: trait.name }).ok)) {
     return { kind: "sight", why: `${name}: you must see the destination` };
   }
   if (trait?.dim && !Array.from(actor?.items ?? []).some(i => norm(i.name) === norm(trait.dim))

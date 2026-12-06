@@ -23,10 +23,11 @@ import { allMessages, answerWaiting, changeRoute, getRequest, isOpen, onRouteReq
 import { acceptProposal, getProposal, withdrawProposal } from "./proposals.mjs";
 import { onExtraRequest } from "./requests.mjs";
 import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs";
-import { ledger, remainingFor, tokenDistance } from "./tokens.mjs";
+import { isTurnOf, ledger, remainingFor, tokenDistance } from "./tokens.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalFromOldPlan, goalTree, level2, level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
+import { canSee } from "./sight.mjs";
 import { dragSpotsFor, grappleTargetsFor, hinderScene } from "./hinder.mjs";
 import { awayInfo } from "./away.mjs";
 import { onUrgeMessage, urgeWait } from "./explore.mjs";
@@ -1789,5 +1790,160 @@ export async function goalSteps(t, h) {
       for (const [id, key, value] of was.allow) await game.settings.set(id, key, value);
     }
     t.equal(game.settings.get(MODULE_ID, "flanking"), was.rule, "put back");
+  });
+
+  /* ---- 05d section 20 (B72): see through a familiar's eyes. ---- */
+
+  /** A dark scene with token vision for one step; the wizard (the fighter) has no Darkvision, its owl has. */
+  const darkWith = async fn => {
+    const scene = ft.parent;
+    const was = { tokenVision: scene.tokenVision, light: scene.environment.globalLight.enabled, dark: scene.environment.darknessLevel };
+    const rules = { homebrew: game.settings.get(MODULE_ID, "homebrew"), sight: game.settings.get(MODULE_ID, "familiarSight") };
+    const pos = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    const spells = await t.items(fighter, "dnd5e.spells24", ["Mind Spike", "Fire Bolt", "Unseen Servant"]);
+    for (const i of spells) await i.update({ "system.prepared": 1 });
+    const owlActor = await t.actor({ name: "Test Sight Owl", type: "npc", system: { attributes: { hp: { value: 2, max: 2 }, senses: { ranges: { darkvision: 120 } } } },
+      flags: { [MODULE_ID]: { companion: { owner: fighter.uuid, type: "familiar" } } }, prototypeToken: { actorLink: true, disposition: 1 } });
+    const owl = await t.token(owlActor, { x: 6 * SQ, y: 5 * SQ });
+    const walls = [];
+    const drawing = () => canvas.interface.children.find(c => c.name === "flight-plan-planner" && !c.destroyed); // M31 ok: emptied below, before the step plans
+    if (drawing()) drawing().fpDots = [];
+    const setRule = r => game.settings.set(MODULE_ID, "familiarSight", r);
+    /** A wall that blocks sight and not movement, between the wizard (column 1) and the goblin (column 7). */
+    const sightWall = async () => { const [w] = await scene.createEmbeddedDocuments("Wall", [{ c: [4 * SQ, 3 * SQ, 4 * SQ, 8 * SQ], move: 0, sight: 20, light: 0, sound: 0 }]); walls.push(w); return w; };
+    try {
+      await scene.update({ tokenVision: true, "environment.globalLight.enabled": false, "environment.darknessLevel": 1 });
+      await game.settings.set(MODULE_ID, "homebrew", true);
+      await place(ft, 1, 5); await place(gt, 7, 5); await place(owl, 6, 5);
+      await h.turnOf(ft);
+      t.ok(isTurnOf(ft), "it is the wizard's turn (the Bonus Action rule on your own turn)");
+      await fullMove();
+      await h.selectToken(ft);
+      t.equal(canSee(ft, gt), false, "the wizard alone can't see the goblin in the dark");
+      t.equal(canSee(owl, gt), true, "the owl sees it (Darkvision)");
+      await fn({ owl, setRule, sightWall });
+    } finally {
+      await stopPlanning(false);
+      await scene.update({ tokenVision: was.tokenVision, "environment.globalLight.enabled": was.light, "environment.darknessLevel": was.dark });
+      await game.settings.set(MODULE_ID, "homebrew", rules.homebrew);
+      await game.settings.set(MODULE_ID, "familiarSight", rules.sight);
+      await ft.unsetFlag(MODULE_ID, "plan");
+      await fighter.unsetFlag(MODULE_ID, "seeingThrough");
+      for (const w of walls) await w.delete();
+      await owl.delete(); await owlActor.delete();
+      for (const i of spells) await i.delete();
+      await place(ft, pos.x / SQ, pos.y / SQ); await place(gt, pos.gx / SQ, pos.gy / SQ);
+      t.equal(game.settings.get(MODULE_ID, "familiarSight"), rules.sight, "the setting is put back");
+    }
+  };
+  const pillText = () => Array.from(document.querySelectorAll(`${BAR} .fp-pill`)).map(p => p.textContent).join("|");
+  /** Debuff, Single target, the spell: waits until the Targets card itself is drawn. */
+  const openTargets = async spell => {
+    await press(t, "goal-debuff");
+    await press(t, "choice", '[data-fp="choice"][data-choice="single"]');
+    await until(() => hq(`[data-fp="card"][data-card="${spell}"]`)?.offsetParent, () => `the ${spell} row (bar shows: ${shown()})`);
+    await press(t, "card", `[data-fp="card"][data-card="${spell}"]`);
+    await h.waitHas(t, "the Targets card is drawn", pillText, ["Targets"]);
+  };
+  const row = () => hq(`[data-fp="sight"][data-token="${gt.id}"]`);
+  const FAM = "Through your familiar's eyes (house rule)";
+
+  await h.layoutStep("Familiar sight bar: Mind Spike's Targets card lists the goblin only through the owl's eyes (rule on), with the house-rule line", async () => {
+    // asserts: scripts/planner.mjs:461 (sightNow), scripts/panel.mjs:169 (sightCard), scripts/familiar-sight.mjs:73 (seesFor)
+    await darkWith(async ({ setRule }) => {
+      await setRule("off");
+      await openTargets("Mind Spike");
+      t.ok(!row(), `rule off: no goblin row (card: ${hq(".fp-goal")?.textContent})`);
+      t.ok(hq(".fp-goal")?.textContent.includes("No creature you can target from here."), "rule off: the card says so");
+      await setRule("both");
+      await h.waitIs(t, "rule on: the goblin row is listed, without pressing the card again", () => !!row()?.offsetParent, true);
+      t.ok(row().textContent.includes(FAM), `line 2: ${row().textContent}`);
+    });
+  }, { proposals: false });
+
+  await h.layoutStep("Familiar sight bar: a wall that blocks sight keeps the goblin off the Targets card; without the wall it is there", async () => {
+    // asserts: scripts/familiar-sight.mjs:41 (clearPath), scripts/planner.mjs:461 (sightNow)
+    await darkWith(async ({ setRule, sightWall }) => {
+      await setRule("both");
+      await openTargets("Mind Spike");
+      await h.waitIs(t, "no wall: the goblin row is listed", () => !!row()?.offsetParent, true);
+      await stopPlanning(false);
+      await sightWall();
+      await h.selectToken(ft);
+      await openTargets("Mind Spike");
+      await h.waitHas(t, "the empty line", () => hq(".fp-goal")?.textContent, ["No creature you can target from here."]);
+      t.ok(!row(), "behind the wall: no goblin row");
+    });
+  }, { proposals: false });
+
+  await h.layoutStep("Familiar sight bar: picking the goblin and Apply writes the flag on the wizard and the Bonus Action step in the plan", async () => {
+    // asserts: scripts/planner.mjs:483 (goalWords steps), scripts/planner.mjs:143 (writeLook on Apply), scripts/familiar-sight.mjs:122 (writeLook)
+    await darkWith(async ({ owl, setRule }) => {
+      await setRule("both");
+      await openTargets("Mind Spike");
+      await h.waitIs(t, "the goblin row is listed", () => !!row()?.offsetParent, true);
+      await press(t, "sight", `[data-fp="sight"][data-token="${gt.id}"]`);
+      await clickMap(2, 5);
+      await press(t, "apply");
+      await h.waitIs(t, "the flag names the owl", () => fighter.getFlag(MODULE_ID, "seeingThrough")?.familiar, owl.id);
+      await h.waitIs(t, "the saved plan's steps", () => (getPlan(ft)?.goal?.steps ?? []).join("|"), "See through its eyes: your Bonus Action");
+      t.equal(getPlan(ft)?.goal?.target, "Test Goblin", "the target is in the plan");
+    });
+  }, { proposals: false });
+
+  await h.layoutStep("Familiar sight bar: Attack with Fire Bolt in the dark lights squares amber (Disadvantage); a sight wall leaves none on the wizard's side", async () => {
+    // asserts: scripts/goals.mjs:120 (clearPath, unseen), scripts/goal-core.mjs:117 (amber)
+    await darkWith(async ({ sightWall }) => {
+      const spell = usesFor(ft, "range").find(u => u.name === "Fire Bolt");
+      t.ok(spell, `Fire Bolt is a use: ${usesFor(ft, "range").map(u => u.name)}`);
+      const lights = () => litSquares(ft, { goal: "range", use: spell, target: gt, budget: 30, gm: false, constrain: plannerConstrain(ft) });
+      const open = lights();
+      t.ok(open.length > 0, "lit squares in the dark");
+      t.equal(shadeAt(open, 2, 5), "amber", `a square 25 ft away is amber: ${open.slice(0, 3).map(q => `${key(q)} ${q.shade}`)}`);
+      t.ok(open.every(q => q.shade === "amber" && q.why === "can't see it: Disadvantage"), `every lit square is amber and says why: ${JSON.stringify(open.slice(0, 2))}`);
+      await sightWall();
+      const behind = lights();
+      t.ok(behind.length > 0 && behind.length < open.length, `the squares east of the wall stay: ${behind.length} of ${open.length}`);
+      t.equal(shadeAt(behind, 2, 5), "none", "the square west of the wall is not lit");
+      t.ok(behind.some(q => q.x >= 4 * SQ), `a square east of the wall is lit: ${behind.map(key)}`);
+    });
+  }, { proposals: false });
+
+  await h.layoutStep("Familiar sight bar: Unseen Servant's spots beside the wizard come through the owl's eyes (rule on) and are none with the rule off", async () => {
+    // asserts: scripts/help.mjs:53 (spaceVerdict filter), scripts/familiar-sight.mjs:94 (spaceVerdict)
+    await darkWith(async ({ setRule }) => {
+      const open = async () => {
+        await h.selectToken(ft);
+        await press(t, "goal-summon");
+        await press(t, "choice", '[data-fp="choice"][data-choice="helper"]');
+        await until(() => hq('[data-fp="card"][data-card="Unseen Servant"]')?.offsetParent, () => `the spell row (bar shows: ${shown()})`);
+        await press(t, "card", '[data-fp="card"][data-card="Unseen Servant"]');
+      };
+      await setRule("both");
+      await open();
+      await h.waitHas(t, "a spot beside you, through the owl", () => hq(".fp-goal")?.textContent, ["beside you", FAM]);
+      await stopPlanning(false);
+      await setRule("off");
+      await open();
+      await h.waitHas(t, "rule off: no spot", () => hq(".fp-goal")?.textContent, ["No spot within reach."]); // panel.mjs: the Summon card's empty line
+      t.ok(!hq(".fp-goal")?.textContent.includes(FAM), "rule off: no familiar line");
+    });
+  }, { proposals: false });
+
+  await t.step("Familiar sight setting: Table Rules sets it and Flight Plan reads the same value, put back after", async () => {
+    // asserts: scripts/features.mjs:195 (setting), scripts/features.mjs:261 (Table Rules row)
+    if (!game.modules.get("table-rules")?.active) t.notRun("Table Rules is not active in this world");
+    const hub = game.modules.get("table-rules").api;
+    // The api only registers, lists and opens; the write is Table Rules' own applyChanges (scripts/sync.mjs:53), the one its window saves with.
+    const { applyChanges } = await import(`${location.origin}/modules/table-rules/scripts/sync.mjs`);
+    const was = game.settings.get(MODULE_ID, "familiarSight");
+    try {
+      await game.settings.set(MODULE_ID, "familiarSight", "off");
+      await applyChanges([{ moduleId: MODULE_ID, key: "familiarSight", value: "both" }], { whisper: true });
+      await h.waitIs(t, "Flight Plan's value", () => game.settings.get(MODULE_ID, "familiarSight"), "both");
+      const rule = hub.rules().find(m => m.moduleId === MODULE_ID)?.rules?.find(r => r.key === "familiarSight");
+      t.equal(rule?.value, "both", `Table Rules reads the same: ${JSON.stringify(rule)}`);
+    } finally { await game.settings.set(MODULE_ID, "familiarSight", was); }
+    t.equal(game.settings.get(MODULE_ID, "familiarSight"), was, "put back");
   });
 }

@@ -2226,5 +2226,109 @@ await test("B61 live wrappers measure squares with Foundry's grid", async () => 
   ]) assert.ok(read(f).includes(line), `${f}: ${line}`);
 });
 
+// ---------- 05d section 20: see through a familiar's eyes (B72) ----------
+const FSC = await import("../scripts/familiar-sight-core.mjs");
+const FSV = await import("../scripts/familiar-sight.mjs");
+const base20 = { clear: true, inRange: true, needsSight: true, spell: "Mind Spike", youSee: false, mode: "both", looking: false,
+  familiar: { feet: 30, awake: true }, familiarSees: true, onTurn: true, bonusFree: true, flagFresh: false };
+await test("20 setting default: familiarSightMode is off when nothing is set, and with the master off", () => {
+  const had = globalThis.game.settings;
+  try {
+    globalThis.game.settings = { get: () => { throw new Error("not registered"); } };
+    assert.equal(FSV.familiarSightMode(), "off");
+    for (const [homebrew, want] of [[true, "both"], [false, "off"]]) {
+      globalThis.game.settings = { get: (m, k) => ({ familiarSight: "both", homebrew })[k] };
+      assert.equal(FSV.familiarSightMode(), want, `homebrew ${homebrew}`);
+    }
+  } finally { globalThis.game.settings = had; }
+  assert.deepEqual(Object.keys(FSC.FAMILIAR_SIGHT_CHOICES), ["off", "both", "itsEyes"]);
+});
+await test("20 verdict: you see, rule off, familiar, its eyes only", () => {
+  const v = f => FSC.sightVerdict({ ...base20, ...f });
+  assert.deepEqual(v({ youSee: true, mode: "off" }), { ok: true, via: "you", why: "" });
+  assert.deepEqual(v({ mode: "off" }), { ok: false, via: null, why: "You can't see it" });
+  assert.deepEqual(v({}), { ok: true, via: "familiar", why: "" });
+  assert.equal(v({ mode: "itsEyes", looking: true, youSee: true, familiarSees: false }).ok, false);
+  assert.equal(v({ mode: "itsEyes", looking: true, youSee: true, familiarSees: false }).why, "Neither you nor your familiar sees it");
+  const own = v({ mode: "itsEyes", looking: false, youSee: true, familiarSees: false });
+  assert.deepEqual([own.ok, own.via], [true, "you"]);
+});
+await test("20 verdict: clear path kept, 100 ft, Bonus Action spell, off turn, no sight needed, space", () => {
+  const v = f => FSC.sightVerdict({ ...base20, ...f });
+  assert.equal(v({ clear: false }).why, "No clear path (Total Cover)");
+  assert.equal(v({ clear: false, youSee: true }).ok, false, "the clear path comes first");
+  assert.equal(v({ familiar: { feet: 110, awake: true } }).why, "You can't see it");
+  assert.equal(v({ familiar: { feet: 100, awake: true } }).via, "familiar", "exactly 100 ft counts");
+  assert.equal(v({ spell: "Healing Word" }).why, "Seeing through its eyes needs your Bonus Action");
+  assert.equal(v({ onTurn: false, flagFresh: true }).via, "familiar");
+  assert.equal(v({ onTurn: false, flagFresh: false }).ok, false);
+  const fire = v({ needsSight: false, spell: "Fire Bolt", mode: "off" });
+  assert.deepEqual([fire.ok, fire.via], [true, null]);
+  assert.equal(v({ spell: "Misty Step", needsSight: true }).why, "Seeing through its eyes needs your Bonus Action", "space verdict");
+  assert.equal(v({ familiar: null }).why, "You can't see it");
+  assert.equal(v({ familiar: { feet: 10, awake: false } }).why, "You can't see it");
+});
+await test("20 spell list", () => {
+  for (const n of ["mind sliver", "healing word", "hold person"]) assert.ok(FSC.SIGHT_SPELLS.has(n), n);
+  for (const n of ["fire bolt", "misty step", "heat metal"]) assert.ok(!FSC.SIGHT_SPELLS.has(n), n);
+});
+await test("20 verdict: Bonus Action already spent, a Bonus Action spell, and the look planned now", () => {
+  const v = f => FSC.sightVerdict({ ...base20, ...f });
+  assert.equal(v({ bonusFree: false }).why, "Seeing through its eyes needs your Bonus Action");
+  assert.equal(v({ bonusFree: false }).ok, false);
+  assert.equal(v({ spell: "Shocking Grasp", spellAction: "Bonus Action", needsSight: true }).ok, false, "a Bonus Action spell by its action");
+  assert.equal(v({ looking: true, bonusFree: false }).via, "familiar", "the planned look is the Bonus Action");
+  assert.equal(v({ looking: true, spell: "Hex" }).why, "Seeing through its eyes needs your Bonus Action", "look and Bonus Action spell: two Bonus Actions");
+  assert.equal(v({ onTurn: false, flagFresh: false, looking: true }).via, "familiar");
+});
+await test("20 the look flag: written on Apply, fresh in the same combat, cleared at the caster's turn start", async () => {
+  const flagsOf = new Map();
+  const mk = (id, owner) => ({ id, name: id, parent: null, actor: { uuid: `Actor.${id}`, statuses: new Set(), system: { attributes: { hp: { value: 5 } } },
+    getFlag: (m, k) => (k === "companion" && owner ? { owner, type: "familiar" } : flagsOf.get(`${id}.${k}`)),
+    setFlag: async (m, k, v) => { flagsOf.set(`${id}.${k}`, structuredClone(v)); }, unsetFlag: async (m, k) => { flagsOf.delete(`${id}.${k}`); } } });
+  const wiz = mk("wiz"), owl = mk("owl", "Actor.wiz"), other = mk("rat", "Actor.someoneElse");
+  const sceneT = { tokens: [wiz, owl, other] }; for (const t of sceneT.tokens) t.parent = sceneT;
+  assert.equal(FSV.familiarOf(wiz)?.id, "owl", "the token marked familiar whose owner is the caster");
+  assert.equal(FSV.familiarOf(owl), null);
+  const had = game.combat;
+  game.combat = { id: "c9", started: true, round: 3, turn: 1, scene: null, combatants: [], combatant: null };
+  try {
+    assert.equal(FSV.fresh(wiz, FSV.lookOf(wiz)), false, "no flag");
+    await FSV.writeLook(wiz);
+    assert.deepEqual(flagsOf.get("wiz.seeingThrough"), { familiar: "owl", combat: "c9", round: 3, turn: 1 });
+    assert.equal(FSV.fresh(wiz, FSV.lookOf(wiz)), true);
+    game.combat = { ...game.combat, id: "c10" };
+    assert.equal(FSV.fresh(wiz, FSV.lookOf(wiz)), false, "another combat");
+    await FSV.clearLook({ actor: wiz.actor });
+    assert.equal(flagsOf.has("wiz.seeingThrough"), false, "cleared at turn start");
+  } finally { game.combat = had; }
+});
+await test("20 wiring smoke check (not coverage): the setting, the Table Rules row and the turn-start clear are written in features.mjs", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../scripts/features.mjs", import.meta.url), "utf8");
+  assert.ok(src.includes('type: String, default: "both", choices: FAMILIAR_SIGHT_CHOICES,'), "setting: choice, default both, the shared choices");
+  assert.ok(src.includes('key: "familiarSight", type: "choice", label: "Seeing through a familiar\'s eyes"'), "Table Rules row");
+  assert.ok(src.includes("choices: FAMILIAR_SIGHT_CHOICES\n    }, {\n      key: \"frightenedTeleport\""), "the row uses the same choices object");
+  assert.ok(src.includes("await clearLook(cb);"), "the look ends at the caster's turn start");
+});
+await test("20 wiring smoke check (not coverage): Feather Fall, Attack, Summon and Misty Step call the verdict; live steps prove the behaviour", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
+  assert.ok(read("spells.mjs").includes("seesFor(caster, faller, { spell: FEATHER_FALL.spell, range: FEATHER_FALL.range }).ok"), "Feather Fall");
+  assert.ok(read("goals.mjs").includes("facts.clear = clearPath(from, target, { from: p });"), "Attack clear path");
+  assert.ok(read("goals.mjs").includes("facts.unseen = canSee(from, target, { from: p }) === false;"), "Attack unseen");
+  assert.ok(read("help.mjs").includes("const v = spaceVerdict(tokenDoc, space,"), "Summon spots");
+  assert.ok(read("teleport.mjs").includes('trait.id === "misty-step" && spaceVerdict('), "Misty Step");
+});
+await test("20 Attack in the dark: an unseen target lights amber with the reason, a blocked one lights nothing", async () => {
+  const GCo = await import("../scripts/goal-core.mjs");
+  const use = GCo.useOf({ id: "fb", name: "Fire Bolt", type: "spell", system: { level: 0, range: { value: 120, units: "ft" }, activities: [{ type: "attack" }] } }, { character: true });
+  const mode = GCo.modeOf("attack", use);
+  const sh = o => GCo.shadeFor(mode, { use, feet: 30, ...o });
+  assert.deepEqual(sh({ clear: true, unseen: true }), { shade: "amber", why: "can't see it: Disadvantage" });
+  assert.equal(sh({ clear: false, unseen: true }), null, "no clear path: not lit");
+  assert.equal(sh({ clear: true, unseen: false }).shade, "green");
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

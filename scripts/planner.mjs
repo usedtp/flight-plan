@@ -5,9 +5,11 @@
  * Shows the running cost at every point against the movement left, and where a wall stops the path.
  * Shift+wheel or [ and ] set the height of the end square, else of the next point. The bar picks how the creature moves.
  */
+import { familiarSightMode, sightTargets, writeLook } from "./familiar-sight.mjs";
+import { SEE_THROUGH_STEP } from "./familiar-sight-core.mjs";
 import { log } from "./diag.mjs";
 import { MODULE_ID, record } from "./movement-log.mjs";
-import { keep, remainingFor, speeds, tokenSpeed } from "./tokens.mjs";
+import { activeCombat, keep, remainingFor, speeds, tokenSpeed } from "./tokens.mjs";
 import { floorAt, pricePlan } from "./pricing.mjs";
 import { getPlan, legStart, savePlan } from "./plan.mjs";
 import { getOverride } from "./override.mjs";
@@ -82,6 +84,7 @@ export function startPlanning(tokenDoc, onChange) {
     held: null,        // what those steps show now (hinder.mjs hinderInfo), or null
     assist: freshAssist(), // the Help, Protect and Summon picks (05b 18.4); the ally is pick.target
     aid: null,         // what those steps show now (help.mjs assistInfo), or null
+    sightCache: null,  // the Targets card rows for the open spell (05d 20.3): {key, info}
     lit: null,         // lit squares for the goal, or null when the goal lights none or is not picked yet
     litKey: ""         // what the lit squares were computed for (recomputed only when it changes)
   };
@@ -125,6 +128,7 @@ export async function stopPlanning(save = true) {
   const s = session;
   if (save) s.legs.forEach(lock);
   const drag = save && !s.asProposal ? dragChange(s.goal, s.pick.target, s.hinder, s.held) : null;
+  const look = save && !s.asProposal && !!lookRow(s);
   session = null;
   const view = canvas.app?.view;
   for (const [type, fn] of listeners.splice(0)) window.removeEventListener(type, fn, true);
@@ -136,6 +140,7 @@ export async function stopPlanning(save = true) {
     if (s.asProposal) await saveProposal(s.tokenDoc, s.legs, "draft", { avoid: s.avoid, note: s.note });
     else await savePlan(s.tokenDoc, s.legs, { avoid: s.avoid, note: s.note, goal: goalWords(s) });
     if (drag) requestDrag(s.tokenDoc, drag);
+    if (look) await writeLook(s.tokenDoc);
     record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
   }
   s.onChange?.();
@@ -337,6 +342,7 @@ export function setGoalChoice(id) {
   session.pick.card = null;
   if (isHinder(session.goal) || isAssist(session.goal)) session.pick.target = null;
   if (session.goal === "protect") session.pick.target = session.choice; // the ally is the level 2 choice
+  if (SPELL_GOALS.includes(session.goal)) session.pick.target = null;
   session.assist = freshAssist();
   session.aoe = freshAoe();
   session.hinder = freshHinder();
@@ -381,6 +387,7 @@ export function setGoalCard(name) {
   session.explore = freshExplore();
   session.aoe = freshAoe();
   session.assist = freshAssist();
+  if (SPELL_GOALS.includes(session.goal)) session.pick.target = null;
   return pickGoal({ card: session.pick.card === name ? null : name });
 }
 /** A press in the AoE card (05b 18.2). */
@@ -432,9 +439,40 @@ export function goalState() {
     assist: session.aid,
     away: session.out,
     explore: session.found,
+    sight: sightNow(t),
     lit: session.lit
   };
 }
+
+/* ---- 05d section 20 (B72): the Targets card for Single and Multiple target spells ---- */
+
+const SPELL_GOALS = ["spellDamage", "control", "debuff", "buff", "healing"];
+/** A press on a creature in the Targets card. */
+export function setSight(id) {
+  if (!session) return;
+  pickGoal({ target: session.pick.target === id ? null : id });
+}
+/** Where the caster casts from: the plan's last point, else where it stands. */
+function castFrom(s) {
+  const end = s.legs.at(-1)?.waypoints.at(-1);
+  return end ? { x: end.x, y: end.y, elevation: end.elevation ?? s.tokenDoc._source.elevation ?? 0 } : null;
+}
+/** The Targets card for the picked spell: {spell, rows, picked}, or null when this goal has none. */
+function sightNow(t, s = session) {
+  if (!s || !SPELL_GOALS.includes(s.goal) || !["single", "multiple"].includes(s.choice) || !s.pick.card) return null;
+  const spell = summaryFor(t).spells.find(x => x.name === s.pick.card);
+  if (!spell) return null;
+  const from = castFrom(s);
+  const key = [s.goal, s.choice, spell.name, from?.x, from?.y, t._source.x, t._source.y, activeCombat(t.parent)?.turn, familiarSightMode()].join("|");
+  if (s.sightCache?.key !== key) {
+    let rows = [];
+    try { rows = sightTargets(t, spell, { from }); } catch (err) { log().error("planner: the Targets card failed", err, { spell: spell.name }); }
+    s.sightCache = { key, info: { spell: spell.name, rows, picked: s.pick.target } };
+  }
+  return { ...s.sightCache.info, picked: s.pick.target };
+}
+/** The picked target's row when it is seen only through the familiar, else null. */
+const lookRow = s => { const info = sightNow(s.tokenDoc, s); return info?.rows.find(r => r.id === s.pick.target && r.via === "familiar") ?? null; };
 
 /** The goal as saved with the plan: names, so the GM reads it in words. */
 function goalWords(s) {
@@ -442,7 +480,8 @@ function goalWords(s) {
   const g = goalById(s.goal);
   const use = s.pick.use ? usesFor(s.tokenDoc, s.goal).find(u => u.id === s.pick.use)?.name ?? null : s.choice === "aoe" ? s.pick.card ?? null : null;
   const target = s.pick.target ? s.tokenDoc.parent?.tokens.get(s.pick.target)?.name ?? null : null;
-  return { id: s.goal, label: g?.label ?? s.goal, use, target, ...(s.choice ? { choice: s.choice } : {}), ...(s.pick.card ? { card: s.pick.card } : {}) };
+  const look = lookRow(s) ? { steps: [`${SEE_THROUGH_STEP}: your Bonus Action`] } : {};
+  return { id: s.goal, label: g?.label ?? s.goal, use, target, ...(s.choice ? { choice: s.choice } : {}), ...(s.pick.card ? { card: s.pick.card } : {}), ...look };
 }
 
 /** The picked area spell's steps and spots; null when the goal is not an AoE spell. */

@@ -10,7 +10,7 @@ import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remaining
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState, setSight } from "./planner.mjs";
 import { litText } from "./goals.mjs";
 import { DASH_GOALS } from "./goal-core.mjs";
 import { avoidFor } from "./avoid.mjs";
@@ -156,12 +156,20 @@ function goalCards(goal, summary, state) {
   }
   const spell = summary?.spells.find(x => x.name === state?.pick?.card) ?? null;
   if (state?.area) cards += aoeCard(state.area, row);
+  if (state?.sight) cards += sightCard(state.sight, row);
   if (state?.hinder) cards += hinderCard(state.hinder, row);
   if (state?.assist) cards += assistCard(state.assist, row);
   if (state?.away) cards += awayCard(state.away, row);
   if (state?.explore) cards += exploreCard(state.explore, row);
   const steps = stepsFor(goal.id, state?.choice ?? null, spell, { ...summary, flank: !!state?.flank });
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><div class="fp-fold">${fold}</div>${cards}${steps.length ? `<ol>${steps.map(x => `<li>${esc(x.label)}</li>`).join("")}</ol>` : ""}</div>`;
+}
+
+/** The Targets step of a Single or Multiple target spell (05d 20.3, B72): creatures you can target, nearest first. */
+function sightCard(info, row) {
+  const body = info.rows.map(r => row("sight", `data-token="${esc(r.id)}"`, r, r.id === info.picked)).join("")
+    || '<div class="fp-warn">No creature you can target from here.</div>';
+  return `<div class="fp-card"><span class="fp-pill">Targets</span>${body}</div>`;
 }
 
 /** The AoE steps (05b 18.2): finished steps fold into one line each; the open step is one card. */
@@ -601,6 +609,7 @@ export const renderPanel = () => log().guard("panel", () => {
   for (const [fp, kind] of [["sally", "ally"], ["senemy", "enemy"], ["sspot", "spot"]]) {
     for (const b of el.querySelectorAll(`[data-fp=${fp}]`)) b.addEventListener("click", () => log().guard(`panel.${fp}`, () => setAssist(kind, b.dataset.token ?? b.dataset.spot)));
   }
+  for (const b of el.querySelectorAll("[data-fp=sight]")) b.addEventListener("click", () => log().guard("panel.sight", () => setSight(b.dataset.token)));
   for (const b of el.querySelectorAll("[data-fp=use]")) b.addEventListener("click", () => log().guard("panel.use", () => setGoalUse(b.dataset.use)));
   for (const b of el.querySelectorAll("[data-fp=aim]")) b.addEventListener("click", () => log().guard("panel.aim", () => setGoalTarget(b.dataset.token)));
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));

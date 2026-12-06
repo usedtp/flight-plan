@@ -97,8 +97,8 @@ await test("Table Rules: registered with allow key homebrew, its house rules, on
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
   hubActive = true; F.registerHouseRules(); hubActive = false;
-  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking", "frightenedTeleport", "hasteLethargy"]]);
-  assert.deepEqual([game.settings.get("flight-plan", "flanking"), game.settings.get("flight-plan", "frightenedTeleport"), game.settings.get("flight-plan", "hasteLethargy")], [false, "block", "manual"], "defaults: Flanking off, Frightened block, Haste manual");
+  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking", "familiarSight", "frightenedTeleport", "hasteLethargy"]]);
+  assert.deepEqual([game.settings.get("flight-plan", "flanking"), game.settings.get("flight-plan", "frightenedTeleport"), game.settings.get("flight-plan", "hasteLethargy"), game.settings.get("flight-plan", "familiarSight")], [false, "block", "manual", "both"], "defaults: Flanking off, Frightened block, Haste manual, familiar sight both");
 });
 await test("only a Reaction activity marks the Reaction", async () => {
   reset();
@@ -811,7 +811,7 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
     const { readFileSync } = await import("node:fs");
     const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
     // The nine goal bar steps use the same wrapper (not callable here without a world).
-    assert.equal(read("selftest-bar.mjs").split("await h.layoutStep(").length - 1, 15, "the 15 goal bar steps are layout steps: 26 not run in all");
+    assert.equal(read("selftest-bar.mjs").split("await h.layoutStep(").length - 1, 20, "the 20 goal bar steps are layout steps");
     assert.equal(read("selftest-bar.mjs").split("assertOneBar(t);").length - 1, 2, "both installed-panel steps check there is one bar");
     assert.ok(read("selftest.mjs").includes("if (dry() && !t.layout && !document.querySelector"), "asked for layout, the picker is pressed: no select fallback");
   } finally { delete globalThis.flightPlanDryRun; delete globalThis.location; }

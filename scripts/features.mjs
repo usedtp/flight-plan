@@ -2,6 +2,8 @@
  * Wiring for Reaction tracking, check cards, GM overrides and house rules.
  * Kept in one place so main.mjs and a pre-release dry run connect the same things.
  */
+import { FAMILIAR_SIGHT_CHOICES } from "./familiar-sight-core.mjs";
+import { clearLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
 import { keepAloft, onDismountMessage, onInfluenceMessage, onMountDashMessage, onMountEffect, onMountCombatStart, onMountForced, onMountMessage, onMountMove, onTokenGone, onTokenHud, registerMountButtons } from "./mounts.mjs";
 import { onUrgeMessage, registerExploreButtons } from "./explore.mjs";
@@ -187,6 +189,12 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: !game.modules.get("table-rules")?.active, type: Boolean, default: false,
     onChange: () => rerender()
   });
+  add("familiarSight", {
+    name: "Seeing through a familiar's eyes (house rule)",
+    hint: "Spells that need a creature you can see may use what your familiar sees. A clear path from you is still needed. Starts on, with Allow house rules.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "both", choices: FAMILIAR_SIGHT_CHOICES,
+    onChange: () => rerender()
+  });
   add("frightenedTeleport", {
     name: "Frightened: teleport toward the source (house rule)",
     hint: "Default: a Frightened creature can't teleport closer to the source of its fear.",
@@ -249,6 +257,10 @@ export function registerHouseRules() {
     }, {
       key: "flanking", type: "boolean", label: "Flanking",
       hint: "You and an ally on opposite sides of a foe have Advantage on melee attacks against it.", phb: "PHB 2024: no flanking rule (2014 DMG optional rule)."
+    }, {
+      key: "familiarSight", type: "choice", label: "Seeing through a familiar's eyes",
+      hint: "Spells that need a creature you can see may use what your familiar sees. A clear path from you is still needed.",
+      phb: "PHB 2024: Find Familiar lets you see through its eyes; it does not say this counts for spells. Rules as written: off.", choices: FAMILIAR_SIGHT_CHOICES
     }, {
       key: "frightenedTeleport", type: "choice", label: "Frightened: teleport toward the source",
       hint: "Walking closer stays blocked.", phb: "PHB 2024: a Frightened creature can't willingly move closer. Flight Plan: a teleport is blocked too.", choices: FRIGHT_TP_CHOICES
@@ -481,6 +493,7 @@ export function registerFeatureHooks(rerender = () => {}) {
     for (const t of group) {
       const cb = Array.from(combat.combatants).find(c => c.token?.id === t.id) ?? combat.combatant;
       await clearReaction(cb);
+      await clearLook(cb); // 05d 20.4: the look through a familiar's eyes ends at the caster's next turn
       // Core clears movement history only at a creature's own entry.
       if (cb.id !== combat.combatant.id) await cb.clearMovementHistory();
       await onTurnStartReady(t);

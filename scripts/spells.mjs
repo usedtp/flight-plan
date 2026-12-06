@@ -4,6 +4,7 @@
  * Charge Attack, Step of the Wind extras, Psi-Powered Leap, Acrobatic Movement.
  * Speeds themselves come from dnd5e.
  */
+import { seesFor } from "./familiar-sight.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { activeCombat, label, ledger, origin, spaceCenters, speeds, tokenDistance, turnKey, updateLedger, isTurnOf } from "./tokens.mjs";
@@ -123,6 +124,9 @@ export function fallsFreely(actor) {
 /*  Feather Fall                                */
 /* -------------------------------------------- */
 
+/** A caster sees the faller: with its own eyes, or through its familiar's (house rule, 05d 20.3; its Reaction case). */
+const featherSees = (caster, faller) => canSee(caster, faller) !== false || seesFor(caster, faller, { spell: FEATHER_FALL.spell, range: FEATHER_FALL.range }).ok;
+
 /** Combatants that can cast Feather Fall for this faller: within 60 ft, seeing it, Reaction free. */
 export function featherCasters(faller) {
   if (!featureMovesOn()) return [];
@@ -130,7 +134,7 @@ export function featherCasters(faller) {
     && itemNamed(t.actor, FEATHER_FALL.spell)
     && !reactionUsed(t) && !cantReact(t)
     && !["incapacitated", "unconscious", "dead"].some(s => t.actor.statuses?.has(s))
-    && (t.id === faller.id || (tokenDistance(t, faller) <= FEATHER_FALL.range && canSee(t, faller) !== false)));
+    && (t.id === faller.id || (tokenDistance(t, faller) <= FEATHER_FALL.range && featherSees(t, faller))));
 }
 
 /** Card button, in the caster's browser: cast through dnd5e, then tell the GM. */
