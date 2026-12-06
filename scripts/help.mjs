@@ -4,6 +4,7 @@
  */
 import { remainingFor, tokenDistance } from "./tokens.mjs";
 import { areaCreatures } from "./aoe.mjs";
+import { canFlank, flankingOn } from "./flank.mjs";
 import { guardSpots, helpAllies, helpSpots, summonSpots } from "./help-core.mjs";
 
 const SUMMON_RANGE = 30;
@@ -53,9 +54,10 @@ export function assistInfo(tokenDoc, goal, choice, pick, picks, summary) {
         .map(a => ({ id: a.id, name: a.name, line2: [a.features.includes("Sneak Attack") ? "Sneak Attack" : "", `${a.feet} ft`].filter(Boolean).join(" · ") }));
       return info;
     }
+    const flankers = flankingOn() ? s.allies.filter(c => canFlank(c.t)) : [];
     if (goal === "protect") {
       const guard = features(tokenDoc.actor).some(n => /^(fighting style: )?(protection|interception)$/i.test(n));
-      info.spots = guardSpots({ ...base, ally, enemies: s.enemies, protection: guard, speed });
+      info.spots = guardSpots({ ...base, ally, enemies: s.enemies, protection: guard, speed, flankers });
     } else {
       info.done.push(`Which ally: ${ally.name}`);
       const others = s.occupied.filter(c => c.name !== ally.name);
@@ -70,7 +72,7 @@ export function assistInfo(tokenDoc, goal, choice, pick, picks, summary) {
         }
         info.done.push(`Which enemy: ${enemy.name}`);
         if (choice === "distract") { info.step = "rest"; return info; }
-        info.spots = helpSpots({ ...base, occupied: s.occupied, enemy, ally, enemies: s.enemies, speed });
+        info.spots = helpSpots({ ...base, occupied: s.occupied, enemy, ally, enemies: s.enemies, speed, flankers });
       }
     }
   }

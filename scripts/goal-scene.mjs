@@ -7,6 +7,7 @@ import { MODULE_ID } from "./movement-log.mjs";
 import { activeCombat, tokenDistance } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
 import { accepts, controlOf, mountOf, rideable } from "./mounts.mjs";
+import { companionInfo, incapacitated } from "./companion-core.mjs";
 import { summarise } from "./goal-tree.mjs";
 import { holdsOn } from "./grapple.mjs";
 import { teleportOn, teleportsOf } from "./teleport.mjs";
@@ -124,6 +125,24 @@ function exploreFacts(tokenDoc) {
   };
 }
 
+/** A familiar's touch spells reach it within this far of its owner (Find Familiar, PHB). */
+const FAMILIAR_REACH = 100;
+
+/** Who the creature is for the goal tree (05b 18.7): a controlled mount, familiar, Primal Companion or beast. */
+function helperFacts(tokenDoc) {
+  const control = controlOf(tokenDoc);
+  if (control === "controlled") return { helper: "controlledMount" };
+  const info = companionInfo(tokenDoc);
+  const helper = info?.type === "familiar" ? "familiar" : info?.type === "beast" ? "primal" : null;
+  if (!helper) {
+    const beast = control === "independent" || (tokenDoc.actor.type === "npc" && tokenDoc.actor.system?.details?.type?.value === "beast");
+    return { helper: beast ? "beast" : null };
+  }
+  const owner = Array.from(tokenDoc.parent?.tokens ?? []).find(t => t.actor?.uuid === info.owner) ?? null;
+  const near = !!owner && tokenDistance(tokenDoc, owner) <= FAMILIAR_REACH;
+  return { helper, owner: helper === "familiar" && near ? owner.actor : null, ownerIncapacitated: !!owner && incapacitated(owner.actor) };
+}
+
 /** The goal-tree summary of a token (05b 18.0). */
 export function summaryFor(tokenDoc) {
   const combat = activeCombat(tokenDoc.parent);
@@ -132,11 +151,11 @@ export function summaryFor(tokenDoc) {
   const allies = Array.from(tokenDoc.parent?.tokens ?? []).filter(t => t.id !== tokenDoc.id && t.actor && inCombat.has(t.id) && !isHostile(tokenDoc.disposition, t.disposition)
     && tokenDistance(tokenDoc, t) <= 120);
   const allyConditions = [...new Set(allies.flatMap(t => conditionsOf(t.actor)))];
-  let helper = null;
-  try { helper = controlOf(tokenDoc) === "controlled" ? "controlledMount" : null; } catch (err) { log().warn("goal-scene: could not read the rider", { message: err.message }); }
+  let who = { helper: null };
+  try { who = helperFacts(tokenDoc); } catch (err) { log().warn("goal-scene: could not read the companion or rider", { message: err.message }); }
   let mount = { near: false, mounted: false };
   try { mount = { mounted: !!mountOf(tokenDoc), near: rideable(tokenDoc).some(m => gm || accepts(m, tokenDoc)) }; } catch (err) { log().warn("goal-scene: could not read mounts", { message: err.message }); }
   const downAlly = allies.some(t => Number(t.actor.system?.attributes?.hp?.value) <= 0 && Number(t.actor.system?.attributes?.hp?.max) > 0);
-  return summarise(tokenDoc.actor, { mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), helper, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
+  return summarise(tokenDoc.actor, { mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), ...who, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
     allies: allies.map(t => ({ id: t.id, name: t.name })) });
 }

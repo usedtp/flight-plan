@@ -1634,4 +1634,110 @@ export async function goalSteps(t, h) {
       t.equal(getPlan(ft)?.legs?.[0]?.waypoints?.at(-1)?.x, 8 * SQ, "the clicked square is the plan's last point");
     } finally { for (const i of made) await i.delete(); }
   }, { proposals: false });
+
+  /* ---- 05b 18.7 and 18.8 (0.35.0, B77): who gives the order, and the Flanking house rule. ---- */
+
+  await h.layoutStep("Familiar bar: Healing asks Your touch spell or It does it; the touch spell lists Cure Wounds", async () => {
+    // asserts: scripts/goal-tree.mjs:151 (familiarChoices), :343 (level2); scripts/panel.mjs:148 (choice rows)
+    const hp = h.ally.actor.system.attributes.hp.value;
+    const made = await t.items(fighter, "dnd5e.spells24", ["Cure Wounds"]);
+    let owl = null, owlActor = null;
+    try {
+      for (const i of made) await i.update({ "system.prepared": 1 });
+      owlActor = await t.actor({ name: "Test Owl", type: "npc", system: { attributes: { hp: { value: 2, max: 2 } } },
+        flags: { [MODULE_ID]: { companion: { owner: fighter.uuid, type: "familiar" } } }, prototypeToken: { actorLink: true, disposition: 1 } });
+      owl = await t.token(owlActor, { x: 1 * SQ, y: 7 * SQ });
+      await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: owl.id, sceneId: owl.parent.id, actorId: owl.actorId, initiative: 1 }]);
+      await withAlly(async () => {
+        await h.ally.actor.update({ "system.attributes.hp.value": 0 });
+        await until(() => summaryFor(owl).downAlly, () => `an ally at 0 HP: ${JSON.stringify(summaryFor(owl).allies)}`);
+        await h.selectToken(owl);
+        await until(() => hq('[data-fp="goal-healing"]'), () => `the familiar's Healing (bar shows: ${shown()})`);
+        t.ok(!hq('[data-fp="goal-attack"]'), `a familiar never attacks: ${shown()}`);
+        await press(t, "goal-healing");
+        const choices = () => Array.from(document.querySelectorAll(`${BAR} [data-fp="choice"]`));
+        await h.waitIs(t, "level 2 of Healing", () => choices().map(b => b.querySelector(".fp-l1")?.textContent), ["Your touch spell", "It does it"]);
+        t.equal(choices().filter(b => b.offsetParent).length, 2, "both rows are visible");
+        await press(t, "choice", '[data-fp="choice"][data-choice="touch"]');
+        const card = () => hq('[data-fp="card"][data-card="Cure Wounds"]');
+        await until(() => card()?.offsetParent, () => `level 3 lists the touch spell: ${hq(".fp-goal")?.textContent}`);
+        t.ok(!hq('[data-fp="choice"][data-choice="single"]'), `no Single target step: ${hq(".fp-goal")?.textContent}`);
+      });
+    } finally {
+      await pressKey("Escape");
+      await h.ally.actor.update({ "system.attributes.hp.value": hp });
+      if (owl) {
+        await h.combat.deleteEmbeddedDocuments("Combatant", Array.from(h.combat.combatants).filter(c => c.tokenId === owl.id).map(c => c.id));
+        await owl.delete();
+      }
+      await owlActor?.delete();
+      for (const i of made) await i.delete();
+      await h.selectToken(ft);
+    }
+    t.ok(!owl || !ft.parent.tokens.has(owl.id), "the familiar is gone");
+  }, { proposals: false });
+
+  await h.layoutStep("Flanking bar: with the house rule on, only the square opposite the ally is marked, and the Where step says so", async () => {
+    // asserts: scripts/goals.mjs:128 (flank on a lit square), scripts/planner.mjs:511 (mark drawn), scripts/goal-tree.mjs:427 (Where step)
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    const rules = { flanking: game.settings.get(MODULE_ID, "flanking"), homebrew: game.settings.get(MODULE_ID, "homebrew") };
+    const made = await equip(fighter, ["Longsword"]);
+    const planner = () => canvas.interface.children.find(c => c.name === "flight-plan-planner" && !c.destroyed);
+    const marks = () => (planner()?.fpFlanks ?? []).map(p => `${p.x / SQ},${p.y / SQ}`).sort();
+    try {
+      await game.settings.set(MODULE_ID, "homebrew", true);
+      await game.settings.set(MODULE_ID, "flanking", true);
+      await withAlly(async () => {
+        await place(ft, 8, 5);
+        await place(gt, 5, 5);
+        await place(h.ally, 4, 5);
+        await fullMove();
+        await h.selectToken(ft);
+        await press(t, "goal-attack");
+        const use = `[data-fp="use"][data-use="${useId("Longsword")?.id}"]`;
+        await until(() => hq(use), () => `With row (bar shows: ${shown()})`);
+        if (hq(use).getAttribute("aria-pressed") !== "true") await press(t, "use", use);
+        await until(() => hq(use)?.getAttribute("aria-pressed") === "true", "Longsword picked");
+        await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+        await h.waitIs(t, "flank marks on the map", marks, ["6,5"]);
+        await h.waitHas(t, "the Where step", () => hq(".fp-goal")?.textContent, ["Flank: Flanking (house rule)"]);
+      });
+    } finally {
+      await stopPlanning(false);
+      await game.settings.set(MODULE_ID, "flanking", rules.flanking);
+      await game.settings.set(MODULE_ID, "homebrew", rules.homebrew);
+      await ft.unsetFlag(MODULE_ID, "plan");
+      for (const i of made) await i.delete();
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Flanking setting: off by default, shown off in Table Rules, set on there reads in Flight Plan, put back", async () => {
+    // asserts: scripts/features.mjs:181 (setting), :226 (Table Rules row)
+    if (!game.modules.get("table-rules")?.active) t.notRun("Table Rules is not active in this world");
+    const hub = game.modules.get("table-rules").api;
+    const was = { master: game.settings.get("table-rules", "allowHouseRules"), allow: hub.rules().map(m => [m.moduleId, m.allowKey, m.allowed]), rule: game.settings.get(MODULE_ID, "flanking") };
+    const win = () => foundry.applications.instances.get("table-rules")?.element;
+    const box = () => win()?.querySelector(`[name="rule:${MODULE_ID}:flanking"]`);
+    t.equal(game.settings.settings.get(`${MODULE_ID}.flanking`)?.default, false, "registered off");
+    try {
+      await game.settings.set(MODULE_ID, "flanking", false);
+      hub.open();
+      await until(box, () => `Table Rules lists the setting: ${win()?.textContent}`);
+      t.equal(box().checked, false, "shown off in Table Rules");
+      const master = win().querySelector('[name="master"]');
+      if (!master.checked) master.click();
+      await until(() => !box().disabled, "rule row enabled");
+      box().click();
+      win().querySelector('button[type="submit"]').click();
+      await h.waitIs(t, "Flight Plan's Flanking setting", () => game.settings.get(MODULE_ID, "flanking"), true);
+    } finally {
+      await foundry.applications.instances.get("table-rules")?.close();
+      await game.settings.set(MODULE_ID, "flanking", was.rule);
+      await game.settings.set("table-rules", "allowHouseRules", was.master);
+      for (const [id, key, value] of was.allow) await game.settings.set(id, key, value);
+    }
+    t.equal(game.settings.get(MODULE_ID, "flanking"), was.rule, "put back");
+  });
 }

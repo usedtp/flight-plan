@@ -1447,7 +1447,7 @@ await test("18.4 allies' conditions are read from the scene: spell sleep is spel
     assert.equal(read({}).helper ?? null, null, "on foot");
     const flagged = control => ({ getFlag: (m, k) => (k === "rider" ? { ids: ["dfriend2"], control, owner: "x" } : undefined) });
     assert.equal(read({ mine: flagged("controlled") }).helper, "controlledMount");
-    assert.equal(read({ mine: flagged("independent") }).helper ?? null, null, "an independent mount acts on its own");
+    assert.equal(read({ mine: flagged("independent") }).helper, "beast", "an independent mount acts on its own, from its stat block (18.7)");
   } finally { game.combat = keep.combat; }
 });
 await test("18.4 Help sources: Distracting Strike only for who has it; Help action and ability check for anyone; no Shared Distraction", () => {

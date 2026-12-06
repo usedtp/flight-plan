@@ -178,6 +178,12 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: !game.modules.get("table-rules")?.active, type: Boolean, default: false,
     onChange: () => rerender()
   });
+  add("flanking", {
+    name: "Flanking (house rule)",
+    hint: "You and an ally on opposite sides of a foe have Advantage on melee attacks against it (the 2014 DMG optional rule). Flight Plan marks the flanking squares.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: Boolean, default: false,
+    onChange: () => rerender()
+  });
   add("homebrew", {
     name: "Allow house rules (homebrew)",
     hint: "Off: every Flight Plan house rule acts at its default.",
@@ -216,6 +222,9 @@ export function registerHouseRules() {
     }, {
       key: "choiceAllies", type: "boolean", label: "Allies step for spells where you choose who is affected",
       hint: "Sleep and the like. Off: the AoE plan skips the step.", phb: "PHB: you choose the creatures affected."
+    }, {
+      key: "flanking", type: "boolean", label: "Flanking",
+      hint: "You and an ally on opposite sides of a foe have Advantage on melee attacks against it.", phb: "PHB 2024: no flanking rule (2014 DMG optional rule)."
     }]
   });
 }

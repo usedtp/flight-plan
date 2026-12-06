@@ -16,6 +16,8 @@ import { activeCombat, canReact, hostilesOf, origin, reachOf, reachTester, token
 import { isHostile } from "./geometry.mjs";
 import { featsOf, litGoal, shadeFor, useOf, usesForGoal } from "./goal-core.mjs";
 import { PLAYER_REACH } from "./avoid-core.mjs";
+import { canFlank, flankingOn } from "./flank.mjs";
+import { flanksAny } from "./flank-core.mjs";
 
 const EPS = 1e-6;
 const MAX_SQUARES = 2500;
@@ -45,6 +47,14 @@ export function targetsFor(tokenDoc, goal, { gm = !!game.user?.isGM } = {}) {
     && (gm || t.object?.isVisible !== false)
     && (need !== "ally" || !isHostile(tokenDoc.disposition, t.disposition)));
   return out.map(t => ({ token: t, feet: tokenDistance(tokenDoc, t) })).sort((a, b) => a.feet - b.feet).map(x => x.token);
+}
+
+/** Allies that could flank this foe with the mover: in the combat, not hostile to the mover, seen, able to act. */
+function flankersFor(from, foe) {
+  const combat = activeCombat(from.parent);
+  const inCombat = new Set(Array.from(combat?.combatants ?? [], c => c.tokenId));
+  return Array.from(from.parent?.tokens ?? []).filter(t => t.id !== from.id && t.id !== foe.id && t.actor && !t.hidden && inCombat.has(t.id)
+    && !isHostile(from.disposition, t.disposition) && canFlank(t));
 }
 
 /**
@@ -79,6 +89,9 @@ export function litSquares(from, { goal, use = null, target = null, prior = [], 
   const hostiles = seenHostiles(from, gm);
   const inReach = reachTester(from, h => (gm ? reachOf(h.actor) : PLAYER_REACH));
   const near = reachTester(from, () => 5);
+  // 18.8 Flanking (house rule): melee weapons and Unarmed Strike only.
+  const flankers = goal === "next" && use?.kind === "weapon" && target && flankingOn() ? flankersFor(from, target) : [];
+  const square = (doc, at) => ({ x: at.x / size, y: at.y / size, width: doc.width ?? 1, height: doc.height ?? 1 });
   const n = Math.floor(left / feet);
   const candidates = [];
   for (let dx = -n; dx <= n; dx++) {
@@ -112,7 +125,8 @@ export function litSquares(from, { goal, use = null, target = null, prior = [], 
     if (occupantAt(from, p)) continue;
     const best = cheapest(from, prior, { ...p, action: action ?? "walk" }, { override, constrain, current, budget });
     if (!best) continue;
-    out.push({ x: p.x, y: p.y, shade: shade.shade, why: shade.why, ...(best.via ? { via: best.via } : {}) });
+    const flank = flankers.length && flanksAny(square(from, p), flankers.map(t => square(t, origin(t))), [square(target, origin(target))]);
+    out.push({ x: p.x, y: p.y, shade: shade.shade, why: shade.why, ...(best.via ? { via: best.via } : {}), ...(flank ? { flank: true } : {}) });
   }
   return out;
 }

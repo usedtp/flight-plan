@@ -15,7 +15,9 @@
  * Tags: damage, healing, control, debuff, buff, illusion, summon. Scopes: single, multiple, aoe.
  * Damage, healing, summon and illusion are tagged from the item's data. dnd5e has no field for Control, Debuff or
  * Buff: those come from the name lists below (knowledge/rules-2024.md, "Combat spells by goal", B60).
- * Also on the summary: downAlly (an ally at 0 Hit Points), choiceAllies (the setting).
+ * Also on the summary: downAlly (an ally at 0 Hit Points), choiceAllies (the setting). Companions and mounts (18.7):
+ * helper: "familiar" | "primal" | "controlledMount" | "beast" | null, touch: the owner's touch spells (familiar),
+ * ownerIncapacitated, steed: { goal, name } for a Find Steed mount's Bonus Action.
  */
 
 import { standUpCost } from "./geometry.mjs";
@@ -56,13 +58,17 @@ const GOAL_LIST = [
   { id: "hazard", label: "Leave a hazard", group: "away", when: s => !!s.hazard },
   { id: "escape", label: "Escape (Grappled)", group: "away", when: s => conditionOf(s, "grappled") },
   { id: "dodge", label: "Dodge", group: "safe", when: () => true },
+  { id: "disengage", label: "Disengage", group: "safe", when: () => false }, // 18.7: only companions and mounts; others retreat
   { id: "cover", label: "Take cover", group: "safe", when: () => true },
   { id: "hide", label: "Hide", group: "safe", when: () => true },
   { id: "prone", label: "Drop prone", group: "safe", when: s => !conditionOf(s, "prone") },
   { id: "movement", label: "Movement", group: "somewhere", when: () => true },
+  { id: "dash", label: "Dash", group: "somewhere", when: () => false },
+  { id: "teleport", label: "Teleport", group: "somewhere", when: () => false },
   { id: "standUp", label: "Stand up", group: "somewhere", when: s => conditionOf(s, "prone") },
   { id: "mount", label: "Mount", group: "somewhere", when: s => !!s.mount?.near && !s.mount?.mounted },
   { id: "dismount", label: "Dismount", group: "somewhere", when: s => !!s.mount?.mounted },
+  { id: "seeThrough", label: "See through its eyes", group: "explore", when: () => false },
   { id: "search", label: "Search", group: "explore", when: () => true },
   { id: "study", label: "Study", group: "explore", when: () => true },
   { id: "utilize", label: "Utilize", group: "explore", when: s => (s.utility ? utilizeRows(s).length > 0 : !!(s.gear || s.objectNear)) },
@@ -86,6 +92,89 @@ function waysFor(condition, s) {
   if (condition === "spellbound") rows.push(own("Shake them awake", "Action, within 5 ft"));
   return rows;
 }
+
+/* ---- 18.7 Companions and mounts ---- */
+
+const FREE = ["dodge", "disengage", "cover", "movement", "dash"];
+const HELPER_GOALS = {
+  familiar: ["spellDamage", "healing", "buff", "endCondition", "help", "dodge", "disengage", "hide", "cover", "escape", "movement", "dash", "seeThrough", "utilize", "search", "study", "influence"],
+  primal: ["attack", "grapple", "shove", "healing", "help", "dodge", "disengage", "hide", "cover", "escape", "movement", "dash", "utilize", "search", "study", "influence"],
+  controlledMount: [...FREE, "healing", "debuff", "teleport"]
+};
+/** Goals a familiar can do through its owner's touch spell. */
+const TOUCH_GOALS = ["spellDamage", "healing", "buff", "endCondition"];
+const COMMAND = "Command it: your Bonus Action";
+/** A Primal Companion waits for this order, except for Dodge, Take cover and Movement (and Attack asks which way). */
+const commanded = (goal, s) => s?.helper === "primal" && !s.ownerIncapacitated && !["dodge", "cover", "movement", "attack"].includes(goal);
+const said = (rows, who) => rows.map(r => ({ ...r, line2: [r.line2, who].filter(Boolean).join(", ") }));
+const stabilizeRows = s => [...(s.items ?? []).filter(x => (x.tags ?? []).includes("stabilize")), { name: "First aid", line2: "Action, DC 10 Medicine", action: "Action", magic: false }].map(itemRow);
+
+function touchRow(spell, s) {
+  const row = spellRow(spell, { concentratingOn: s.ownerConcentratingOn });
+  const targets = (spell.scopes ?? []).includes("multiple") ? "several targets" : "1 target";
+  return { ...row, line2: ["your touch spell, its Reaction", targets, spell.concentration ? "Concentration" : null].filter(Boolean).join(", ") };
+}
+const touchSpells = (goal, s) => (s.touch ?? []).filter(x => (x.level ?? 0) <= MAX_SPELL_LEVEL
+  && (goal === "endCondition" ? (x.cures ?? []).some(c => (s.allyConditions ?? []).includes(c)) : (x.tags ?? []).includes(TAG_OF[goal])));
+/** What the familiar itself can do about one condition: it cannot attack, so no Shove or drag. */
+const ownWays = (condition, s) => [...(s.items ?? []).filter(x => (x.cures ?? []).includes(condition)).map(itemRow),
+  ...(condition === "spellbound" ? [own("Shake them awake", "Action, within 5 ft")] : [])];
+/** One condition, either giver, with who on the grey line. */
+const familiarWays = (condition, s) => [
+  ...(s.touch ?? []).filter(x => (x.level ?? 0) <= MAX_SPELL_LEVEL && (x.cures ?? []).includes(condition)).map(x => touchRow(x, s)),
+  ...said(ownWays(condition, s), "its own action")];
+/** Each giver's rows for a goal now. */
+function givers(goal, s) {
+  const conditions = s.allyConditions ?? [];
+  const mine = goal === "healing" && s.downAlly ? stabilizeRows(s)
+    : goal === "endCondition" ? conditions.flatMap(c => ownWays(c, s)).filter((r, i, all) => all.findIndex(x => x.name === r.name) === i) : [];
+  return { touch: touchSpells(goal, s).map(x => touchRow(x, s)), own: mine };
+}
+const canNow = (goal, s) => { const g = givers(goal, s); return g.touch.length + g.own.length > 0; };
+
+/** Does a familiar, Primal Companion or controlled mount have this goal now? */
+function helperHas(goal, s) {
+  if (!HELPER_GOALS[s.helper].includes(goal.id)) return false;
+  if (goal.id === "escape" || goal.id === "utilize") return goal.when(s);
+  if (s.helper === "familiar") return !TOUCH_GOALS.includes(goal.id) || canNow(goal.id, s);
+  if (s.helper === "primal") return goal.id === "grapple" ? /beast of the sea/i.test(s.name ?? "") : goal.id !== "healing" || !!s.downAlly;
+  return FREE.includes(goal.id) || s.steed?.goal === goal.id;
+}
+function shows(goal, s) {
+  if (HELPER_GOALS[s.helper]) return helperHas(goal, s);
+  // A beast or independent mount heals only with what its stat block has: no first aid (18.7).
+  if (s.helper === "beast" && goal.id === "healing") return has(s, "healing");
+  return goal.when(s);
+}
+
+/** Level 2 for a familiar's goal it can do by touch or itself. */
+function familiarChoices(goal, s) {
+  const g = givers(goal, s);
+  if (g.touch.length && g.own.length) return [{ id: "touch", label: "Your touch spell", line2: "its Reaction, within 100 ft" }, { id: "own", label: "It does it", line2: "its own turn" }];
+  if (goal === "endCondition") return CONDITIONS.filter(([id]) => (s.allyConditions ?? []).includes(id) && familiarWays(id, s).length).map(([id, label]) => ({ id, label }));
+  if (g.touch.length) return SCOPES.filter(c => touchSpells(goal, s).some(x => (x.scopes ?? []).includes(c.id)));
+  return g.own.length ? [{ id: "stabilize", label: "Stabilize", line2: "its own action" }] : [];
+}
+function familiarCards(goal, choice, s) {
+  if (choice === "touch") return givers(goal, s).touch;
+  if (goal === "endCondition") return choice === "own" ? givers(goal, s).own : familiarWays(choice, s);
+  if (choice === "own" || choice === "stabilize") return said(givers(goal, s).own, "its own action");
+  return touchSpells(goal, s).filter(x => (x.scopes ?? []).includes(choice)).map(x => touchRow(x, s));
+}
+
+/** The Find Steed stat block's Bonus Action, by the steed's type (PHB; names: dnd5e actors24 otherworldly-steeds). */
+const STEED = [["healing", "healing touch", "celestial"], ["debuff", "fell glare", "fiend"], ["teleport", "fey step", "fey"]];
+function steedOf(items, type) {
+  const found = STEED.flatMap(([goal, name, kind]) => {
+    const item = items.find(i => i.type === "feat" && norm(i.name).replace(/\s*\(.*only\)$/, "") === name);
+    return item ? [{ goal, name: item.name, kind, uses: item.system?.uses }] : [];
+  });
+  // The generic block carries all three: its creature type picks one.
+  const one = found.length > 1 ? found.find(f => f.kind === type) : found[0];
+  if (!one || (Number(one.uses?.max) > 0 && Number(one.uses.spent ?? 0) >= Number(one.uses.max))) return null;
+  return { goal: one.goal, name: one.name };
+}
+
 const endable = s => CONDITIONS.filter(([id]) => (s.allyConditions ?? []).includes(id) && waysFor(id, s).length);
 const allies = s => s.allies ?? [];
 
@@ -96,7 +185,7 @@ const allies = s => s.allies ?? [];
 export function goalTree(summary = {}) {
   const groups = GROUPS.map(g => ({
     ...g,
-    goals: GOAL_LIST.filter(x => x.group === g.id && x.when(summary)).map(({ id, label, group }) => ({ id, label, group }))
+    goals: GOAL_LIST.filter(x => x.group === g.id && shows(x, summary)).map(({ id, label, group }) => ({ id, label, group }))
   })).filter(g => g.goals.length);
   return { concentration: summary.concentratingOn ? `Concentrating on ${summary.concentratingOn}` : null, groups };
 }
@@ -251,6 +340,14 @@ const studyCheck = s => step("check", `The check: ${quickStudy(s) ? "Action or B
 
 /** Level 2: the narrowing choice, only those that have something to pick at level 3. */
 export function level2(goal, summary = {}) {
+  if (summary.helper === "familiar" && TOUCH_GOALS.includes(goal)) return familiarChoices(goal, summary);
+  if (summary.helper === "controlledMount" && summary.steed?.goal === goal) return [SCOPES[0]];
+  if (summary.helper === "primal" && goal === "attack") return summary.ownerIncapacitated ? []
+    : [{ id: "command", label: "Command it", line2: "your Bonus Action" }, { id: "instead", label: "Instead of one of your attacks" }];
+  const choices = usualLevel2(goal, summary);
+  return commanded(goal, summary) ? said(choices, COMMAND) : choices;
+}
+function usualLevel2(goal, summary) {
   const away = awayRows(goal, summary) ?? exploreRows(goal, summary);
   if (away) return away;
   if (goal === "baAttack") return (summary.bonusAttacks ?? []).map(n => ({ id: n, label: n }));
@@ -288,6 +385,12 @@ export function itemRow(item) {
 /** Level 3: the spells and items for a goal and choice, under Action, Bonus Action, Reaction (18.0). */
 export function level3(goal, choice, summary = {}) {
   const sorted = rows => rows.map((r, i) => ({ r, i })).sort((a, b) => (WHEN_ORDER[a.r.when] ?? 9) - (WHEN_ORDER[b.r.when] ?? 9) || a.i - b.i).map(x => x.r);
+  if (summary.helper === "familiar" && TOUCH_GOALS.includes(goal)) return sorted(familiarCards(goal, choice, summary));
+  if (summary.helper === "controlledMount" && summary.steed?.goal === goal) return [own(summary.steed.name, "Bonus Action, 1 use per Long Rest", "Bonus Action")];
+  const rows = usualLevel3(goal, choice, summary, sorted);
+  return commanded(goal, summary) ? said(rows, COMMAND) : rows;
+}
+function usualLevel3(goal, choice, summary, sorted) {
   if (goal === "endCondition") return sorted(waysFor(choice, summary));
   if (goal === "summon") return sorted(summonSpells(choice, summary).map(x => spellRow(x, summary)));
   if (goal === "utilize" || goal === "study") return exploreCards(goal, choice, summary);
@@ -321,7 +424,7 @@ export function allyChoices(summary = {}, spell = null) {
   return out;
 }
 const STEPS = {
-  attack: () => [step("who", "Who"), step("with", "With what"), step("where", "Where"), step("how", "How"), step("after", "And after")],
+  attack: (c, sp, s) => [step("who", "Who"), step("with", "With what"), step("where", s?.flank ? "Where · Flank: Flanking (house rule)" : "Where"), step("how", "How"), step("after", "And after")],
   spellDamage: spellSteps, control: spellSteps, debuff: spellSteps, buff: spellSteps, healing: spellSteps,
   retreat: () => [step("way", "Way out"), step("go", "Squares far from enemies or out of sight"), ...PATH],
   sneakAway: () => [step("spot", "Hiding spot, best first"), step("path", "The path"), step("roll", "DC 15 Dexterity (Stealth)")],
@@ -347,7 +450,11 @@ const STEPS = {
   utilize: choice => (choice === "signal" || choice === "anchor" ? [step("item", "Which item"), step("rest", "Rest of turn")]
     : [step("item", "Which item"), ...(choice === "bind" ? [step("who", "Who")] : []), step("spot", "Spot, best first"), ...PATH]),
   influence: () => [step("who", "Which creature"), step("ask", "What you ask"), step("check", "The check, if the DM says hesitant")],
-  dodge: () => [step("rest", "Rest of turn")]
+  dodge: () => [step("rest", "Rest of turn")],
+  disengage: () => [...PATH],
+  dash: () => [...PATH],
+  teleport: () => [step("done", "Fey Step: its Bonus Action"), ...PATH],
+  seeThrough: () => [step("done", "See through its eyes: your Bonus Action")]
 };
 /** Stand up, Mount and Dismount cost half your Speed (Stand up: 5 ft with Athlete). */
 function halfSpeed(what, summary) {
@@ -357,7 +464,8 @@ function halfSpeed(what, summary) {
 /** The steps a goal asks, in order. Goals not built yet in this release return only their end: Rest of turn. */
 export function stepsFor(goal, choice = null, spell = null, summary = null) {
   if (!goalById(goal)) return [];
-  return (STEPS[goal] ?? (() => [step("rest", "Rest of turn")]))(choice, spell, summary);
+  const steps = (STEPS[goal] ?? (() => [step("rest", "Rest of turn")]))(choice, spell, summary);
+  return commanded(goal, summary) ? [step("order", COMMAND), ...steps] : steps;
 }
 
 /* ---- plans saved by 0.26 ---- */
@@ -425,7 +533,8 @@ const speedsOf = actor => {
 /**
  * A summary from an actor's data.
  * @param {object} actor
- * @param {{mount?: object, hazard?: boolean, allyConditions?: string[], objectNear?: boolean}} [ctx]  what the scene says
+ * @param {{mount?: object, hazard?: boolean, allyConditions?: string[], objectNear?: boolean, helper?: string|null,
+ *   owner?: object|null, ownerIncapacitated?: boolean}} [ctx]  what the scene says; owner: the familiar's owner, when near
  */
 export function summarise(actor, ctx = {}) {
   const all = arr(actor?.items);
@@ -443,6 +552,7 @@ export function summarise(actor, ctx = {}) {
       action: actionOf(i), concentration: arr(sys.properties).includes("concentration"), effect: "",
       ...(area ? { area: { type: template.type, size: Number(template.size) || null, width: Number(template.width) || null, self: sys.range?.units === "self", range: Number(sys.range?.value) || 0 } } : {}),
       ...(chooses ? { chooses } : {}),
+      ...(sys.range?.units === "touch" ? { touch: true } : {}),
       ...(arr(sys.activities).some(a => a.type === "save") ? { save: true } : {})
     };
   });
@@ -476,7 +586,10 @@ export function summarise(actor, ctx = {}) {
   const light = all.filter(i => i.type === "weapon" && i.system?.equipped && arr(i.system?.properties).includes("lgt"));
   const bonusAttacks = [...(features.some(n => norm(n) === "martial arts") ? ["Martial Arts"] : []), ...(light.length >= 2 ? ["Second Light weapon"] : [])];
   const effect = arr(actor?.effects).find(e => arr(e.statuses).includes("concentrating") || /^concentrating:/i.test(e.name ?? ""));
+  const owner = ctx.owner ? summarise(ctx.owner) : null;
   return {
+    touch: (owner?.spells ?? []).filter(x => x.touch), ownerConcentratingOn: owner?.concentratingOn ?? null, ownerIncapacitated: !!ctx.ownerIncapacitated,
+    steed: ctx.helper === "controlledMount" ? steedOf(all, actor?.system?.details?.type?.value) : null,
     name: actor?.name ?? "", kind: actor?.type ?? "npc",
     conditions: arr(actor?.statuses).map(norm), concentratingOn: effect ? String(effect.name).replace(/^concentrating:\s*/i, "") || null : null,
     spells, items, features, bonusAttacks, grappleAttacks,
