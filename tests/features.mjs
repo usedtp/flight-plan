@@ -1202,5 +1202,22 @@ await test("B62 diagonals: a new Foundry rule rebuilds every scene in every brow
   }
 });
 
+await test("B83: the bar redraws when an item is added to, changed on or removed from a creature, not for a world item", async () => {
+  for (const n of ["createItem", "updateItem", "deleteItem"]) hooks.delete(n);
+  let draws = 0;
+  F.registerFeatureHooks(() => { draws++; });
+  const onActor = { documentName: "Item", parent: { documentName: "Actor" } };
+  const inWorld = { documentName: "Item", parent: null };
+  for (const name of ["createItem", "updateItem", "deleteItem"]) {
+    assert.ok((hooks.get(name) ?? []).length > 0, `${name} is hooked`);
+    draws = 0;
+    for (const f of hooks.get(name)) await f(onActor);
+    assert.equal(draws, 1, `${name} on a creature's item redraws once`);
+    draws = 0;
+    for (const f of hooks.get(name)) await f(inWorld);
+    assert.equal(draws, 0, `${name} on a world item does not redraw`);
+  }
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
