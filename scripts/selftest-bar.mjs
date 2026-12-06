@@ -1958,6 +1958,8 @@ export async function goalSteps(t, h) {
       const b = card.querySelector("button").getBoundingClientRect();
       const l1 = card.querySelector(".fp-l1").getBoundingClientRect();
       const l2 = card.querySelector(".fp-l2").getBoundingClientRect();
+      t.ok(b.height > 0 && l1.height > 0 && l2.height > 0, `the test row is laid out, not hidden: ${b.height}, ${l1.height}, ${l2.height}`);
+      t.ok(b.height >= l1.height + l2.height - 0.5, `the row (${b.height}) is as tall as both lines (${l1.height} + ${l2.height})`);
       t.ok(l2.bottom <= b.bottom + 0.5, `line 2 bottom ${l2.bottom} is inside the button bottom ${b.bottom}`);
       t.ok(l2.top >= l1.bottom - 0.5, `line 2 top ${l2.top} starts below line 1 bottom ${l1.bottom}`);
     } finally { card.remove(); if (own) host.remove(); }
