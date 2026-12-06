@@ -76,6 +76,15 @@ export function segmentsFor(stops, end) {
   return segs;
 }
 
+/** Feet to a square dx, dy squares away when every diagonal is 5 ft. Live callers pass tokens.mjs gridFeet instead. */
+export const squareFeet = (dx, dy) => Math.max(Math.abs(dx), Math.abs(dy)) * 5;
+
+/** Squares along x and along y from creature a to the nearest square of creature b: 0 when they share that line. */
+export function nearestOffset(a, b) {
+  const along = (p, w, q, v) => Math.max(0, q - (p + w - 1), p - (q + v - 1));
+  return [along(a.x, a.width ?? 1, b.x, b.width ?? 1), along(a.y, a.height ?? 1, b.y, b.height ?? 1)];
+}
+
 /**
  * Distance in grid units between two creatures' occupied spaces, 5e style:
  * horizontal grid distance between the closest pair of spaces, combined with height difference.

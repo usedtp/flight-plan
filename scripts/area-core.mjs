@@ -8,6 +8,8 @@
  * (template-placement.mjs:143). Shapes: PHB p519 and p523 (a cone is as wide as its distance from the origin).
  */
 
+import { nearestOffset, squareFeet } from "./geometry.mjs";
+
 export const FEET = 5;
 const EPS = 1e-9;
 const N = 6; // samples per side of a square: half of 36 is "at least half"
@@ -125,7 +127,7 @@ function selfPlacements(kind, size, w, h) {
  *   walls, blocked, bounds {width, height}, limit
  * @returns {{stand, origin, direction, squares, enemies, allies, moved}[]}  "caster" among allies: your own area catches you
  */
-export function aoeSpots({ area, self = false, range = 0, caster, speed = 0, creatures = [], mustHit = [], you = "any", allies = { mode: "avoid" }, walls = null, blocked = null, bounds = null, limit = 8 } = {}) {
+export function aoeSpots({ area, self = false, range = 0, caster, speed = 0, creatures = [], mustHit = [], you = "any", allies = { mode: "avoid" }, walls = null, blocked = null, bounds = null, limit = 8, feet = squareFeet } = {}) {
   const kind = kindOf(area?.type);
   const size = Number(area?.size) / FEET;
   if (!kind || !(size > 0) || !caster) return [];
@@ -141,8 +143,9 @@ export function aoeSpots({ area, self = false, range = 0, caster, speed = 0, cre
     const s = { x: caster.x + dx, y: caster.y + dy, width: w, height: h };
     if (bounds && (s.x < 0 || s.y < 0 || s.x + w > bounds.width || s.y + h > bounds.height)) continue;
     if (creatures.some(c => overlaps(s, c))) continue;
-    if (you === "safe" && enemies.some(e => (gap(s, e) + 1) * FEET <= (e.reach ?? FEET))) continue;
-    stands.push({ ...s, moved: Math.max(Math.abs(dx), Math.abs(dy)) * FEET });
+    if (you === "safe" && enemies.some(e => Math.max(FEET, feet(...nearestOffset(s, e))) <= (e.reach ?? FEET))) continue;
+    const moved = feet(dx, dy);
+    if (moved <= speed) stands.push({ ...s, moved });
   }
   stands.sort((a, b) => a.moved - b.moved);
 
@@ -182,7 +185,7 @@ export function aoeSpots({ area, self = false, range = 0, caster, speed = 0, cre
     }
     const cut = blocker({ walls, blocked });
     for (const o of origins.values()) {
-      const reaches = s => Math.max(s.x - o.x, o.x - (s.x + w), s.y - o.y, o.y - (s.y + h), 0) * FEET <= range
+      const reaches = s => feet(Math.max(s.x - o.x, o.x - (s.x + w), 0), Math.max(s.y - o.y, o.y - (s.y + h), 0)) <= range
         && !cut?.({ x: s.x + w / 2, y: s.y + h / 2 }, o);
       const clear = s => !cellsOf(s).some(q => shape.set.has(k(q.x - o.x, q.y - o.y)));
       const stand = stands.find(s => clear(s) && reaches(s)) ?? stands.find(reaches);

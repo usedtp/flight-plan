@@ -196,6 +196,12 @@ export function spaceCenters(tokenDoc, pos) {
   return [{ x: data.x + (data.width * grid.size) / 2, y: data.y + (data.height * grid.size) / 2 }];
 }
 
+/** Feet to a square dx, dy squares away, by the scene grid's own diagonal rule. For the pure spot cores. */
+export function gridFeet(dx, dy) {
+  const size = canvas.grid.size;
+  return canvas.grid.measurePath([{ x: 0, y: 0 }, { x: Math.abs(dx) * size, y: Math.abs(dy) * size }]).distance;
+}
+
 /** Build an "is this step inside that hostile's reach?" test for a mover. */
 export function reachTester(mover, reachFor = h => reachOf(h.actor)) {
   const grid = canvas.grid;

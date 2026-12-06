@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.35.1
+- **Diagonals**: Help, Hinder, area, Explore, Get away and Stay safe spots now follow the world's grid diagonal setting (for example 5, 10, 5 ft) for movement, reach, range and the distance they show. Aiming a push or drag still counts every diagonal as 5 ft.
+
 ## 0.35.0
 - **Familiars**: their own goal list. They never attack. Touch spells go through them (your touch spell, its Reaction, within 100 ft); when both can do a goal, pick Your touch spell or It does it. New goals Disengage, Dash and See through its eyes.
 - **Primal Companion**: its own goal list. Attack asks Command it or Instead of one of your attacks; other orders say Command it: your Bonus Action. Dodge, Take cover and Movement are free.

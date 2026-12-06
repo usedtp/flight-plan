@@ -3,7 +3,7 @@
  * here; area-core.mjs works out the spots; the planner draws the preview and the player clicks the square.
  */
 import { log } from "./diag.mjs";
-import { activeCombat, reachOf, remainingFor } from "./tokens.mjs";
+import { activeCombat, gridFeet, reachOf, remainingFor } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
 import { PLAYER_REACH } from "./avoid-core.mjs";
 import { areaKind, aoeSpots, FEET } from "./area-core.mjs";
@@ -72,7 +72,8 @@ function spotsFor(tokenDoc, spell, a, ids, creatures) {
     caster: { x: Math.round(tokenDoc._source.x / size), y: Math.round(tokenDoc._source.y / size), width: tokenDoc.width, height: tokenDoc.height },
     speed: remainingFor(tokenDoc, ["walk"]), creatures, mustHit: a.must ?? [], you: a.you ?? "any",
     allies: { mode: skipped ? "max" : a.allies ?? "avoid", avoid: a.avoid, safe: skipped ? creatures.filter(c => c.side === "ally").map(c => c.id) : a.safe },
-    blocked, bounds: { width: Math.floor(canvas.dimensions.width / size), height: Math.floor(canvas.dimensions.height / size) }, limit: SPOTS
+    blocked, bounds: { width: Math.floor(canvas.dimensions.width / size), height: Math.floor(canvas.dimensions.height / size) }, limit: SPOTS,
+    feet: gridFeet,
   });
   log().debug("aoe spots", { spell: spell.name, spots: spots.length, ms: Math.round(performance.now() - t0) });
   a.cache = { key, spots };

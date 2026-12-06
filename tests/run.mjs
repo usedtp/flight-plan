@@ -2055,5 +2055,101 @@ await test("18.8 the Where step says Flank when a flanking square is lit", () =>
   assert.equal(where({}), "Where");
 });
 
+// ---------- B61: diagonals follow the grid's rule ----------
+const ALT = (dx, dy) => { const a = Math.abs(dx), b = Math.abs(dy); return 5 * (Math.max(a, b) + Math.floor(Math.min(a, b) / 2)); }; // 5/10/5 (DMG 2024 p47)
+const at = (x, y, o = {}) => ({ x, y, width: 1, height: 1, size: "med", side: "enemy", ...o });
+const find = (list, x, y) => list.find(s => (s.stand ?? s).x === x && (s.stand ?? s).y === y);
+
+await test("B61 help spots: a square 2 diagonals away costs 15 under 5/10/5 and is out of 10 ft; 5 ft diagonals keep it at 10", async () => {
+  const H = await import("../scripts/help-core.mjs");
+  const you = { x: 0, y: 0 };
+  assert.equal(find(H.reachable({ you, speed: 10 }), 2, 2)?.cost, 10);
+  const alt = H.reachable({ you, speed: 10, feet: ALT });
+  assert.equal(find(alt, 1, 1)?.cost, 5);
+  assert.equal(find(alt, 2, 2), undefined);
+  assert.equal(find(H.reachable({ you, speed: 15, feet: ALT }), 2, 2)?.cost, 15);
+  const enemy = at(3, 2);
+  assert.match(find(H.helpSpots({ you, enemy, ally: enemy, speed: 30, enemies: [enemy], feet: ALT }), 2, 2).line2, /move 15 ft/);
+  assert.match(find(H.guardSpots({ you, ally: at(3, 3, { side: "ally" }), enemies: [at(0, 3)], protection: true, speed: 30, feet: ALT }), 2, 2).line2, /\S/);
+  assert.equal(find(H.guardSpots({ you, ally: at(3, 3, { side: "ally" }), enemies: [at(0, 3)], protection: true, speed: 10, feet: ALT }), 2, 2), undefined);
+  assert.equal(find(H.summonSpots({ kind: "beside", you: { x: 0, y: 0 }, enemies: [at(3, 3)], range: 10, feet: ALT }), 2, 2), undefined);
+});
+await test("B61 grapple and shove: 2 diagonals is 15 ft for reach, shove movement and drag cost under 5/10/5", async () => {
+  const H = await hinder();
+  const you = at(0, 0, { side: "ally" }), far = at(2, 2);
+  assert.equal(H.feetBetween(you, far), 10);
+  assert.equal(H.feetBetween(you, far, ALT), 15);
+  assert.equal(H.feetBetween(you, at(1, 1), ALT), 5);
+  assert.equal(H.grappleTargets(you, [far], 10).length, 1);
+  assert.equal(H.grappleTargets(you, [far], 10, ALT).length, 0);
+  const shove = o => H.shoveSpots({ you, target: at(3, 3), speed: 30, ...o });
+  assert.equal(find(shove({}), 2, 2)?.moved, 10);
+  assert.equal(find(shove({ feet: ALT }), 2, 2)?.moved, 15);
+  assert.equal(find(shove({ speed: 10, feet: ALT }), 2, 2), undefined);
+  const drag = H.dragSpots({ you: at(5, 5), target: at(6, 5), speed: 60, feet: ALT, limit: 500 });
+  const diagonals = s => s.path.filter((c, i) => i && c.x !== s.path[i - 1].x && c.y !== s.path[i - 1].y).length;
+  assert.ok(drag.some(s => diagonals(s) >= 2), "a drag with 2 diagonals is offered");
+  for (const s of drag) {
+    const d = diagonals(s), straight = s.path.length - 1 - d;
+    assert.equal(s.feet, ALT(d, d) + straight * 5, JSON.stringify(s.path));
+    assert.equal(s.cost, s.feet * 2);
+    assert.ok(s.cost <= 60, `cost ${s.cost}`);
+  }
+  assert.equal(H.oaNote({ you, path: [at(2, 2)], ledge: () => 20, reach: 10, feet: ALT }), null);
+  assert.ok(H.oaNote({ you, path: [at(2, 2)], ledge: () => 20, reach: 10 }));
+});
+await test("B61 area spots: movement, enemy reach and spell range follow 5/10/5", async () => {
+  const A = await area();
+  const caster = { x: 5, y: 5, width: 1, height: 1 };
+  const base = { area: SPHERE10, self: false, caster, creatures: [goblin("g", 12, 12)], limit: 500 };
+  const walk = A.aoeSpots({ ...base, range: 20, speed: 30, feet: ALT });
+  assert.ok(walk.some(s => s.stand.x !== 5 && s.stand.y !== 5), "a diagonal walk is offered");
+  for (const s of walk) {
+    assert.equal(s.moved, ALT(s.stand.x - 5, s.stand.y - 5), JSON.stringify(s.stand));
+    assert.ok(s.moved <= 30, `moved ${s.moved}`);
+  }
+  const off = o => ALT(Math.max(0, caster.x - o.x, o.x - (caster.x + 1)), Math.max(0, caster.y - o.y, o.y - (caster.y + 1)));
+  const still = f => A.aoeSpots({ ...base, creatures: [goblin("g", 8, 8)], range: 10, speed: 0, ...f });
+  assert.ok(still({}).some(s => off(s.origin) > 10), "5 ft diagonals offer an origin 5/10/5 puts out of range");
+  const near = still({ feet: ALT });
+  assert.ok(near.length && near.every(s => off(s.origin) <= 10), JSON.stringify(near.map(s => s.origin)));
+  const safe = A.aoeSpots({ ...base, creatures: [{ ...goblin("g", 7, 7), reach: 10 }], range: 60, speed: 0, you: "safe", feet: ALT });
+  assert.ok(safe.length, "2 diagonals from a 10 ft reach is safe under 5/10/5");
+});
+await test("B61 explore and get away spots: reach filters and distance text follow 5/10/5", async () => {
+  const E = await import("../scripts/explore-core.mjs");
+  const C = await import("../scripts/away-core.mjs");
+  const you = { x: 0, y: 0 };
+  const near = o => E.nearSpots({ you, speed: 30, target: at(3, 3), within: 10, limit: 500, ...o });
+  assert.ok(find(near({}), 1, 1), "2 diagonals is within 10 ft at 5 ft each");
+  assert.equal(find(near({ feet: ALT }), 1, 1), undefined);
+  const slow = E.slowSpots({ you, speed: 0, enemies: [at(2, 2)], feet: ALT });
+  assert.equal(slow[0].line2, "out of enemy reach · 15 ft from the nearest enemy · stay here");
+  const search = E.searchSpots({ you, speed: 0, enemies: [at(2, 2, { reach: 10 })], feet: ALT });
+  assert.match(search[0].line2, /out of enemy reach/);
+  const away = C.retreatSpots({ you, speed: 0, enemies: [at(2, 2)], reach: 10, sees: () => true, feet: ALT });
+  assert.equal(away[0]?.line2, "in sight · 15 ft from the nearest enemy · stay here");
+  for (const [name, fn] of [["hide", C.hideSpots], ["hazard", C.hazardSquares]]) {
+    const out = fn({ you, speed: 10, sees: () => false, hazards: [{ name: "Fire", squares: [you] }], limit: 500, feet: ALT });
+    assert.ok(out.length && !find(out, 2, 2), `${name}: ${out.length}`);
+  }
+});
+await test("B61 live wrappers measure squares with Foundry's grid", async () => {
+  const T = await import("../scripts/tokens.mjs");
+  const had = canvas.grid.measurePath, seen = [];
+  canvas.grid.measurePath = pts => { seen.push(pts); return { distance: 15 }; };
+  try { assert.equal(T.gridFeet(-2, 2), 15); } finally { canvas.grid.measurePath = had; }
+  assert.deepEqual(seen, [[{ x: 0, y: 0 }, { x: 2 * GRID, y: 2 * GRID }]]);
+  const fs = await import("node:fs");
+  const read = f => fs.readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
+  for (const [f, line] of [
+    ["help.mjs", "const base = { you, occupied: s.occupied, blocked: s.blocked, bounds: s.bounds, feet: gridFeet };"],
+    ["explore.mjs", "const base = { you: bodyOf(tokenDoc), speed: remainingFor(tokenDoc, [\"walk\"]), occupied: s.occupied, blocked: s.blocked, bounds: s.bounds, enemies: s.enemies, feet: gridFeet };"],
+    ["away.mjs", "const base = { you: bodyOf(tokenDoc), speed, occupied: s.occupied, blocked: s.blocked, bounds: s.bounds, enemies: s.enemies, feet: gridFeet };"],
+    ["aoe.mjs", "feet: gridFeet,"],
+    ["hinder.mjs", "feet: gridFeet"]
+  ]) assert.ok(read(f).includes(line), `${f}: ${line}`);
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
