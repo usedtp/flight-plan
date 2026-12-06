@@ -1682,8 +1682,9 @@ export async function goalSteps(t, h) {
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
     const rules = { flanking: game.settings.get(MODULE_ID, "flanking"), homebrew: game.settings.get(MODULE_ID, "homebrew") };
     const made = await equip(fighter, ["Longsword"]);
-    const planner = () => canvas.interface.children.find(c => c.name === "flight-plan-planner" && !c.destroyed);
+    const planner = () => canvas.interface.children.find(c => c.name === "flight-plan-planner" && !c.destroyed); // M31 ok: emptied below, before this step plans
     const marks = () => (planner()?.fpFlanks ?? []).map(p => `${p.x / SQ},${p.y / SQ}`).sort();
+    if (planner()) planner().fpFlanks = []; // an earlier closed planner keeps its drawing
     try {
       await game.settings.set(MODULE_ID, "homebrew", true);
       await game.settings.set(MODULE_ID, "flanking", true);
