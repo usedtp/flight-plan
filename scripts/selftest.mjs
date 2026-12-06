@@ -178,16 +178,16 @@ export async function freshStep(t, world, name, fn) {
   };
   const remove = async () => {
     const left = [];
-    const gone = async (kind, one, doc, has, drop) => {
+    const removeOne = async (kind, one, doc, has, drop) => {
       if (!doc || !has(doc.id)) return;
       let why = "";
       try { await drop(doc); } catch (err) { why = ` (${err.message})`; }
       if (has(doc.id)) left.push(`${kind} ${one.actor.name}${why}`);
     };
     const newest = [...made].reverse();
-    for (const one of newest) await gone("combatant", one, one.combatant, id => combat.combatants.has(id), d => combat.deleteEmbeddedDocuments("Combatant", [d.id]));
-    for (const one of newest) await gone("token", one, one.token, id => scene.tokens.has(id), d => scene.deleteEmbeddedDocuments("Token", [d.id]));
-    for (const one of newest) await gone("actor", one, one.actor, id => actors.has(id), d => d.delete());
+    for (const one of newest) await removeOne("combatant", one, one.combatant, id => combat.combatants.has(id), d => combat.deleteEmbeddedDocuments("Combatant", [d.id]));
+    for (const one of newest) await removeOne("token", one, one.token, id => scene.tokens.has(id), d => scene.deleteEmbeddedDocuments("Token", [d.id]));
+    for (const one of newest) await removeOne("actor", one, one.actor, id => actors.has(id), d => d.delete());
     return left.join(", ");
   };
   await t.step(name, async () => {
