@@ -17,6 +17,7 @@ import { isHostile } from "./geometry.mjs";
 import { featsOf, litGoal, shadeFor, useOf, usesForGoal } from "./goal-core.mjs";
 import { thoughtReach } from "./reach.mjs";
 import { canFlank, flankingOn } from "./flank.mjs";
+import { clearPath } from "./familiar-sight.mjs";
 import { flanksAny } from "./flank-core.mjs";
 
 const EPS = 1e-6;
@@ -115,8 +116,10 @@ export function litSquares(from, { goal, use = null, target = null, prior = [], 
     if (goal === "away" || goal === "retreat") facts.inReach = hostiles.some(h => inReach(p, h));
     if ((goal === "away" || goal === "retreat") && facts.inReach) continue;
     if (goal === "range") {
-      facts.clear = canSee(from, target, { from: p, unhidden: true }) !== false;
+      // 05d 20.3 (B72): a clear path is walls only; darkness or Invisible make the shot unseen (Disadvantage), not blocked.
+      facts.clear = clearPath(from, target, { from: p });
       if (!facts.clear) continue;
+      facts.unseen = canSee(from, target, { from: p }) === false;
       facts.enemyNear = hostiles.some(h => canReact(h) && near(p, h) && canSee(h, from, { to: p, unhidden: true }) !== false);
     }
     if (goal === "hide" || goal === "retreat") facts.seen = hostiles.some(h => canSee(h, from, { to: p, unhidden: true }) === true);

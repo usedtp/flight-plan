@@ -102,11 +102,11 @@ export function nearHurts(use, feats = new Set()) {
  * The shade of one square.
  * @param {string} goal
  * @param {object} o
- *   use, feats, feet (to the target), clear (line of sight to the target; spells need a clear path), enemyNear (an
+ *   use, feats, feet (to the target), clear (a clear path to the target: no wall that blocks sight), unseen (clear, but you can't see it: Disadvantage), enemyNear (an
  *   enemy within 5 ft that can see you), inReach (an enemy's reach covers it), seen (an enemy can see it)
  * @returns {{shade: "lit"|"green"|"amber", why: string}|null}  null: not lit
  */
-export function shadeFor(goal, { use = null, feats = new Set(), feet: d = Infinity, clear = true, enemyNear = false, inReach = false, seen = false } = {}) {
+export function shadeFor(goal, { use = null, feats = new Set(), feet: d = Infinity, clear = true, unseen = false, enemyNear = false, inReach = false, seen = false } = {}) {
   if (goal === "next") {
     const r = rangeOf(use, goal, feats);
     return r && d <= r.max + 1e-6 ? { shade: "lit", why: "within reach" } : null;
@@ -114,6 +114,7 @@ export function shadeFor(goal, { use = null, feats = new Set(), feet: d = Infini
   if (goal === "range") {
     const r = rangeOf(use, goal, feats);
     if (!r || d > r.max + 1e-6 || !clear) return null;
+    if (unseen) return { shade: "amber", why: "can't see it: Disadvantage" };
     if (r.normal && d > r.normal + 1e-6) return { shade: "amber", why: "long range: Disadvantage" };
     if (enemyNear && nearHurts(use, feats)) return { shade: "amber", why: "an enemy within 5 ft: Disadvantage" };
     return { shade: "green", why: "in range" };

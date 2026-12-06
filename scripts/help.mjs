@@ -5,6 +5,8 @@
 import { gridFeet, remainingFor, tokenDistance } from "./tokens.mjs";
 import { areaCreatures } from "./aoe.mjs";
 import { canFlank, flankingOn } from "./flank.mjs";
+import { spaceVerdict } from "./familiar-sight.mjs";
+import { FAMILIAR_LINE } from "./familiar-sight-core.mjs";
 import { guardSpots, helpAllies, helpSpots, summonSpots } from "./help-core.mjs";
 
 const SUMMON_RANGE = 30;
@@ -43,7 +45,14 @@ export function assistInfo(tokenDoc, goal, choice, pick, picks, summary) {
   if (goal === "summon") {
     const spell = summary.spells.find(x => x.name === pick.card);
     info.title = "Where it appears";
-    info.spots = summonSpots({ ...base, kind: choice, enemies: s.enemies, range: spell?.range || SUMMON_RANGE });
+    const found = summonSpots({ ...base, kind: choice, enemies: s.enemies, range: spell?.range || SUMMON_RANGE, limit: 40 });
+    // 05d 20.3 (B72): "an unoccupied space you can see": your own sight, or your familiar's with the house rule.
+    const size = canvas.grid.size;
+    info.spots = found.map(sp => {
+      const space = { x: sp.stand.x * size, y: sp.stand.y * size, elevation: tokenDoc._source.elevation ?? 0 };
+      const v = spaceVerdict(tokenDoc, space, { spell: spell?.name ?? "", spellAction: spell?.action ?? "" });
+      return v.ok ? (v.via === "familiar" ? { ...sp, line2: `${sp.line2} · ${FAMILIAR_LINE}`, via: "familiar" } : sp) : null;
+    }).filter(Boolean).slice(0, 5);
   } else {
     const allyId = goal === "protect" ? choice : pick.ally;
     const ally = s.allies.find(c => c.id === allyId) ?? null;

@@ -73,8 +73,9 @@ export function sightVerdict(f) {
   const fam = f.familiar;
   if (!fam || !fam.awake || !(fam.feet <= SIGHT_REACH)) return no(WHY.cant);
   if (!f.familiarSees) return no(WHY.neither);
-  const free = f.onTurn ? !!f.bonusFree && !isBonusSpell(f.spell, f.spellAction) : !!f.flagFresh;
-  if (!free && !f.looking) return no(WHY.bonus);
+  // On your turn the Bonus Action is the look itself (planned now, or still free) and the spell may not be a Bonus Action spell.
+  const free = f.onTurn ? (!!f.looking || !!f.bonusFree) && !isBonusSpell(f.spell, f.spellAction) : !!f.flagFresh || !!f.looking;
+  if (!free) return no(WHY.bonus);
   return { ok: true, via: "familiar", why: "" };
 }
 

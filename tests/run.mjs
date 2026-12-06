@@ -2272,20 +2272,62 @@ await test("20 spell list", () => {
   for (const n of ["mind sliver", "healing word", "hold person"]) assert.ok(FSC.SIGHT_SPELLS.has(n), n);
   for (const n of ["fire bolt", "misty step", "heat metal"]) assert.ok(!FSC.SIGHT_SPELLS.has(n), n);
 });
-await test("20 Table Rules row and the Flight Plan setting list the same three choices", async () => {
+await test("20 verdict: Bonus Action already spent, a Bonus Action spell, and the look planned now", () => {
+  const v = f => FSC.sightVerdict({ ...base20, ...f });
+  assert.equal(v({ bonusFree: false }).why, "Seeing through its eyes needs your Bonus Action");
+  assert.equal(v({ bonusFree: false }).ok, false);
+  assert.equal(v({ spell: "Shocking Grasp", spellAction: "Bonus Action", needsSight: true }).ok, false, "a Bonus Action spell by its action");
+  assert.equal(v({ looking: true, bonusFree: false }).via, "familiar", "the planned look is the Bonus Action");
+  assert.equal(v({ looking: true, spell: "Hex" }).why, "Seeing through its eyes needs your Bonus Action", "look and Bonus Action spell: two Bonus Actions");
+  assert.equal(v({ onTurn: false, flagFresh: false, looking: true }).via, "familiar");
+});
+await test("20 the look flag: written on Apply, fresh in the same combat, cleared at the caster's turn start", async () => {
+  const flagsOf = new Map();
+  const mk = (id, owner) => ({ id, name: id, parent: null, actor: { uuid: `Actor.${id}`, statuses: new Set(), system: { attributes: { hp: { value: 5 } } },
+    getFlag: (m, k) => (k === "companion" && owner ? { owner, type: "familiar" } : flagsOf.get(`${id}.${k}`)),
+    setFlag: async (m, k, v) => { flagsOf.set(`${id}.${k}`, structuredClone(v)); }, unsetFlag: async (m, k) => { flagsOf.delete(`${id}.${k}`); } } });
+  const wiz = mk("wiz"), owl = mk("owl", "Actor.wiz"), other = mk("rat", "Actor.someoneElse");
+  const sceneT = { tokens: [wiz, owl, other] }; for (const t of sceneT.tokens) t.parent = sceneT;
+  assert.equal(FSV.familiarOf(wiz)?.id, "owl", "the token marked familiar whose owner is the caster");
+  assert.equal(FSV.familiarOf(owl), null);
+  const had = game.combat;
+  game.combat = { id: "c9", started: true, round: 3, turn: 1, scene: null, combatants: [], combatant: null };
+  try {
+    assert.equal(FSV.fresh(wiz, FSV.lookOf(wiz)), false, "no flag");
+    await FSV.writeLook(wiz);
+    assert.deepEqual(flagsOf.get("wiz.seeingThrough"), { familiar: "owl", combat: "c9", round: 3, turn: 1 });
+    assert.equal(FSV.fresh(wiz, FSV.lookOf(wiz)), true);
+    game.combat = { ...game.combat, id: "c10" };
+    assert.equal(FSV.fresh(wiz, FSV.lookOf(wiz)), false, "another combat");
+    await FSV.clearLook({ actor: wiz.actor });
+    assert.equal(flagsOf.has("wiz.seeingThrough"), false, "cleared at turn start");
+  } finally { game.combat = had; }
+});
+await test("20 Table Rules row and the Flight Plan setting are the one registration the spec names", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../scripts/features.mjs", import.meta.url), "utf8");
-  assert.ok(src.includes('key: "familiarSight", type: "choice"'), "Table Rules row");
-  assert.ok(src.includes('add("familiarSight"'), "setting registered");
-  assert.ok(src.includes('default: "both"'), "default both");
+  assert.ok(src.includes('type: String, default: "both", choices: FAMILIAR_SIGHT_CHOICES,'), "setting: choice, default both, the shared choices");
+  assert.ok(src.includes('key: "familiarSight", type: "choice", label: "Seeing through a familiar\'s eyes"') || src.includes("key: \"familiarSight\", type: \"choice\", label: \"Seeing through a familiar's eyes\""), "Table Rules row");
+  assert.ok(src.includes("choices: FAMILIAR_SIGHT_CHOICES\n    }, {\n      key: \"frightenedTeleport\""), "the row uses the same choices object");
+  assert.ok(src.includes("await clearLook(cb);"), "the look ends at the caster's turn start");
 });
-await test("20 the Feather Fall, Attack and Summon code reads the verdict", async () => {
+await test("20 the Feather Fall, Attack, Summon and Misty Step code reads the verdict (the lines that do the work)", async () => {
   const { readFileSync } = await import("node:fs");
   const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
-  assert.ok(read("spells.mjs").includes("seesFor("), "Feather Fall uses seesFor");
-  assert.ok(read("goals.mjs").includes("clearPath("), "Attack uses clearPath");
-  assert.ok(read("help.mjs").includes("familiarSeesSpace("), "Summon spots use the familiar's sight");
-  assert.ok(read("goal-tree.mjs").includes('step("targets", "Targets")'), "Targets step stays");
+  assert.ok(read("spells.mjs").includes("seesFor(caster, faller, { spell: FEATHER_FALL.spell, range: FEATHER_FALL.range }).ok"), "Feather Fall");
+  assert.ok(read("goals.mjs").includes("facts.clear = clearPath(from, target, { from: p });"), "Attack clear path");
+  assert.ok(read("goals.mjs").includes("facts.unseen = canSee(from, target, { from: p }) === false;"), "Attack unseen");
+  assert.ok(read("help.mjs").includes("const v = spaceVerdict(tokenDoc, space,"), "Summon spots");
+  assert.ok(read("teleport.mjs").includes('trait.id === "misty-step" && spaceVerdict('), "Misty Step");
+});
+await test("20 Attack in the dark: an unseen target lights amber with the reason, a blocked one lights nothing", async () => {
+  const GCo = await import("../scripts/goal-core.mjs");
+  const use = GCo.useOf({ id: "fb", name: "Fire Bolt", type: "spell", system: { level: 0, range: { value: 120, units: "ft" }, activities: [{ type: "attack" }] } }, { character: true });
+  const mode = GCo.modeOf("attack", use);
+  const sh = o => GCo.shadeFor(mode, { use, feet: 30, ...o });
+  assert.deepEqual(sh({ clear: true, unseen: true }), { shade: "amber", why: "can't see it: Disadvantage" });
+  assert.equal(sh({ clear: false, unseen: true }), null, "no clear path: not lit");
+  assert.equal(sh({ clear: true, unseen: false }).shade, "green");
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

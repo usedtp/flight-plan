@@ -12,6 +12,7 @@ import { executePlan } from "./execute.mjs";
 import { offerExtra, onReadiedMessage, onReadyMessage, readyOf } from "./extra.mjs";
 import { descend } from "./falls.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
+import { canSee } from "./sight.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
@@ -206,7 +207,8 @@ export async function spellSteps(t, h) {
       } finally { await savePlan(ft, []); }
     });
 
-    await t.step("Feather Fall via familiar: a faller only the caster's owl sees is offered with the rule on and a fresh look, not without", async () => {
+    await t.step("Feather Fall via familiar: a faller only the caster's owl sees is offered with the rule on and a fresh look, not with no look or an old one", async () => {
+      // asserts: scripts/spells.mjs:128 (featherSees), scripts/familiar-sight.mjs:73 (seesFor), scripts/familiar-sight.mjs:60 (fresh)
       await clear();
       const scene = ft.parent;
       const was = { tokenVision: scene.tokenVision, light: scene.environment.globalLight.enabled, dark: scene.environment.darknessLevel, homebrew: game.settings.get(MODULE_ID, "homebrew"), rule: game.settings.get(MODULE_ID, "familiarSight"), x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
@@ -214,16 +216,25 @@ export async function spellSteps(t, h) {
       const owlActor = await t.actor({ name: "Test Fall Owl", type: "npc", system: { attributes: { hp: { value: 2, max: 2 }, senses: { ranges: { darkvision: 120 } } } },
         flags: { [MODULE_ID]: { companion: { owner: goblin.uuid, type: "familiar" } } }, prototypeToken: { actorLink: true, disposition: -1 } });
       const owl = await t.token(owlActor, { x: 4 * SQ, y: 5 * SQ });
+      const offered = () => featherCasters(ft).some(c => c.id === gt.id);
+      const look = async o => { await goblin.unsetFlag(MODULE_ID, "seeingThrough"); if (o) await goblin.setFlag(MODULE_ID, "seeingThrough", { familiar: owl.id, round: game.combat.round, turn: game.combat.turn, combat: o.combat }); };
       try {
         await scene.update({ tokenVision: true, "environment.globalLight.enabled": false, "environment.darknessLevel": 1 });
         await game.settings.set(MODULE_ID, "homebrew", true);
         await game.settings.set(MODULE_ID, "familiarSight", "both");
         await ft.update({ x: 5 * SQ, y: 5 * SQ }, { animate: false }); await gt.update({ x: 1 * SQ, y: 5 * SQ }, { animate: false });
-        await goblin.unsetFlag(MODULE_ID, "seeingThrough");
-        await goblin.setFlag(MODULE_ID, "seeingThrough", { familiar: owl.id, combat: game.combat?.id ?? null, round: 1, turn: 0 });
-        await t.waitFor(() => featherCasters(ft).some(c => c.id === gt.id), { timeout: 10000, message: "the caster is offered with a fresh look" });
-        await goblin.unsetFlag(MODULE_ID, "seeingThrough");
-        await t.waitFor(() => !featherCasters(ft).some(c => c.id === gt.id), { timeout: 10000, message: "no look: not offered" });
+        await turnOf(ft); // off the caster's turn: the Bonus Action rule reads the flag
+        await look(null);
+        t.equal(canSee(gt, ft), false, "the caster alone can't see the faller in the dark");
+        t.equal(canSee(owl, ft), true, "the owl does");
+        t.ok(!offered(), "no look yet: not offered");
+        await look({ combat: game.combat.id });
+        t.ok(offered(), "a look from the caster's last turn: offered");
+        await look({ combat: "an-old-combat" });
+        t.ok(!offered(), "a look from another combat: not offered");
+        await look({ combat: game.combat.id });
+        await game.settings.set(MODULE_ID, "familiarSight", "off");
+        t.ok(!offered(), "rule off: not offered");
       } finally {
         await scene.update({ tokenVision: was.tokenVision, "environment.globalLight.enabled": was.light, "environment.darknessLevel": was.dark });
         await game.settings.set(MODULE_ID, "homebrew", was.homebrew);
