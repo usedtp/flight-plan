@@ -235,20 +235,49 @@ await test("B32 hasteLethargy manual, house rules off, Potion of Speed origin an
   h = hasted("Compendium.dnd5e.equipment24.Item.dmgPotionOfSpeed"); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "Potion of Speed");
   h = hasted(); h.actor.collection = { has: () => false }; await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "actor deleted");
 });
+await test("B32 the Haste item's own Lethargy effect is copied, without its _id", async () => {
+  reset(); settings.set("homebrew", true); settings.set("hasteLethargy", "auto");
+  const { made, actor, effect } = hasted();
+  actor.items = [{ name: "Haste", type: "spell", effects: [{ name: "Lethargy", toObject: () => ({ _id: "x1", name: "Lethargy", flags: { own: true } }) }] }];
+  await SP.onHasteEnd(effect);
+  assert.equal(made.length, 1);
+  assert.deepEqual([made[0].flags?.own, "_id" in made[0]], [true, false]);
+});
+await test("B32 no second Lethargy while one is on the creature", async () => {
+  reset(); settings.set("homebrew", true); settings.set("hasteLethargy", "auto");
+  const { made, actor, effect } = hasted();
+  actor.effects = [{ name: "Lethargy" }];
+  await SP.onHasteEnd(effect);
+  assert.equal(made.length, 0);
+});
+await test("B32 a Haste spell cast from a sheet (world item origin) also counts; another item does not", async () => {
+  reset(); settings.set("homebrew", true); settings.set("hasteLethargy", "auto");
+  globalThis.fromUuidSync = u => ({ "Actor.c.Item.h1": { name: "Haste", type: "spell" }, "Actor.c.Item.p1": { name: "Potion of Speed", type: "consumable" } })[u];
+  try {
+    let h = hasted("Actor.c.Item.h1"); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 1, "Haste on a sheet");
+    h = hasted("Actor.c.Item.p1"); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "Potion of Speed on a sheet");
+  } finally { delete globalThis.fromUuidSync; }
+});
 await test("B32 the deleteActiveEffect hook calls onHasteEnd", () => {
   const src = fs.readFileSync(new URL("../scripts/features.mjs", import.meta.url), "utf8");
-  assert.match(src, /onHasteEnd\(effect\)/);
+  assert.match(src, /hook\("deleteActiveEffect"[^\n]*isActiveGM[^\n]*onHasteEnd\(effect\)/);
 });
 await test("B33 a stop inside Spirit Guardians names the area on the card", async () => {
   reset();
-  const caster = makeToken({ id: "cleric", x: 100, owner: false, disposition: -1 });
+  // Same side as the mover, so leaving its reach asks nobody for an Opportunity Attack.
+  const caster = makeToken({ id: "cleric", x: 100, owner: false, disposition: 1 });
   await caster.setFlag("flight-plan", "aura", { id: "spirit-guardians", excluded: [] });
-  const pc = makeToken({ id: "pc", x: 0, speed: 20 });
-  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 700, y: 0 }], from: "gm" });
+  const pc = makeToken({ id: "pc", x: 0, speed: 30 });
+  // 25 ft is inside Speed 30 unhalved: only the area makes it run out.
+  await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
   const card = [...chat.values()].find(m => m.flags["flight-plan"].kind === "overspeed");
   assert.ok(card, "a stop card was posted");
-  assert.match(card.title ?? card.flavor ?? card.content, /Spirit Guardians/);
+  assert.match(card.content, /Movement ran out in Spirit Guardians/);
   assert.match(card.content, /Spirit Guardians halves Speed here/);
+  reset();
+  const free = makeToken({ id: "pc", x: 0, speed: 30 });
+  await E.executePlan({ tokenUuid: free.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
+  assert.equal([...chat.values()].filter(m => m.flags["flight-plan"].kind === "overspeed").length, 0, "the same path with no area does not stop");
 });
 await test("B33 a stop with no area keeps the plain title", async () => {
   reset();

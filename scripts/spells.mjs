@@ -89,6 +89,29 @@ export async function onLevitateEnd(effect) {
   record("levitate.end", { token: t.uuid, to: floor });
 }
 
+/** The Haste spell: the compendium item, or a copy of it on a sheet (found by its name). */
+function fromHasteSpell(origin) {
+  if (/phbsplHaste00000/i.test(String(origin ?? ""))) return true;
+  try { const src = origin ? fromUuidSync(origin) : null; return src?.type === "spell" && norm(src.name) === "haste"; } catch { return false; }
+}
+
+/** House rule hasteLethargy = auto, GM side: when Haste ends, Lethargy follows (a Potion of Speed makes none). */
+export async function onHasteEnd(effect) {
+  const actor = effect.parent?.documentName === "Actor" ? effect.parent : null;
+  if (!actor || norm(effect.name) !== "hasted" || !fromHasteSpell(effect.origin)) return;
+  if (!game.settings.get(MODULE_ID, "homebrew") || game.settings.get(MODULE_ID, "hasteLethargy") !== "auto") return;
+  if (actor.collection?.has?.(actor.id) === false || hasEffect(actor, "Hasted") || hasEffect(actor, "Lethargy")) return;
+  const own = itemNamed(actor, "Haste")?.effects?.find?.(e => norm(e.name) === "lethargy")?.toObject?.();
+  const data = own ?? {
+    name: "Lethargy", img: "icons/tools/nautical/anchor-blue.webp", origin: effect.origin, transfer: false, statuses: ["incapacitated"],
+    duration: { value: null, units: "seconds", expiry: "targetEnd" },
+    system: { magical: true, changes: [{ key: "system.attributes.movement.multiplier", type: "override", value: 0 }] }
+  };
+  delete data._id;
+  await actor.createEmbeddedDocuments("ActiveEffect", [{ ...data, origin: effect.origin }]);
+  record("haste.lethargy", { actor: actor.uuid });
+}
+
 /** Acrobatic Movement: no armor or Shield worn. */
 export function fallsFreely(actor) {
   if (!featureMovesOn() || !itemNamed(actor, "Acrobatic Movement")) return false;

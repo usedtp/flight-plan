@@ -153,11 +153,12 @@ await test("B31 allow: a compelled limit still refuses a teleport", async () => 
   const pc = afraid();
   settings.set("homebrew", true); settings.set("frightenedTeleport", "allow");
   await pc.setFlag("flight-plan", "compelled", { kind: "stay" });
-  assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, 1);
+  const c = CT.checkPath(pc, toward, { teleport: true });
+  assert.deepEqual([c.stopBefore, c.why], [1, "Can't move"], "the reason is the compelled limit, not fear");
 });
 await test("B31 the teleport check passes the teleport flag to checkPath", () => {
   const src = fs.readFileSync(new URL("../scripts/teleport.mjs", import.meta.url), "utf8");
-  assert.match(src, /checkPath\(t, \[\{ \.\.\.from \}, \{ \.\.\.to \}\], \{ teleport: true \}\)/);
+  assert.match(src, /checkPath\([^)]*teleport: true/);
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

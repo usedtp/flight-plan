@@ -199,6 +199,10 @@ export function slowingAreas(mover) {
   });
 }
 
+/** The names of the halving areas a path goes through. */
+export const areaNames = (mover, steps, areas) =>
+  [...new Set(areas.filter(a => insideAreas(mover, steps, [a]).some(Boolean)).map(a => AURAS[a.id]?.label ?? a.id))];
+
 /** For each step of a path, is it inside a halving area? */
 export function insideAreas(mover, steps, areas) {
   return steps.map(s => areas.some(a => tokenDistance(a.token, mover, { posB: s }) <= a.radius));

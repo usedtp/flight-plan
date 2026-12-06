@@ -42,6 +42,11 @@ export function compelledOf(tokenDoc) {
   return { ...e, source: tokenOfActor(tokenDoc, sourceActor(listed.effect))?.id ?? null };
 }
 
+/** House rule: a teleport toward the source of fear is allowed. Only with house rules on. */
+function frightenedTeleportAllowed() {
+  try { return !!game.settings.get(MODULE_ID, "homebrew") && game.settings.get(MODULE_ID, "frightenedTeleport") === "allow"; } catch { return false; }
+}
+
 /** Feet from a source (token id or map point) at every step of a path. null when there is no source. */
 export function distancesTo(tokenDoc, steps, { source = null, point = null }) {
   const token = source ? Array.from(tokenDoc.parent?.tokens ?? []).find(t => t.id === source) : null;
@@ -55,13 +60,13 @@ export function distancesTo(tokenDoc, steps, { source = null, point = null }) {
  * @returns {{stopBefore:number|null, why:string|null, stopAt:number|null, amber:string[]}}
  *   stopBefore: the first step that is not allowed. stopAt: the step where the turn ends.
  */
-export function checkPath(tokenDoc, steps) {
+export function checkPath(tokenDoc, steps, { teleport = false } = {}) {
   const out = { stopBefore: null, why: null, stopAt: null, amber: [] };
   const block = (index, why) => {
     if (index === null || (out.stopBefore !== null && out.stopBefore <= index)) return;
     out.stopBefore = index; out.why = why;
   };
-  const afraidOf = fearSources(tokenDoc);
+  const afraidOf = teleport && frightenedTeleportAllowed() ? [] : fearSources(tokenDoc);
   block(approachViolation(afraidOf.map(s => distancesTo(tokenDoc, steps, { source: s.id }))), "Frightened: can't move closer");
   const c = compelledOf(tokenDoc);
   if (!c) return out;
