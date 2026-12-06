@@ -15,7 +15,7 @@ import { MODULE_ID } from "./movement-log.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
-import { featureMovesOn, onDashMessage, onFeatherMessage } from "./spells.mjs";
+import { featherCasters, featureMovesOn, onDashMessage, onFeatherMessage } from "./spells.mjs";
 import { guardiansOf } from "./strikes.mjs";
 import { extraMoveOf, isTurnOf, ledger, origin, remainingFor, speedFor, speeds } from "./tokens.mjs";
 
@@ -204,6 +204,34 @@ export async function spellSteps(t, h) {
         await t.waitFor(() => reactionUsed(ft), { timeout: 10000, message: "Reaction used" });
         t.ok(!readyOf(ft), "readied move spent");
       } finally { await savePlan(ft, []); }
+    });
+
+    await t.step("Feather Fall via familiar: a faller only the caster's owl sees is offered with the rule on and a fresh look, not without", async () => {
+      await clear();
+      const scene = ft.parent;
+      const was = { tokenVision: scene.tokenVision, light: scene.environment.globalLight.enabled, dark: scene.environment.darknessLevel, homebrew: game.settings.get(MODULE_ID, "homebrew"), rule: game.settings.get(MODULE_ID, "familiarSight"), x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+      const [spell] = await goblin.createEmbeddedDocuments("Item", [{ name: "Feather Fall", type: "spell" }]);
+      const owlActor = await t.actor({ name: "Test Fall Owl", type: "npc", system: { attributes: { hp: { value: 2, max: 2 }, senses: { ranges: { darkvision: 120 } } } },
+        flags: { [MODULE_ID]: { companion: { owner: goblin.uuid, type: "familiar" } } }, prototypeToken: { actorLink: true, disposition: -1 } });
+      const owl = await t.token(owlActor, { x: 4 * SQ, y: 5 * SQ });
+      try {
+        await scene.update({ tokenVision: true, "environment.globalLight.enabled": false, "environment.darknessLevel": 1 });
+        await game.settings.set(MODULE_ID, "homebrew", true);
+        await game.settings.set(MODULE_ID, "familiarSight", "both");
+        await ft.update({ x: 5 * SQ, y: 5 * SQ }, { animate: false }); await gt.update({ x: 1 * SQ, y: 5 * SQ }, { animate: false });
+        await goblin.unsetFlag(MODULE_ID, "seeingThrough");
+        await goblin.setFlag(MODULE_ID, "seeingThrough", { familiar: owl.id, combat: game.combat?.id ?? null, round: 1, turn: 0 });
+        await t.waitFor(() => featherCasters(ft).some(c => c.id === gt.id), { timeout: 10000, message: "the caster is offered with a fresh look" });
+        await goblin.unsetFlag(MODULE_ID, "seeingThrough");
+        await t.waitFor(() => !featherCasters(ft).some(c => c.id === gt.id), { timeout: 10000, message: "no look: not offered" });
+      } finally {
+        await scene.update({ tokenVision: was.tokenVision, "environment.globalLight.enabled": was.light, "environment.darknessLevel": was.dark });
+        await game.settings.set(MODULE_ID, "homebrew", was.homebrew);
+        await game.settings.set(MODULE_ID, "familiarSight", was.rule);
+        await goblin.unsetFlag(MODULE_ID, "seeingThrough");
+        await owl.delete(); await owlActor.delete(); await spell.delete();
+        await ft.update({ x: was.x, y: was.y }, { animate: false }); await gt.update({ x: was.gx, y: was.gy }, { animate: false });
+      }
     });
 
     await t.step("Feather Fall: the fall card offers it; the faller lands with no damage and not Prone", async () => {

@@ -2226,5 +2226,67 @@ await test("B61 live wrappers measure squares with Foundry's grid", async () => 
   ]) assert.ok(read(f).includes(line), `${f}: ${line}`);
 });
 
+// ---------- 05d section 20: see through a familiar's eyes (B72) ----------
+const FSC = await import("../scripts/familiar-sight-core.mjs");
+const FSV = await import("../scripts/familiar-sight.mjs");
+const base20 = { clear: true, inRange: true, needsSight: true, spell: "Mind Sliver", youSee: false, mode: "both", looking: false,
+  familiar: { feet: 30, awake: true }, familiarSees: true, onTurn: true, bonusFree: true, flagFresh: false };
+await test("20 setting default: familiarSightMode is off when nothing is set, and with the master off", () => {
+  const had = globalThis.game.settings;
+  try {
+    globalThis.game.settings = { get: () => { throw new Error("not registered"); } };
+    assert.equal(FSV.familiarSightMode(), "off");
+    for (const [homebrew, want] of [[true, "both"], [false, "off"]]) {
+      globalThis.game.settings = { get: (m, k) => ({ familiarSight: "both", homebrew })[k] };
+      assert.equal(FSV.familiarSightMode(), want, `homebrew ${homebrew}`);
+    }
+  } finally { globalThis.game.settings = had; }
+  assert.deepEqual(Object.keys(FSC.FAMILIAR_SIGHT_CHOICES), ["off", "both", "itsEyes"]);
+});
+await test("20 verdict: you see, rule off, familiar, its eyes only", () => {
+  const v = f => FSC.sightVerdict({ ...base20, ...f });
+  assert.deepEqual(v({ youSee: true, mode: "off" }), { ok: true, via: "you", why: "" });
+  assert.deepEqual(v({ mode: "off" }), { ok: false, via: null, why: "You can't see it" });
+  assert.deepEqual(v({}), { ok: true, via: "familiar", why: "" });
+  assert.equal(v({ mode: "itsEyes", looking: true, youSee: true, familiarSees: false }).ok, false);
+  assert.equal(v({ mode: "itsEyes", looking: true, youSee: true, familiarSees: false }).why, "Neither you nor your familiar sees it");
+  const own = v({ mode: "itsEyes", looking: false, youSee: true, familiarSees: false });
+  assert.deepEqual([own.ok, own.via], [true, "you"]);
+});
+await test("20 verdict: clear path kept, 100 ft, Bonus Action spell, off turn, no sight needed, space", () => {
+  const v = f => FSC.sightVerdict({ ...base20, ...f });
+  assert.equal(v({ clear: false }).why, "No clear path (Total Cover)");
+  assert.equal(v({ clear: false, youSee: true }).ok, false, "the clear path comes first");
+  assert.equal(v({ familiar: { feet: 110, awake: true } }).why, "You can't see it");
+  assert.equal(v({ familiar: { feet: 100, awake: true } }).via, "familiar", "exactly 100 ft counts");
+  assert.equal(v({ spell: "Healing Word" }).why, "Seeing through its eyes needs your Bonus Action");
+  assert.equal(v({ onTurn: false, flagFresh: true }).via, "familiar");
+  assert.equal(v({ onTurn: false, flagFresh: false }).ok, false);
+  const fire = v({ needsSight: false, spell: "Fire Bolt", mode: "off" });
+  assert.deepEqual([fire.ok, fire.via], [true, null]);
+  assert.equal(v({ spell: "Misty Step", needsSight: true }).why, "Seeing through its eyes needs your Bonus Action", "space verdict");
+  assert.equal(v({ familiar: null }).why, "You can't see it");
+  assert.equal(v({ familiar: { feet: 10, awake: false } }).why, "You can't see it");
+});
+await test("20 spell list", () => {
+  for (const n of ["mind sliver", "healing word", "hold person"]) assert.ok(FSC.SIGHT_SPELLS.has(n), n);
+  for (const n of ["fire bolt", "misty step", "heat metal"]) assert.ok(!FSC.SIGHT_SPELLS.has(n), n);
+});
+await test("20 Table Rules row and the Flight Plan setting list the same three choices", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../scripts/features.mjs", import.meta.url), "utf8");
+  assert.ok(src.includes('key: "familiarSight", type: "choice"'), "Table Rules row");
+  assert.ok(src.includes('add("familiarSight"'), "setting registered");
+  assert.ok(src.includes('default: "both"'), "default both");
+});
+await test("20 the Feather Fall, Attack and Summon code reads the verdict", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
+  assert.ok(read("spells.mjs").includes("seesFor("), "Feather Fall uses seesFor");
+  assert.ok(read("goals.mjs").includes("clearPath("), "Attack uses clearPath");
+  assert.ok(read("help.mjs").includes("familiarSeesSpace("), "Summon spots use the familiar's sight");
+  assert.ok(read("goal-tree.mjs").includes('step("targets", "Targets")'), "Targets step stays");
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
