@@ -49,6 +49,57 @@ const assertOneBar = t => t.equal(document.querySelectorAll("#flight-plan-panel"
 /** The bar can be hidden and comes back. */
 export async function hideBarStep(t, h) {
   const { combat, goblin, run, view } = h;
+  await t.step("Title strip: title, menu and close in the top corner like a Foundry window, drag by the strip", async () => {
+    // asserts: scripts/panel.mjs .fp-titlebar, .fp-title, [data-fp=menu], [data-fp=dismiss]; scripts/drag.mjs addTitleDrag
+    if (skipsLayout(t)) t.notRun(NOT_IN_DRY_RUN);
+    if (!game.settings.get(MODULE_ID, "enabled")) return;
+    const { renderPanel } = await panelInUse();
+    const bar = () => document.getElementById("flight-plan-panel");
+    const before = game.settings.get(MODULE_ID, "barHidden") ?? null;
+    try {
+      view();
+      await game.settings.set(MODULE_ID, "barHidden", null);
+      await renderPanel();
+      await t.waitFor(() => bar()?.querySelector(".fp-titlebar"), { message: "bar with a title strip" });
+      const strip = bar().querySelector(".fp-titlebar");
+      const sr = strip.getBoundingClientRect();
+      t.ok(sr.width > 0 && sr.height > 0, `the strip is laid out: ${sr.width} x ${sr.height}`);
+      t.equal(bar().firstElementChild, strip, "the strip is the first thing in the bar");
+      t.equal(strip.querySelector(".fp-title")?.textContent.trim(), "Flight Plan", "title text");
+      const menu = strip.querySelector("[data-fp=menu]");
+      const close = strip.querySelector("[data-fp=dismiss]");
+      t.ok(menu && close, "menu and close buttons are in the strip");
+      const mr = menu.getBoundingClientRect();
+      const cr = close.getBoundingClientRect();
+      t.ok(cr.right >= sr.right - 12, `close is in the top right corner: close right ${cr.right}, strip right ${sr.right}`);
+      t.ok(mr.right <= cr.left + 0.5, `the menu button sits left of close: ${mr.right} <= ${cr.left}`);
+      t.ok(cr.top >= sr.top - 0.5 && cr.bottom <= sr.bottom + 0.5, "close is inside the strip's height");
+      t.ok(!bar().querySelector(".fp-grip"), "no grip dots");
+      t.ok(!bar().querySelector(".fp-main [data-fp=dismiss], .fp-main .fp-report"), "no close button and no Error/Unclear row in the name row");
+      // The menu holds the reports and the reset.
+      menu.click();
+      await t.waitFor(() => bar().querySelector(".fp-menu:not([hidden])"), { message: "menu open" });
+      const items = [...bar().querySelectorAll(".fp-menu button")].map(b => b.textContent.trim());
+      t.deepEqual(items, ["Report: Error", "Report: Unclear", "Reset bar position"], `menu items: ${items}`);
+      menu.click();
+      await t.waitFor(() => !bar().querySelector(".fp-menu:not([hidden])"), { message: "menu closed" });
+      // Drag by empty space in the strip.
+      const title = strip.querySelector(".fp-title");
+      const tr = title.getBoundingClientRect();
+      const x0 = sr.left + sr.width / 2, y0 = tr.top + tr.height / 2;
+      const left0 = bar().getBoundingClientRect().left;
+      title.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: x0, clientY: y0 }));
+      window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x0 - 80, clientY: y0 }));
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: x0 - 80, clientY: y0 }));
+      await t.waitFor(() => Math.abs(bar().getBoundingClientRect().left - left0) > 20, { message: "bar moved by its strip" });
+      t.ok(bar().getBoundingClientRect().left < left0, `moved left: ${left0} -> ${bar().getBoundingClientRect().left}`);
+    } finally {
+      await game.settings.set(MODULE_ID, "panelPos", null);
+      await game.settings.set(MODULE_ID, "barHidden", before);
+      await renderPanel();
+    }
+  });
+
   await t.step("the bar can be hidden and comes back on the next NPC turn", async () => {
     if (skipsLayout(t)) t.notRun(NOT_IN_DRY_RUN);
     // No bar to test while Flight Plan is switched off.
