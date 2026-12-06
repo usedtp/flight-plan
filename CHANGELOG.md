@@ -4,7 +4,7 @@
 - **Seeing through a familiar's eyes** (house rule, in Table Rules; on by default with "Allow house rules"): Off, Your eyes and its eyes (2024 text), or Its eyes only while you look (2014 text). A creature your familiar sees counts as one you can see for spells such as Hold Person or Mind Spike. A clear path from you is still needed, and the familiar must be within 100 ft. On your own turn it uses your Bonus Action; Healing Word, Hex and Hunter's Mark never get it.
 - **Targets card** for Single and Multiple target spells: lists the creatures you can target from here, nearest first. A creature seen only through the familiar says so, and Apply plans "See through its eyes" for your Bonus Action.
 - Feather Fall, Summon spots and Misty Step read the same rule.
-- **Fix**: the Attack goal no longer lights nothing when the target stands in darkness; the squares light amber (Disadvantage).
+- **Fix**: the Attack goal no longer lights nothing when its target stands in darkness; the squares light amber (Disadvantage).
 
 ## 0.38.0
 - **Reach you think**: while you plan, each enemy you can see gets a dashed red ring round the squares in the reach your character thinks it has, labelled with the name and the reach. Click an enemy to pick 5, 10 or 15 ft. The pick is kept for that kind of creature by that character, across fights, and feeds the Opportunity Attack warning, the area spots and the Get away squares. With no pick it is 5 ft, as before. A click on an enemy opens the menu instead of adding a point there; Escape or a click elsewhere closes it. The GM sees every ring at the real reach and gets no menu. When the move runs, the pause still uses the real reach.
