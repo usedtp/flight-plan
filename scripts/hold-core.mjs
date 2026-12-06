@@ -3,6 +3,8 @@
  * No Foundry globals, so it can be tested in Node. Footprints are in grid squares: {x, y, w, h}.
  */
 
+import { squareFeet } from "./geometry.mjs";
+
 const SIZES = ["tiny", "sm", "med", "lg", "huge", "grg"];
 const sizeIndex = s => { const i = SIZES.indexOf(s); return i < 0 ? 2 : i; };
 
@@ -111,14 +113,17 @@ export function followPath(leader, follower, { side = null } = {}) {
 const COMPASS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 
 /**
- * The squares of a straight push or pull, one per 5 ft, the start first.
+ * The squares of a straight push or pull, the start first: as far as the first square that reaches `budget` feet.
+ * Where the grid's diagonal rule can't land on that number exactly, it goes over (Mick 2026-12-05, B110).
  * @param {object} target             footprint
  * @param {object} o
  * @param {"away"|"toward"|string} o.mode  away from or toward `source`, or a compass key
  * @param {object} [o.source]         footprint (a point is {x, y, w: 0, h: 0})
- * @param {number} o.squares          how far
+ * @param {number} o.squares          the most squares: how far when every square is 5 ft
+ * @param {(dx, dy) => number} [o.feet]  feet to a square that far off (live: tokens.mjs gridFeet)
+ * @param {number} [o.budget]         how far, in feet
  */
-export function forcedPath(target, { mode, source = null, squares }) {
+export function forcedPath(target, { mode, source = null, squares, feet = squareFeet, budget = squares * 5 }) {
   let dx, dy;
   if (COMPASS[mode]) [dx, dy] = COMPASS[mode];
   else {
@@ -127,7 +132,7 @@ export function forcedPath(target, { mode, source = null, squares }) {
     dx = sign * ((target.x + target.w / 2) - (source.x + source.w / 2));
     dy = sign * ((target.y + target.h / 2) - (source.y + source.h / 2));
   }
-  // The longer axis moves one square per 5 ft (the grid's diagonal rule).
+  // The longer axis moves one square per step; the grid's rule says what the squares cost.
   const scale = Math.max(Math.abs(dx), Math.abs(dy));
   const out = [{ ...target }];
   if (!scale) return out;
@@ -136,8 +141,34 @@ export function forcedPath(target, { mode, source = null, squares }) {
     // A pull stops next to its source.
     if (mode === "toward" && source?.w && overlaps(next, source)) break;
     out.push(next);
+    if (feet(next.x - target.x, next.y - target.y) >= budget) break;
   }
   return out;
+}
+
+/** The farthest square on the straight line to dx, dy that costs no more than `budget` feet: movement can't go over. */
+export function lineWithin(dx, dy, budget, feet = squareFeet) {
+  if (feet(dx, dy) <= budget) return [dx, dy];
+  const scale = Math.max(Math.abs(dx), Math.abs(dy));
+  for (let i = Math.ceil(scale) - 1; i > 0; i--) {
+    const spot = [Math.round(dx * i / scale), Math.round(dy * i / scale)];
+    if (feet(...spot) <= budget) return spot;
+  }
+  return [0, 0];
+}
+
+/**
+ * A forced path after a reduction (Dwarven Plate): the move that would happen, less at least `reduce` feet.
+ * @param {object[]} path   from forcedPath
+ * @param {object} o
+ * @param {number} o.asked  the feet of the push
+ * @param {number} o.reduce feet taken off
+ */
+export function reducePath(path, { asked, reduce, feet = squareFeet }) {
+  if (!reduce) return path;
+  const cost = spot => feet(spot.x - path[0].x, spot.y - path[0].y);
+  const left = Math.min(asked, cost(path.at(-1))) - reduce;
+  return path.filter((spot, i) => !i || cost(spot) <= left);
 }
 
 /**

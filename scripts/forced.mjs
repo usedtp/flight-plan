@@ -5,8 +5,8 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { clipPath, forcedPath, overlaps, PRESETS } from "./hold-core.mjs";
-import { activeCombat, label, origin, remainingFor, tokenDistance, updateLedger } from "./tokens.mjs";
+import { clipPath, forcedPath, overlaps, PRESETS, reducePath } from "./hold-core.mjs";
+import { activeCombat, gridFeet, label, origin, remainingFor, tokenDistance, updateLedger } from "./tokens.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
 import { DIRECTIONS } from "./movement-core.mjs";
@@ -87,7 +87,7 @@ export async function forcedMove(token, { from = null, feet, direction = "away",
   }
   const source = sourceFootprint(tokenDoc, from);
   const squares = Math.floor(feet / canvas.grid.distance);
-  const straight = forcedPath(footprint(tokenDoc), { mode: direction, source, squares });
+  const straight = forcedPath(footprint(tokenDoc), { mode: direction, source, squares, feet: gridFeet, budget: squares * canvas.grid.distance });
 
   // Dwarven Plate (DMG): a Reaction reduces a move along the ground by up to 10 ft.
   if (!noAsk && plateOf(tokenDoc.actor) && !reactionUsed(tokenDoc) && !cantReact(tokenDoc) && activeCombat(tokenDoc.parent)) {
@@ -111,7 +111,7 @@ async function runForced(tokenDoc, straight, { prone, ignore, feet }) {
   if (path.length > 1) await displace(tokenDoc, path.slice(1));
   // A ridden mount moved against its will: its riders save to stay on.
   if (path.length > 1) await afterForced.fn?.(tokenDoc);
-  const moved = (path.length - 1) * canvas.grid.distance;
+  const moved = path.length > 1 ? gridFeet(path.at(-1).x - path[0].x, path.at(-1).y - path[0].y) : 0;
   if (prone && tokenDoc.actor && !tokenDoc.actor.statuses.has("prone")) await tokenDoc.actor.toggleStatusEffect("prone", { active: true });
   record("forced", { token: tokenDoc.uuid, asked: feet, moved, stoppedBy, prone });
   if (stoppedBy) ui.notifications.info(`Flight Plan: ${label(tokenDoc)} moved ${moved} ft and stopped at a ${stoppedBy}.`);
@@ -166,8 +166,7 @@ export async function onPlateMessage(msg) {
   if (reduce) await markReaction(tokenDoc, "Dwarven Plate");
   await markAllowed(message, ["fp-plate"], reduce ? `Reduced by ${reduce} ft.` : "Not reduced.");
   const { path, prone, ignore, feet } = f.forced;
-  const keep = Math.max(1, path.length - reduce / canvas.grid.distance);
-  return runForced(tokenDoc, path.slice(0, keep), { prone, ignore, feet });
+  return runForced(tokenDoc, reducePath(path, { asked: feet, reduce, feet: gridFeet }), { prone, ignore, feet });
 }
 
 /** Swap places (Bait and Switch). cost: the mover spends 5 ft of its own movement. */

@@ -4,7 +4,7 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { activeCombat, label, ledger, origin, speeds, speedFor, strip, tokenDistance, turnKey, updateLedger } from "./tokens.mjs";
+import { activeCombat, gridFeet, label, ledger, origin, speeds, speedFor, strip, tokenDistance, turnKey, updateLedger } from "./tokens.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { compelledOf, listedEffect } from "./constraints.mjs";
 import { effectsEnabled, inSight } from "./fear.mjs";
@@ -12,6 +12,7 @@ import { COMMANDS } from "./movement-traits.mjs";
 import { confusionBehavior, confusionDirection, DIRECTIONS, vectorOf } from "./movement-core.mjs";
 import { timing } from "./blocks.mjs";
 import { isExpired } from "./effects.mjs";
+import { lineWithin } from "./hold-core.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 
@@ -51,9 +52,11 @@ export function suggestPath(tokenDoc, c, feet, action = "walk") {
     if (c.kind === "toward") reach = Math.min(feet, Math.max(0, canvas.grid.measurePath([center, goal]).distance - 5));
   }
   if (!v) return [];
-  // Scale so the longer axis covers the distance (the 5 ft diagonal rule).
+  // Aim with the longer axis covering the distance, then come back to where the grid's diagonal rule allows.
   const scale = (reach / canvas.grid.distance) * size / Math.max(Math.abs(v.x), Math.abs(v.y));
-  const to = { x: Math.round((at.x + v.x * scale) / size) * size, y: Math.round((at.y + v.y * scale) / size) * size };
+  const aim = { x: Math.round((at.x + v.x * scale) / size) * size, y: Math.round((at.y + v.y * scale) / size) * size };
+  const [dx, dy] = lineWithin((aim.x - at.x) / size, (aim.y - at.y) / size, reach, gridFeet);
+  const to = { x: at.x + dx * size, y: at.y + dy * size };
   if (to.x === at.x && to.y === at.y) return [];
   let end = { ...to, elevation: at.elevation, action, explicit: true };
   try {
