@@ -1041,7 +1041,19 @@ await test("B104: cardSays waits for a new card whose own text is there, not an 
 await test("B104: the suite hands the helpers to the feature files", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../scripts/selftest.mjs", import.meta.url), "utf8");
-  for (const name of ["freshStep", "waitIs", "waitHas", "cardSays"]) assert.match(src, new RegExp(`\\bh\\.${name}\\b`), `h.${name} is set and used or handed out`);
+  // The wiring line itself: comments and the probe steps name the helpers too.
+  const wired = src.match(/Object\.assign\(h, \{ waitIs,.*\);/)?.[0] ?? "";
+  assert.match(wired, /\{ waitIs, waitHas, cardSays, freshStep: \(name, fn\) => freshStep\(t, \{ SQ, scene, combat, actors: game\.actors \}, name, fn\) \}/, `wiring line: ${wired || "none"}`);
+});
+
+await test("B104: waitIs refuses a Set or a Map, which compare equal whatever they hold, and tells NaN from null", async () => {
+  const { waitIs } = await import("../scripts/selftest.mjs");
+  const { t } = stepRunner();
+  await assert.rejects(waitIs(t, "statuses", () => new Set(["dead"]), new Set(["prone"])), /statuses: compare a list, not a Set/);
+  await assert.rejects(waitIs(t, "flags", () => ({ held: new Map() }), { held: {} }), /flags: compare a list, not a Map/);
+  await assert.rejects(waitIs(t, "left", () => NaN, null), /left: expected null, got NaN$/);
+  await assert.rejects(waitIs(t, "left", () => null, NaN), /left: expected NaN, got null$/);
+  await waitIs(t, "left", () => NaN, NaN);
 });
 
 // Last on purpose: dryRunSetup replaces the local message handler and adds a second set of hooks.
