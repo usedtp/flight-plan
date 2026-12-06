@@ -36,7 +36,7 @@ export async function holdSteps(t, h) {
     } finally { await wall.delete(); }
   });
 
-  // asserts: scripts/hold-core.mjs forcedPath (stop square), scripts/forced.mjs runForced (moved), scripts/compel.mjs suggestPath
+  // asserts: scripts/hold-core.mjs:144 (stop square), scripts/forced.mjs:114 (moved), scripts/compel.mjs:58 (compelled end), scripts/forced.mjs:54 (displace, no movement used)
   await t.step("B110 diagonal push and compelled path follow the grid's rule: 5 ft diagonals and 5, 10, 5", async () => {
     // The goblin is north-west of the fighter at column 3 row 3. `to` is the column and row the fighter ends on.
     const rules = [
