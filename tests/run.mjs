@@ -2330,5 +2330,51 @@ await test("20 Attack in the dark: an unseen target lights amber with the reason
   assert.equal(sh({ clear: true, unseen: false }).shade, "green");
 });
 
+// ---------- 05d section 21: the player's view of familiar sight (B111) ----------
+await test("21 player Targets card: the screen rule, the owl's vision switch, and the GM list", () => {
+  const saved = { canvas: globalThis.canvas, config: globalThis.CONFIG.Canvas, combat: game.combat, user: game.user, get: game.settings.get };
+  const scene = { id: "s1", tokens: [] };
+  const pos = (x, y) => ({ x, y, elevation: 0, width: 1, height: 1, shape: 0 });
+  const seen = new Set();
+  const tok = (id, x, y, { visible = true, companion = null, vision = true } = {}) => {
+    const t = { id, name: id, uuid: `Token.${id}`, parent: scene, hidden: false, _source: pos(x, y), width: 1, height: 1, shape: 0, sight: { enabled: vision },
+      actor: { uuid: `Actor.${id}`, statuses: new Set(), system: { attributes: { hp: { value: 5 } } }, getFlag: (m, k) => (k === "companion" ? companion : null) },
+      getVisionOrigin: p => ({ x: p.x, y: p.y, elevation: p.elevation ?? 0 }), getVisibilityTestPoints: p => [{ x: p.x, y: p.y }] };
+    t.object = { id, isVisible: visible, _getVisionBlindedStates: () => ({}), _getVisionSourceData: () => ({}) };
+    return t;
+  };
+  const wiz = tok("wiz", 0, 0), owl = tok("owl", 100, 0, { companion: { owner: "Actor.wiz", type: "familiar" } });
+  const gobA = tok("gobA", 600, 0, { visible: false }), gobB = tok("gobB", 0, 600, { visible: true });
+  scene.tokens = [wiz, owl, gobA, gobB];
+  globalThis.canvas = { ...saved.canvas, ready: true, scene, dimensions: { maxR: 100000 }, visibility: { _createVisibilityTestConfig: (points, o) => ({ points, object: o.object }) } };
+  globalThis.CONFIG.Canvas = {
+    visionSourceClass: class { constructor(o) { this.object = o.object; this.blinded = {}; } initialize() {} destroy() {} },
+    detectionModes: { lightPerception: { testVisibility: (source, m, cfg) => seen.has(`${source.object.id}>${cfg.object?.id}`) } },
+    polygonBackends: { sight: { testCollision: () => false } }
+  };
+  game.combat = { id: "c1", started: true, scene: null, round: 1, turn: 0, combatants: scene.tokens.filter(t => t.id !== "owl").map(t => ({ id: `c-${t.id}`, tokenId: t.id })), // the owl is left out so the rows are the goblins only
+    combatant: { id: "c-wiz", tokenId: "wiz" } };
+  game.settings.get = (m, k) => ({ homebrew: true, familiarSight: "both" })[k];
+  const ids = rows => rows.map(r => r.id);
+  try {
+    // Ray of Sickness needs no sight: the screen decides for a player.
+    seen.add("wiz>gobB");
+    const ray = { name: "Ray of Sickness", action: "Action", range: 60 };
+    assert.deepEqual(ids(FSV.sightTargets(wiz, ray, { gm: false })), ["gobB"], "player: only what is on the screen");
+    assert.deepEqual(ids(FSV.sightTargets(wiz, ray, { gm: true })).sort(), ["gobA", "gobB"], "gm: both goblins, as before");
+    // Mind Sliver needs sight: gobA only through the owl.
+    const sliver = { name: "Mind Sliver", action: "Action", range: 60 };
+    seen.add("owl>gobA");
+    const withVision = FSV.sightTargets(wiz, sliver, { gm: false });
+    assert.deepEqual(ids(withVision).sort(), ["gobA", "gobB"], "owl vision on: the owl's row is listed");
+    const rowA = withVision.find(r => r.id === "gobA");
+    assert.equal(rowA.via, "familiar");
+    assert.ok(rowA.line2.includes(FSC.FAMILIAR_LINE), "line 2 names the familiar's eyes");
+    owl.sight.enabled = false;
+    assert.deepEqual(ids(FSV.sightTargets(wiz, sliver, { gm: false })), ["gobB"], "owl vision off: the owl's row is hidden");
+    assert.deepEqual(ids(FSV.sightTargets(wiz, sliver, { gm: true })).sort(), ["gobA", "gobB"], "the GM still sees it");
+  } finally { Object.assign(globalThis, { canvas: saved.canvas }); globalThis.CONFIG.Canvas = saved.config; game.combat = saved.combat; game.user = saved.user; game.settings.get = saved.get; }
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

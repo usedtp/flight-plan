@@ -108,6 +108,51 @@ await test("Initiative: right after the owner, familiars keep their own, the tur
   assert.deepEqual(core.placements(combat), []);
 });
 
+// ---------- 05d section 21.3: the GM warning when a familiar's vision is off (B111) ----------
+await test("21 GM warning: marking a familiar with vision off warns; vision on or the rule off does not", async () => {
+  const warns = [];
+  const savedWarn = ui.notifications.warn; ui.notifications.warn = m => warns.push(m);
+  const mods = await import("../scripts/companions.mjs");
+  const hero = creature("hero"), owl = creature("owl");
+  owl.testUserPermission = () => true;
+  owl.sight = { enabled: false };
+  const flagStore = {};
+  owl.actor.setFlag = async (m, k, v) => { flagStore[k] = v; }; owl.actor.unsetFlag = async () => {};
+  globalThis.fromUuid = async () => hero.actor;
+  fight([hero, owl], [15, 3]);
+  try {
+    settings.set("homebrew", true); settings.set("familiarSight", "both");
+    await mods.setCompanion(owl, hero.actor.uuid, "familiar");
+    assert.equal(warns.filter(w => w.includes("turn on vision for owl")).length, 1, "vision off: one warning naming the owl");
+    warns.length = 0; owl.sight.enabled = true;
+    await mods.setCompanion(owl, hero.actor.uuid, "familiar");
+    assert.equal(warns.filter(w => w.includes("turn on vision for")).length, 0, "vision on: none");
+    owl.sight.enabled = false; settings.set("familiarSight", "off");
+    await mods.setCompanion(owl, hero.actor.uuid, "familiar");
+    assert.equal(warns.filter(w => w.includes("turn on vision for")).length, 0, "rule off: none");
+  } finally { ui.notifications.warn = savedWarn; }
+});
+
+await test("21 GM warning on ready: the active GM gets one warning naming only the familiars with vision off", async () => {
+  const warns = [];
+  const savedWarn = ui.notifications.warn; ui.notifications.warn = m => warns.push(m);
+  const { checkFamiliarVision } = await import("../scripts/companions.mjs");
+  const hero = creature("hero"), a = mate("owlA", "familiar", hero.actor.uuid), b = mate("owlB", "familiar", hero.actor.uuid), rat = mate("rat", "beast", hero.actor.uuid);
+  a.sight = { enabled: false }; b.sight = { enabled: true }; rat.sight = { enabled: false };
+  const scene = { id: "s1", tokens: [hero, a, b, rat] };
+  const was = game.scenes; game.scenes = { active: scene };
+  try {
+    settings.set("homebrew", true); settings.set("familiarSight", "both");
+    game.user.isActiveGM = true;
+    checkFamiliarVision();
+    assert.equal(warns.length, 1, "one warning");
+    assert.ok(warns[0].includes("turn on vision for owlA") && !warns[0].includes("owlB") && !warns[0].includes("rat"), warns[0]);
+    warns.length = 0; game.user.isActiveGM = false;
+    checkFamiliarVision();
+    assert.equal(warns.length, 0, "not the active GM: none");
+  } finally { game.user.isActiveGM = true; game.scenes = was; ui.notifications.warn = savedWarn; }
+});
+
 await test("no errors reached the logger", () => assert.deepEqual(errors, []));
 
 console.log(`\n${pass} passed, ${failN} failed`);

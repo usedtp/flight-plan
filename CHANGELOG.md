@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.1
+- **Fix**: the Targets card no longer lists a creature a player cannot see (an Invisible one, or one in the dark). A creature only the familiar sees is listed for a player only when the familiar's token has vision on.
+- The GM gets a warning when a familiar is marked, or on load, if its token has vision off (house rule: seeing through a familiar's eyes). Nothing is changed for you.
+
 ## 0.39.0
 - **Seeing through a familiar's eyes** (house rule, in Table Rules; on by default with "Allow house rules"): Off, Your eyes and its eyes (2024 text), or Its eyes only while you look (2014 text). A creature your familiar sees counts as one you can see for spells such as Hold Person or Mind Spike. A clear path from you is still needed, and the familiar must be within 100 ft. On your own turn it uses your Bonus Action; Healing Word, Hex and Hunter's Mark never get it.
 - **Targets card** for Single and Multiple target spells: lists the creatures you can target from here, nearest first. A creature seen only through the familiar says so, and Apply plans "See through its eyes" for your Bonus Action.

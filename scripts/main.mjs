@@ -23,7 +23,7 @@ import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantOpportunityAttack } from "./blocks.mjs";
 import { forcedMove } from "./forced.mjs";
 import { ensureHaltStatus, openStrike } from "./strikes.mjs";
-import { registerCompanionHooks, turnGroup } from "./companions.mjs";
+import { checkFamiliarVision, registerCompanionHooks, turnGroup } from "./companions.mjs";
 import { registerAreaHooks } from "./areas.mjs";
 import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 
@@ -77,6 +77,7 @@ Hooks.once("ready", () => log().guard("ready", () => {
     (game.modules.get("usedtp-logger")?.api ?? globalThis.UsedtpLogger)?.selfTest?.register(MODULE_ID, suite, { title: "Flight Plan" });
   } catch (err) { log().error("self-test register", err); }
   try { registerScenarios(); } catch (err) { log().error("scenario register", err); }
+  checkFamiliarVision();
 }));
 
 /* -------------------------------------------- */

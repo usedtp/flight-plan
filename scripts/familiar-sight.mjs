@@ -103,16 +103,23 @@ export function spaceVerdict(caster, space, { from = null, spell = "", spellActi
 }
 
 /**
+ * What a player may be shown (05d 21.2). Foundry shows a player only the selected token's vision, never the familiar's
+ * (token.mjs:985-1003), so the screen cannot decide a familiar's rows: those need the familiar's vision switched on.
+ * Every other row needs the creature on the player's screen now, as the other Flight Plan lists do.
+ */
+const onPlayerScreen = (caster, target, via) => (via === "familiar" ? familiarOf(caster)?.sight?.enabled === true : target.object?.isVisible !== false);
+
+/**
  * The Targets card rows: creatures in the combat that pass the verdict, nearest first.
  * @returns {{id: string, name: string, via: string|null, line2: string}[]}
  */
-export function sightTargets(caster, spell, { from = null } = {}) {
+export function sightTargets(caster, spell, { from = null, gm = !!game.user?.isGM } = {}) {
   const ids = new Set(Array.from(activeCombat(caster.parent)?.combatants ?? [], c => c.tokenId));
   const rows = [];
   for (const t of caster.parent?.tokens ?? []) {
     if (t.id === caster.id || !t.actor || t.hidden || !ids.has(t.id)) continue;
     const v = seesFor(caster, t, { from, spell: spell.name, spellAction: spell.action, range: spell.touch ? 5 : spell.range });
-    if (v.ok) rows.push({ id: t.id, name: t.name, via: v.via, feet: tokenDistance(caster, t, from ? { posA: from } : {}) });
+    if (v.ok && (gm || onPlayerScreen(caster, t, v.via))) rows.push({ id: t.id, name: t.name, via: v.via, feet: tokenDistance(caster, t, from ? { posA: from } : {}) });
   }
   rows.sort((a, b) => a.feet - b.feet || a.name.localeCompare(b.name));
   return rows.map(r => ({ id: r.id, name: r.name, via: r.via, line2: [`${r.feet} ft`, r.via === "familiar" && !isBonusSpell(spell.name, spell.action) ? FAMILIAR_LINE_BONUS : r.via === "familiar" ? "Through your familiar's eyes (house rule)" : ""].filter(Boolean).join(" · ") }));
