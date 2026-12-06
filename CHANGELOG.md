@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.35.2
+- **Diagonals**: pushes, pulls and compelled paths now follow the world's grid diagonal setting. Under 5, 10, 5 ft a 30 ft diagonal push is 4 squares, not 6. A push that can't land exactly goes over (10 ft is 2 squares, 15 ft). A compelled path never goes past the creature's movement. The "moved" note and Dwarven Plate count the same way.
+
 ## 0.35.1
 - **Diagonals**: Help, Hinder, area, Explore, Get away and Stay safe spots now follow the world's grid diagonal setting (for example 5, 10, 5 ft) for movement, reach, range and the distance they show. Aiming a push or drag still counts every diagonal as 5 ft.
 
