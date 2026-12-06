@@ -445,7 +445,8 @@ export async function layoutSteps(t, h) {
   };
   /**
    * proposals: false turns "GM can propose paths" off for the step: with it on, the GM planning for the fighter (a
-   * player-owned token in the test) writes a suggestion, which does not carry the Avoid pick or the note (0.25.0).
+   * player-owned token in the test) writes a suggestion, not the plan the step reads. proposals: true is for the step
+   * that tests the suggestion itself.
    */
   const layoutStep = (title, fn, { proposals = null } = {}) => (skipsLayout(t)
     ? t.step(title, async () => t.notRun(NOT_IN_DRY_RUN))
@@ -602,6 +603,7 @@ export async function layoutSteps(t, h) {
 
   // B59 (0.37.1): "GM can propose paths" on, so the GM's plan for the player-owned fighter is a suggestion; it keeps the pick and the note.
   await layoutStep("Avoid row: a GM suggestion keeps the Avoid pick and the note, and Accept makes them the plan", async () => {
+    if (getProposal(ft)) await withdrawProposal(ft); // no old suggestion: the planner would load its legs and pick
     await savePlan(ft, []); // no plan: the pick the Accept leaves must come from the suggestion
     await place(gt, 2, 5);
     await plan();
@@ -611,11 +613,11 @@ export async function layoutSteps(t, h) {
     await until(() => status().includes("No Opportunity Attacks: Disengage."), () => `pick shown on the bar: "${status()}"`);
     setNote("over the table");
     await press(t, "apply");
-    await until(() => getProposal(ft)?.avoid?.id === "disengage", () => `the pick saved with the suggestion: ${JSON.stringify(getProposal(ft))}`);
+    await until(() => getProposal(ft)?.avoid?.id === "disengage", () => `the pick saved with the suggestion: ${JSON.stringify(getProposal(ft))}`); // asserts: scripts/planner.mjs:133 and scripts/proposals.mjs:32
     t.equal(getProposal(ft)?.note, "over the table", `the note saved with the suggestion: ${JSON.stringify(getProposal(ft))}`);
     t.equal(getPlan(ft), null, `a suggestion is not the player's plan: ${JSON.stringify(getPlan(ft))}`);
     await acceptProposal(ft);
-    await until(() => getPlan(ft)?.avoid?.id === "disengage", () => `Accept made the pick the plan's: ${JSON.stringify(getPlan(ft))}`);
+    await until(() => getPlan(ft)?.avoid?.id === "disengage", () => `Accept made the pick the plan's: ${JSON.stringify(getPlan(ft))}`); // asserts: scripts/proposals.mjs:55
     t.equal(getPlan(ft)?.note, "over the table", `Accept made the note the plan's: ${JSON.stringify(getPlan(ft))}`);
     t.equal(getProposal(ft), null, "the suggestion is used up");
   }, { proposals: true });
