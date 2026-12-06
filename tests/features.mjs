@@ -920,7 +920,7 @@ function stepRunner() {
   return { t, world, steps, log, sizes };
 }
 
-await test("B104: a fresh step makes its creatures, with a combatant, and removes them afterwards, newest documents first", async () => {
+await test("B104: a fresh step makes its creatures, with a combatant, and removes them afterwards: combatants, then tokens, then actors", async () => {
   const { freshStep } = await import("../scripts/selftest.mjs");
   const r = stepRunner();
   const own = await r.t.actor({ name: "Shared" });
@@ -986,6 +986,16 @@ await test("B104: a delete that throws is reported with its reason", async () =>
   });
   await assert.rejects(r.steps[0].fn(), /left behind: actor Held \(no permission\)$/);
   assert.deepEqual(r.sizes(), [1, 0, 0]);
+});
+
+await test("B104: an actor whose token cannot be made is removed too", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  r.t.token = async () => { throw new Error("no token"); };
+  await freshStep(r.t, r.world, "half made", async make => { await make({ name: "F", at: [1, 1] }); });
+  await assert.rejects(r.steps[0].fn(), /^Error: no token$/);
+  assert.deepEqual(r.sizes(), [0, 0, 0]);
+  assert.ok(r.log.includes("-Actor"), `the actor was made and deleted: ${r.log}`);
 });
 
 await test("B104: waitIs waits for the asserted value itself and says what it saw", async () => {

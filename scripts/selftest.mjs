@@ -43,6 +43,7 @@ import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
  *   selftest-holds.mjs      forced movement, grapples, restraints, dragging
  *   selftest-jumps.mjs      jumps; selftest-teleports.mjs teleports; selftest-mounts.mjs mounts; selftest-walls.mjs walls
  *   selftest-spells.mjs     spells and features that move or slow, compelled movement, companions
+ * A new step takes creatures of its own with h.freshStep and waits with h.waitIs, h.waitHas or h.cardSays (B104).
  * Outside any feature, so always run: the api, Table Rules and movement log steps. The Test Bench scenario builds are
  * their own feature, "scenarios".
  * A new step goes in the feature file for its area (knowledge/tests.md), never in a new file.
@@ -130,6 +131,73 @@ export function leftBehind({ cast, scene, setup, getPlan: planOf = getPlan }) {
   }
   for (const k of ["tokens", "drawings"]) if (scene[k].size !== setup[k]) out.push(`${k} ${scene[k].size} (setup ${setup[k]})`);
   return out;
+}
+
+/* ---- B104, for new steps: creatures of their own, and waits on the very thing a step asserts. ---- */
+
+/** Wait until read() equals `want` (compared as JSON). The wait is the assertion, so nothing is asserted after waiting on something else. */
+export async function waitIs(t, what, read, want, options) {
+  let got;
+  await t.until(() => JSON.stringify(got = read()) === JSON.stringify(want),
+    () => `${what}: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`, options);
+  return got;
+}
+
+/** Wait until the text read() gives (a card, the bar) holds every part. Returns the text. */
+export async function waitHas(t, what, read, parts, options) {
+  if (!parts.length) throw new Error(`${what}: no text asked for`);
+  let text = "";
+  await t.until(() => { text = String(read() ?? ""); return parts.every(p => text.includes(p)); },
+    () => `${what}: no "${parts.find(p => !text.includes(p))}" in "${text}"`, options);
+  return text;
+}
+
+/** Wait for a card posted after `before` (t.messageIds()) that passes `test` and already says every part: data is often saved first. */
+export async function cardSays(t, before, test, parts, list = () => game.messages.contents, options) {
+  if (!parts.length) throw new Error("new card: no text asked for");
+  const fresh = () => list().filter(m => !before.has(m.id) && test(m));
+  return t.until(() => fresh().findLast(m => parts.every(p => m.content.includes(p))),
+    () => `new card saying "${parts.join('", "')}"; new cards that match: ${fresh().map(m => `"${m.content}"`).join(", ") || "none"}`, options);
+}
+
+/**
+ * A step with creatures of its own. `make({ name, at: [column, row], combat, initiative, ...actor data })` creates a linked
+ * actor and its token, in the combat unless combat is false, and returns the token. All of it is removed when the step
+ * ends, passed or failed; anything that stays fails the step by name. `world` is { SQ, scene, combat, actors }.
+ */
+export async function freshStep(t, world, name, fn) {
+  const { SQ, scene, combat, actors } = world;
+  const made = [];
+  const make = async ({ at: [col, row], combat: fights = true, initiative = 1, prototypeToken, ...data }) => {
+    const actor = await t.actor({ type: "npc", ...data, prototypeToken: { actorLink: true, ...prototypeToken } });
+    const one = { actor, token: null, combatant: null };
+    made.push(one);
+    one.token = await t.token(actor, { x: col * SQ, y: row * SQ });
+    if (fights) [one.combatant] = await combat.createEmbeddedDocuments("Combatant", [{ tokenId: one.token.id, sceneId: scene.id, actorId: actor.id, initiative }]);
+    return one.token;
+  };
+  const remove = async () => {
+    const left = [];
+    const gone = async (kind, one, doc, has, drop) => {
+      if (!doc || !has(doc.id)) return;
+      let why = "";
+      try { await drop(doc); } catch (err) { why = ` (${err.message})`; }
+      if (has(doc.id)) left.push(`${kind} ${one.actor.name}${why}`);
+    };
+    const newest = [...made].reverse();
+    for (const one of newest) await gone("combatant", one, one.combatant, id => combat.combatants.has(id), d => combat.deleteEmbeddedDocuments("Combatant", [d.id]));
+    for (const one of newest) await gone("token", one, one.token, id => scene.tokens.has(id), d => scene.deleteEmbeddedDocuments("Token", [d.id]));
+    for (const one of newest) await gone("actor", one, one.actor, id => actors.has(id), d => d.delete());
+    return left.join(", ");
+  };
+  await t.step(name, async () => {
+    made.length = 0;
+    let failed = null;
+    try { await fn(make); } catch (err) { failed = err; }
+    const left = await remove();
+    if (left) throw new Error(failed ? `${failed.message}; also left behind: ${left}` : `left behind: ${left}`);
+    if (failed) throw failed;
+  });
 }
 
 /**
@@ -416,6 +484,7 @@ export async function suite(t) {
     useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, waypoint, apply, key, shiftWheel,
     statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, safeAdvance, ally: null
   };
+  Object.assign(h, { waitIs, waitHas, cardSays, freshStep: (name, fn) => freshStep(t, { SQ, scene, combat, actors: game.actors }, name, fn) });
 
   // Somebody on the fighter's side, out of the way until a step needs it.
   const allyActor = await t.actor({
@@ -644,6 +713,7 @@ export async function suite(t) {
   /* B104: the step helpers themselves, on the real world. Outside any feature, so every live run has them. */
   const probe = {};
   await h.freshStep("fresh creatures: one is made for the step, joins the combat, and the waits read what they assert", async make => {
+    // asserts: scripts/selftest.mjs:176 (combatant made), :139 (waitIs), :156 (cardSays), :147 (waitHas)
     probe.counts = [scene.tokens.size, combat.combatants.size].join();
     const token = await make({ name: "Fresh Probe", type: "npc", at: [6, 1], system: { attributes: { hp: { value: 5, max: 5 } } } });
     probe.ids = { actor: token.actorId, token: token.id };
@@ -657,6 +727,7 @@ export async function suite(t) {
     await h.waitHas(t, "Fresh Probe card", () => said.content, ["moved on"]);
   });
   await t.step("fresh creatures: gone after their step, the shared creatures stay", async () => {
+    // asserts: scripts/selftest.mjs:179 (freshStep removes combatants, tokens, actors)
     t.ok(probe.ids, "the step before made a creature");
     t.ok(!game.actors.has(probe.ids.actor), `actor ${probe.ids.actor} removed`);
     t.ok(!scene.tokens.has(probe.ids.token), `token ${probe.ids.token} removed`);
