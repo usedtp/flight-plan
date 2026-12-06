@@ -798,16 +798,16 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
   globalThis.flightPlanDryRun = true;
   try {
     const off = await run(false);
-    assert.equal(off.steps.length, 12, `10 layout steps and 2 bar steps are plain steps in a dry run: ${off.steps.map(st => st.name)}`);
+    assert.equal(off.steps.length, 13, `10 layout steps and 3 bar steps are plain steps in a dry run: ${off.steps.map(st => st.name)}`);
     assert.deepEqual([...new Set(off.outcomes)], ["not run: dry run: bar layout, installed run only"], JSON.stringify(off.outcomes));
     assert.deepEqual(off.ran, [], "no bar step set up");
     globalThis.location = { origin: "file:///no-such-origin" };
     const on = await run(true);
     assert.equal(on.ran.length, 10, `layout: true runs the 10 layout steps: ${on.ran}`);
     assert.deepEqual(on.outcomes.filter(o => o.startsWith("not run")), [], JSON.stringify(on.outcomes));
-    // hide bar and bar draws go on to the installed panel, never the branch one (it would draw a second bar).
+    // title strip, hide bar and bar draws go on to the installed panel, never the branch one (it would draw a second bar).
     const installed = on.outcomes.filter(o => o.includes("no-such-origin/modules/flight-plan/scripts/panel.mjs"));
-    assert.equal(installed.length, 2, JSON.stringify(on.outcomes));
+    assert.equal(installed.length, 3, JSON.stringify(on.outcomes));
     const { readFileSync } = await import("node:fs");
     const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
     // The nine goal bar steps use the same wrapper (not callable here without a world).
