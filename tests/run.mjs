@@ -1286,7 +1286,11 @@ await test("B60 installed fix: the AoE bar step turns GM suggestions off, as eve
   const steps = src.split(/\n(?=  await (?:h\.)?layoutStep\()/).slice(1).map(b => b.slice(0, b.search(/\n  \}(?:, \{[^\n]*\})?\);/) + 40));
   const applies = steps.filter(b => /h\.apply\(\)|await apply\(\)|press\(t, "apply"\)/.test(b) && /getPlan\(/.test(b));
   assert.ok(applies.some(b => b.includes('layoutStep("AoE: Burning Hands')), "the AoE step is one of them");
-  for (const b of applies) assert.match(b, /\}, \{ proposals: false \}\);/, b.split("\n")[0]);
+  // B59: one step tests the suggestion itself, so it turns suggestions ON; every other one turns them off.
+  const mine = applies.filter(b => b.includes('layoutStep("Avoid row: a GM suggestion keeps'));
+  assert.equal(mine.length, 1, "the suggestion step is one of them");
+  assert.match(mine[0], /\}, \{ proposals: true \}\);/, "and it turns GM suggestions on");
+  for (const b of applies.filter(x => !mine.includes(x))) assert.match(b, /\}, \{ proposals: false \}\);/, b.split("\n")[0]);
 });
 
 /* ---- 05b 18.3 Hinder enemies (B75) ---- */
