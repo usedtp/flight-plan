@@ -602,7 +602,8 @@ export async function layoutSteps(t, h) {
   }, { proposals: false });
 
   // B59 (0.37.1): "GM can propose paths" on, so the GM's plan for the player-owned fighter is a suggestion; it keeps the pick and the note.
-  await layoutStep("Avoid row: a GM suggestion keeps the Avoid pick and the note, and Accept makes them the plan", async () => {
+  await layoutStep("Avoid row: a GM suggestion keeps the Avoid pick and the note, and Accept makes them the plan", async () => { // M14 ok: GM suggestions are on for this step on purpose
+    if (globalThis.flightPlanDryRun) t.notRun("dry run: the step reads and sets the planner it imports, the installed bar is the one pressed");
     if (getProposal(ft)) await withdrawProposal(ft); // no old suggestion: the planner would load its legs and pick
     await savePlan(ft, []); // no plan: the pick the Accept leaves must come from the suggestion
     await place(gt, 2, 5);
