@@ -488,6 +488,7 @@ export async function suite(t) {
     useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, waypoint, apply, key, shiftWheel,
     statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, safeAdvance, ally: null
   };
+  Object.assign(h, { waitIs, waitHas, cardSays, freshStep: (name, fn) => freshStep(t, { SQ, scene, combat, actors: game.actors }, name, fn) });
 
   // Somebody on the fighter's side, out of the way until a step needs it.
   const allyActor = await t.actor({
