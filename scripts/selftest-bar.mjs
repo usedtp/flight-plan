@@ -1752,7 +1752,7 @@ export async function goalSteps(t, h) {
       await ft.actor.setFlag(MODULE_ID, "knownReach", { [gt.actorId]: 10 });
       await h.selectToken(ft);
       await press(t, "goal-attack");
-      await h.waitIs(t, "the reach ring label", words, ["Test Goblin 10 ft"]);
+      await h.waitIs(t, "the reach ring label", words, "Test Goblin 10 ft");
     } finally {
       await stopPlanning(false);
       await ft.actor.unsetFlag(MODULE_ID, "knownReach");
