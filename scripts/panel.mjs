@@ -160,7 +160,7 @@ function goalCards(goal, summary, state) {
   if (state?.assist) cards += assistCard(state.assist, row);
   if (state?.away) cards += awayCard(state.away, row);
   if (state?.explore) cards += exploreCard(state.explore, row);
-  const steps = stepsFor(goal.id, state?.choice ?? null, spell, summary);
+  const steps = stepsFor(goal.id, state?.choice ?? null, spell, { ...summary, flank: !!state?.flank });
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><div class="fp-fold">${fold}</div>${cards}${steps.length ? `<ol>${steps.map(x => `<li>${esc(x.label)}</li>`).join("")}</ol>` : ""}</div>`;
 }
 

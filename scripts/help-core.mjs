@@ -2,7 +2,10 @@
  * Help allies spots and ranking (05b 18.4, B93). Pure: squares in, squares out. A square is {x, y}; a creature may have
  * width and height in squares. Spots are suggestions, best first: the player clicks the square.
  */
+import { flanksAny } from "./flank-core.mjs";
+
 const FEET = 5;
+const FLANK = "Flanking (house rule)";
 const box = c => ({ x: c.x, y: c.y, w: c.width ?? 1, h: c.height ?? 1 });
 /** Squares between a square and a creature: 0 inside it, 1 beside it. */
 export function squaresTo(s, c) {
@@ -38,33 +41,35 @@ export function helpAllies(list) {
 }
 
 /** Spots within 5 ft of the creature to distract (or to help): beside the ally first, then beside fewer other enemies. */
-export function helpSpots({ you, enemy, ally = null, speed = 0, enemies = [], occupied = [], blocked = null, bounds = null, limit = 5 }) {
+export function helpSpots({ you, enemy, ally = null, speed = 0, enemies = [], occupied = [], blocked = null, bounds = null, limit = 5, flankers = [] }) {
+  // 18.8: flankers is empty while the house rule is off. Helping a check passes the ally as the enemy: nothing to flank.
+  const flank = s => (ally !== enemy && flanksAny(s, flankers, [enemy]) ? 1 : 0);
   const withAlly = s => (ally && ally !== enemy && squaresTo(s, ally) === 1 ? 1 : 0);
   const others = s => enemies.filter(e => e !== enemy && squaresTo(s, e) === 1).length;
   return reachable({ you, speed, occupied: [...occupied, enemy], blocked, bounds })
     .filter(s => squaresTo(s, enemy) === 1)
-    .sort((a, b) => withAlly(b) - withAlly(a) || others(a) - others(b) || a.cost - b.cost)
+    .sort((a, b) => flank(b) - flank(a) || withAlly(b) - withAlly(a) || others(a) - others(b) || a.cost - b.cost)
     .slice(0, limit)
-    .map(s => spot(s, [withAlly(s) ? "beside the ally too" : "", others(s) ? `${others(s)} more enemy beside you` : ""]));
+    .map(s => spot(s, [flank(s) ? FLANK : "", withAlly(s) ? "beside the ally too" : "", others(s) ? `${others(s)} more enemy beside you` : ""]));
 }
 
 /**
  * Guard spots: between the ally and the most enemies and touching them, so going round you leaves your reach
  * (Opportunity Attack). With Protection or Interception, within 5 ft of the ally first (PHB p265).
  */
-export function guardSpots({ you, ally, enemies = [], protection = false, speed = 0, occupied = [], blocked = null, bounds = null, limit = 5 }) {
+export function guardSpots({ you, ally, enemies = [], protection = false, speed = 0, occupied = [], blocked = null, bounds = null, limit = 5, flankers = [] }) {
   const score = s => {
     const between = enemies.filter(e => squaresTo(s, e) + squaresTo(s, ally) <= squaresTo(ally, e)).length;
     const contact = enemies.filter(e => squaresTo(s, e) === 1).length;
     const off = enemies.reduce((sum, e) => sum + line(centre(s), centre(e)) + line(centre(s), centre(ally)) - line(centre(ally), centre(e)), 0);
-    return { between, contact, near: squaresTo(s, ally) === 1 ? 1 : 0, off };
+    return { between, contact, near: squaresTo(s, ally) === 1 ? 1 : 0, off, flank: flanksAny(s, flankers, enemies) ? 1 : 0 };
   };
   return reachable({ you, speed, occupied: [...occupied, ally, ...enemies], blocked, bounds })
     .map(s => ({ ...s, ...score(s) }))
     .filter(s => s.between || (protection && s.near))
-    .sort((a, b) => (protection ? b.near - a.near : 0) || b.between - a.between || b.contact - a.contact || b.near - a.near || a.off - b.off || a.cost - b.cost)
+    .sort((a, b) => b.flank - a.flank || (protection ? b.near - a.near : 0) || b.between - a.between || b.contact - a.contact || b.near - a.near || a.off - b.off || a.cost - b.cost)
     .slice(0, limit)
-    .map(s => spot(s, [s.between ? `between ${s.between} ${s.between === 1 ? "enemy" : "enemies"}` : "", s.contact ? "you can attack" : "",
+    .map(s => spot(s, [s.flank ? FLANK : "", s.between ? `between ${s.between} ${s.between === 1 ? "enemy" : "enemies"}` : "", s.contact ? "you can attack" : "",
       protection && s.near ? "Protection or Interception reaches" : ""]));
 }
 

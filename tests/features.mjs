@@ -92,11 +92,12 @@ await test("settings: Track Reactions on, house rules off", () => {
   assert.equal(game.settings.get("flight-plan", "trackReactions"), true);
   assert.equal(game.settings.get("flight-plan", "homebrew"), false);
 });
-await test("Table Rules: registered with allow key homebrew, its seven house rules, only when it is on", () => {
+await test("Table Rules: registered with allow key homebrew, its house rules, only when it is on", () => {
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
   hubActive = true; F.registerHouseRules(); hubActive = false;
-  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies"]]);
+  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking"]]);
+  assert.deepEqual([hubCalls[0][1].rules.at(-1).type, game.settings.get("flight-plan", "flanking")], ["boolean", false], "Flanking is off by default");
 });
 await test("only a Reaction activity marks the Reaction", async () => {
   reset();
@@ -731,7 +732,7 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
     const { readFileSync } = await import("node:fs");
     const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
     // The nine goal bar steps use the same wrapper (not callable here without a world).
-    assert.equal(read("selftest-bar.mjs").split("await h.layoutStep(").length - 1, 11, "the 11 goal bar steps are layout steps: 22 not run in all");
+    assert.equal(read("selftest-bar.mjs").split("await h.layoutStep(").length - 1, 14, "the 14 goal bar steps are layout steps: 25 not run in all");
     assert.equal(read("selftest-bar.mjs").split("assertOneBar(t);").length - 1, 2, "both installed-panel steps check there is one bar");
     assert.ok(read("selftest.mjs").includes("if (dry() && !t.layout && !document.querySelector"), "asked for layout, the picker is pressed: no select fallback");
   } finally { delete globalThis.flightPlanDryRun; delete globalThis.location; }
@@ -835,6 +836,225 @@ await test("B101: safeAdvance moves the clock and puts it back, or does not run 
     for (const bad of [0, -60]) await assert.rejects(safeAdvance(t, bad, async () => {}), /forward/);
     assert.deepEqual(moves, []);
   } finally { Object.assign(game, saved); }
+});
+
+/** Runs the real suite on a world that accepts anything; features and steps are recorded, their bodies not run. */
+async function suiteFeatures(only) {
+  const { suite } = await import("../scripts/selftest.mjs");
+  const anything = () => {
+    const kept = new Map();
+    return new Proxy(function () {}, {
+      get: (_, k) => {
+        if (k === "then") return undefined;
+        if (k === Symbol.toPrimitive) return () => 0;
+        if (k === Symbol.iterator) return function* () {};
+        if (!kept.has(k)) kept.set(k, anything());
+        return kept.get(k);
+      },
+      apply: () => anything()
+    });
+  };
+  const features = [];
+  const base = { only, feature: async id => { features.push(id); }, step: async () => {} };
+  const t = new Proxy(base, { get: (o, k) => k in o ? o[k] : k === "then" ? undefined : (o[k] = anything()) });
+  const names = ["game", "canvas", "CONFIG", "CONST", "foundry", "ui", "Hooks"];
+  const had = names.map(n => [n, Object.getOwnPropertyDescriptor(globalThis, n)]);
+  try {
+    for (const n of names) Object.defineProperty(globalThis, n, { configurable: true, writable: true, value: anything() });
+    await suite(t);
+  } finally {
+    for (const [n, d] of had) { if (d) Object.defineProperty(globalThis, n, d); else delete globalThis[n]; }
+  }
+  return features;
+}
+const EVERY_RUN = ["bar", "spells", "jumps", "scenarios"];
+
+await test("B103: the rare list in the suite is the features marked rare in tests/features.json", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { RARE } = await import("../scripts/selftest.mjs");
+  const map = JSON.parse(readFileSync(new URL("./features.json", import.meta.url), "utf8"));
+  const marked = Object.values(map).filter(f => f.rare === true).map(f => f.live);
+  assert.deepEqual([...marked].sort(), ["checks", "holds", "mounts", "movement", "reactions", "teleports", "walls"], "marked rare");
+  assert.deepEqual([...(RARE ?? [])].sort(), [...marked].sort(), "RARE in selftest.mjs");
+});
+
+await test("B103: a run with no part list (the run after a release) leaves the rare parts out", async () => {
+  assert.deepEqual((await suiteFeatures(null)).sort(), [...EVERY_RUN].sort());
+  assert.deepEqual((await suiteFeatures(undefined)).sort(), [...EVERY_RUN].sort());
+});
+
+await test("B103: a run that names a rare part runs it, and no other rare part", async () => {
+  // The runner itself skips what only leaves out; the suite only decides about the rare ones.
+  assert.deepEqual((await suiteFeatures(["walls"])).sort(), [...EVERY_RUN, "walls"].sort());
+  assert.deepEqual((await suiteFeatures(["holds", "bar"])).sort(), [...EVERY_RUN, "holds"].sort());
+});
+
+/* ---- B104: fresh creatures per step and waits on the asserted thing (selftest.mjs). ---- */
+
+/** The parts of the runner the helpers use. until() has the shape of usedtp Logger's t.until, with turns instead of time. */
+function stepRunner() {
+  const world = { SQ: 100, actors: new Map(), scene: { id: "s9", tokens: new Map() }, combat: { combatants: new Map() } };
+  const steps = [], log = [];
+  let n = 0;
+  world.combat.createEmbeddedDocuments = async (type, list) => list.map(d => {
+    const c = { id: "c" + ++n, ...d };
+    world.combat.combatants.set(c.id, c); log.push(`+${type} ${d.tokenId}`); return c;
+  });
+  world.combat.deleteEmbeddedDocuments = async (type, ids) => { for (const id of ids) { world.combat.combatants.delete(id); log.push(`-${type}`); } };
+  world.scene.deleteEmbeddedDocuments = async (type, ids) => { for (const id of ids) { world.scene.tokens.delete(id); log.push(`-${type}`); } };
+  const t = {
+    step: async (name, fn) => { steps.push({ name, fn }); },
+    actor: async data => {
+      const a = { id: "a" + ++n, ...data, delete: async () => { world.actors.delete(a.id); log.push("-Actor"); } };
+      world.actors.set(a.id, a); return a;
+    },
+    token: async (actor, { x, y }) => {
+      const d = { id: "t" + ++n, name: actor.name, actorId: actor.id, actor, _source: { x, y } };
+      world.scene.tokens.set(d.id, d); return d;
+    },
+    until: async (fn, message) => {
+      for (let i = 0; i < 20; i++) { const v = await fn(); if (v) return v; await tick(); }
+      throw new Error(`timed out waiting for ${typeof message === "function" ? message() : message}`);
+    }
+  };
+  const sizes = () => [world.actors.size, world.scene.tokens.size, world.combat.combatants.size];
+  return { t, world, steps, log, sizes };
+}
+
+await test("B104: a fresh step makes its creatures, with a combatant, and removes them afterwards: combatants, then tokens, then actors", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  const own = await r.t.actor({ name: "Shared" });
+  await r.t.token(own, { x: 0, y: 0 });
+  let inside = null;
+  await freshStep(r.t, r.world, "probe", async make => {
+    const a = await make({ name: "Fresh A", type: "npc", at: [6, 1] });
+    const b = await make({ name: "Fresh B", type: "npc", at: [7, 1], combat: false });
+    inside = { sizes: r.sizes(), a: [a._source.x, a._source.y], actorA: a.actor.name, linked: a.actor.prototypeToken?.actorLink, own: b.actor.id !== a.actor.id, extra: "at" in a.actor || "combat" in a.actor,
+      fighting: [...r.world.combat.combatants.values()].map(c => [c.tokenId === a.id, c.sceneId, c.actorId === a.actorId, c.initiative]) };
+  });
+  assert.equal(r.steps[0].name, "probe");
+  await r.steps[0].fn();
+  assert.deepEqual(inside, { sizes: [3, 3, 1], a: [600, 100], actorA: "Fresh A", linked: true, own: true, extra: false, fighting: [[true, "s9", true, 1]] });
+  assert.deepEqual(r.sizes(), [1, 1, 0], "only the shared creature is left");
+  assert.deepEqual(r.log.filter(l => l.startsWith("-")), ["-Combatant", "-Token", "-Token", "-Actor", "-Actor"]);
+});
+
+await test("B104: every run of a fresh step gets new creatures", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  const seen = [];
+  const body = async make => { seen.push((await make({ name: "F", at: [1, 1] })).actor.id); };
+  await freshStep(r.t, r.world, "one", body);
+  await freshStep(r.t, r.world, "two", body);
+  for (const s of r.steps) await s.fn();
+  assert.equal(new Set(seen).size, 2, `two actors: ${seen}`);
+  assert.deepEqual(r.sizes(), [0, 0, 0]);
+});
+
+await test("B104: a fresh step that fails still removes its creatures and fails with its own error", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  const boom = new Error("boom");
+  await freshStep(r.t, r.world, "fails", async make => { await make({ name: "F", at: [1, 1] }); throw boom; });
+  await assert.rejects(r.steps[0].fn(), e => e === boom);
+  assert.deepEqual(r.sizes(), [0, 0, 0]);
+});
+
+await test("B104: a creature that cannot be removed fails the step by name, and the others are still removed", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  const body = fail => async make => {
+    const a = await make({ name: "Stuck", at: [1, 1] });
+    await make({ name: "Loose", at: [2, 1] });
+    a.actor.delete = async () => {};
+    if (fail) throw new Error("boom");
+  };
+  await freshStep(r.t, r.world, "stuck", body(false));
+  await assert.rejects(r.steps[0].fn(), /left behind: actor Stuck$/);
+  assert.deepEqual(r.sizes(), [1, 0, 0]);
+  r.world.actors.clear();
+  await freshStep(r.t, r.world, "stuck and fails", body(true));
+  await assert.rejects(r.steps[1].fn(), /boom; also left behind: actor Stuck$/);
+});
+
+await test("B104: a delete that throws is reported with its reason", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  await freshStep(r.t, r.world, "refused", async make => {
+    const a = await make({ name: "Held", at: [1, 1] });
+    a.actor.delete = async () => { throw new Error("no permission"); };
+  });
+  await assert.rejects(r.steps[0].fn(), /left behind: actor Held \(no permission\)$/);
+  assert.deepEqual(r.sizes(), [1, 0, 0]);
+});
+
+await test("B104: an actor whose token cannot be made is removed too", async () => {
+  const { freshStep } = await import("../scripts/selftest.mjs");
+  const r = stepRunner();
+  r.t.token = async () => { throw new Error("no token"); };
+  await freshStep(r.t, r.world, "half made", async make => { await make({ name: "F", at: [1, 1] }); });
+  await assert.rejects(r.steps[0].fn(), /^Error: no token$/);
+  assert.deepEqual(r.sizes(), [0, 0, 0]);
+  assert.ok(r.log.includes("-Actor"), `the actor was made and deleted: ${r.log}`);
+});
+
+await test("B104: waitIs waits for the asserted value itself and says what it saw", async () => {
+  const { waitIs } = await import("../scripts/selftest.mjs");
+  const { t } = stepRunner();
+  let reads = 0;
+  await waitIs(t, "speed", () => (++reads < 4 ? 30 : 15), 15);
+  assert.equal(reads, 4, "it kept reading until the value came");
+  await waitIs(t, "square", () => ({ x: 1, y: 2 }), { x: 1, y: 2 });
+  await waitIs(t, "nothing left", () => 0, 0);
+  await assert.rejects(waitIs(t, "speed", () => 30, 15), /speed: expected 15, got 30$/);
+  await assert.rejects(waitIs(t, "plan", () => undefined, null), /plan: expected null, got undefined$/);
+});
+
+await test("B104: waitHas waits until the text has every part", async () => {
+  const { waitHas } = await import("../scripts/selftest.mjs");
+  const { t } = stepRunner();
+  let reads = 0;
+  const text = await waitHas(t, "bar", () => (++reads < 3 ? "15 ft left" : "15 ft left, Prone"), ["15 ft", "Prone"]);
+  assert.equal(text, "15 ft left, Prone");
+  assert.equal(reads, 3);
+  await assert.rejects(waitHas(t, "bar", () => "15 ft left", ["15 ft", "Prone"]), /bar: no "Prone" in "15 ft left"$/);
+  await assert.rejects(waitHas(t, "bar", () => undefined, ["Prone"]), /bar: no "Prone" in ""$/);
+  await assert.rejects(waitHas(t, "bar", () => "anything", []), /bar: no text asked for/);
+});
+
+await test("B104: cardSays waits for a new card whose own text is there, not an old or an unfinished one", async () => {
+  const { cardSays } = await import("../scripts/selftest.mjs");
+  const { t } = stepRunner();
+  const old = { id: "old", kind: "check", content: "Allowed" };
+  const unfinished = { id: "new", kind: "check", content: "Waiting" };
+  const other = { id: "other", kind: "oa", content: "Allowed" };
+  const messages = [old, unfinished, other];
+  let reads = 0;
+  const list = () => { if (++reads === 3) unfinished.content = "Allowed by the GM"; return messages; };
+  const found = await cardSays(t, new Set(["old"]), m => m.kind === "check", ["Allowed"], list);
+  assert.equal(found, unfinished);
+  assert.equal(reads, 3);
+  await assert.rejects(cardSays(t, new Set(["old", "new"]), m => m.kind === "check", ["Allowed"], () => messages), /new card saying "Allowed"; new cards that match: none$/);
+  await assert.rejects(cardSays(t, new Set(["old"]), m => m.kind === "check", ["Refused"], () => messages), /new card saying "Refused"; new cards that match: "Allowed by the GM"$/);
+});
+
+await test("B104: the suite hands the helpers to the feature files", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../scripts/selftest.mjs", import.meta.url), "utf8");
+  // The wiring line itself: comments and the probe steps name the helpers too.
+  const wired = src.match(/Object\.assign\(h, \{ waitIs,.*\);/)?.[0] ?? "";
+  assert.match(wired, /\{ waitIs, waitHas, cardSays, freshStep: \(name, fn\) => freshStep\(t, \{ SQ, scene, combat, actors: game\.actors \}, name, fn\) \}/, `wiring line: ${wired || "none"}`);
+});
+
+await test("B104: waitIs refuses a Set or a Map, which compare equal whatever they hold, and tells NaN from null", async () => {
+  const { waitIs } = await import("../scripts/selftest.mjs");
+  const { t } = stepRunner();
+  await assert.rejects(waitIs(t, "statuses", () => new Set(["dead"]), new Set(["prone"])), /statuses: compare a list, not a Set/);
+  await assert.rejects(waitIs(t, "flags", () => ({ held: new Map() }), { held: {} }), /flags: compare a list, not a Map/);
+  await assert.rejects(waitIs(t, "left", () => NaN, null), /left: expected null, got NaN$/);
+  await assert.rejects(waitIs(t, "left", () => null, NaN), /left: expected NaN, got null$/);
+  await waitIs(t, "left", () => NaN, NaN);
 });
 
 // Last on purpose: dryRunSetup replaces the local message handler and adds a second set of hooks.

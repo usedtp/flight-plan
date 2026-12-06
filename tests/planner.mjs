@@ -292,4 +292,15 @@ delete flags.plan;
   assert.equal(P.howChoices(t, { jumping: true, noJump: "Prone" }).find(c => c[0] === "highjump")[2], "Prone", "jump off while Prone");
   delete t.actor.system.attributes.movement.speeds.fly;
 }
+// 05b 18.7 (B77): the Dash and Disengage goals set how the path is travelled.
+{
+  delete flags.plan;
+  P.startPlanning(t, () => {});
+  P.setGoal("dash");
+  assert.equal(P.session.pick.dash, true, "Dash goal: lit squares and limits include a Dash");
+  P.setGoal("disengage");
+  assert.equal(P.session.pick.dash, false);
+  assert.equal(P.session.avoid?.id, "disengage", `Disengage goal: ${JSON.stringify(P.session.avoid)}`);
+  await P.stopPlanning(false);
+}
 console.log("planner smoke test passed");

@@ -1447,7 +1447,7 @@ await test("18.4 allies' conditions are read from the scene: spell sleep is spel
     assert.equal(read({}).helper ?? null, null, "on foot");
     const flagged = control => ({ getFlag: (m, k) => (k === "rider" ? { ids: ["dfriend2"], control, owner: "x" } : undefined) });
     assert.equal(read({ mine: flagged("controlled") }).helper, "controlledMount");
-    assert.equal(read({ mine: flagged("independent") }).helper ?? null, null, "an independent mount acts on its own");
+    assert.equal(read({ mine: flagged("independent") }).helper, "beast", "an independent mount acts on its own, from its stat block (18.7)");
   } finally { game.combat = keep.combat; }
 });
 await test("18.4 Help sources: Distracting Strike only for who has it; Help action and ability check for anyone; no Shared Distraction", () => {
@@ -1825,6 +1825,234 @@ await test("18.6 a check card can be posted with the GM's mode already on it (on
     assert.equal(sent.flags["flight-plan"].check.mode, "disadvantage");
     assert.match(sent.content, /GM: Disadvantage/);
   } finally { globalThis.game = had; }
+});
+
+// ---------- 05b section 18.7: companions and mounts (0.35.0, B77) ----------
+const spellData = (name, level, o = {}) => ({ name, type: "spell", system: { level, properties: [], range: { units: o.units ?? "touch", value: o.range ?? null }, activities: o.activities ?? [act()] } });
+const cureWounds = () => spellData("Cure Wounds", 1, { activities: [act({ type: "heal" })] });
+const chillTouch = () => spellData("Chill Touch", 0, { activities: [act({ type: "attack", damage: { parts: [{}] } })] });
+const eldritchBlast = () => spellData("Eldritch Blast", 0, { units: "ft", range: 120, activities: [act({ type: "attack", damage: { parts: [{}] } })] });
+const protPoison = () => spellData("Protection from Poison", 2);
+const actorData = (name, items = [], o = {}) => ({ name, type: "npc", statuses: new Set(), effects: [], items, system: { attributes: { movement: { speeds: { walk: 30 } } } }, ...o });
+const familiarOf = (spells, ctx = {}, items = []) => GT.summarise(actorData("Test Owl", items), { helper: "familiar", owner: actorData("Test Wizard", spells), ...ctx });
+const goalIds = s => allGoals(GT.goalTree(s)).map(g => g.id).sort();
+const l2Labels = (goal, s) => GT.level2(goal, s).map(c => c.label);
+
+await test("18.7 familiar never attacks: exactly its list, Healing from the owner's touch spell", () => {
+  const s = familiarOf([cureWounds()]);
+  for (const gone of ["attack", "grapple", "shove", "spellDamage"]) assert.ok(!goalIds(s).includes(gone), `${gone} shown: ${goalIds(s)}`);
+  assert.deepEqual(goalIds(s), ["cover", "dash", "disengage", "dodge", "healing", "help", "hide", "influence", "movement", "search", "seeThrough", "study"]);
+  assert.ok(!goalIds(familiarOf([])).includes("healing"), "no touch spell and no ally down: no Healing");
+  assert.deepEqual(["disengage", "dash", "seeThrough"].map(GT.goalLabel), ["Disengage", "Dash", "See through its eyes"]);
+  assert.deepEqual(GT.stepsFor("seeThrough").map(x => x.label), ["See through its eyes: your Bonus Action"]);
+  assert.deepEqual(GT.level2("seeThrough", s), []);
+});
+await test("18.7 familiar touch damage: only your touch spell, its Reaction", () => {
+  const s = familiarOf([chillTouch(), eldritchBlast()]);
+  assert.ok(goalIds(s).includes("spellDamage"), `${goalIds(s)}`);
+  assert.deepEqual(l2Labels("spellDamage", s), ["Single target"]);
+  const rows = GT.level3("spellDamage", "single", s);
+  assert.deepEqual(rows.map(r => r.name), ["Chill Touch"], "Eldritch Blast is not a touch spell");
+  assert.ok(rows[0].line2.includes("your touch spell, its Reaction"), rows[0].line2);
+  assert.ok(!goalIds(familiarOf([eldritchBlast()])).includes("spellDamage"), "no touch damage spell: no Spell damage");
+});
+await test("18.7 two givers: your touch spell or it does it, each lists its own rows", () => {
+  const s = familiarOf([cureWounds()], { downAlly: true });
+  assert.deepEqual(l2Labels("healing", s), ["Your touch spell", "It does it"]);
+  const [touch, own] = GT.level2("healing", s).map(c => c.id);
+  const rows = GT.level3("healing", touch, s);
+  assert.deepEqual(rows.map(r => r.name), ["Cure Wounds"]);
+  assert.ok(rows[0].line2.includes("1 target"), rows[0].line2);
+  assert.deepEqual(GT.level3("healing", own, s).map(r => r.name), ["First aid"], "its own rows: Stabilize only");
+});
+await test("18.7 one giver: level 2 is the usual one and the row says who", () => {
+  const s = familiarOf([cureWounds()]);
+  assert.deepEqual(l2Labels("healing", s), ["Single target"]);
+  const row = GT.level3("healing", "single", s)[0];
+  assert.equal(row?.name, "Cure Wounds");
+  assert.ok(row.line2.includes("your touch spell, its Reaction"), row.line2);
+  const own = familiarOf([], { downAlly: true });
+  assert.deepEqual(l2Labels("healing", own), ["Stabilize"]);
+  assert.ok(GT.level3("healing", "stabilize", own)[0].line2.includes("its own action"), GT.level3("healing", "stabilize", own)[0].line2);
+});
+await test("18.7 wake or cure: Protection from Poison by touch, or it shakes the sleeper awake", () => {
+  const s = familiarOf([protPoison()], { allyConditions: ["poisoned", "spellbound"] });
+  assert.deepEqual(l2Labels("endCondition", s), ["Your touch spell", "It does it"]);
+  const [touch, own] = GT.level2("endCondition", s).map(c => c.id);
+  assert.deepEqual(GT.level3("endCondition", touch, s).map(r => r.name), ["Protection from Poison"]);
+  assert.deepEqual(GT.level3("endCondition", own, s).map(r => r.name), ["Shake them awake"]);
+  const one = familiarOf([], { allyConditions: ["spellbound"] });
+  assert.deepEqual(l2Labels("endCondition", one), ["Unconscious or Incapacitated"], "one giver: the usual level 2");
+  assert.deepEqual(GT.level3("endCondition", "spellbound", one).map(r => r.name), ["Shake them awake"]);
+  assert.ok(!goalIds(familiarOf([], { allyConditions: ["grappled"] })).includes("endCondition"), "a familiar cannot Shove or Grapple the grappler");
+});
+const beastOfLand = (name = "Beast of the Land", ctx = {}) => GT.summarise(actorData(name), { helper: "primal", ...ctx });
+await test("18.7 companion free goals: Dodge needs no order, Attack has two, others say Command it", () => {
+  const s = beastOfLand();
+  for (const free of ["dodge", "movement"]) assert.ok(!GT.level2(free, s).some(c => /Command|Instead/.test(c.label)), `${free}: ${l2Labels(free, s)}`);
+  assert.deepEqual(GT.level2("dodge", s), []);
+  assert.deepEqual(l2Labels("attack", s), ["Command it", "Instead of one of your attacks"]);
+  assert.deepEqual(l2Labels("shove", s), ["Push 5 ft", "Knock Prone"]);
+  assert.ok(GT.level2("shove", s).every(c => c.line2?.includes("Command it: your Bonus Action")), JSON.stringify(GT.level2("shove", s)));
+  assert.ok(GT.stepsFor("disengage", null, null, s).some(x => x.label.includes("Command it: your Bonus Action")), JSON.stringify(GT.stepsFor("disengage", null, null, s)));
+  assert.ok(!GT.stepsFor("dodge", null, null, s).some(x => x.label.includes("Command it")), "Dodge is free");
+  assert.deepEqual(goalIds(s), ["attack", "cover", "dash", "disengage", "dodge", "help", "hide", "influence", "movement", "search", "shove", "study"]);
+  assert.ok(goalIds(beastOfLand("Beast of the Sea")).includes("grapple"), "Beast of the Sea can Grapple");
+  const down = beastOfLand("Beast of the Land", { downAlly: true });
+  assert.deepEqual(l2Labels("healing", down), ["Stabilize"]);
+  assert.ok(GT.level3("healing", "stabilize", down)[0].line2.includes("Command it: your Bonus Action"));
+  const alone = beastOfLand("Beast of the Land", { ownerIncapacitated: true });
+  assert.deepEqual(GT.level2("attack", alone), [], "you Incapacitated: it acts on its own");
+  assert.deepEqual(l2Labels("shove", alone), ["Push 5 ft", "Knock Prone"]);
+  assert.ok(!JSON.stringify(GT.level2("shove", alone)).includes("Command it"));
+});
+await test("18.7 controlled mount: exactly Dodge, Disengage, Take cover, Movement, Dash", () => {
+  const horse = GT.summarise(actorData("Test Riding Horse"), { helper: "controlledMount", downAlly: true, allyConditions: ["spellbound"], doorNear: true });
+  assert.deepEqual(allGoals(GT.goalTree(horse)).map(g => g.label), ["Dodge", "Disengage", "Take cover", "Movement", "Dash"]);
+});
+await test("18.7 Find Steed: the type adds its goal, its Bonus Action once per Long Rest", () => {
+  const feature = (name, spent = 0) => ({ name, type: "feat", system: { uses: { max: "1", spent }, activities: [] } });
+  const steed = (name, spent) => GT.summarise(actorData("Test Steed", [feature(name, spent)]), { helper: "controlledMount" });
+  for (const [name, goal] of [["Healing Touch", "healing"], ["Fell Glare", "debuff"], ["Fey Step", "teleport"]]) {
+    const s = steed(name, 0);
+    assert.ok(goalIds(s).includes(goal), `${name}: ${goalIds(s)}`);
+    assert.equal(goalIds(s).length, 6, `${name}: only its own goal added: ${goalIds(s)}`);
+    assert.deepEqual(l2Labels(goal, s), ["Single target"]);
+    const row = GT.level3(goal, "single", s)[0];
+    assert.equal(row.name, name);
+    assert.ok(row.line2.includes("Bonus Action") && row.line2.includes("1 use per Long Rest"), row.line2);
+    assert.equal(goalIds(steed(name, 1)).length, 5, `${name} used up: not shown`);
+  }
+  assert.equal(GT.goalLabel("teleport"), "Teleport");
+});
+await test("18.7 beast: Healing only if its stat block has it, even with an ally down", () => {
+  const wolf = GT.summarise(actorData("Test Wolf"), { helper: "beast", downAlly: true });
+  assert.ok(goalIds(wolf).includes("attack"), `${goalIds(wolf)}`);
+  assert.ok(!goalIds(wolf).includes("healing"), `${goalIds(wolf)}`);
+  const healer = GT.summarise(actorData("Test Unicorn", [spellData("Healing Word", 1, { units: "ft", range: 60, activities: [act({ type: "heal" })] })]), { helper: "beast" });
+  assert.ok(goalIds(healer).includes("healing"), "a healing spell in the stat block");
+});
+await test("18.7 summaryFor reads who the creature is: familiar and its owner within 100 ft, primal, beast, ridden mount", async () => {
+  const GS = await import("../scripts/goal-scene.mjs");
+  const had = globalThis.game.settings;
+  globalThis.game.settings = { get: (m, k) => ["companions", "mounts"].includes(k) };
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  try {
+    const owner = add(makeToken({ id: "b77own", x: 0, y: 0 }));
+    Object.assign(owner.actor, { uuid: "Actor.b77own", name: "Test Wizard", items: [cureWounds()], effects: [] });
+    const pet = add(makeToken({ id: "b77pet", x: 20 * GRID, y: 0 }));
+    let flag = { owner: "Actor.b77own", type: "familiar" };
+    Object.assign(pet.actor, { uuid: "Actor.b77pet", name: "Test Owl", type: "npc", effects: [], getFlag: (m, k) => (k === "companion" ? flag : undefined) });
+    const s = GS.summaryFor(pet);
+    assert.equal(s.helper, "familiar");
+    assert.ok(goalIds(s).includes("healing"), `100 ft: its owner's touch spell: ${goalIds(s)}`);
+    pet._source.x = 21 * GRID;
+    assert.ok(!goalIds(GS.summaryFor(pet)).includes("healing"), "105 ft: no touch spell");
+    pet._source.x = GRID;
+    flag = { owner: "Actor.b77own", type: "beast" };
+    assert.equal(GS.summaryFor(pet).helper, "primal");
+    assert.deepEqual(l2Labels("attack", GS.summaryFor(pet)), ["Command it", "Instead of one of your attacks"]);
+    owner.actor.statuses.add("incapacitated");
+    assert.deepEqual(GT.level2("attack", GS.summaryFor(pet)), []);
+    owner.actor.statuses.delete("incapacitated");
+    flag = undefined;
+    pet.actor.system.details = { type: { value: "beast" } };
+    assert.equal(GS.summaryFor(pet).helper, "beast");
+    await pet.setFlag("flight-plan", "rider", { ids: [owner.id], control: "controlled", owner: "Actor.b77own" });
+    assert.equal(GS.summaryFor(pet).helper, "controlledMount");
+    assert.equal(GS.summaryFor(owner).helper, null, "an ordinary character");
+  } finally { globalThis.game.settings = had; scene.tokens.length = 0; combat.combatants.length = 0; }
+});
+
+// ---------- 05b section 18.8: Flanking house rule (B77) ----------
+const flankScene = async ({ ally, on, weapon, incapacitated = false }) => {
+  const GO = await import("../scripts/goals.mjs");
+  const GC2 = await import("../scripts/goal-core.mjs");
+  const had = globalThis.game.settings, dims = canvas.dimensions;
+  globalThis.game.settings = { get: (m, k) => ((k === "flanking" || k === "homebrew") ? on : false) };
+  canvas.dimensions = { width: 2000, height: 1200 };
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  try {
+    const me = add(makeToken({ id: "b77me", x: 8 * GRID, y: 5 * GRID }));
+    add(makeToken({ id: "b77ally", x: ally[0] * GRID, y: ally[1] * GRID, statuses: incapacitated ? ["incapacitated"] : [] }));
+    const gob = add(makeToken({ id: "b77gob", x: 5 * GRID, y: 5 * GRID, disposition: -1, owner: false }));
+    const use = GC2.useOf(weapon, { character: true });
+    const lit = GO.litSquares(me, { goal: GC2.modeOf("attack", use), use, target: gob, budget: 30, gm: true });
+    const at = (x, y) => lit.find(q => q.x === x * GRID && q.y === y * GRID);
+    return { lit, at, flanked: lit.filter(q => q.flank).map(q => `${q.x / GRID},${q.y / GRID}`).sort() };
+  } finally { globalThis.game.settings = had; canvas.dimensions = dims; scene.tokens.length = 0; combat.combatants.length = 0; }
+};
+const longsword = { id: "ls", name: "Longsword", type: "weapon", system: { equipped: true, type: { value: "martialM" }, range: { reach: 5 }, activities: [{ type: "attack" }] } };
+const shortbow = { id: "sb", name: "Shortbow", type: "weapon", system: { equipped: true, type: { value: "simpleR" }, range: { value: 80, long: 320 }, activities: [{ type: "attack" }] } };
+await test("18.8 flanking squares: the square opposite the ally, melee only, off by the setting", async () => {
+  const r = await flankScene({ ally: [4, 5], on: true, weapon: longsword });
+  for (const [x, y] of [[6, 5], [6, 4], [5, 4]]) assert.ok(r.at(x, y), `${x},${y} is lit`);
+  assert.deepEqual(r.flanked, ["6,5"]);
+  assert.deepEqual((await flankScene({ ally: [4, 5], on: false, weapon: longsword })).flanked, []);
+  const bow = await flankScene({ ally: [4, 5], on: true, weapon: shortbow });
+  assert.ok(bow.lit.length, "the bow lights squares");
+  assert.deepEqual(bow.flanked, [], "a ranged weapon never flanks");
+});
+await test("18.8 flanking corner, and an Incapacitated ally does not flank", async () => {
+  assert.deepEqual((await flankScene({ ally: [4, 4], on: true, weapon: longsword })).flanked, ["6,6"]);
+  const out = await flankScene({ ally: [4, 4], on: true, weapon: longsword, incapacitated: true });
+  assert.ok(out.at(6, 6), "6,6 still lit");
+  assert.deepEqual(out.flanked, []);
+});
+await test("18.8 flanking in Help: the flanking spot comes first, from the scene, only with the rule on", async () => {
+  const HP = await import("../scripts/help.mjs");
+  const had = globalThis.game.settings, dims = canvas.dimensions;
+  canvas.dimensions = { width: 2000, height: 1200 };
+  let on = true;
+  globalThis.game.settings = { get: (m, k) => ((k === "flanking" || k === "homebrew") ? on : false) };
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  try {
+    const me = add(makeToken({ id: "b77h", x: 7 * GRID, y: 5 * GRID }));
+    const friend = add(makeToken({ id: "b77f", x: 4 * GRID, y: 5 * GRID }));
+    const gob = add(makeToken({ id: "b77g", x: 5 * GRID, y: 5 * GRID, disposition: -1, owner: false }));
+    const spots = () => HP.assistInfo(me, "help", "attack", { ally: friend.id, card: null }, { enemy: gob.id, spot: null }, {}).spots;
+    assert.deepEqual(spots()[0].stand, { x: 6, y: 5 }, JSON.stringify(spots().slice(0, 3)));
+    assert.ok(spots()[0].line2.includes("Flanking (house rule)"), spots()[0].line2);
+    on = false;
+    assert.ok(spots().length, "spots with the rule off");
+    assert.ok(!spots().some(q => q.line2.includes("Flanking")), JSON.stringify(spots()));
+    on = true; friend.actor.statuses.add("incapacitated");
+    assert.ok(spots().length, "spots with the ally Incapacitated");
+    assert.ok(!spots().some(q => q.line2.includes("Flanking")), "an Incapacitated ally");
+  } finally { globalThis.game.settings = had; canvas.dimensions = dims; scene.tokens.length = 0; combat.combatants.length = 0; }
+});
+await test("18.8 flanking in Protect: reorders the guard spots, only with the rule on", async () => {
+  const H = await import("../scripts/help-core.mjs");
+  const you = { x: 3, y: 7 }, ally = { x: 2, y: 5 }, gob = { x: 5, y: 5 }, other = { x: 6, y: 4 };
+  const base = { you, ally, enemies: [gob], speed: 30, occupied: [other, ally, gob] };
+  const on = H.guardSpots({ ...base, flankers: [other, ally] });
+  assert.deepEqual(on[0].stand, { x: 4, y: 6 }, JSON.stringify(on));
+  assert.ok(on[0].line2.includes("Flanking (house rule)"), on[0].line2);
+  const off = H.guardSpots(base);
+  assert.deepEqual(off[0].stand, { x: 4, y: 5 }, JSON.stringify(off));
+  assert.ok(!off.some(q => q.line2.includes("Flanking")), JSON.stringify(off));
+  const all = flankers => H.guardSpots({ ...base, flankers, limit: 99 }).map(q => `${q.stand.x},${q.stand.y}`).sort();
+  assert.deepEqual(all([other, ally]), all([]), "the same spots, only reordered");
+});
+await test("18.8 flanking by hand: a Large foe, adjacent sides do not count, and the house rule master switch", async () => {
+  const FC = await import("../scripts/flank-core.mjs");
+  const FS = await import("../scripts/flank.mjs");
+  const big = { x: 5, y: 5, width: 2, height: 2 };
+  assert.equal(FC.flanks({ x: 4, y: 5 }, { x: 7, y: 6 }, big), true, "opposite sides of a Large foe");
+  assert.equal(FC.flanks({ x: 4, y: 5 }, { x: 5, y: 4 }, big), false, "two adjacent sides");
+  assert.equal(FC.flanks({ x: 3, y: 5 }, { x: 7, y: 5 }, big), false, "you are not beside it");
+  const had = globalThis.game.settings;
+  try {
+    for (const [flanking, homebrew, want] of [[true, true, true], [true, false, false], [false, true, false]]) {
+      globalThis.game.settings = { get: (m, k) => ({ flanking, homebrew })[k] };
+      assert.equal(FS.flankingOn(), want, `flanking ${flanking}, homebrew ${homebrew}`);
+    }
+  } finally { globalThis.game.settings = had; }
+});
+await test("18.8 the Where step says Flank when a flanking square is lit", () => {
+  const where = s => GT.stepsFor("attack", null, null, s).find(x => x.id === "where").label;
+  assert.ok(where({ flank: true }).includes("Flank: Flanking (house rule)"), where({ flank: true }));
+  assert.equal(where({}), "Where");
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

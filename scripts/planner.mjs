@@ -316,6 +316,9 @@ export function setGoal(id) {
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
   session.litKey = "";
+  // 05b 18.7: Disengage, Dash and the Fey steed's Teleport are goals of their own: they set how the path is travelled.
+  const how = { disengage: "disengageMove", dash: "dash", teleport: "teleport" }[session.goal];
+  if (how) applyHow(session.goal, how);
   record("planner.goal", { token: session.tokenDoc.uuid, goal: session.goal });
   redraw(); session.onChange?.();
 }
@@ -420,6 +423,7 @@ export function goalState() {
     uses: rule?.use ? usesFor(t, session.goal) : [],
     targets: rule?.target ? targetsFor(t, session.goal) : [],
     pick: { ...session.pick },
+    flank: !!session.lit?.some(s => s.flank),
     area: session.area,
     hinder: session.held,
     assist: session.aid,
@@ -493,6 +497,7 @@ function relight(t) {
 
 /** Draw the lit squares under the path. */
 function drawLit(size) {
+  gfx.fpFlanks = []; // squares with the Flanking mark (05b 18.8)
   if (!session.lit?.length) return;
   const fill = { green: OK, amber: AMBER, lit: LIT };
   for (const sq of session.lit) {
@@ -500,6 +505,10 @@ function drawLit(size) {
     gfx.beginFill(fill[sq.shade] ?? LIT, 0.22);
     gfx.drawRect(sq.x + 3, sq.y + 3, size - 6, size - 6);
     gfx.endFill();
+    if (!sq.flank) continue;
+    gfx.lineStyle({ width: 3, color: 0xffffff, alpha: 0.9 }); // the double outline
+    gfx.drawRect(sq.x + 9, sq.y + 9, size - 18, size - 18);
+    gfx.fpFlanks.push({ x: sq.x, y: sq.y });
   }
   gfx.lineStyle(0);
 }
