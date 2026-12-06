@@ -6,7 +6,7 @@ import { addSpeedEffect, clearEffects, setAura } from "./blocks.mjs";
 import { companionsOn } from "./companion-core.mjs";
 import { setCompanion } from "./companions.mjs";
 import { answerWhispers, onCommandMessage, onCompelSpell, setCompelled } from "./compel.mjs";
-import { compelledOf } from "./constraints.mjs";
+import { checkPath, compelledOf } from "./constraints.mjs";
 import { setDisengaged } from "./disengage.mjs";
 import { executePlan } from "./execute.mjs";
 import { offerExtra, onReadiedMessage, onReadyMessage, readyOf } from "./extra.mjs";
@@ -76,6 +76,26 @@ export async function compelSteps(t, h) {
     }
   });
 
+  await t.step("Frightened: a teleport toward the source is blocked, allowed by the house rule; walking stays blocked", async () => {
+    await clear();
+    await place(gt, 6, 7);
+    const was = [game.settings.get(MODULE_ID, "homebrew"), game.settings.get(MODULE_ID, "frightenedTeleport")];
+    const effect = await effectOn(fighter, { name: "FP test fear", statuses: ["frightened"], origin: goblin.uuid });
+    try {
+      await game.settings.set(MODULE_ID, "homebrew", true);
+      await game.settings.set(MODULE_ID, "frightenedTeleport", "block");
+      const hop = [{ ...origin(ft), action: "blink" }, { ...east(5), action: "blink" }];
+      t.equal(checkPath(ft, hop, { teleport: true }).stopBefore, 1, "block: refused"); // asserts: scripts/constraints.mjs:69
+      await game.settings.set(MODULE_ID, "frightenedTeleport", "allow");
+      t.equal(checkPath(ft, hop, { teleport: true }).stopBefore, null, "allow: a teleport passes");
+      t.equal(pricePlan(ft, [east(5)]).end, 0, "allow: walking closer is still red");
+    } finally {
+      await game.settings.set(MODULE_ID, "homebrew", was[0]);
+      await game.settings.set(MODULE_ID, "frightenedTeleport", was[1]);
+      await effect.delete();
+    }
+  });
+
   await t.step("Command: Approach stops within 5 ft and ends the turn; gone the turn after", async () => {
     await clear();
     await place(gt, 6, 5);
@@ -140,6 +160,28 @@ export async function spellSteps(t, h) {
       const haste = await effectOn(fighter, { name: "Hasted", system: { changes: [{ key: "system.attributes.movement.multiplier", type: "multiply", value: 2 }] } });
       try { await t.waitFor(() => remainingFor(ft, ["walk"]) === 60, { message: `60 ft, got ${remainingFor(ft, ["walk"])}` }); }
       finally { await haste.delete(); }
+    });
+
+    await t.step("Haste ending applies Lethargy under the house rule hasteLethargy auto; a Potion of Speed origin does not", async () => {
+      await clear();
+      const was = [game.settings.get(MODULE_ID, "homebrew"), game.settings.get(MODULE_ID, "hasteLethargy")];
+      const lethargy = () => fighter.effects.filter(e => e.name === "Lethargy");
+      try {
+        await game.settings.set(MODULE_ID, "homebrew", true);
+        await game.settings.set(MODULE_ID, "hasteLethargy", "auto");
+        const potion = await effectOn(fighter, { name: "Hasted", origin: "Compendium.dnd5e.equipment24.Item.dmgPotionOfSpeed" });
+        await potion.delete();
+        await new Promise(r => setTimeout(r, 600)); // M44 ok: the hook had time to fire
+        t.equal(lethargy().length, 0, "a Potion of Speed leaves no Lethargy");
+        const haste = await effectOn(fighter, { name: "Hasted", origin: "Compendium.dnd5e.spells24.Item.phbsplHaste00000" });
+        await haste.delete(); // asserts: scripts/spells.mjs:111
+        await t.waitFor(() => lethargy().length === 1, { message: `Lethargy after Haste ended: ${fighter.effects.map(e => e.name)}` });
+        t.ok(fighter.statuses.has("incapacitated"), "Incapacitated");
+      } finally {
+        await game.settings.set(MODULE_ID, "homebrew", was[0]);
+        await game.settings.set(MODULE_ID, "hasteLethargy", was[1]);
+        await h.dropEffects(fighter, e => e.name === "Lethargy" || e.name === "Hasted");
+      }
     });
 
     await t.step("Withdraw: 15 ft away from an enemy, no Opportunity Attack, no movement used", async () => {

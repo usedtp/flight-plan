@@ -323,7 +323,7 @@ function checkDnd5eTeleport(activity, plans) {
     const from = own.plan.origin ?? origin(t);
     const trait = traitFor(t, activity);
     let problem = teleportProblem(t, from, to, trait, { range: Number(activity?.teleport?.value) || null });
-    const check = problem ? null : checkPath(t, [{ ...from }, { ...to }]);
+    const check = problem ? null : checkPath(t, [{ ...from }, { ...to }], { teleport: true });
     if (check?.stopBefore !== null && check?.stopBefore !== undefined) problem = { why: check.why };
     if (!problem) return true;
     ui.notifications.warn(`Flight Plan: ${problem.why}.`);

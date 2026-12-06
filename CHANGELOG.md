@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.37.0
+- **Frightened: teleport toward the source** (house rule in Table Rules): Block (default) or Allow. Allow lets a Frightened creature teleport closer to what it fears; walking closer stays blocked. Acts only with "Allow house rules" on.
+- **Haste: apply Lethargy when Haste ends** (house rule in Table Rules): The GM applies it (default) or Automatically. Automatic: when a Haste spell ends, the target gets Lethargy (Incapacitated, Speed 0 until the end of its next turn). A Potion of Speed never causes it. Acts only with "Allow house rules" on.
+- **Movement ran out inside a halving area** (Spirit Guardians): the card is titled "Movement ran out in Spirit Guardians" and says that the area halves Speed here.
+
 ## 0.36.1
 - **Bar redraw**: the Flight Plan bar now redraws when an item is added to, changed on or removed from a creature (spells, weapons, gear), so goals are no longer stale until you select the token again.
 

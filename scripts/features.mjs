@@ -36,13 +36,15 @@ import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMess
 import { answerCard, onWallAsk } from "./walls.mjs";
 import { refreshPlanner } from "./planner.mjs";
 import { DIAGONAL_CHOICES, onCoreDiagonals, onDiagonalRow, onDiagonalSwitch } from "./diagonals.mjs";
-import { featherButton, onChargeAttack, onChargeMessage, onDashActivity, onDashMessage, onUndashMessage, onFeatherMessage, onLevitateEnd, onStepActivity, onStepMessage, onWaterWalk, carryButton, clearCarries } from "./spells.mjs";
+import { featherButton, onChargeAttack, onChargeMessage, onDashActivity, onDashMessage, onUndashMessage, onFeatherMessage, onHasteEnd, onLevitateEnd, onStepActivity, onStepMessage, onWaterWalk, carryButton, clearCarries } from "./spells.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
 const DESCENT_CHOICES = { notFall: "Not a fall (default)", fall: "A fall" };
 const RUNUP_CHOICES = { walk: "Walking only (default)", walkOrCrawl: "Walking or crawling" };
 
 const PRONE_CHOICES = { standFirst: "Stand up first (default)", allowed: "Allowed" };
+const FRIGHT_TP_CHOICES = { block: "Block (default)", allow: "Allow" };
+const HASTE_CHOICES = { manual: "The GM applies it (default)", auto: "Apply Lethargy automatically" };
 const DISMOUNT_CHOICES = { ownTurns: "Keeps the new Initiative and takes turns (default)", nextRound: "No turn until the next round" };
 
 const PAM_CHOICES = {
@@ -185,6 +187,16 @@ export function registerFeatureSettings(rerender = () => {}) {
     scope: "world", config: !game.modules.get("table-rules")?.active, type: Boolean, default: false,
     onChange: () => rerender()
   });
+  add("frightenedTeleport", {
+    name: "Frightened: teleport toward the source (house rule)",
+    hint: "Default: a Frightened creature can't teleport closer to the source of its fear.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "block", choices: FRIGHT_TP_CHOICES
+  });
+  add("hasteLethargy", {
+    name: "Haste: apply Lethargy when Haste ends (house rule)",
+    hint: "Auto: when a Haste spell ends, the target is Incapacitated with Speed 0 until the end of its next turn. A Potion of Speed never causes it.",
+    scope: "world", config: !game.modules.get("table-rules")?.active, type: String, default: "manual", choices: HASTE_CHOICES
+  });
   add("diagonals", {
     name: "Diagonal movement (house rule)",
     hint: "Sets Foundry's grid diagonal rule. As set in Foundry: Flight Plan leaves it alone.",
@@ -237,6 +249,12 @@ export function registerHouseRules() {
     }, {
       key: "flanking", type: "boolean", label: "Flanking",
       hint: "You and an ally on opposite sides of a foe have Advantage on melee attacks against it.", phb: "PHB 2024: no flanking rule (2014 DMG optional rule)."
+    }, {
+      key: "frightenedTeleport", type: "choice", label: "Frightened: teleport toward the source",
+      hint: "Walking closer stays blocked.", phb: "PHB 2024: a Frightened creature can't willingly move closer. Flight Plan: a teleport is blocked too.", choices: FRIGHT_TP_CHOICES
+    }, {
+      key: "hasteLethargy", type: "choice", label: "Haste: apply Lethargy when Haste ends",
+      hint: "A Potion of Speed never causes it.", phb: "PHB 2024: the target is Incapacitated with Speed 0 until the end of its next turn. Flight Plan: the GM applies it.", choices: HASTE_CHOICES
     }]
   });
 }
@@ -430,7 +448,7 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("combatStart", onMountCombatStart);
   Hooks.on("dnd5e.determineOccupiedGridSpaceBlocking", dropLinked);
   Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
-  hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); } });
+  hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); await onHasteEnd(effect); } });
   hook("renderCombatTracker", markTracker);
   // Foundry's diagonal rule: the first change creates the setting, later ones update it.
   const diagonals = async setting => { if (await onCoreDiagonals(setting)) { refreshPlanner(); rerender(); } };

@@ -97,7 +97,7 @@ export async function executePlan(msg) {
     const remaining = remainingFor(tokenDoc, actions);
     record.override = override ?? undefined;
     Object.assign(record, {
-      prone, actions, remaining, distance, cost, why: plan.why, amber: plan.amber,
+      prone, actions, remaining, distance, cost, why: plan.why, stoppedIn: plan.stoppedIn, amber: plan.amber,
       speed: speedFor(tokenDoc.actor, actions), used: usedThisTurn(tokenDoc), ledger: ledger(tokenDoc),
       stepCount: steps.length, end, costs, jumps: plan.jumps, walls: walls?.passes, wallAsk
     });
@@ -451,8 +451,9 @@ async function postOverSpeed(tokenDoc, record, leftover) {
   await postCard({
     kind: "overspeed",
     whisper: gmWhisper(),
-    title: record.why && record.why !== "movement" ? "Movement stopped" : "Movement ran out",
+    title: record.why && record.why !== "movement" ? "Movement stopped" : record.stoppedIn?.length ? `Movement ran out in ${record.stoppedIn.join(", ")}` : "Movement ran out",
     lines: [
+      ...(record.why === "movement" && record.stoppedIn?.length ? [`${record.stoppedIn.join(" and ")} halves Speed here.`] : []),
       ...(record.why && record.why !== "movement" ? [`${record.why}.`] : []),
       `${label(tokenDoc)} planned ${round(record.cost)} ft but had ${round(record.remaining)} ft left.`,
       record.end > 0 ? `Moved ${round(record.costs[record.end])} ft. The rest of the path is saved as their next plan.` : "No movement left. The whole path is saved as their next plan.",

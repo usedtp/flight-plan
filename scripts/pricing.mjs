@@ -8,7 +8,7 @@ import { lastReachableIndex, standUpCost } from "./geometry.mjs";
 import { extraMoveOf, ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
 import { applyProne, eventSteps, FREE_ACTIONS, standCosts, stepSegments } from "./movement-core.mjs";
 import { areaReach } from "./effects.mjs";
-import { areaSlowMode, insideAreas, slowingAreas, unhalved } from "./blocks.mjs";
+import { areaNames, areaSlowMode, insideAreas, slowingAreas, unhalved } from "./blocks.mjs";
 import { checkPath, underUseNote } from "./constraints.mjs";
 import { creatureSpacesOn, occupantAt } from "./spaces.mjs";
 import { dragSurcharge, draggedBy } from "./grapple.mjs";
@@ -277,6 +277,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const stopAt = (index, reason) => { if (index < end) { end = Math.max(0, index); why = reason; } };
 
   const areas = current ? slowingAreas(tokenDoc) : [];
+  let stoppedIn = [];
   if (areas.length) {
     // dnd5e's own area effect is taken off first, so the halving is applied once, step by step.
     const full = unhalved(actor);
@@ -285,6 +286,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     });
     costs = reach.costs;
     if (!unlimited) stopAt(reach.end, "movement");
+    if (why === "movement") stoppedIn = areaNames(tokenDoc, steps, areas);
   } else if (!unlimited) {
     let last = 0;
     for (let i = 1; i < steps.length; i++) {
@@ -366,7 +368,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const last = steps.at(-1);
   const falls = fallsFrom(tokenDoc, last, { prone: prone.endsProne, action: last.action });
   return {
-    points, steps, allSteps, costs, distances, speedAt, left, end, why, occupied, wall, wallAsk, walls, falls, amber, marks,
+    points, steps, allSteps, costs, distances, speedAt, left, end, why, occupied, wall, wallAsk, walls, falls, amber, marks, stoppedIn,
     events: eventsInReach, jumps, teleports, drag, gust, zephyr, extraMove: x, standCost, startProne, endsProne: prone.endsProne,
     turnEnds: willing && check.stopAt !== null && end >= check.stopAt,
     cost: costs.at(-1) ?? 0, distance: distances.at(-1) ?? 0,
