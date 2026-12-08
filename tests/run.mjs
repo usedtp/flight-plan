@@ -569,8 +569,8 @@ await test("the bar draws for a token that has a saved plan", async () => {
   assert.ok(html.includes('data-fp="go"'), "Next button drawn");
   // 0.23.0 GM bar: Move and Action rows open; goal rows and the Fix menu in the page, hidden; Reaction chip in the header.
   const flat = html.replace(/\s+/g, " ");
-  assert.ok(/data-row="move"(?! data-fp-menu)[^>]*>[\s\S]*?data-fp="plan"/.test(flat), `Plan path in the open Move row: ${flat.slice(0, 2500)}`);
-  assert.ok(/data-row="g-hurt" data-fp-menu="goals" hidden[^>]*>[\s\S]*?data-fp="goal-attack"/.test(flat), "goal rows hidden under Goals");
+  assert.ok(/data-row="move" data-fp-menu="more" hidden[^>]*>[\s\S]*?data-fp="plan"/.test(flat), `Plan path in the Move row under More: ${flat.slice(0, 2500)}`);
+  assert.ok(/data-row="g-hurt"(?! data-fp-menu)(?![^>]*hidden)[^>]*>[\s\S]*?data-fp="goal-attack"/.test(flat), "goal rows open, no menu");
   assert.ok(/data-row="speed" data-fp-menu="fix" hidden[^>]*>[\s\S]*?data-fp="plus"/.test(flat), "5 ft in the hidden Fix menu");
   assert.ok(/fp-head">[\s\S]*?data-fp="reaction"/.test(flat), "Reaction chip in the header");
   // 0.39.3: a title strip like a Foundry window: title, menu and close in the strip, not in the name row.
@@ -578,7 +578,7 @@ await test("the bar draws for a token that has a saved plan", async () => {
   const mainRow = flat.slice(flat.indexOf('class="fp-main"'), flat.indexOf('class="fp-rows"'));
   assert.ok(!mainRow.includes('data-fp="dismiss"') && !mainRow.includes("fp-report"), "no close button and no report row in the name row");
   assert.ok(!flat.includes("fp-grip"), "no grip dots");
-  assert.ok(flat.includes('data-fp="goals"') && flat.includes('data-fp="fix"') && !flat.includes('data-fp="more"'), "GM toggles: Goals and Fix");
+  assert.ok(!flat.includes('data-fp="goals"') && flat.includes('data-fp="fix"') && flat.includes('data-fp="more"'), "GM toggles: More and Fix");
   assert.ok(!/data-fp="switch/.test(flat), "no Switch to buttons");
   lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene;
 });
@@ -617,7 +617,7 @@ const src = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8
 await test("layout: every data-fp the bar draws has one place", () => {
   const panel = src("panel.mjs");
   const names = new Set([...panel.matchAll(/\baddButton\(\s*"([a-z]+)"/g), ...panel.matchAll(/data-fp="([a-z]+)"/g)].map(m => m[1]));
-  for (const drawnByLayout of ["pick", "wait", "choice", "card", "aoemust", "aoeok", "aoeskip", "aoeyou", "aoeallies", "aoeally", "aoespot", "menu", "report-error", "report-unclear", "reset-pos"]) names.delete(drawnByLayout); // choice and card sit in the goal cards (05b 18.0), not in a layout row
+  for (const drawnByLayout of ["pick", "wait", "choice", "card", "aoemust", "reopen", "aoeok", "aoeskip", "aoeyou", "aoeallies", "aoeally", "aoespot", "menu", "report-error", "report-unclear", "reset-pos"]) names.delete(drawnByLayout); // choice and card sit in the goal cards (05b 18.0), not in a layout row
   assert.ok(names.size > 50, `found ${names.size} names`);
   const missing = [...names].filter(n => !L.PLACE[n]);
   assert.deepEqual(missing, [], "names with no place");
@@ -643,15 +643,20 @@ await test("layout: GM bar puts each button in one row; Fix and Goals are closed
   assert.equal(plus.id, "speed"); assert.equal(plus.menu, "fix"); assert.equal(plus.hidden, true, "Fix closed");
   assert.equal(where(out, "teleport")[0].id, "position");
   assert.equal(where(out, "effects")[0].id, "setup");
-  assert.equal(where(out, "goal-attack")[0].hidden, true, "Goals closed");
+  assert.equal(where(out, "goal-attack")[0].hidden, false, "goal rows are never hidden");
+  assert.equal(where(out, "goal-attack")[0].menu, null, "goal rows have no menu");
   assert.equal(where(out, "goal-attack")[0].id, "g-hurt");
-  assert.equal(where(out, "disengage")[0].hidden, false, "Action row open");
+  assert.equal(`${where(out, "disengage")[0].menu}:${where(out, "disengage")[0].hidden}`, "more:true", "Action row under More");
+  assert.equal(`${where(out, "plan")[0].menu}:${where(out, "plan")[0].hidden}`, "more:true", "Move row under More");
   assert.equal(where(out, "go")[0].id, "now");
-  assert.deepEqual(out.toggles, ["goals", "fix"]);
+  assert.deepEqual(out.toggles, ["more", "fix"]);
+  const order = out.rows.map(r => r.id);
+  assert.deepEqual(order.filter(id => !id.startsWith("g-")), ["now", "move", "action", "speed", "position", "setup"]);
+  assert.deepEqual([order[0], order[1].slice(0, 2), order.indexOf("move") > order.lastIndexOf("g-social")], ["now", "g-", true], `goals right after Now: ${order}`);
   assert.ok(!out.rows.some(r => ["what", "target", "travel", "avoid", "edit", "finish", "ask"].includes(r.id) && r.items.length), "no planner or player rows");
-  const open = L.layoutBar(every, { gm: true, planning: false, fixOpen: true, goalsOpen: true });
+  const open = L.layoutBar(every, { gm: true, planning: false, fixOpen: true, moreOpen: true });
   assert.equal(where(open, "plus")[0].hidden, false, "Fix open");
-  assert.equal(where(open, "goal-hide")[0].hidden, false, "Goals open");
+  assert.equal(where(open, "plan")[0].hidden, false, "More open");
   assert.equal(where(open, "goal-hide")[0].id, "g-safe");
 });
 await test("layout: player bar shows goals; Move, Action and Ask GM stay in the page under More", () => {
@@ -811,7 +816,7 @@ await test("17i other goals and the goal in words", () => {
   assert.equal(GC.modeOf("attack", { melee: false, ranged: true }), "range");
   assert.equal(GC.modeOf("attack", { melee: true, ranged: true }), "next", "thrown melee weapon: reach first");
   assert.equal(GC.modeOf("retreat"), "retreat");
-  assert.deepEqual(GC.DASH_GOALS, ["attack", "retreat"], "the Dash toggle goes with the goals that light squares by movement (17i): Attack and Retreat");
+  assert.deepEqual(GC.DASH_GOALS, ["attack"], "the With row Dash toggle goes with Attack only: Retreat has its own Dash row (05 22.4)");
   assert.ok(src("panel.mjs").includes("DASH_GOALS.includes(g.id)"), "the bar uses that list");
   assert.equal(GC.modeOf("movement"), null, "Movement lights nothing");
   assert.equal(GC.modeOf("attack", null), null, "Attack lights nothing until a weapon is picked");
@@ -2466,6 +2471,98 @@ await test("21 player Targets card: the screen rule, the owl's vision switch, an
     assert.deepEqual(ids(FSV.sightTargets(wiz, sliver, { gm: false })), ["gobB"], "owl vision off: the owl's row is hidden");
     assert.deepEqual(ids(FSV.sightTargets(wiz, sliver, { gm: true })).sort(), ["gobA", "gobB"], "the GM still sees it");
   } finally { Object.assign(globalThis, { canvas: saved.canvas }); globalThis.CONFIG.Canvas = saved.config; game.combat = saved.combat; game.user = saved.user; game.settings.get = saved.get; }
+});
+
+/* ---- B114 walk fixes (05 section 22) ---- */
+const b114Spell = (name, { damage = false, range = 60 } = {}) => ({ id: name, name, type: "spell", system: { range: { value: range, units: "ft" }, target: {}, activities: [damage ? { type: "save", damage: { parts: [{}] } } : { type: "utility", damage: { parts: [] } }] } });
+await test("B114 Attack With: weapons and damage spells only, no heal, buff or control", () => {
+  const mace = { id: "Mace", name: "Mace", type: "weapon", system: { equipped: true, type: { value: "simpleM" }, range: { reach: 5, units: "ft" }, activities: [] } };
+  const items = [mace, b114Spell("Sacred Flame", { damage: true }), b114Spell("Healing Word"), b114Spell("Bless", { range: 30 }), b114Spell("Command")];
+  assert.deepEqual(GC.attackUses(items).map(u => u.name), ["Mace", "Sacred Flame"]);
+  const uses = items.map(i => GC.useOf(i));
+  assert.deepEqual(GC.usesForGoal(uses, "range").map(u => u.name), ["Sacred Flame"]);
+  const touch = [b114Spell("Cure Wounds", { range: null }), b114Spell("Shocking Grasp", { damage: true, range: null })];
+  for (const i of touch) i.system.range = { units: "touch" };
+  assert.deepEqual(GC.usesForGoal(touch.map(i => GC.useOf(i)), "next").map(u => u.name), ["Shocking Grasp"]);
+});
+await test("B114 Attack Target side: hostile only; Protect keeps the friendly one only", () => {
+  const others = [{ id: "friend", disposition: 1 }, { id: "foe", disposition: -1 }, { id: "neutral", disposition: 0 }];
+  const keep = goal => GC.sideFilter(GC.targetSide(goal), 1, others).map(t => t.id);
+  assert.deepEqual(keep("attack"), ["foe"]);
+  assert.deepEqual(keep("next"), ["foe"]);
+  assert.deepEqual(keep("range"), ["foe"]);
+  assert.deepEqual(keep("protect"), ["friend"]);
+});
+await test("B114 Targets card side: Healing and Buff list you and allies, Spell damage, Debuff, Control enemies only", async () => {
+  const FS = await import("../scripts/familiar-sight.mjs");
+  assert.deepEqual(["healing", "buff", "spellDamage", "debuff", "control"].map(g => FS.sideOf(g)), ["ally", "ally", "enemy", "enemy", "enemy"]);
+  const rows = (goal, spell = {}) => FS.sideRows(goal, { id: "me", disposition: 1, name: "Me" }, [{ id: "foe", disposition: -1 }, { id: "friend", disposition: 1 }], spell).map(r => r.id);
+  assert.deepEqual(rows("healing"), ["me", "friend"]);
+  assert.deepEqual(rows("buff", { otherOnly: true }), ["friend"], "another creature only: no You");
+  assert.deepEqual(rows("debuff"), ["foe"]);
+});
+await test("B114 spells for another creature only are marked", () => {
+  const actor = d => ({ type: "character", system: { attributes: {} }, statuses: new Set(), items: [{ id: "x", name: "X", type: "spell", system: { level: 1, prepared: 1, target: { affects: { type: d.type } }, description: { value: d.text ?? "" }, range: { value: 30, units: "ft" }, activities: [] } }] });
+  const other = a => !!GT.summarise(a).spells[0]?.otherOnly;
+  assert.equal(other(actor({ type: "willing", text: "<p>You touch another creature that is willing.</p>" })), true);
+  assert.equal(other(actor({ type: "ally" })), true);
+  assert.equal(other(actor({ type: "creature", text: "<p>A creature of your choice regains Hit Points.</p>" })), false);
+});
+await test("B114 AoE words: the first step is Which enemy must be hit", () => {
+  assert.equal(GT.stepsFor("spellDamage", "aoe")[0].label, "Which enemy must be hit");
+});
+await test("B114 Retreat rows: one Disengage and one Dash, mapped to the old choice ids", () => {
+  assert.deepEqual(GT.level2("retreat", { speeds: { walk: 30 } }).map(r => [r.label, r.line2]),
+    [["Disengage", "Action: no Opportunity Attacks"], ["Dash", "Action: move your Speed again"]]);
+  assert.equal(GT.retreatChoice({ disengage: true, dash: true }), "disengageDash");
+  assert.equal(GT.retreatChoice({ dash: true }), "dash");
+  assert.equal(GT.retreatChoice({ disengage: true }), "disengageMove");
+  assert.equal(GT.retreatChoice({}), null);
+});
+await test("B114 fold: finished levels fold into one line, no step list, Next once", async () => {
+  const P = await import("../scripts/panel.mjs");
+  const summary = { speeds: { walk: 30 }, spells: [{ name: "Burning Hands", level: 1, tags: ["damage"], scopes: ["aoe"], range: 0, action: "Action", area: { type: "cone", size: 15, self: true } }], items: [], features: [] };
+  const area = { step: "you", picks: { must: [], you: null, allies: null, avoid: [], safe: [], mustSel: [], allySel: [] }, ids: ["mustHit", "you", "allies", "spots"], creatures: [], allyRows: [], spots: [] };
+  const html = P.goalCards(GT.goalById("spellDamage"), summary, { choice: "aoe", pick: { card: "Burning Hands" }, area });
+  const text = html.replace(/<[^>]*>/g, "|");
+  assert.ok(text.includes("Hurt enemies › Spell damage › AoE › Burning Hands"), text);
+  assert.ok(!html.includes('data-fp="choice"') && !html.includes('data-fp="card"') && !html.includes("<ol"), html);
+  assert.equal(text.split("Next: You").length - 1, 1, text);
+  assert.ok(text.includes("Any enemy") && !text.includes("Must hit") && !text.includes("Skip"), text);
+});
+await test("B114 heading: What do you want to do? once above the goals, GM and player, not while planning", async () => {
+  const P = await import("../scripts/panel.mjs");
+  const PL = await import("../scripts/planner.mjs");
+  const { log } = await import("../scripts/diag.mjs");
+  const lg = log();
+  const saved = { guard: lg.guard, doc: globalThis.document, controlled: canvas.tokens, scene: canvas.scene.tokens, user: game.user };
+  const errors = [];
+  lg.guard = async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } };
+  let html = "";
+  const element = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, querySelector: () => ({ hidden: true, addEventListener() {}, setAttribute() {}, contains: () => false, querySelector: () => null }), querySelectorAll: () => [],
+    append() {}, appendChild() {}, prepend() {}, addEventListener() {}, setAttribute() {}, remove() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
+    set innerHTML(v) { if (v.includes("fp-main")) html = v; } });
+  try {
+    globalThis.document = { createElement: element, body: element(), getElementById: () => null };
+    scene.tokens.length = 0; combat.combatants.length = 0;
+    const pc = add(makeToken({ id: "pcAsk", x: 0, y: 0 }));
+    canvas.scene.tokens = scene.tokens;
+    canvas.tokens = { controlled: [{ document: pc }] };
+    store.barHidden = null;
+    for (const user of [saved.user, { id: "p1", name: "Player", isGM: false }]) {
+      game.user = user; html = "";
+      await P.renderPanel();
+      assert.deepEqual(errors, []);
+      assert.equal(html.split("What do you want to do?").length - 1, 1, `${user.name}: ${html.slice(0, 600)}`);
+      assert.ok(html.indexOf("data-fp-ask") > -1 && html.indexOf("data-fp-ask") < html.indexOf('data-row="g-hurt"'), `${user.name}: heading above the goals`);
+    }
+    game.user = saved.user; html = "";
+    PL.startPlanning(pc, () => {});
+    await P.renderPanel();
+    assert.ok(html.includes('data-fp="apply"'), "planning bar drawn");
+    assert.ok(!html.includes("What do you want to do?"), "no heading while planning");
+    await PL.stopPlanning(false);
+  } finally { lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene; game.user = saved.user; }
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

@@ -938,7 +938,9 @@ const goals = {
       prepare: async (d, h) => {
         await reset(d, h);
         await pressBar(h.t, "goal-protect");
-        await choose(h, "choice", `[data-fp="choice"][data-choice="${d.token.id}"]`);
+        // The choice folds away once picked (05 22.7): press it once, then wait for the fold line.
+        await pressBar(h.t, "choice", `[data-fp="choice"][data-choice="${d.token.id}"]`);
+        await h.t.until(() => foldLine().includes("Test Ally"), () => `ally picked: "${foldLine()}"`);
         await choose(h, "sspot", `[data-fp="sspot"][data-spot="0"]`);
         await h.t.until(() => /lit square/.test(barStatus()), () => `the bar asks for the lit square: "${barStatus()}"`);
       },

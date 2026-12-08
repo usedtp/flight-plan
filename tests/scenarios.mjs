@@ -75,7 +75,7 @@ await test("every bar button a scenario presses is one the layout places", async
   const code = fs.readFileSync(new URL("../scripts/scenarios.mjs", import.meta.url), "utf8");
   const pressed = [...code.matchAll(/pressBar\(\w+(?:\.t)?, "([\w-]+)"/g)].map(m => m[1]);
   assert.ok(pressed.length >= 10, `found ${pressed.length} presses`);
-  const extra = new Set(["pick", "wait", "plan", "fix", "goals"]);
+  const extra = new Set(["pick", "wait", "plan", "fix", "goals", "choice"]);
   for (const name of pressed) assert.ok(PLACE[name] || extra.has(name) || /^goal-(attack|retreat|hide|protect|movement)$/.test(name), `"${name}" has no place on the bar`);
 });
 
