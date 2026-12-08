@@ -24,6 +24,7 @@ import { warningText } from "./avoid-core.mjs";
 import { litGoal, modeOf, ruleNow } from "./goal-core.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalById, RETREAT_TOGGLES, retreatChoice } from "./goal-tree.mjs";
+import { countUse } from "./most-used.mjs";
 import { aoeInfo, aoePick, drawArea, freshAoe } from "./aoe.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { dragChange, freshHinder, hinderInfo, hinderLit, isHinder } from "./hinder.mjs";
@@ -123,7 +124,7 @@ export function startPlanning(tokenDoc, onChange) {
 }
 
 /** End planning. save=true keeps the plan on the token. */
-export async function stopPlanning(save = true) {
+export async function stopPlanning(save = true, { applied = false } = {}) {
   if (!session) return;
   const s = session;
   if (save) s.legs.forEach(lock);
@@ -140,6 +141,8 @@ export async function stopPlanning(save = true) {
     if (s.asProposal) await saveProposal(s.tokenDoc, s.legs, "draft", { avoid: s.avoid, note: s.note });
     else await savePlan(s.tokenDoc, s.legs, { avoid: s.avoid, note: s.note, goal: goalWords(s) });
     if (drag) requestDrag(s.tokenDoc, drag);
+    // 18.11: only Apply (the button or Enter) is a use; Esc and switching creature save without counting.
+    if (applied && !s.asProposal) await countUse(s.tokenDoc.actor, s.goal, activeCombat());
     if (look) await writeLook(s.tokenDoc);
     record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
   }
@@ -730,7 +733,7 @@ function onKey(ev) {
     if (session.reachMenu) closeReachMenu(); // 05a 17j: Escape closes the menu first, planning goes on
     else stopPlanning(true);
   }
-  else if (ev.key === "Enter") { ev.stopPropagation(); ev.preventDefault(); stopPlanning(true); }
+  else if (ev.key === "Enter") { ev.stopPropagation(); ev.preventDefault(); stopPlanning(true, { applied: true }); }
   else if (ev.key === "Backspace" || ev.key === "Delete" || (ev.key === "z" && (ev.metaKey || ev.ctrlKey))) {
     if (ev.target?.closest?.("input, textarea, [contenteditable]")) return; // typing in chat
     ev.stopPropagation(); ev.preventDefault(); undoPoint();

@@ -36,7 +36,8 @@ import { dashButton, featureMovesOn, hasted, onRetreat, playerDashButton, retrea
 import { allMessages, answerWaiting, getRequest, needsApproval, takeBack, waitingCount, waitingList } from "./approval.mjs";
 import { openCompanionMenu, switchTo } from "./companions.mjs";
 import { layoutBar, pickerRows } from "./layout.mjs";
-import { goalById, goalItems, goalTree, GROUPS, level2, level3, stepsFor, RETREAT_TOGGLES } from "./goal-tree.mjs";
+import { goalById, goalItems, GROUPS, level2, level3, stepsFor, RETREAT_TOGGLES } from "./goal-tree.mjs";
+import { barOpened, barTree } from "./most-used.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
 import { mountCost } from "./mounts-core.mjs";
@@ -274,11 +275,13 @@ function exploreCard(info, row) {
 const btn = (fp, icon, text, title = "", cls = "") =>
   `<button type="button" class="${cls}" data-fp="${fp}" title="${esc(title)}"${cls === "fp-off" ? " disabled" : ""}><i class="${icon}"></i> ${esc(text)}</button>`;
 
+let barFor = null; // the token the bar is about
+
 export const renderPanel = () => log().guard("panel", () => {
   const t = enabled() ? subject() : null;
   if (!t || isDismissed(activeCombat())) {
     if (isPlanning()) stopPlanning(true);
-    el?.remove(); el = null; return;
+    el?.remove(); el = null; barFor = null; return;
   }
   if (!el) {
     el = document.createElement("div");
@@ -566,7 +569,9 @@ export const renderPanel = () => log().guard("panel", () => {
   const gm = game.user.isGM;
   // 05b 18.1: level 1, the goals this creature has now, grouped by intent; level 2 and 3 are cards under the picked goal.
   const mine = t.actor ? summaryFor(t) : null;
-  const tree = mine ? goalTree(mine) : { concentration: null, groups: [] };
+  const tree = mine ? barTree(t.actor, mine) : { concentration: null, groups: [] };
+  // 18.11: the bar has just opened for this creature.
+  if (mine && barFor !== t.id) { barFor = t.id; log().guard("mostUsed", () => barOpened(t, mine, activeCombat())); }
   if (!planning) items.push(...goalItems(tree));
   const goal = planning ? goalById(session?.goal) : null;
   const layout = layoutBar(items, { gm, planning, fixOpen: menus.fix, moreOpen: menus.more });
@@ -664,7 +669,7 @@ export const renderPanel = () => log().guard("panel", () => {
   on("leg", () => newLeg());
   on("wipe", () => clearAll());
   on("setpoint", () => setPoint());
-  on("apply", () => stopPlanning(true));
+  on("apply", () => stopPlanning(true, { applied: true }));
   on("go", () => submit(t));
   on("arm", () => setArmed(t, !plan.armed));
   on("clear", () => clearPlan(t));
