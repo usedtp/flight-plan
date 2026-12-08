@@ -12,7 +12,7 @@ import { isDisengaged, setDisengaged } from "./disengage.mjs";
 import { effectsEnabled } from "./fear.mjs";
 import { endHiding, hideOn, isHidden, setHidden } from "./hide.mjs";
 import { jumpingOn } from "./jump.mjs";
-import { MODULE_ID } from "./movement-log.mjs";
+import { MODULE_ID, record } from "./movement-log.mjs";
 import { getOverride, onAllowRequest } from "./override.mjs";
 import { hideBar, renderPanel } from "./panel.mjs";
 import { endSquare, session, setNote, startPlanning, stopPlanning } from "./planner.mjs";
@@ -1336,7 +1336,7 @@ export async function goalSteps(t, h) {
       await press(t, "aoeyou", '[data-fp="aoeyou"][data-you="safe"]');
       await until(() => q('[data-fp="aoeallies"][data-mode="avoid"]'), () => `Allies step: ${q(".fp-goal")?.textContent}`);
       const tall = document.querySelector(BAR).getBoundingClientRect().height, view = canvas.app.view.getBoundingClientRect().height;
-      console.log(`flight-plan self-test: bar height ${tall} of ${view}, window ${innerWidth} x ${innerHeight}`);
+      record("selftest.barHeight", { bar: tall, view, window: `${innerWidth} x ${innerHeight}` });
       t.ok(tall > 0 && tall < view / 2, `bar height ${tall} under half of the map view ${view}`);
       await press(t, "aoeallies", '[data-fp="aoeallies"][data-mode="avoid"]');
       await until(() => q('[data-fp="aoespot"][data-spot="0"]') && preview()?.fpArea, () => `spots and preview: ${q(".fp-goal")?.textContent}`);
