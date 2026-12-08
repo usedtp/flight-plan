@@ -2577,5 +2577,73 @@ await test("B114 heading: What do you want to do? once above the goals, GM and p
   } finally { delete globalThis.PIXI; delete canvas.app; delete canvas.interface; delete canvas.stage; lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene; game.user = saved.user; }
 });
 
+/* ---- 05b 18.11 Most used row (B71) ---- */
+const rankUses = { spellDamage: 9, healing: 7, movement: 6, dodge: 4, retreat: 3, attack: 2 };
+const rankShown = ["attack", "spellDamage", "healing", "retreat", "dodge", "movement"];
+await test("18.11 ranking: the 4 most used goals, most used first", () => {
+  assert.deepEqual(GT.mostUsedIds(rankUses, rankShown), ["spellDamage", "healing", "movement", "dodge"]);
+});
+await test("18.11 tie: the goal earlier in the 18.1 order wins", () => {
+  assert.deepEqual(GT.mostUsedIds({ dodge: 4, retreat: 4, attack: 4, healing: 4, movement: 4 }, [...rankShown].reverse()), ["attack", "healing", "retreat", "dodge"]);
+});
+await test("18.11 a goal not shown now is skipped and the next one fills its place", () => {
+  assert.deepEqual(GT.mostUsedIds(rankUses, rankShown.filter(id => id !== "healing")), ["spellDamage", "movement", "dodge", "retreat"]);
+});
+await test("18.11 the row grows one goal at a time", () => {
+  assert.deepEqual(GT.mostUsedIds({ spellDamage: 1 }, rankShown), ["spellDamage"]);
+  assert.deepEqual(GT.mostUsedIds({}, rankShown), []);
+});
+const usedCleric = () => mk({ spells: [spellOf("Fire Bolt", 0), spellOf("Cure Wounds", 1, { tags: ["healing"] })] });
+await test("18.11 a Most used goal moves there, never twice; its row is first on the bar", () => {
+  const tree = GT.withMostUsed(GT.goalTree(usedCleric()), ["spellDamage", "healing", "movement", "dodge"]);
+  assert.deepEqual([tree.groups[0].id, tree.groups[0].label, tree.groups[0].goals.map(g => g.id)], ["used", "Most used", ["spellDamage", "healing", "movement", "dodge"]]);
+  const all = allGoals(tree).map(g => g.id);
+  assert.equal(all.length, new Set(all).size, `no goal twice: ${all}`);
+  assert.equal(all.length, allGoals(GT.goalTree(usedCleric())).length, `no goal lost: ${all}`);
+  assert.ok(!ids(tree, "help").includes("healing"), "help has no healing");
+  assert.equal(groupOf(tree, "somewhere"), undefined, "an empty group is left out");
+  const bar = L.layoutBar(GT.goalItems(tree), { gm: false, planning: false });
+  assert.deepEqual([bar.rows[0].id, bar.rows[0].label], ["g-used", "Most used"]);
+});
+await test("18.11 no uses, no row: the tree is goalTree's", () => {
+  assert.deepEqual(GT.withMostUsed(GT.goalTree(usedCleric()), []), GT.goalTree(usedCleric()));
+});
+const MU = await import("../scripts/most-used.mjs").catch(() => ({}));
+const usedActor = (owned, start = {}) => {
+  const f = structuredClone(start);
+  return { hasPlayerOwner: owned, f, getFlag: (_m, k) => f[k], setFlag: async (_m, k, v) => { f[k] = v && typeof v === "object" && !Array.isArray(v) ? { ...f[k], ...v } : v; } };
+};
+await test("18.11 the bar's tree: a player character gets the row, a goblin keeps the 18.1 order", () => {
+  const flags = { goalUses: { attack: 5 }, mostUsed: ["attack"] };
+  assert.equal(MU.barTree(usedActor(true, flags), mk()).groups[0].id, "used");
+  assert.deepEqual(MU.barTree(usedActor(false, flags), mk()), GT.goalTree(mk()));
+});
+await test("18.11 a use counts once per goal per turn, player characters only", async () => {
+  const fight = { id: "c", round: 1, started: true, combatant: { id: "a" } };
+  const pc = usedActor(true);
+  await MU.countUse(pc, "retreat", fight);
+  await MU.countUse(pc, "retreat", fight);
+  await MU.countUse(pc, "dodge", fight);
+  assert.deepEqual(pc.f.goalUses, { retreat: 1, dodge: 1 });
+  await MU.countUse(pc, "retreat", { ...fight, round: 2 });
+  assert.equal(pc.f.goalUses.retreat, 2, "a new turn counts again");
+  await MU.countUse(pc, "retreat", null);
+  assert.equal(pc.f.goalUses.retreat, 3, "outside combat each Apply counts");
+  const npc = usedActor(false);
+  await MU.countUse(npc, "attack", fight);
+  assert.deepEqual(npc.f, {});
+});
+await test("18.11 the row is a snapshot: taken when the bar opens outside combat, not mid-combat", async () => {
+  const actor = usedActor(true, { goalUses: { dodge: 4, retreat: 5 }, mostUsed: ["dodge"] });
+  const token = { id: "t1", actor, isOwner: true };
+  const fight = { started: true, combatants: [{ tokenId: "t1" }] };
+  await MU.barOpened(token, mk(), fight);
+  assert.deepEqual(actor.f.mostUsed, ["dodge"], "in the combat: the turn start takes it");
+  await MU.barOpened({ ...token, isOwner: false }, mk(), null);
+  assert.deepEqual(actor.f.mostUsed, ["dodge"], "not the owner: nothing written");
+  await MU.barOpened(token, mk(), null);
+  assert.deepEqual(actor.f.mostUsed, ["retreat", "dodge"]);
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

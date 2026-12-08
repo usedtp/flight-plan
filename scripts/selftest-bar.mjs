@@ -2126,6 +2126,62 @@ export async function goalSteps(t, h) {
     });
   }, { proposals: false });
 
+  /* ---- 05b 18.11 Most used row (B71) ---- */
+  const usedFlags = ["goalUses", "goalUsedAt", "mostUsed"];
+  const clearUsed = async () => { for (const k of usedFlags) await fighter.unsetFlag(MODULE_ID, k); };
+  const usedRow = () => Array.from(document.querySelectorAll(`${BAR} [data-row="g-used"] button[data-fp^="goal-"]`), b => b.dataset.fp).join(",");
+  const retreatApply = async () => {
+    const row = '[data-fp="choice"][data-choice="disengageMove"]';
+    await press(t, "goal-retreat");
+    await until(() => hq(row), () => `Retreat card (bar shows: ${shown()})`);
+    await press(t, "choice", row);
+    await until(() => hq(row)?.getAttribute("aria-pressed") === "true", "Disengage on");
+    await clickMap(0, 5);
+    await h.apply();
+    await until(() => !hq('[data-fp="apply"]'), "planner closed");
+  };
+
+  await h.layoutStep("Most used bar: Apply counts the goal once a turn; a goal backed out of with Esc is not counted", async () => {
+    // asserts: scripts/planner.mjs stopPlanning (counts on Apply), scripts/most-used.mjs countUse
+    await walkFixes([], async () => {
+      await clearUsed();
+      const uses = () => JSON.stringify(fighter.getFlag(MODULE_ID, "goalUses") ?? null);
+      try {
+        await retreatApply();
+        await h.waitIs(t, "counted on Apply", () => fighter.getFlag(MODULE_ID, "goalUses") ?? null, { retreat: 1 });
+        await press(t, "goal-dodge");
+        await until(() => hq('[data-fp="apply"]'), () => `Dodge planner (bar shows: ${shown()})`);
+        await pressKey("Escape");
+        await until(() => !hq('[data-fp="apply"]'), "planner closed");
+        await retreatApply();
+        await h.pause(500);
+        t.equal(uses(), JSON.stringify({ retreat: 1 }), "second Apply the same turn, and Dodge never counted");
+      } finally { await clearUsed(); }
+    });
+  }, { proposals: false });
+
+  await h.layoutStep("Most used bar: the row holds still mid-turn and changes at the next turn start", async () => {
+    // asserts: scripts/main.mjs combatTurnChange (snapshot), scripts/most-used.mjs barTree
+    await walkFixes([], async () => {
+      await clearUsed();
+      try {
+        await fighter.setFlag(MODULE_ID, "goalUses", { dodge: 4, retreat: 4 });
+        await fighter.setFlag(MODULE_ID, "mostUsed", ["dodge"]);
+        await until(() => usedRow() === "goal-dodge", () => `Most used shows Dodge: "${usedRow()}" (bar shows: ${shown()})`);
+        await retreatApply();
+        await h.waitIs(t, "Retreat counted", () => fighter.getFlag(MODULE_ID, "goalUses")?.retreat, 5);
+        t.equal(usedRow(), "goal-dodge", "no change mid-turn");
+        t.equal(JSON.stringify(fighter.getFlag(MODULE_ID, "mostUsed")), JSON.stringify(["dodge"]), "snapshot unchanged");
+        await h.turnOf(gt);
+        await h.turnOf(ft);
+        await h.waitIs(t, "snapshot at the turn start", () => fighter.getFlag(MODULE_ID, "mostUsed"), ["retreat", "dodge"]);
+        await h.selectToken(ft);
+        await until(() => usedRow() === "goal-retreat,goal-dodge", () => `Most used row: "${usedRow()}" (bar shows: ${shown()})`);
+        t.ok(!document.querySelector(`${BAR} [data-row="g-away"] [data-fp="goal-retreat"]`), `Retreat is not also in Get away: ${shown()}`);
+      } finally { await clearUsed(); }
+    });
+  }, { proposals: false });
+
   await t.step("Familiar sight setting: Table Rules sets it and Flight Plan reads the same value, put back after", async () => {
     // asserts: scripts/features.mjs:195 (setting), scripts/features.mjs:261 (Table Rules row)
     if (!game.modules.get("table-rules")?.active) t.notRun("Table Rules is not active in this world");
