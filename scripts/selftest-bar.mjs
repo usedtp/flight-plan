@@ -1761,7 +1761,10 @@ export async function goalSteps(t, h) {
       spirit = await t.token(spiritActor, { x: 1 * SQ, y: 7 * SQ });
       await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: spirit.id, sceneId: spirit.parent.id, actorId: spirit.actorId, initiative: 1 }]);
       await h.selectToken(spirit);
-      await until(() => hq('[data-fp="goal-attack"]')?.offsetParent && !hq('[data-fp="goal-grapple"]'), () => `the spirit's goals (bar shows: ${shown()})`);
+      await until(() => hq('[data-fp="goal-attack"]') && !hq('[data-fp="goal-grapple"]'), () => `the spirit's goals (bar shows: ${shown()})`);
+      // The goal list may be closed (a selected creature that is not on turn): open it, as a person would.
+      if (!hq('[data-fp="goal-attack"]').offsetParent) await press(t, "goals");
+      await until(() => hq('[data-fp="goal-attack"]')?.offsetParent, () => `Attack on screen (bar shows: ${shown()})`);
       t.ok(hq('[data-fp="goal-shove"]')?.offsetParent, `Shove is offered: ${shown()}`);
       t.ok(!hq('[data-fp="goal-grapple"]'), `no Grapple: ${shown()}`);
     } finally {
