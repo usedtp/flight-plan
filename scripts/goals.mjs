@@ -14,7 +14,7 @@ import { pricePlan } from "./pricing.mjs";
 import { occupantAt } from "./spaces.mjs";
 import { activeCombat, canReact, hostilesOf, origin, reachTester, tokenDistance } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
-import { featsOf, litGoal, shadeFor, useOf, usesForGoal } from "./goal-core.mjs";
+import { featsOf, litGoal, shadeFor, sideFilter, useOf, usesForGoal } from "./goal-core.mjs";
 import { thoughtReach } from "./reach.mjs";
 import { canFlank, flankingOn } from "./flank.mjs";
 import { clearPath } from "./familiar-sight.mjs";
@@ -44,9 +44,9 @@ export function targetsFor(tokenDoc, goal, { gm = !!game.user?.isGM } = {}) {
   if (!need) return [];
   const combat = activeCombat(tokenDoc.parent);
   const inCombat = new Set(Array.from(combat?.combatants ?? [], c => c.tokenId));
-  const out = Array.from(tokenDoc.parent?.tokens ?? []).filter(t => t.id !== tokenDoc.id && t.actor && !t.hidden && inCombat.has(t.id)
-    && (gm || t.object?.isVisible !== false)
-    && (need !== "ally" || !isHostile(tokenDoc.disposition, t.disposition)));
+  const seen = Array.from(tokenDoc.parent?.tokens ?? []).filter(t => t.id !== tokenDoc.id && t.actor && !t.hidden && inCombat.has(t.id)
+    && (gm || t.object?.isVisible !== false));
+  const out = sideFilter(need, tokenDoc.disposition, seen);
   return out.map(t => ({ token: t, feet: tokenDistance(tokenDoc, t) })).sort((a, b) => a.feet - b.feet).map(x => x.token);
 }
 

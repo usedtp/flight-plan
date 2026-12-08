@@ -5,6 +5,7 @@
 import { log } from "./diag.mjs";
 import { canSee } from "./sight.mjs";
 import { activeCombat, isTurnOf, origin, tokenDistance } from "./tokens.mjs";
+import { sideFilter } from "./goal-core.mjs";
 import { companionInfo, incapacitated } from "./companion-core.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { cleanMode, FAMILIAR_LINE_BONUS, isBonusSpell, needsSightFor, sightVerdict } from "./familiar-sight-core.mjs";
@@ -113,7 +114,7 @@ const onPlayerScreen = (caster, target, via) => (via === "familiar" ? familiarOf
  * The Targets card rows: creatures in the combat that pass the verdict, nearest first.
  * @returns {{id: string, name: string, via: string|null, line2: string}[]}
  */
-export function sightTargets(caster, spell, { from = null, gm = !!game.user?.isGM } = {}) {
+export function sightTargets(caster, spell, { goal = null, from = null, gm = !!game.user?.isGM } = {}) {
   const ids = new Set(Array.from(activeCombat(caster.parent)?.combatants ?? [], c => c.tokenId));
   const rows = [];
   for (const t of caster.parent?.tokens ?? []) {
@@ -122,7 +123,19 @@ export function sightTargets(caster, spell, { from = null, gm = !!game.user?.isG
     if (v.ok && (gm || onPlayerScreen(caster, t, v.via))) rows.push({ id: t.id, name: t.name, via: v.via, feet: tokenDistance(caster, t, from ? { posA: from } : {}) });
   }
   rows.sort((a, b) => a.feet - b.feet || a.name.localeCompare(b.name));
-  return rows.map(r => ({ id: r.id, name: r.name, via: r.via, line2: [`${r.feet} ft`, r.via === "familiar" && !isBonusSpell(spell.name, spell.action) ? FAMILIAR_LINE_BONUS : r.via === "familiar" ? "Through your familiar's eyes (house rule)" : ""].filter(Boolean).join(" · ") }));
+  const dispositionOf = id => caster.parent.tokens.get?.(id)?.disposition ?? Array.from(caster.parent.tokens).find(t => t.id === id)?.disposition;
+  const out = rows.map(r => ({ id: r.id, name: r.name, via: r.via, line2: [`${r.feet} ft`, r.via === "familiar" && !isBonusSpell(spell.name, spell.action) ? FAMILIAR_LINE_BONUS : r.via === "familiar" ? "Through your familiar's eyes (house rule)" : ""].filter(Boolean).join(" · "), disposition: dispositionOf(r.id) }));
+  return sideRows(goal, caster, out, spell).map(({ disposition, ...r }) => r);
+}
+
+/** Which side a spell goal lists (05 22.2): Healing and Buff allies, Spell damage, Debuff and Control enemies. */
+export const sideOf = goal => (goal === "healing" || goal === "buff" ? "ally" : ["spellDamage", "debuff", "control"].includes(goal) ? "enemy" : null);
+/** The rows on that side; for allies you come first, unless the spell is for another creature only. */
+export function sideRows(goal, caster, rows, spell = {}) {
+  const side = sideOf(goal);
+  const kept = sideFilter(side, caster.disposition, rows);
+  if (side !== "ally" || spell.otherOnly) return kept;
+  return [{ id: caster.id, name: "You", via: null, line2: "you", disposition: caster.disposition }, ...kept];
 }
 
 /** Apply: the plan looked through the familiar. Replaces the flag (unsetFlag first: setFlag merges). */

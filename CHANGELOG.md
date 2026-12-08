@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.41.0
+- **The GM bar is like the player bar**: the goals show first, under "What do you want to do?". Move and Action are under More. The Goals button is gone.
+- **Attack** offers weapons, thrown flasks and spells that deal damage, and targets enemies only.
+- **Spell targets**: Healing and Buff list You first, then allies. Spell damage, Debuff and Control list enemies only.
+- **AoE** asks "Which enemy must be hit?", with "Any enemy" to skip.
+- **Retreat** has one Disengage and one Dash, both can be on.
+- **What you picked folds into one line** with "Next:" under it. Press the line to start that goal again.
+- Older self-test steps follow the new bar.
+
 ## 0.40.0
 - **Pact of the Chain familiar**: the bar now offers Attack (Instead of one of your attacks; with Investment of the Chain Master also Command it), Debuff (Scare, the Pseudodragon's Sting) and Buff (Invisibility, Burst of Ingenuity).
 - **Bestial Spirit** (Summon Beast): its own goal list. Grapple is no longer offered to it. It is recognised by its name, or by the "summoned creature" mark when its owner has Summon Beast.

@@ -12,7 +12,7 @@ import { isDisengaged, setDisengaged } from "./disengage.mjs";
 import { effectsEnabled } from "./fear.mjs";
 import { endHiding, hideOn, isHidden, setHidden } from "./hide.mjs";
 import { jumpingOn } from "./jump.mjs";
-import { MODULE_ID } from "./movement-log.mjs";
+import { MODULE_ID, record } from "./movement-log.mjs";
 import { getOverride, onAllowRequest } from "./override.mjs";
 import { hideBar, renderPanel } from "./panel.mjs";
 import { endSquare, session, setNote, startPlanning, stopPlanning } from "./planner.mjs";
@@ -488,7 +488,7 @@ export async function layoutSteps(t, h) {
   const name = () => document.querySelector(`${BAR} .fp-name`)?.textContent ?? "";
   /** Close any open menu, so the next step starts with the bar as a person first sees it. */
   const closeMenus = async () => {
-    for (const id of ["fix", "goals", "more"]) {
+    for (const id of ["fix", "more"]) {
       if (get(id)?.getAttribute("aria-expanded") === "true") {
         await t.press(`${BAR} [data-fp="${id}"]`, { label: `close menu "${id}"` });
         await until(() => get(id)?.getAttribute("aria-expanded") === "false", `menu "${id}" closed`);
@@ -516,7 +516,7 @@ export async function layoutSteps(t, h) {
   await layoutStep("Bar layout: 5 ft is hidden until Fix opens, and Fix stays open after a redraw", async () => {
     t.ok(get("plus"), `5 ft button in the page, bar shows: ${shown()}`);
     t.equal(visible("plus"), false, "5 ft hidden while Fix is closed");
-    t.equal(visible("disengage"), true, "Disengage shown in the Action row");
+    t.equal(visible("disengage"), false, "Disengage is under More");
     await t.press(`${BAR} [data-fp="fix"]`, { label: "Fix" });
     await until(() => visible("plus"), "5 ft shown after Fix");
     await t.press(`${BAR} [data-fp="plus"]`, { label: "5 ft" });
@@ -599,14 +599,14 @@ export async function layoutSteps(t, h) {
   });
 
   await layoutStep("Bar layout: Goals opens the goal rows, and a goal opens the planner with its card and steps (05b 18.1)", async () => {
-    t.equal(visible("goal-retreat"), false, "goal rows hidden while Goals is closed");
+    t.equal(visible("goal-retreat"), true, "goal rows are open without a press (05 22.5)");
     await press(t, "goal-retreat");
     await until(() => visible("apply"), "planner open (Apply on the bar)");
     const box = () => document.querySelector(`${BAR} .fp-goal`)?.textContent ?? "";
-    t.ok(box().includes("Get away › Retreat") && box().includes("The path") && box().includes("Rest of turn"), `goal fold line and steps on the bar: "${box()}"`);
+    t.ok(box().includes("Get away › Retreat") && box().includes("Next: Way out"), `goal fold line and next step on the bar: "${box()}"`);
     await key("Escape");
     await until(() => !get("apply"), "planner closed");
-    // the goal rows are in the page (hidden while Goals is closed); read them as drawn
+    // read the goal rows as drawn
     const goalButtons = [...document.querySelectorAll(`${BAR} [data-fp^="goal-"]`)];
     t.ok(goalButtons.length >= 10, `goal buttons drawn: ${goalButtons.length}`);
     t.equal(goalButtons.filter(b => b.disabled || b.getAttribute("aria-disabled") === "true" || /fp-off|fp-grey/.test(b.className)).length, 0, `no goal button disabled or grey: ${goalButtons.map(b => b.className).join("|")}`);
@@ -838,7 +838,7 @@ export async function goalSteps(t, h) {
     const made = [...await equip(fighter, ["Longsword", "Longbow"]), ...await equip(fighter, ["Dagger"], false), ...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Fireball"])];
     const ours = u => made.some(i => i.id === u.id);
     try {
-      t.equal(usesFor(ft, "next").filter(ours).map(u => u.name).join(", "), "Longsword, Cure Wounds", `Get next to (items: ${carried()})`);
+      t.equal(usesFor(ft, "next").filter(ours).map(u => u.name).join(", "), "Longsword", `Get next to: Cure Wounds deals no damage (05 22.1) (items: ${carried()})`);
       t.equal(usesFor(ft, "range").filter(ours).map(u => u.name).join(", "), "Longbow, Fire Bolt", `Get in range (items: ${carried()})`);
       t.equal(usesFor(ft, "next").filter(u => !ours(u)).map(u => u.name).join(", "), before.next.join(", "), "what the fighter already had is unchanged");
       const kinds = usesFor(ft, "next").map(u => u.kind);
@@ -1024,13 +1024,14 @@ export async function goalSteps(t, h) {
       await press(t, "choice", '[data-fp="choice"][data-choice="single"]');
       await until(() => box().querySelector('[data-fp="card"]'), () => `level 3 card (box: "${box().textContent}")`);
       t.ok(box().querySelector(".fp-fold").textContent.endsWith("Single target"), `fold line grows: "${box().querySelector(".fp-fold").textContent}"`);
+      // asserts: scripts/panel.mjs:151 (level 2 folds), scripts/panel.mjs:152 (level 3 folds)
+      t.equal(box().querySelectorAll('[data-fp="choice"]').length, 0, "level 2 folded away");
       const bolt = () => box().querySelector('[data-fp="card"][data-card="Fire Bolt"]');
       t.ok(bolt()?.querySelector(".fp-l2")?.textContent.startsWith("Action"), `Fire Bolt row, line 2: "${bolt()?.textContent}"`);
-      t.equal(box().querySelectorAll('[data-fp="choice"].fp-on').length, 1, "one picked choice at level 2");
       t.equal(box().querySelectorAll('[data-fp="card"].fp-on').length, 0, "nothing picked at level 3 yet");
       await press(t, "card", '[data-fp="card"][data-card="Fire Bolt"]');
-      await until(() => bolt()?.classList.contains("fp-on"), () => `Fire Bolt picked: "${box().textContent}"`);
-      t.equal(box().querySelectorAll('[data-fp="card"].fp-on').length, 1, "one picked card at level 3");
+      await until(() => box().querySelector(".fp-fold").textContent.endsWith("Fire Bolt"), () => `Fire Bolt folded: "${box().textContent}"`);
+      t.equal(box().querySelectorAll('[data-fp="card"]').length, 0, "level 3 folded away");
       t.equal(document.querySelector(`${BAR} .fp-conc`), null, "no Concentration line: the fighter is not concentrating");
       await pressKey("Escape");
       await until(() => !get("apply") && !box(), "planner and card closed");
@@ -1290,9 +1291,10 @@ export async function goalSteps(t, h) {
     await until(() => remainingFor(ft, ["walk"]) >= 20, () => `at least 20 ft left: ${remainingFor(ft, ["walk"])} ft, ledger ${JSON.stringify(ledger(ft))}`);
   };
 
-  await h.layoutStep("AoE: Burning Hands, Skip, Out of enemy reach, Avoid all allies, first spot, its square, Apply", async () => {
+  await h.layoutStep("AoE: Burning Hands, Any enemy, Out of enemy reach, Avoid all allies, first spot, its square, Apply", async () => {
+    // asserts: scripts/panel.mjs:201 (words), scripts/panel.mjs:169 (fold line), scripts/planner.mjs:350 (open again)
     const was = { x: h.ally._source.x, y: h.ally._source.y, gx: gt._source.x, gy: gt._source.y, fx: ft._source.x, fy: ft._source.y };
-    const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands"]);
+    const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands", "Fire Bolt"]); // Fire Bolt: so Single target is offered too
     for (const i of made) await i.update({ "system.prepared": 1 });
     const extra = [], entries = [];
     const find = (node, name) => (node?.name === name ? node : (node?.children ?? []).reduce((hit, c) => hit ?? find(c, name), null));
@@ -1313,11 +1315,29 @@ export async function goalSteps(t, h) {
       await press(t, "choice", '[data-fp="choice"][data-choice="aoe"]');
       await until(() => q('[data-fp="card"][data-card="Burning Hands"]'), "level 3");
       await press(t, "card", '[data-fp="card"][data-card="Burning Hands"]');
-      await until(() => q('[data-fp="aoeskip"]'), () => `Must hit step: ${q(".fp-goal")?.textContent}`);
+      await until(() => q('[data-fp="aoeskip"]'), () => `first AoE step: ${q(".fp-goal")?.textContent}`);
+      t.equal(q(".fp-aoe .fp-pill")?.textContent, "Which enemy must be hit?", "pill of the first step");
+      t.equal(q('[data-fp="aoeskip"]')?.textContent, "Any enemy", "the no button");
       await press(t, "aoeskip");
       await until(() => q('[data-fp="aoeyou"][data-you="safe"]'), () => `You step: ${q(".fp-goal")?.textContent}`);
+      const folds = () => Array.from(document.querySelectorAll(`${BAR} .fp-fold`), f => f.textContent);
+      t.ok(folds().includes("Any enemy"), `folded line: ${folds().join(" | ")}`);
+      t.ok(!/Must hit|Skip/.test(q(".fp-goal").textContent), `old words gone: ${q(".fp-goal").textContent}`);
+      // 05 22.7: the first fold line opens the goal again from level 2.
+      await press(t, "reopen");
+      await until(() => q('[data-fp="choice"][data-choice="aoe"]'), () => `level 2 again: ${q(".fp-goal")?.textContent}`);
+      t.ok(q('[data-fp="choice"][data-choice="single"]') && !q('[data-fp="aoeyou"]') && !q('[data-fp="card"]'), `Single target and AoE, no spell picked: ${q(".fp-goal")?.textContent}`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="aoe"]');
+      await until(() => q('[data-fp="card"][data-card="Burning Hands"]'), "level 3 again");
+      await press(t, "card", '[data-fp="card"][data-card="Burning Hands"]');
+      await until(() => q('[data-fp="aoeskip"]'), () => `first AoE step again: ${q(".fp-goal")?.textContent}`);
+      await press(t, "aoeskip");
+      await until(() => q('[data-fp="aoeyou"][data-you="safe"]'), () => `You step again: ${q(".fp-goal")?.textContent}`);
       await press(t, "aoeyou", '[data-fp="aoeyou"][data-you="safe"]');
       await until(() => q('[data-fp="aoeallies"][data-mode="avoid"]'), () => `Allies step: ${q(".fp-goal")?.textContent}`);
+      const tall = document.querySelector(BAR).getBoundingClientRect().height, view = canvas.app.view.getBoundingClientRect().height;
+      record("selftest.barHeight", { bar: tall, view, window: `${innerWidth} x ${innerHeight}` });
+      t.ok(tall > 0 && tall < view / 2, `bar height ${tall} under half of the map view ${view}`);
       await press(t, "aoeallies", '[data-fp="aoeallies"][data-mode="avoid"]');
       await until(() => q('[data-fp="aoespot"][data-spot="0"]') && preview()?.fpArea, () => `spots and preview: ${q(".fp-goal")?.textContent}`);
       t.ok(q('[data-fp="aoespot"][data-spot="0"]').offsetParent, "the first spot row is visible");
@@ -1762,8 +1782,6 @@ export async function goalSteps(t, h) {
       await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: spirit.id, sceneId: spirit.parent.id, actorId: spirit.actorId, initiative: 1 }]);
       await h.selectToken(spirit);
       await until(() => hq('[data-fp="goal-attack"]') && !hq('[data-fp="goal-grapple"]'), () => `the spirit's goals (bar shows: ${shown()})`);
-      // The goal list may be closed (a selected creature that is not on turn): open it, as a person would.
-      if (!hq('[data-fp="goal-attack"]').offsetParent) await press(t, "goals");
       await until(() => hq('[data-fp="goal-attack"]')?.offsetParent, () => `Attack on screen (bar shows: ${shown()})`);
       t.ok(hq('[data-fp="goal-shove"]')?.offsetParent, `Shove is offered: ${shown()}`);
       t.ok(!hq('[data-fp="goal-grapple"]'), `no Grapple: ${shown()}`);
@@ -2005,6 +2023,106 @@ export async function goalSteps(t, h) {
       await open();
       await h.waitHas(t, "rule off: no spot", () => hq(".fp-goal")?.textContent, ["No spot within reach."]); // panel.mjs: the Summon card's empty line
       t.ok(!hq(".fp-goal")?.textContent.includes(FAM), "rule off: no familiar line");
+    });
+  }, { proposals: false });
+
+  await h.layoutStep("Walk fixes bar: heading, goals without a press, Hide and Drop prone once, More shows Hide", async () => {
+    // asserts: scripts/layout.mjs:86 (GM rows), scripts/panel.mjs:582 (heading)
+    const was = game.settings.get(MODULE_ID, "hide");
+    try {
+      await game.settings.set(MODULE_ID, "hide", true);
+      await h.selectToken(gt);
+      await until(() => hq('[data-fp="goal-attack"]'), () => `the goblin's goals (bar shows: ${shown()})`);
+      t.ok(hq("[data-fp-ask]")?.offsetParent, `heading shown (bar shows: ${shown()})`);
+      t.ok(hq('[data-fp="goal-attack"]').offsetParent, "Attack on screen without a press");
+      t.ok(!hq('[data-fp="goals"]'), "no Goals button");
+      const seen = text => Array.from(document.querySelectorAll(`${BAR} button`)).filter(b => b.offsetParent && b.textContent.trim() === text).length;
+      t.equal(seen("Hide"), 1, `Hide once: ${shown()}`);
+      t.equal(seen("Drop prone"), 1, `Drop prone once: ${shown()}`);
+      await t.press(`${BAR} [data-fp="more"]`, { label: "More" });
+      await until(() => hq('[data-fp="hide"]')?.offsetParent, () => `Hide shown under More (bar shows: ${shown()})`);
+    } finally {
+      await game.settings.set(MODULE_ID, "hide", was);
+      await h.selectToken(ft);
+    }
+  }, { proposals: false });
+
+  const walkFixes = async (spells, fn) => {
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y, ax: h.ally._source.x, ay: h.ally._source.y };
+    const made = await t.items(fighter, "dnd5e.spells24", spells);
+    for (const i of made) await i.update({ "system.prepared": 1 });
+    let entry = [];
+    try {
+      await place(ft, 2, 5);
+      await place(gt, 3, 5);
+      await place(h.ally, 2, 4);
+      if (!Array.from(h.combat.combatants).some(c => c.tokenId === h.ally.id)) entry = await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: h.ally.id, sceneId: h.ally.parent.id, actorId: h.ally.actor.id, initiative: 1 }]);
+      t.equal(h.combat.combatant?.tokenId, ft.id, "still the fighter's turn");
+      await h.selectToken(ft);
+      await fn();
+    } finally {
+      await pressKey("Escape");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      for (const e of entry) await h.combat.combatants.get(e.id)?.delete();
+      for (const i of made) await i.delete();
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+      await place(h.ally, was.ax / SQ, was.ay / SQ);
+    }
+  };
+  const texts = fp => Array.from(document.querySelectorAll(`${BAR} [data-fp="${fp}"]`), b => b.textContent.trim());
+  const sightNames = () => Array.from(document.querySelectorAll(`${BAR} [data-fp="sight"] .fp-l1`), b => b.textContent);
+  const pickSpell = async (goal, spell) => {
+    await press(t, `goal-${goal}`);
+    await until(() => hq('[data-fp="choice"][data-choice="single"]'), () => `level 2 (bar shows: ${shown()})`);
+    await press(t, "choice", '[data-fp="choice"][data-choice="single"]');
+    await until(() => hq(`[data-fp="card"][data-card="${spell}"]`), () => `the ${spell} row (bar shows: ${shown()})`);
+    await press(t, "card", `[data-fp="card"][data-card="${spell}"]`);
+    await until(() => sightNames().length > 0, () => `Targets rows (bar shows: ${shown()})`);
+  };
+
+  await h.layoutStep("Walk fixes bar: Attack takes no heal, buff or control spell, and targets the enemy only", async () => {
+    // asserts: scripts/goal-core.mjs:78 (damage spells only), scripts/goals.mjs:49 (enemy targets)
+    await walkFixes(["Sacred Flame", "Healing Word", "Bless", "Command"], async () => {
+      await press(t, "goal-attack");
+      await until(() => texts("use").some(x => x.startsWith("Sacred Flame")), () => `With row (bar shows: ${shown()})`);
+      t.ok(!texts("use").some(x => /^(Healing Word|Bless|Command)/.test(x)), `With: ${texts("use")}`);
+      await press(t, "use", `[data-fp="use"][data-use="${useId("Sacred Flame").id}"]`);
+      await until(() => texts("aim").length > 0, () => `Target row (bar shows: ${shown()})`);
+      t.equal(texts("aim").join(","), "Test Goblin", "Target row");
+    });
+  }, { proposals: false });
+
+  await h.layoutStep("Walk fixes bar: Healing Word targets You then the ally; Command targets the goblin only", async () => {
+    // asserts: scripts/familiar-sight.mjs:128 (side), scripts/familiar-sight.mjs:138 (You first)
+    await walkFixes(["Healing Word", "Command"], async () => {
+      await pickSpell("healing", "Healing Word");
+      t.equal(sightNames().join(","), `You,${h.ally.name}`, "Healing Word targets");
+      await pressKey("Escape");
+      await until(() => !hq(".fp-goal"), "planner closed");
+      await h.selectToken(ft);
+      await pickSpell("control", "Command");
+      t.equal(sightNames().join(","), "Test Goblin", "Command targets");
+    });
+  }, { proposals: false });
+
+  await h.layoutStep("Walk fixes bar: Retreat shows Disengage and Dash once each, both on, saved as disengageDash", async () => {
+    // asserts: scripts/goal-tree.mjs:277 (choice id), scripts/panel.mjs:147 (both on), scripts/panel.mjs:393 (no Avoid Disengage)
+    await walkFixes([], async () => {
+      await press(t, "goal-retreat");
+      const row = id => `[data-fp="choice"][data-choice="${id}"]`;
+      await until(() => hq(row("disengageMove")), () => `Retreat card (bar shows: ${shown()})`);
+      await press(t, "choice", row("disengageMove"));
+      await until(() => hq(row("disengageMove"))?.getAttribute("aria-pressed") === "true", "Disengage on");
+      await press(t, "choice", row("dash"));
+      await until(() => hq(row("dash"))?.getAttribute("aria-pressed") === "true" && hq(row("disengageMove"))?.getAttribute("aria-pressed") === "true", () => `both on: ${hq(".fp-goal")?.textContent}`);
+      const named = word => Array.from(document.querySelectorAll(`${BAR} button`)).filter(b => (b.querySelector(".fp-l1")?.textContent ?? b.textContent).trim().startsWith(word)).length;
+      t.equal(named("Dash"), 1, `one Dash button: ${shown()}`);
+      t.equal(named("Disengage"), 1, `one Disengage button: ${shown()}`);
+      t.ok(!hq('[data-fp="goaldash"]'), "no With row Dash");
+      await clickMap(0, 5);
+      await h.apply();
+      await until(() => getPlan(ft)?.goal?.choice === "disengageDash", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
     });
   }, { proposals: false });
 

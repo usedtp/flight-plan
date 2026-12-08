@@ -23,7 +23,7 @@ import { avoidFor, pathOAs } from "./avoid.mjs";
 import { warningText } from "./avoid-core.mjs";
 import { litGoal, modeOf, ruleNow } from "./goal-core.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
-import { goalById } from "./goal-tree.mjs";
+import { goalById, RETREAT_TOGGLES, retreatChoice } from "./goal-tree.mjs";
 import { aoeInfo, aoePick, drawArea, freshAoe } from "./aoe.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { dragChange, freshHinder, hinderInfo, hinderLit, isHinder } from "./hinder.mjs";
@@ -338,9 +338,24 @@ export function toggleGoalDash() { return pickGoal({ dash: !session?.pick.dash }
 /** Level 2 (Single target, Multiple target, AoE, ...): one picked; a new one drops the level 3 pick. */
 export function setGoalChoice(id) {
   if (!session) return;
-  session.choice = session.choice === id ? null : id;
+  if (session.goal === "retreat" && RETREAT_TOGGLES.includes(id)) {
+    const on = { disengage: ["disengageMove", "disengageDash"].includes(session.choice), dash: ["dash", "disengageDash"].includes(session.choice) };
+    const key = id === "dash" ? "dash" : "disengage";
+    on[key] = !on[key];
+    return chooseGoal(retreatChoice(on));
+  }
+  return chooseGoal(session.choice === id ? null : id);
+}
+/** The fold line: the goal again from level 2, everything below it cleared (05 22.7). */
+export function reopenGoal() {
+  if (!session?.goal) return;
+  chooseGoal(null);
+}
+function chooseGoal(id) {
+  session.choice = id;
   session.pick.card = null;
   if (isHinder(session.goal) || isAssist(session.goal)) session.pick.target = null;
+  if (id === null) session.pick.target = null;
   if (session.goal === "protect") session.pick.target = session.choice; // the ally is the level 2 choice
   if (SPELL_GOALS.includes(session.goal)) session.pick.target = null;
   session.assist = freshAssist();
@@ -466,7 +481,7 @@ function sightNow(t, s = session) {
   const key = [s.goal, s.choice, spell.name, from?.x, from?.y, t._source.x, t._source.y, activeCombat(t.parent)?.turn, familiarSightMode()].join("|");
   if (s.sightCache?.key !== key) {
     let rows = [];
-    try { rows = sightTargets(t, spell, { from }); } catch (err) { log().error("planner: the Targets card failed", err, { spell: spell.name }); }
+    try { rows = sightTargets(t, spell, { goal: s.goal, from }); } catch (err) { log().error("planner: the Targets card failed", err, { spell: spell.name }); }
     s.sightCache = { key, info: { spell: spell.name, rows, picked: s.pick.target } };
   }
   return { ...s.sightCache.info, picked: s.pick.target };
