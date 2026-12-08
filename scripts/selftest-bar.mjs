@@ -1752,6 +1752,33 @@ export async function goalSteps(t, h) {
     t.ok(!owl || !ft.parent.tokens.has(owl.id), "the familiar is gone");
   }, { proposals: false });
 
+  await h.layoutStep("Bestial Spirit bar: level 1 offers Attack and Shove, never Grapple", async () => {
+    // asserts: scripts/goal-scene.mjs:139 (helper "bestial"), scripts/goal-tree.mjs:161 (bestial goal list)
+    let spirit = null, spiritActor = null;
+    try {
+      spiritActor = await t.actor({ name: "Bestial Spirit", type: "npc", system: { attributes: { hp: { value: 20, max: 20 } }, details: { type: { value: "beast" } } },
+        prototypeToken: { actorLink: true, disposition: 1 } });
+      spirit = await t.token(spiritActor, { x: 1 * SQ, y: 7 * SQ });
+      await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: spirit.id, sceneId: spirit.parent.id, actorId: spirit.actorId, initiative: 1 }]);
+      await h.selectToken(spirit);
+      await until(() => hq('[data-fp="goal-attack"]') && !hq('[data-fp="goal-grapple"]'), () => `the spirit's goals (bar shows: ${shown()})`);
+      // The goal list may be closed (a selected creature that is not on turn): open it, as a person would.
+      if (!hq('[data-fp="goal-attack"]').offsetParent) await press(t, "goals");
+      await until(() => hq('[data-fp="goal-attack"]')?.offsetParent, () => `Attack on screen (bar shows: ${shown()})`);
+      t.ok(hq('[data-fp="goal-shove"]')?.offsetParent, `Shove is offered: ${shown()}`);
+      t.ok(!hq('[data-fp="goal-grapple"]'), `no Grapple: ${shown()}`);
+    } finally {
+      await pressKey("Escape");
+      if (spirit) {
+        await h.combat.deleteEmbeddedDocuments("Combatant", Array.from(h.combat.combatants).filter(c => c.tokenId === spirit.id).map(c => c.id));
+        await spirit.delete();
+      }
+      await spiritActor?.delete();
+      await h.selectToken(ft);
+    }
+    t.ok(!spirit || !ft.parent.tokens.has(spirit.id), "the spirit is gone");
+  }, { proposals: false });
+
   await h.layoutStep("Flanking bar: with the house rule on, only the square opposite the ally is marked, and the Where step says so", async () => {
     // asserts: scripts/goals.mjs:128 (flank on a lit square), scripts/planner.mjs:511 (mark drawn), scripts/goal-tree.mjs:427 (Where step)
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.40.0
+- **Pact of the Chain familiar**: the bar now offers Attack (Instead of one of your attacks; with Investment of the Chain Master also Command it), Debuff (Scare, the Pseudodragon's Sting) and Buff (Invisibility, Burst of Ingenuity).
+- **Bestial Spirit** (Summon Beast): its own goal list. Grapple is no longer offered to it. It is recognised by its name, or by the "summoned creature" mark when its owner has Summon Beast.
+- Self-test: the Bestial Spirit step opens the goal list before reading it (checked in the full live run).
+
 ## 0.39.3
 - **The bar has a title strip** like a Foundry window: "Flight Plan" at the left, a ⋮ options menu and a ✕ close button at the top right. Press and hold empty space in the strip and drag to move the bar; double-click it to put the bar back.
 - Error and Unclear moved into the ⋮ menu (Report: Error, Report: Unclear), next to Reset bar position. The name row now holds only the name, feet left and Reaction.
