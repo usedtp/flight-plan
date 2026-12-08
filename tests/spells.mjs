@@ -199,7 +199,7 @@ await test("Ready: the held path runs as a Reaction and provokes", async () => {
   const pc = mover({ id: "pc", x: 0 });
   await PL.savePlan(pc, [{ waypoints: east(4) }]);
   await X.onReadyMessage({ tokenUuid: pc.uuid, from: "gm", trigger: "the door opens", waypoints: east(4) });
-  assert.equal(X.readyOf(pc).trigger, "the door opens");
+  assert.deepEqual(X.readyOf(pc).trigger, { type: "text", text: "the door opens" });
   assert.equal(PL.getPlan(pc), null);
   combat.turn = 1;
   await X.onReadiedMessage({ tokenUuid: pc.uuid, from: "p1" });
@@ -248,6 +248,25 @@ await test("a failing extra move hook reaches the logger", async () => {
   const bad = { get actor() { throw new Error("boom"); } };
   for (const fn of hooks.get("dnd5e.postUseActivity")) await fn(bad);
   assert.ok(errors.some(([label, m]) => label === "dnd5e.postUseActivity" && m === "boom"));
+});
+
+await test("B69 a goblin walking into a readied fighter's reach is stopped there with a card", async () => {
+  reset();
+  const pc = mover({ id: "pc", x: 0 });
+  const foe = mover({ id: "foe", x: 400 });
+  foe.disposition = -1; foe.hasPlayerOwner = false;
+  combat.turn = 1;
+  await X.onReadyMessage({ tokenUuid: pc.uuid, from: "gm", ready: { kind: "action", goal: "attack", label: "Longsword attack", use: null, trigger: { type: "reach" } } });
+  assert.equal(X.readyEntries(foe, [{ ...at(4), width: 1, height: 1 }, { ...at(1), width: 1, height: 1 }], 1).size, 1, "found on the path");
+  const run = go(foe, [...east(1), ...east(3)]);
+  await new Promise(r => setTimeout(r, 50));
+  const card = [...chat.values()].find(m => m.flags["flight-plan"].kind === "pam");
+  assert.ok(card, `pause card; cards ${[...chat.values()].map(m => m.flags["flight-plan"].kind)}; errors ${JSON.stringify(errors)}`);
+  assert.deepEqual([foe._source.x, foe._source.y], [100, 0], "held on the first square inside");
+  E.resolvePause(card.flags["flight-plan"].planId, "continue");
+  await run;
+  assert.equal(foe._source.x, 300, "the move went on");
+  combat.turn = 0;
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

@@ -12,6 +12,7 @@ import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantOpportunityAttack, cantReact, hitResult, timing } from "./blocks.mjs";
 import { displace, footprint, NOT_ITS_MOVE } from "./forced.mjs";
 import { cantAttack } from "./companion-core.mjs";
+import { readyEntries, readyOf } from "./extra.mjs";
 import { findEntries, hasFeat, HALTED, judgeHit, pamAllows, polearmReach, POLEARM, SENTINEL, stepKind } from "./strike-core.mjs";
 
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -255,20 +256,26 @@ export function strikeStops(mover, steps, end, { forced = false, ignore = new Se
 export const stillAble = holders => holders.filter(h => !reactionUsed(h) && !cantReact(h));
 
 /** The card for a Reactive Strike. pause: the move waits for the GM. */
-export async function postStrikeCard(mover, holders, { planId = null, pause = false } = {}) {
+export async function postStrikeCard(mover, holders, { planId = null, pause = false, readiers = [] } = {}) {
   const names = holders.map(label).join(", ");
+  const strike = holders.length > 0;
   const msg = await postCard({
-    kind: "pam", whisper: gmIds(), title: pause ? "Reactive Strike" : "Reactive Strike available",
+    kind: "pam",
+    // A readier's owner gets the card too, to press their button.
+    whisper: [...new Set([...gmIds(), ...(game.users?.filter?.(u => readiers.some(h => h.testUserPermission?.(u, "OWNER"))).map(u => u.id) ?? [])])],
+    title: strike ? (pause ? "Reactive Strike" : "Reactive Strike available") : "Readied action",
     lines: [
-      `${label(mover)} entered the reach of ${names} (Polearm Master).`,
-      pause ? "Roll any attack, apply damage, then continue." : "Take it now, or ignore this card."
+      ...(strike ? [`${label(mover)} entered the reach of ${names} (Polearm Master).`] : []),
+      ...readiers.map(h => `${label(mover)} entered the reach of ${label(h)} (readied ${readyOf(h)?.label}).`),
+      strike ? (pause ? "Roll any attack, apply damage, then continue." : "Take it now, or ignore this card.") : "Take it now, or continue."
     ],
-    flags: { tokenUuid: mover.uuid, planId },
+    flags: { tokenUuid: mover.uuid, planId, solo: !strike && readiers.length === 1 },
     buttons: [
       ...holders.filter(h => !pause || h.hasPlayerOwner).map(h => grantButton(h, "fp-strike")),
+      ...readiers.map(h => ({ action: "fp-readied", data: h.uuid, owner: h.uuid, icon: "fa-solid fa-bolt", label: `Readied ${readyOf(h)?.label} now` })),
       ...(pause ? [
-        { action: "fp-continue", label: "Continue movement", icon: "fa-solid fa-play" },
-        { action: "fp-stop", label: "Stop here", icon: "fa-solid fa-stop" }
+        { action: "fp-continue", label: strike ? "Continue movement" : "Continue", icon: "fa-solid fa-play" },
+        ...(strike ? [{ action: "fp-stop", label: "Stop here", icon: "fa-solid fa-stop" }] : [])
       ] : [])
     ]
   });
@@ -292,8 +299,11 @@ export async function onStrikeMove(tokenDoc, movement, operation, { override = n
   if (movement?.method === "undo" || operation?.[MODULE_ID]?.correction || override?.noPause || override?.free || !activeCombat(tokenDoc.parent)) return;
   const passed = movement?.passed?.waypoints ?? [];
   const start = movement?.origin;
-  if (!start || !passed.length || !polearmHolders(tokenDoc).length) return;
+  if (!start || !passed.length) return;
+  // A push is not an arrival of its own; walking, flying and teleporting in are.
+  const pushed = !!operation?.[MODULE_ID]?.displaced && !operation?.[MODULE_ID]?.teleported;
   const steps = tokenDoc.getCompleteMovementPath([strip(start), ...passed.map(strip)]).filter(s => !(s.intermediate && s.action === "blink"));
-  const holders = [...strikeStops(tokenDoc, steps, steps.length - 1, { forced: !!operation?.[MODULE_ID]?.displaced && !operation?.[MODULE_ID]?.teleported }).values()].flat();
-  if (holders.length) await postStrikeCard(tokenDoc, holders);
+  const holders = [...strikeStops(tokenDoc, steps, steps.length - 1, { forced: pushed }).values()].flat();
+  const readiers = pushed ? [] : [...readyEntries(tokenDoc, steps, steps.length - 1).values()].flat();
+  if (holders.length || readiers.length) await postStrikeCard(tokenDoc, holders, { readiers });
 }

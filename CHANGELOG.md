@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.43.0
+- **Ready any action**: on your turn, after you pick an attack, spell, Help, Search and the like, a **When** card offers Now or Ready. Ready asks for the trigger: "An enemy enters my reach" (Flight Plan stops the enemy there) or your own words.
+- A readied spell spends its slot at Apply and is held with Concentration.
+- The **Ready move** button is gone: pick Movement, then Ready.
+- On an AoE spell the When card comes after you pick the spot.
+
 ## 0.42.0
 - **Most used row**: a player character's 4 most used goals move to a row on top of the goals. It changes at the start of the turn (or when the bar opens outside combat). A goal counts when you press Apply, once a turn.
 

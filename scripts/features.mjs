@@ -34,7 +34,7 @@ import { allowSkipped } from "./oa-skip.mjs";
 import { markDone } from "./requests.mjs";
 import { ensureHaltStatus, guardButton, guardSkipButton, haltBackButton, haltButton, liftHalt, onStrikeMessage, onStrikeMove, onStrikeRoll, strikeButton } from "./strikes.mjs";
 import { allowTeleport, bringButton, bringDoneButton, onBringMessage, onDnd5ePostTeleport, onDnd5eTeleport, onRefused, onTeleportCost, onTeleported } from "./teleport.mjs";
-import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMessage, onReadiedMessage, onSkipMessage, planExtra, requestReadied, skipButton, allowExtraButton, allyButton, onTurnStartReady } from "./extra.mjs";
+import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMessage, onReadiedMessage, onSkipMessage, planExtra, requestReadied, skipButton, allowExtraButton, allyButton, onTurnStartReady, onReadyConcentrationEnd, registerReadyQuery } from "./extra.mjs";
 import { answerCard, onWallAsk } from "./walls.mjs";
 import { refreshPlanner } from "./planner.mjs";
 import { DIAGONAL_CHOICES, onCoreDiagonals, onDiagonalRow, onDiagonalSwitch } from "./diagonals.mjs";
@@ -400,9 +400,10 @@ export function registerFeatureButtons() {
   handlers["fp-x-skip"] = m => skipButton(m);
   handlers["fp-x-allow"] = gmOnly(m => allowExtraButton(m));
   handlers["fp-x-ally"] = m => allyButton(m);
-  handlers["fp-readied"] = async m => {
-    const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
-    if (t) requestReadied(t);
+  handlers["fp-readied"] = async (m, button) => {
+    const readier = button?.dataset?.value; // a pause card names who readied; its movement goes on afterwards
+    const t = await fromUuid(readier || m.getFlag(MODULE_ID, "tokenUuid"));
+    if (t) requestReadied(t, readier && m.getFlag(MODULE_ID, "solo") ? m.getFlag(MODULE_ID, "planId") : null);
   };
   handlers["fp-feather"] = (m, button) => featherButton(m, button);
   handlers["fp-carry"] = (m, button) => carryButton(m, button);
@@ -418,6 +419,7 @@ export function registerFeatureButtons() {
 export function registerFeatureHooks(rerender = () => {}) {
   ensureHaltStatus();
   const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
+  registerReadyQuery();
   hook("dnd5e.postUseActivity", onReactionActivity);
   hook("dnd5e.postUseActivity", onJumpActivity);
   hook("dnd5e.rollAttackV2", onAttackRoll);
@@ -460,7 +462,7 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("combatStart", onMountCombatStart);
   Hooks.on("dnd5e.determineOccupiedGridSpaceBlocking", dropLinked);
   Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
-  hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); await onHasteEnd(effect); } });
+  hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); await onHasteEnd(effect); await onReadyConcentrationEnd(effect); } });
   hook("renderCombatTracker", markTracker);
   // Foundry's diagonal rule: the first change creates the setting, later ones update it.
   const diagonals = async setting => { if (await onCoreDiagonals(setting)) { refreshPlanner(); rerender(); } };
