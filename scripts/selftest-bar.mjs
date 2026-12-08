@@ -598,7 +598,7 @@ export async function layoutSteps(t, h) {
     await until(() => !barText().includes("Dashed"), () => `Dashed gone from the bar: "${barText()}"`);
   });
 
-  await layoutStep("Bar layout: the goal rows are open, and a goal opens the planner with its card and next step (05b 18.1)", async () => {
+  await layoutStep("Bar layout: Goals opens the goal rows, and a goal opens the planner with its card and steps (05b 18.1)", async () => {
     t.equal(visible("goal-retreat"), true, "goal rows are open without a press (05 22.5)");
     await press(t, "goal-retreat");
     await until(() => visible("apply"), "planner open (Apply on the bar)");
