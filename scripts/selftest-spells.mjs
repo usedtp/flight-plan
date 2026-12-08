@@ -9,7 +9,9 @@ import { answerWhispers, onCommandMessage, onCompelSpell, setCompelled } from ".
 import { checkPath, compelledOf } from "./constraints.mjs";
 import { setDisengaged } from "./disengage.mjs";
 import { executePlan } from "./execute.mjs";
-import { offerExtra, onReadiedMessage, onReadyMessage, readyOf } from "./extra.mjs";
+import { offerExtra, onReadiedMessage, onReadyMessage, readyEntries, readyOf } from "./extra.mjs";
+import { cantReact } from "./blocks.mjs";
+import { getOverride } from "./override.mjs";
 import { descend } from "./falls.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { canSee } from "./sight.mjs";
@@ -18,7 +20,7 @@ import { pricePlan } from "./pricing.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { featherCasters, featureMovesOn, onDashMessage, onFeatherMessage } from "./spells.mjs";
 import { guardiansOf } from "./strikes.mjs";
-import { extraMoveOf, isTurnOf, ledger, origin, remainingFor, speedFor, speeds } from "./tokens.mjs";
+import { canReact, extraMoveOf, isTurnOf, ledger, origin, remainingFor, speedFor, speeds } from "./tokens.mjs";
 
 /** Speed effects, Freedom of Movement, Spirit Guardians. */
 export async function speedEffectSteps(t, h) {
@@ -756,9 +758,15 @@ export async function spellUiSteps(t, h) {
       t.ok(!usageOf(before, "Longsword"), "the sword is not used at Apply");
 
       await turnOf(gt);
+      view();
       before = ids();
+      const why = () => JSON.stringify({ flag: readyFlag(), reaction: reactionUsed(ft)?.what ?? null, cant: cantReact(ft), react: canReact(ft),
+        sees: canSee(ft, gt, { to: { x: 2 * SQ, y: 5 * SQ, elevation: 0, width: 1, height: 1 } }), turn: isTurnOf(gt), override: getOverride(gt),
+        found: [...readyEntries(gt, gt.getCompleteMovementPath([origin(gt), east(2), east(2, 3)]), 5).keys()], goblin: where(gt),
+        cards: messages().filter(m => !before.has(m.id)).map(m => `${m.getFlag(MODULE_ID, "kind")}: ${m.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160)}`) });
+      const found = why();
       const done = executePlan({ type: "submit", tokenUuid: gt.uuid, waypoints: [east(2), east(2, 3)], planId: foundry.utils.randomID(), from: game.user.id });
-      const stop = await newCard(before, "pam");
+      const stop = await newCard(before, "pam").catch(err => { throw new Error(`${err.message}; before the move ${found}; after ${why()}`); });
       await until(() => gt._source.x === 2 * SQ && gt._source.y === 5 * SQ, () => `stopped on the first square within 5 ft: ${where(gt)}`);
       const labels = [...new DOMParser().parseFromString(stop.content, "text/html").querySelectorAll("button")].map(b => b.textContent.trim()).join(" | ");
       t.equal(labels, "Readied Longsword attack now | Continue", stop.content);
