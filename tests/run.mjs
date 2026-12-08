@@ -2070,7 +2070,7 @@ await test("18.7a summaryFor: a Bestial Spirit by mark and spell or by name, a C
     assert.ok(goalIds(GS.summaryFor(owner)).includes("healing"), "an ordinary creature gets first aid for it");
     assert.ok(!goalIds(GS.summaryFor(pet)).includes("healing"), "the spirit does not");
     pet.actor.statuses.add("grappled");
-    pet.actor.items = [{ name: "Rope", type: "loot", system: { properties: [] } }];
+    pet.actor.items = [{ name: "Caltrops", type: "loot", system: { properties: [] } }];
     for (const id of ["escape", "utilize"]) assert.ok(goalIds(GS.summaryFor(pet)).includes(id), `${id}: ${goalIds(GS.summaryFor(pet))}`);
     pet.actor.statuses.delete("grappled");
     pet.actor.items = [];
