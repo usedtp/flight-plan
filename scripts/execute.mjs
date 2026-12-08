@@ -32,6 +32,7 @@ import { finishExtra } from "./extra.mjs";
 import { cantAttack, gmRuns } from "./companion-core.mjs";
 import { fallsFreely, noteStraight } from "./spells.mjs";
 import { consumeOnce } from "./walls.mjs";
+import { readyEntries, readyOf } from "./extra.mjs";
 import { closeStrikes, isHalted, openStrike, postStrikeCard, stillAble, strikeStops } from "./strikes.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
@@ -130,6 +131,8 @@ export async function executePlan(msg) {
     const oas = leaving.map(o => ({ ...o, hostiles: o.hostiles.filter(h => !whyNot(h)) })).filter(o => o.hostiles.length);
     // Polearm Master: entering reach. Any mover, whether or not it Disengaged.
     const strikeAt = noPause ? new Map() : strikeStops(tokenDoc, steps, end, { ignore: along });
+    // 05 23.3: creatures holding an action for "An enemy enters my reach".
+    const readyAt = noPause ? new Map() : readyEntries(tokenDoc, steps, end);
     record.reactiveStrikes = [...strikeAt].map(([index, holders]) => ({ index, holders: holders.map(h => h.uuid) }));
     record.reactionSpent = spent;
     record.opportunityAttacks = oas.map(o => ({ index: o.index, hostiles: o.hostiles.map(h => ({ uuid: h.uuid, name: h.name, reach: reachOf(h.actor) })) }));
@@ -151,7 +154,7 @@ export async function executePlan(msg) {
       ui.notifications.info(text);
       recordMove("plan.wallAsk", { planId, token: tokenDoc.uuid, ...wallAsk });
     }
-    if (end === 0 && !events.length && !strikeAt.size && !oas.some(o => o.index === 0)) {
+    if (end === 0 && !events.length && !strikeAt.size && !readyAt.size && !oas.some(o => o.index === 0)) {
       if (atWall && !msg.fromPlan) await savePlan(tokenDoc, [{ waypoints: leftover }, ...laterLegs]);
       if (!over) return;
       if (x) {
@@ -172,7 +175,7 @@ export async function executePlan(msg) {
     const spotAt = noPause ? new Map() : spotStops(tokenDoc, steps, end);
     // A Long Jump that lands in Difficult Terrain: DC 10 Acrobatics or Prone.
     const landings = new Map(plan.jumps.filter(j => j.difficult && j.to <= end && !override?.free).map(j => [j.to, j]));
-    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...landings.keys(),
+    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...readyAt.keys(), ...landings.keys(),
       // A step through an answered wall is moved on its own.
       ...(walls?.passes.flatMap(p => [p.step - 1, p.step]) ?? []),
       // A teleport is moved on its own.
@@ -234,13 +237,15 @@ export async function executePlan(msg) {
       }
       // Reactive Strike comes first: the creature has just entered reach.
       const strikers = seg.to > 0 && strikeAt.has(seg.to) ? stillAble(strikeAt.get(seg.to)) : [];
-      if (strikers.length) {
+      const readiers = seg.to > 0 && readyAt.has(seg.to) ? stillAble(readyAt.get(seg.to)).filter(readyOf) : [];
+      if (strikers.length || readiers.length) {
         strikeAt.delete(seg.to);
+        readyAt.delete(seg.to);
         record.struck = true;
         // At the end of the move there is nothing left to hold up.
-        if (!seg.pause) await postStrikeCard(tokenDoc, strikers, { planId });
+        if (!seg.pause) await postStrikeCard(tokenDoc, strikers, { planId, readiers });
         else {
-          const decision = await pauseForReactiveStrike(tokenDoc, strikers, planId);
+          const decision = await pauseForReactiveStrike(tokenDoc, strikers, planId, readiers);
           recordMove("plan.strikeDecision", { planId, at: seg.to, decision });
           if (interrupted(tokenDoc, record, allSteps, seg.to, decision, wasProne, walls)) break;
         }
@@ -346,12 +351,12 @@ function interrupted(tokenDoc, record, steps, at, decision, wasProne, walls) {
 }
 
 /** Stop just inside reach, open an NPC holder's sheet, wait for the GM. */
-async function pauseForReactiveStrike(tokenDoc, holders, planId) {
+async function pauseForReactiveStrike(tokenDoc, holders, planId, readiers = []) {
   // Listen before the card exists, so a quick click is not lost.
   const answered = new Promise(resolve => running.set(planId, resolve));
-  const attackers = Object.assign([...holders], { what: "Reactive Strike" });
+  const attackers = Object.assign([...(holders.length ? holders : readiers)], { what: holders.length ? "Reactive Strike" : `Readied ${readyOf(readiers[0])?.label}` });
   awaiting.set(planId, attackers);
-  await postStrikeCard(tokenDoc, holders, { planId, pause: true });
+  await postStrikeCard(tokenDoc, holders, { planId, pause: true, readiers });
   for (const h of holders.filter(t => !t.hasPlayerOwner)) {
     try { h.actor?.sheet?.render(true); } catch (err) { log().error("openSheet", err, h.uuid); }
   }

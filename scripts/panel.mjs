@@ -10,7 +10,7 @@ import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remaining
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState, setSight, reopenGoal } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState, setSight, reopenGoal, setWhen, setTrigger, setTriggerText } from "./planner.mjs";
 import { litText } from "./goals.mjs";
 import { DASH_GOALS } from "./goal-core.mjs";
 import { avoidFor } from "./avoid.mjs";
@@ -36,7 +36,7 @@ import { dashButton, featureMovesOn, hasted, onRetreat, playerDashButton, retrea
 import { allMessages, answerWaiting, getRequest, needsApproval, takeBack, waitingCount, waitingList } from "./approval.mjs";
 import { openCompanionMenu, switchTo } from "./companions.mjs";
 import { layoutBar, pickerRows } from "./layout.mjs";
-import { goalById, goalItems, GROUPS, level2, level3, stepsFor, RETREAT_TOGGLES } from "./goal-tree.mjs";
+import { goalById, goalItems, GROUPS, level2, level3, readyAllowed, readyWarnings, stepsFor, whenRows, RETREAT_TOGGLES } from "./goal-tree.mjs";
 import { barOpened, barTree } from "./most-used.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
@@ -44,7 +44,8 @@ import { mountCost } from "./mounts-core.mjs";
 import { dismountHere, lastPoint, mountable, mountHere, setAway, setExplore, setGoalCard, setGoalChoice } from "./planner.mjs";
 import { requestEscape as askEscape } from "./grapple.mjs";
 import { requestUrge } from "./explore.mjs";
-import { openExtraMenu, readyMove, readyOf, requestReadied, skipExtra } from "./extra.mjs";
+import { openExtraMenu, readyOf, requestReadied, skipExtra } from "./extra.mjs";
+import { triggerWords } from "./ready-core.mjs";
 import { costOfHide, endHiding, hiddenState, hideOn, isHidden, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, getProposal, plansAsProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 
@@ -160,14 +161,39 @@ export function goalCards(goal, summary, state) {
   }
   const spell = summary?.spells.find(x => x.name === state?.pick?.card) ?? null;
   if (state?.area) cards += aoeCard(state.area, row);
-  if (state?.sight) cards += sightCard(state.sight, row);
+  if (state?.sight && state.when !== "ready") cards += sightCard(state.sight, row);
   if (state?.hinder) cards += hinderCard(state.hinder, row);
   if (state?.assist) cards += assistCard(state.assist, row);
   if (state?.away) cards += awayCard(state.away, row);
   if (state?.explore) cards += exploreCard(state.explore, row);
-  const steps = stepsFor(goal.id, state?.choice ?? null, spell, { ...summary, flank: !!state?.flank });
+  cards += whenCard(goal, summary, state, choices.length > 0 && !pickedChoice, row);
+  let steps = stepsFor(goal.id, state?.choice ?? null, spell, { ...summary, flank: !!state?.flank });
+  if (state?.when === "ready") steps = steps.filter(x => x.id !== "who" && x.id !== "targets");
   const next = choices.length && !pickedChoice && steps[0]?.id === "targets" ? null : nextStep(steps, state); // the open card is the next thing
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><button type="button" class="fp-fold" data-fp="reopen" title="Open this goal again.">${fold}</button>${cards}${next ? `<div class="fp-next">Next: ${esc(next.label)}</div>` : ""}</div>`;
+}
+
+/** 05 23.1: after the last pick, Now or Ready; Ready asks for the trigger. */
+function whenCard(goal, summary, state, choosing, row) {
+  if (!summary?.canReady || !state || state.proposal || choosing) return "";
+  if (goal.id === "attack" && !state.pick?.use) return "";
+  const rows = state.choice ? level3(goal.id, state.choice, summary) : [];
+  if (rows.length && !state.pick?.card) return "";
+  const picked = rows.find(r => r.name === state.pick?.card) ?? null;
+  if (!readyAllowed(goal.id, picked)) return "";
+  const ready = state.when === "ready";
+  const warn = ready && summary.spells.some(x => x.name === picked?.name) ? readyWarnings(picked.name, summary) : [];
+  let out = `<div class="fp-card"><span class="fp-pill">When</span>${whenRows().map(w => row("when", `data-when="${w.id}"`, w, w.id === (state.when ?? "now"))).join("")}`
+    + `${warn.map(w => `<div class="fp-warn">${esc(w)}</div>`).join("")}</div>`;
+  if (ready) {
+    const type = state.trigger?.type;
+    out += `<div class="fp-card"><span class="fp-pill">Trigger</span>`
+      + row("trigger", 'data-trigger="reach"', { label: "An enemy enters my reach", line2: "Flight Plan stops it there" }, type === "reach")
+      + row("trigger", 'data-trigger="text"', { label: "Something else" }, type === "text")
+      + (type === "text" ? `<input type="text" data-fp="triggertext" maxlength="120" value="${esc(state.trigger.text)}" placeholder="e.g. the door opens">` : "")
+      + `</div>`;
+  }
+  return out;
 }
 
 /** The step the goal waits for now (05 22.7). */
@@ -335,7 +361,6 @@ export const renderPanel = () => log().guard("panel", () => {
     }
     if (featureMovesOn()) {
       addButton("extramove", "fa-solid fa-shoe-prints", "Give a move", "Give a move that uses no movement (Withdraw, Tactical Shift and the like).", x ? "fp-on" : "");
-      if (!ready && plan && myTurn) addButton("ready", "fa-solid fa-hourglass-start", "Ready move", "Ready action: hold the next leg for a trigger.");
     }
     if (moved) addButton("gmback", "fa-solid fa-backward-step", "Undo leg", "Undo this token's last leg this turn.");
     if (plan) addButton("go", "fa-solid fa-forward-step", "Next", "Move along the next leg now.", "fp-primary");
@@ -408,14 +433,14 @@ export const renderPanel = () => log().guard("panel", () => {
       if (DASH_GOALS.includes(g.id)) {
         items.push({ fp: "goaldash", html: `<button type="button" class="${g.pick.dash ? "fp-on" : ""}" data-fp="goaldash" aria-pressed="${g.pick.dash}" title="Light squares you could reach with a Dash too. Take the Dash on its own button or the sheet.">Dash</button>` });
       }
-      for (const tk of g.targets) {
+      for (const tk of g.when === "ready" ? [] : g.targets) { // 05 23.1: the trigger picks the creature
         const on = g.pick.target === tk.id;
         items.push({ fp: "aim", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="aim" data-token="${tk.id}" aria-pressed="${on}" title="${esc(`The goal is about ${tk.name}.`)}">${esc(tk.name)}</button>` });
       }
       let ask = "";
       if (g.rule.use && !g.uses.length) ask = g.id === "next" ? "No melee weapon or touch spell to use. " : "No ranged weapon or spell to use. ";
       else if (g.rule.use && !g.pick.use) ask = "Pick the weapon or spell (With). ";
-      else if (g.rule.target && !g.pick.target) ask = g.targets.length ? "Pick the creature (Target). " : "No creature you can see in the combat. ";
+      else if (g.rule.target && !g.pick.target && g.when !== "ready") ask = g.targets.length ? "Pick the creature (Target). " : "No creature you can see in the combat. ";
       status = `${ask || `${litText(g.lit)} `}${status}`;
     }
     // 17g.2 the warning, and what removed it.
@@ -477,7 +502,6 @@ export const renderPanel = () => log().guard("panel", () => {
     if (myTurn && hideOn() && !hiding) addButton("hide", "fa-solid fa-eye-slash", `Hide (${cost})`, "Ask the GM to Hide: DC 15 Stealth.");
     if (featureMovesOn()) {
       if (myTurn && retreating(t.actor) && !ledger(t).retreatDash) addButton("retreat", "fa-solid fa-person-running", "Dash (Bonus Action)", "Expeditious Retreat.");
-      if (myTurn && !ready && plan) addButton("ready", "fa-solid fa-hourglass-start", "Ready move", "Ready action: hold the next leg for a trigger.");
     }
     addButton("extra", "fa-solid fa-person-running", "More movement", "Ask the GM for extra movement: amount, reason and how long.");
     if (myTurn && prone && !choose && standCost !== null && left >= standCost) {
@@ -505,7 +529,7 @@ export const renderPanel = () => log().guard("panel", () => {
     addButton("undash", "fa-solid fa-rotate-left", "Remove Dash", `Take back the last Dash (${dashes.at(-1).feet} ft).`);
   }
   if (!planning) {
-    if (ready) addButton("readied", "fa-solid fa-bolt", "Readied move now", `Trigger: ${ready.trigger}. Uses the Reaction.`, "fp-primary");
+    if (ready) addButton("readied", "fa-solid fa-bolt", `Readied ${ready.label} now`, `Trigger: ${triggerWords(ready.trigger)}. Uses the Reaction.`, "fp-primary");
     if (x) addButton("skipextra", "fa-solid fa-ban", "Skip extra move");
   }
 
@@ -553,7 +577,7 @@ export const renderPanel = () => log().guard("panel", () => {
   for (const h of holds) items.push({ fp: h.fp, place: h.place, html: btn(h.fp, h.icon, h.text, h.title, h.on ? "fp-on" : "") });
 
   if (!planning) {
-    const notes = [mate?.note ?? "", mountsOn() ? mountText(t) : "", x ? `${x.label}: ${x.feet} ft extra move` : "", ready ? `Readied move: ${ready.trigger}` : "",
+    const notes = [mate?.note ?? "", mountsOn() ? mountText(t) : "", x ? `${x.label}: ${x.feet} ft extra move` : "", ready ? `Readied ${ready.label}: ${triggerWords(ready.trigger)}` : "",
       featureMovesOn() && hasted(t.actor) ? "Hasted: one extra action (Attack once, Dash, Disengage, Hide, Utilize)" : "", holdText(t), isHalted(t) ? "Halted: Speed 0 until the turn ends" : "", constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
       next?.falls ? `Falls ${next.falls} ft` : "", next?.occupied ? `Can't end in ${next.occupied.name}'s space` : "",
       next?.why && next.why !== "movement" ? next.why : "", ...(next?.amber ?? [])].filter(Boolean);
@@ -650,6 +674,10 @@ export const renderPanel = () => log().guard("panel", () => {
   for (const [fp, kind] of [["sally", "ally"], ["senemy", "enemy"], ["sspot", "spot"]]) {
     for (const b of el.querySelectorAll(`[data-fp=${fp}]`)) b.addEventListener("click", () => log().guard(`panel.${fp}`, () => setAssist(kind, b.dataset.token ?? b.dataset.spot)));
   }
+  for (const b of el.querySelectorAll("[data-fp=when]")) b.addEventListener("click", () => log().guard("panel.when", () => setWhen(b.dataset.when)));
+  for (const b of el.querySelectorAll("[data-fp=trigger]")) b.addEventListener("click", () => log().guard("panel.trigger", () => setTrigger(b.dataset.trigger)));
+  const typed = el.querySelector("[data-fp=triggertext]");
+  typed?.addEventListener("input", () => log().guard("panel.triggertext", () => setTriggerText(typed.value)));
   for (const b of el.querySelectorAll("[data-fp=sight]")) b.addEventListener("click", () => log().guard("panel.sight", () => setSight(b.dataset.token)));
   for (const b of el.querySelectorAll("[data-fp=use]")) b.addEventListener("click", () => log().guard("panel.use", () => setGoalUse(b.dataset.use)));
   for (const b of el.querySelectorAll("[data-fp=aim]")) b.addEventListener("click", () => log().guard("panel.aim", () => setGoalTarget(b.dataset.token)));
@@ -747,7 +775,6 @@ export const renderPanel = () => log().guard("panel", () => {
   on("takeback", () => takeBack(t));
   on("retreat", () => onRetreat(t));
   on("extramove", () => openExtraMenu(t));
-  on("ready", () => readyMove(t));
   on("readied", () => requestReadied(t));
   on("skipextra", () => skipExtra(t));
   on("plus", () => adjust(t, 5, "+5 ft"));

@@ -617,7 +617,7 @@ const src = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8
 await test("layout: every data-fp the bar draws has one place", () => {
   const panel = src("panel.mjs");
   const names = new Set([...panel.matchAll(/\baddButton\(\s*"([a-z]+)"/g), ...panel.matchAll(/data-fp="([a-z]+)"/g)].map(m => m[1]));
-  for (const drawnByLayout of ["pick", "wait", "choice", "card", "aoemust", "reopen", "aoeok", "aoeskip", "aoeyou", "aoeallies", "aoeally", "aoespot", "menu", "report-error", "report-unclear", "reset-pos"]) names.delete(drawnByLayout); // choice and card sit in the goal cards (05b 18.0), not in a layout row
+  for (const drawnByLayout of ["pick", "wait", "choice", "card", "aoemust", "reopen", "aoeok", "aoeskip", "aoeyou", "aoeallies", "aoeally", "aoespot", "triggertext", "menu", "report-error", "report-unclear", "reset-pos"]) names.delete(drawnByLayout); // choice and card sit in the goal cards (05b 18.0), not in a layout row
   assert.ok(names.size > 50, `found ${names.size} names`);
   const missing = [...names].filter(n => !L.PLACE[n]);
   assert.deepEqual(missing, [], "names with no place");

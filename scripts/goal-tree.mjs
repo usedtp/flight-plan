@@ -517,9 +517,36 @@ function halfSpeed(what, summary) {
 /** The steps a goal asks, in order. Goals not built yet in this release return only their end: Rest of turn. */
 export function stepsFor(goal, choice = null, spell = null, summary = null) {
   if (!goalById(goal)) return [];
-  const steps = (STEPS[goal] ?? (() => [step("rest", "Rest of turn")]))(choice, spell, summary);
+  let steps = (STEPS[goal] ?? (() => [step("rest", "Rest of turn")]))(choice, spell, summary);
+  if (summary?.canReady && readyAllowed(goal, spell)) steps = withWhen(goal, steps);
   return commanded(goal, summary) ? [step("order", COMMAND), ...steps] : steps;
 }
+
+/* ---- Ready (05 section 23) ---- */
+
+/** Goals that use the Action. */
+const READY_GOALS = ["attack", "spellDamage", "grapple", "shove", "control", "debuff", "illusion", "healing", "buff", "endCondition",
+  "help", "protect", "summon", "movement", "search", "study", "utilize", "influence"];
+export const WHEN_DEFAULT = "now";
+export const whenRows = () => [{ id: "now", label: "Now", line2: "your Action this turn" },
+  { id: "ready", label: "Ready", line2: "your Reaction when the trigger happens" }];
+/** In combat, on its own turn, with the Reaction free. */
+export const canReadyNow = ({ combat, ownTurn, reactionUsed, cantReact }) => !!(combat && ownTurn && !reactionUsed && !cantReact);
+/** The goal, and the spell or item picked (a row or a spell: its `when` or `action`), uses the Action. */
+export function readyAllowed(goal, row = null) {
+  const when = row?.when ?? row?.action ?? "Action";
+  return READY_GOALS.includes(goal) && (when === "Action" || when === "Magic action");
+}
+/** When comes before The path or Rest of turn. Attack has neither: And after gives way to When, The path. */
+function withWhen(goal, steps) {
+  const when = step("when", "When");
+  if (goal === "attack") return [...steps.filter(x => x.id !== "after"), when, step("path", "The path")];
+  const at = steps.findIndex(x => x.id === "path" || x.id === "rest");
+  return at < 0 ? [...steps, when] : [...steps.slice(0, at), when, ...steps.slice(at)];
+}
+/** A readied spell is held with Concentration (PHB), which ends what was held before. */
+export const readyWarnings = (name, summary = {}) => [`Ready holds ${name} with Concentration until your next turn`,
+  ...(summary.concentratingOn ? [`${summary.concentratingOn} will end`] : [])];
 
 /* ---- plans saved by 0.26 ---- */
 
@@ -652,7 +679,7 @@ export function summarise(actor, ctx = {}) {
     utility: all.filter(i => ["consumable", "loot", "tool", "equipment", "weapon"].includes(i.type) && !arr(i.system?.properties).includes("mgc")
       && Object.values(GEAR).some(use => use[norm(i.name)])).map(i => i.name),
     creatures: ctx.creatures ?? [], illusions: ctx.illusions ?? [], inMaze: !!ctx.inMaze, doorNear: !!ctx.doorNear,
-    downAlly: !!ctx.downAlly, choiceAllies: !!ctx.choiceAllies,
+    downAlly: !!ctx.downAlly, choiceAllies: !!ctx.choiceAllies, canReady: !!ctx.canReady,
     gear: all.some(i => ["consumable", "loot", "tool", "equipment"].includes(i.type)),
     objectNear: !!ctx.objectNear, mount: ctx.mount ?? { near: false, mounted: false }, hazard: !!ctx.hazard, allyConditions: ctx.allyConditions ?? [],
     allies: ctx.allies ?? [], helper: ctx.helper ?? null,

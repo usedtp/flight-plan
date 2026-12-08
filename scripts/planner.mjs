@@ -23,7 +23,9 @@ import { avoidFor, pathOAs } from "./avoid.mjs";
 import { warningText } from "./avoid-core.mjs";
 import { litGoal, modeOf, ruleNow } from "./goal-core.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
-import { goalById, RETREAT_TOGGLES, retreatChoice } from "./goal-tree.mjs";
+import { goalById, level3, readyAllowed, RETREAT_TOGGLES, retreatChoice, WHEN_DEFAULT } from "./goal-tree.mjs";
+import { readyFrom } from "./ready-core.mjs";
+import { castReadied } from "./extra.mjs";
 import { countUse } from "./most-used.mjs";
 import { aoeInfo, aoePick, drawArea, freshAoe } from "./aoe.mjs";
 import { summaryFor } from "./goal-scene.mjs";
@@ -85,6 +87,8 @@ export function startPlanning(tokenDoc, onChange) {
     held: null,        // what those steps show now (hinder.mjs hinderInfo), or null
     assist: freshAssist(), // the Help, Protect and Summon picks (05b 18.4); the ally is pick.target
     aid: null,         // what those steps show now (help.mjs assistInfo), or null
+    when: WHEN_DEFAULT, // 05 23.1: Now or Ready
+    trigger: null,      // {type: "reach"|"text", text}
     sightCache: null,  // the Targets card rows for the open spell (05d 20.3): {key, info}
     lit: null,         // lit squares for the goal, or null when the goal lights none or is not picked yet
     litKey: ""         // what the lit squares were computed for (recomputed only when it changes)
@@ -130,6 +134,9 @@ export async function stopPlanning(save = true, { applied = false } = {}) {
   if (save) s.legs.forEach(lock);
   const drag = save && !s.asProposal ? dragChange(s.goal, s.pick.target, s.hinder, s.held) : null;
   const look = save && !s.asProposal && !!lookRow(s);
+  // 05 23.2: Apply with Ready picked. Without a trigger the planner stays open.
+  const hold = applied && s.goal && isReady(s) ? readyPlan(s) : null;
+  if (hold?.why) return ui.notifications.warn(`Flight Plan: ${hold.why}`);
   session = null;
   const view = canvas.app?.view;
   for (const [type, fn] of listeners.splice(0)) window.removeEventListener(type, fn, true);
@@ -144,6 +151,7 @@ export async function stopPlanning(save = true, { applied = false } = {}) {
     // 18.11: only Apply (the button or Enter) is a use; Esc and switching creature save without counting.
     if (applied && !s.asProposal) await countUse(s.tokenDoc.actor, s.goal, activeCombat());
     if (look) await writeLook(s.tokenDoc);
+    if (hold?.ready) await castReadied(s.tokenDoc, hold.ready);
     record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
   }
   s.onChange?.();
@@ -323,6 +331,7 @@ export function setGoal(id) {
   session.assist = freshAssist();
   session.away = freshAway();
   session.explore = freshExplore();
+  session.when = WHEN_DEFAULT; session.trigger = null;
   session.pick = { use: null, target: null, dash: false, card: null }; // card: the level 3 spell or item picked (B60 builds on it)
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
@@ -357,6 +366,7 @@ export function reopenGoal() {
 function chooseGoal(id) {
   session.choice = id;
   session.pick.card = null;
+  session.when = WHEN_DEFAULT; session.trigger = null;
   if (isHinder(session.goal) || isAssist(session.goal)) session.pick.target = null;
   if (id === null) session.pick.target = null;
   if (session.goal === "protect") session.pick.target = session.choice; // the ally is the level 2 choice
@@ -402,12 +412,47 @@ export function setExplore(kind, value) {
 /** Level 3 card (a spell or item): one picked. */
 export function setGoalCard(name) {
   if (!session) return;
+  session.when = WHEN_DEFAULT; session.trigger = null;
   session.explore = freshExplore();
   session.aoe = freshAoe();
   session.assist = freshAssist();
   if (SPELL_GOALS.includes(session.goal)) session.pick.target = null;
   return pickGoal({ card: session.pick.card === name ? null : name });
 }
+/** 05 23.1: the When card and its Trigger card. */
+export function setWhen(id) {
+  if (!session) return;
+  session.when = id;
+  session.trigger = null;
+  record("planner.when", { token: session.tokenDoc.uuid, when: id });
+  redraw(); session.onChange?.();
+}
+export function setTrigger(type) {
+  if (!session) return;
+  session.trigger = { type, text: session.trigger?.text ?? "" };
+  record("planner.trigger", { token: session.tokenDoc.uuid, type });
+  redraw(); session.onChange?.();
+}
+/** Typing: no redraw, so the box keeps the focus. */
+export function setTriggerText(text) {
+  if (session) session.trigger = { type: "text", text: String(text ?? "").slice(0, 120) };
+}
+const isReady = s => s.when === "ready" && !s.asProposal && !!summaryFor(s.tokenDoc).canReady;
+/** What Apply would ready, or null with the reason it cannot yet. */
+function readyPlan(s) {
+  const trigger = s.trigger?.type === "reach" ? { type: "reach" }
+    : s.trigger?.type === "text" && s.trigger.text.trim() ? { type: "text", text: s.trigger.text.trim() } : null;
+  if (!trigger) return { why: "name the trigger." };
+  const actor = s.tokenDoc.actor;
+  const weapon = s.goal === "attack" && s.pick.use ? actor.items.get(s.pick.use) : null;
+  const item = weapon ?? (s.pick.card ? actor.items.find(i => i.name === s.pick.card) : null);
+  const waypoints = s.legs.find(l => l.waypoints.length)?.waypoints ?? [];
+  if (s.goal === "movement" && !waypoints.length) return { why: "plan the path first." };
+  const row = s.pick.card ? level3(s.goal, s.choice, summaryFor(s.tokenDoc)).find(r => r.name === s.pick.card) : null;
+  if (!readyAllowed(s.goal, row)) return { why: "that does not use your Action." };
+  return { ready: readyFrom({ goal: s.goal, choice: s.choice, weapon: weapon?.name ?? null, card: s.pick.card, use: item?.uuid ?? null, trigger, waypoints }) };
+}
+
 /** A press in the AoE card (05b 18.2). */
 export function setAoe(kind, value) {
   if (!session) return;
@@ -451,6 +496,9 @@ export function goalState() {
     uses: rule?.use ? usesFor(t, session.goal) : [],
     targets: rule?.target ? targetsFor(t, session.goal) : [],
     pick: { ...session.pick },
+    when: session.when,
+    proposal: session.asProposal,
+    trigger: session.trigger,
     flank: !!session.lit?.some(s => s.flank),
     area: session.area,
     hinder: session.held,

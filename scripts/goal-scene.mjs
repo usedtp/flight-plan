@@ -4,11 +4,14 @@
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
-import { activeCombat, tokenDistance } from "./tokens.mjs";
+import { activeCombat, isTurnOf, tokenDistance } from "./tokens.mjs";
+import { reactionUsed } from "./reaction.mjs";
+import { cantReact } from "./blocks.mjs";
+import { featureMovesOn } from "./spells.mjs";
 import { isHostile } from "./geometry.mjs";
 import { accepts, controlOf, mountOf, rideable } from "./mounts.mjs";
 import { companionInfo, incapacitated } from "./companion-core.mjs";
-import { summarise, chainFacts, hasSummonBeast } from "./goal-tree.mjs";
+import { summarise, canReadyNow, chainFacts, hasSummonBeast } from "./goal-tree.mjs";
 import { holdsOn } from "./grapple.mjs";
 import { teleportOn, teleportsOf } from "./teleport.mjs";
 import { answerOf } from "./walls-core.mjs";
@@ -159,6 +162,10 @@ export function summaryFor(tokenDoc) {
   let mount = { near: false, mounted: false };
   try { mount = { mounted: !!mountOf(tokenDoc), near: rideable(tokenDoc).some(m => gm || accepts(m, tokenDoc)) }; } catch (err) { log().warn("goal-scene: could not read mounts", { message: err.message }); }
   const downAlly = allies.some(t => Number(t.actor.system?.attributes?.hp?.value) <= 0 && Number(t.actor.system?.attributes?.hp?.max) > 0);
-  return summarise(tokenDoc.actor, { mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), ...who, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
+  let canReady = false;
+  try {
+    canReady = featureMovesOn() && canReadyNow({ combat: !!combat, ownTurn: !!combat && isTurnOf(tokenDoc), reactionUsed: reactionUsed(tokenDoc), cantReact: cantReact(tokenDoc) });
+  } catch (err) { log().warn("goal-scene: could not read the Reaction", { message: err.message }); }
+  return summarise(tokenDoc.actor, { canReady, mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), ...who, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
     allies: allies.map(t => ({ id: t.id, name: t.name })) });
 }

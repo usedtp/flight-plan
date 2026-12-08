@@ -199,7 +199,7 @@ await test("Ready: the held path runs as a Reaction and provokes", async () => {
   const pc = mover({ id: "pc", x: 0 });
   await PL.savePlan(pc, [{ waypoints: east(4) }]);
   await X.onReadyMessage({ tokenUuid: pc.uuid, from: "gm", trigger: "the door opens", waypoints: east(4) });
-  assert.equal(X.readyOf(pc).trigger, "the door opens");
+  assert.deepEqual(X.readyOf(pc).trigger, { type: "text", text: "the door opens" });
   assert.equal(PL.getPlan(pc), null);
   combat.turn = 1;
   await X.onReadiedMessage({ tokenUuid: pc.uuid, from: "p1" });

@@ -1,13 +1,19 @@
 /**
- * Extra moves from features, and the readied move (2024 PHB). One flow: a move with its own feet that uses no
+ * Extra moves from features, and the Ready action (2024 PHB). One flow: a move with its own feet that uses no
  * movement, may provoke nothing, may use the Reaction, and may happen on another creature's turn.
  * Token flags: extraMove = {id, label, feet, provokes, from, toward, reaction, turn, saved: legs}
- *              ready = {waypoints, trigger}
+ *              ready = the readied action or move (05 section 23, ready-core.mjs)
  * An extra move lasts until the turn changes. The saved plan is set aside and comes back afterwards.
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
+import { log } from "./diag.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { actionsOf, activeCombat, extraMoveOf, isTurnOf, keep, label, speedFor, tokenDistance, turnKey } from "./tokens.mjs";
+import { actionsOf, activeCombat, canReact, extraMoveOf, isTurnOf, keep, label, reachTester, speedFor, strip, tokenDistance, turnKey } from "./tokens.mjs";
+import { isHostile } from "./geometry.mjs";
+import { canSee } from "./sight.mjs";
+import { hideOn } from "./hide.mjs";
+import { goalLabel } from "./goal-tree.mjs";
+import { normalizeReady, readyStops, triggerWords } from "./ready-core.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact, hitResult } from "./blocks.mjs";
@@ -23,7 +29,7 @@ const hasItem = (actor, name) => Array.from(actor?.items ?? []).some(i => norm(i
 const targetUuids = () => Array.from(game.user.targets ?? [], t => (t.document ?? t).uuid);
 const allowed = (t, from) => { const u = game.users.get(from); return !!t && (!u || u.isGM || t.testUserPermission(u, "OWNER")); };
 
-export const readyOf = tokenDoc => (featureMovesOn() ? tokenDoc?.getFlag?.(MODULE_ID, "ready") ?? null : null);
+export const readyOf = tokenDoc => (featureMovesOn() ? normalizeReady(tokenDoc?.getFlag?.(MODULE_ID, "ready")) : null);
 
 /* -------------------------------------------- */
 /*  Offering                                    */
@@ -229,60 +235,139 @@ export async function openExtraMenu(tokenDoc) {
 }
 
 /* -------------------------------------------- */
-/*  Ready (move)                                */
+/*  Ready (05 section 23)                       */
 /* -------------------------------------------- */
 
-/** Bar button: hold the next leg for a trigger. */
-export async function readyMove(tokenDoc) {
-  const plan = getPlan(tokenDoc);
-  if (!plan) return ui.notifications.warn("Flight Plan: plan the path first.");
-  const trigger = await foundry.applications.api.DialogV2.prompt({
-    window: { title: "Ready move" },
-    content: `<div class="fp-form"><label>Trigger <input type="text" name="trigger" maxlength="120" placeholder="e.g. the ogre steps next to me"></label>
-      <p class="hint">Uses your action now and your Reaction when you move.</p></div>`,
-    ok: { label: "Ready", callback: (event, button) => String(button.form.elements.trigger.value || "").trim() }, rejectClose: false
-  });
-  if (trigger === null || trigger === undefined) return;
-  if (!trigger) return ui.notifications.warn("Flight Plan: name the trigger.");
-  if (sendToGM({ type: "ready", tokenUuid: tokenDoc.uuid, trigger, waypoints: plan.legs[0].waypoints }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
+const QUERY = `${MODULE_ID}.useReadied`;
+const firstActivity = item => Array.from(item?.system?.activities?.values?.() ?? [])[0] ?? null;
+
+/**
+ * Apply with Ready, in the browser that applied. A readied spell is cast now (the slot is spent) and held with
+ * Concentration; then the GM saves what was readied.
+ */
+export async function castReadied(tokenDoc, ready) {
+  let conc = null;
+  const item = ready.kind === "action" && ready.use ? await fromUuid(ready.use) : null;
+  if (item?.type === "spell") {
+    const actor = item.actor;
+    const activity = firstActivity(item);
+    if (!activity) return ui.notifications.warn(`Flight Plan: ${item.name} cannot be used from here.`);
+    const held = () => Array.from(actor.concentration?.effects ?? []);
+    if (!activity.requiresConcentration && held().length) await actor.endConcentration();
+    const before = new Set(held().map(e => e.id));
+    const used = await activity.use({ create: false, subsequentActions: false }, { configure: false }, { create: false });
+    if (!used) return;
+    conc = held().find(e => !before.has(e.id))?.id ?? (await actor.beginConcentrating(activity))?.id ?? null;
+  }
+  if (sendToGM({ type: "ready", tokenUuid: tokenDoc.uuid, ready, conc }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
 }
 
+/** GM side: save what was readied and say so. */
 export async function onReadyMessage(msg) {
   const t = await fromUuid(msg.tokenUuid);
-  if (!allowed(t, msg.from) || !featureMovesOn() || !msg.waypoints?.length) return;
+  // A message without `ready` is a readied move as 0.16.0 sent it.
+  const ready = msg.ready ?? normalizeReady({ waypoints: msg.waypoints, trigger: msg.trigger });
+  if (!allowed(t, msg.from) || !featureMovesOn() || (ready.kind === "move" && !ready.waypoints?.length)) return;
   await t.unsetFlag(MODULE_ID, "ready");
-  await t.setFlag(MODULE_ID, "ready", { waypoints: msg.waypoints.map(keep), trigger: msg.trigger });
-  await savePlan(t, (getPlan(t)?.legs ?? []).slice(1), { armed: false });
-  record("ready.set", { token: t.uuid, trigger: msg.trigger });
+  await t.setFlag(MODULE_ID, "ready", { ...ready, ...(ready.kind === "move" ? { waypoints: ready.waypoints.map(keep) } : {}), conc: msg.conc ?? null, round: activeCombat(t.parent)?.round ?? null });
+  if (ready.kind === "move") await savePlan(t, (getPlan(t)?.legs ?? []).slice(1), { armed: false });
+  record("ready.set", { token: t.uuid, kind: ready.kind, label: ready.label, trigger: ready.trigger });
   await postCard({
-    kind: "ready", whisper: whisperFor(t), title: "Readied move",
-    lines: [`${label(t)} readies a move. Trigger: ${msg.trigger}.`, "It uses the Reaction and ends at the start of their next turn."],
+    kind: "ready", whisper: whisperFor(t), title: `Readied ${ready.label}`,
+    lines: [`${label(t)} readies ${ready.kind === "move" ? "a move" : ready.label}. Trigger: ${triggerWords(ready.trigger)}.`, "It uses the Reaction and ends at the start of their next turn."],
     flags: { tokenUuid: t.uuid },
-    buttons: [{ action: "fp-readied", label: "Readied move now", icon: "fa-solid fa-bolt", owner: t.uuid }]
+    buttons: [{ action: "fp-readied", label: `Readied ${ready.label} now`, icon: "fa-solid fa-bolt", owner: t.uuid }]
   });
 }
 
-export function requestReadied(tokenDoc) {
-  if (sendToGM({ type: "readied", tokenUuid: tokenDoc.uuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
+/** planId: a movement waiting on this press, which goes on afterwards. */
+export function requestReadied(tokenDoc, planId = null) {
+  if (sendToGM({ type: "readied", tokenUuid: tokenDoc.uuid, planId }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
 }
 
-/** GM side: the trigger happened. Run the readied path as a Reaction, up to Speed. */
+/** GM side: the trigger happened. Use what was readied, as a Reaction. */
 export async function onReadiedMessage(msg) {
   const t = await fromUuid(msg.tokenUuid);
   if (!allowed(t, msg.from)) return;
   const ready = readyOf(t);
-  if (!ready) return ui.notifications.warn(`Flight Plan: ${label(t)} has no readied move.`);
+  if (!ready) return ui.notifications.warn(`Flight Plan: ${label(t)} has nothing readied.`);
   const spent = reactionUsed(t)?.what ?? cantReact(t);
   if (spent) return ui.notifications.warn(`Flight Plan: ${label(t)} can't use a Reaction (${spent}).`);
   await t.unsetFlag(MODULE_ID, "ready");
-  await setExtra(t, { id: "ready", label: "Readied move", feet: speedFor(t.actor, actionsOf(ready.waypoints)), provokes: "normal", reaction: true });
-  const { executePlan } = await import("./execute.mjs");
-  await executePlan({ type: "submit", tokenUuid: t.uuid, waypoints: ready.waypoints, planId: foundry.utils.randomID(), from: msg.from ?? game.user.id });
-  // Nothing moved: give the plan back and keep the Reaction.
-  if (extraMoveOf(t)?.id === "ready") await finishExtra(t);
+  if (ready.kind === "move") {
+    await setExtra(t, { id: "ready", label: "Readied move", feet: speedFor(t.actor, actionsOf(ready.waypoints)), provokes: "normal", reaction: true });
+    const { executePlan } = await import("./execute.mjs");
+    await executePlan({ type: "submit", tokenUuid: t.uuid, waypoints: ready.waypoints, planId: foundry.utils.randomID(), from: msg.from ?? game.user.id });
+    // Nothing moved: give the plan back and keep the Reaction.
+    if (extraMoveOf(t)?.id === "ready") await finishExtra(t);
+  } else {
+    await markReaction(t, `Readied ${ready.label}`);
+    if (ready.use) {
+      const data = { use: ready.use, conc: ready.conc ?? null };
+      // The owner's browser uses it; the GM's when no owner is online.
+      const owner = game.users.find(u => u.active && !u.isGM && t.actor.testUserPermission(u, "OWNER"));
+      if (owner) await owner.query(QUERY, data);
+      else await useReadied(data);
+    } else {
+      await postCard({ kind: "ready", whisper: whisperFor(t), title: `Readied ${ready.label}`, lines: [`Take the ${goalLabel(ready.goal) ?? ready.label} action now.`], flags: { tokenUuid: t.uuid } });
+    }
+  }
+  record("ready.used", { token: t.uuid, label: ready.label });
+  if (msg.planId) {
+    const [{ awaiting }, { resolvePause }] = await Promise.all([import("./reaction.mjs"), import("./execute.mjs")]);
+    if (awaiting.has(msg.planId)) resolvePause(msg.planId, "continue");
+  }
 }
 
-/** At the start of its own turn a readied move is gone. */
+/** Use the readied weapon, spell or item. A readied spell was paid for and its Concentration started at Apply. */
+export async function useReadied({ use, conc = null }) {
+  const item = await fromUuid(use);
+  const activity = firstActivity(item);
+  if (!activity) return ui.notifications.warn("Flight Plan: the readied item is gone.");
+  const spell = item.type === "spell";
+  await activity.use(spell ? { consume: false, concentration: { begin: false } } : {}, { configure: false });
+  // A spell that needs no Concentration of its own: the holding ends with the cast.
+  const effect = spell && !activity.requiresConcentration && conc ? item.actor.effects.get(conc) : null;
+  if (effect) await item.actor.endConcentration(effect);
+  return true;
+}
+
+export function registerReadyQuery() {
+  if (CONFIG.queries) CONFIG.queries[QUERY] = data => log().guard("useReadied", () => useReadied(data));
+}
+
+/** GM side: Concentration on a readied spell ended before the trigger. */
+export async function onReadyConcentrationEnd(effect) {
+  if (!game.user.isActiveGM || !effect?.parent) return;
+  const held = new Set([...Array.from(activeCombat()?.combatants ?? [], c => c.token), ...Array.from(globalThis.canvas?.scene?.tokens ?? [])]);
+  for (const t of held) {
+    if (!t || t.actor?.uuid !== effect.parent.uuid) continue;
+    const ready = readyOf(t);
+    if (ready?.conc !== effect.id) continue;
+    await t.unsetFlag(MODULE_ID, "ready");
+    await postCard({ kind: "ready", whisper: whisperFor(t), title: `Readied ${ready.label}`, lines: [`Readied ${ready.label} is lost (Concentration ended)`], flags: { tokenUuid: t.uuid } });
+  }
+}
+
+/** At the start of its own turn what was readied is gone, and a held spell with it. */
 export async function onTurnStartReady(tokenDoc) {
-  if (tokenDoc.getFlag(MODULE_ID, "ready")) await tokenDoc.unsetFlag(MODULE_ID, "ready");
+  const ready = normalizeReady(tokenDoc.getFlag(MODULE_ID, "ready"));
+  if (!ready) return;
+  await tokenDoc.unsetFlag(MODULE_ID, "ready");
+  const effect = ready.conc ? tokenDoc.actor?.effects.get(ready.conc) : null;
+  if (effect) await tokenDoc.actor.endConcentration(effect);
+}
+
+/** Where a path enters the reach of a creature holding "An enemy enters my reach": Map step index to them. */
+export function readyEntries(mover, steps, end) {
+  if (!featureMovesOn() || !activeCombat(mover?.parent)) return new Map();
+  const readiers = Array.from(mover.parent.tokens).filter(h => h.id !== mover.id && h.actor && !h.hidden
+    && readyOf(h)?.trigger.type === "reach" && canReact(h) && !cantReact(h) && !reactionUsed(h));
+  if (!readiers.length) return new Map();
+  return readyStops(steps, readiers, {
+    end, inReach: reachTester(mover),
+    hostile: h => isHostile(mover.disposition, h.disposition),
+    // The readier must see the mover, as for an Opportunity Attack.
+    sees: (h, step) => !hideOn() || canSee(h, mover, { to: strip(step) }) !== false
+  });
 }

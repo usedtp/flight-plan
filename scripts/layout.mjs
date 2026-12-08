@@ -40,7 +40,7 @@ export const PLACE = {
   // Move.
   plan: "move", arm: "move", back: "move", gmback: "move", clear: "move", send: "move", withdraw: "move",
   // Action. (The planner's How row is the buttons data-fp "how" (17g.1, 0.25.0); it goes in the travel row below.)
-  dash: "action", disengage: "action", hide: "action", ready: "action", drop: "action", stand: "action",
+  dash: "action", disengage: "action", hide: "action", drop: "action", stand: "action",
   retreat: "action", dismount: "action", mountdash: "action",
   // Ask GM (player).
   ask: "ask", extra: "ask",
