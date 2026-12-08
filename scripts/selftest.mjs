@@ -10,7 +10,7 @@ import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registe
 import { forcedMove } from "./forced.mjs";
 import { holdsOn } from "./grapple.mjs";
 import { endHiding } from "./hide.mjs";
-import { MODULE_ID, flush, setLocalHandler } from "./movement-log.mjs";
+import { MODULE_ID, flush, record, setLocalHandler } from "./movement-log.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { stopPlanning } from "./planner.mjs";
 import { getProposal } from "./proposals.mjs";
@@ -756,6 +756,9 @@ export async function suite(t) {
 
   if (game.user.isActiveGM) {
     await t.step("the movement log is written to a .json file in today's folder", async () => {
+      // asserts: today's log folder holds a .json file after one entry is recorded and flushed
+      // (upload: scripts/movement-log.mjs:119). Records its own entry: a run of only some steps may have moved nothing since the page loaded.
+      record("selftest.log", {});
       await flush();
       const day = new Date().toISOString().slice(0, 10);
       const FP = foundry.applications.apps.FilePicker.implementation;
