@@ -7,6 +7,7 @@
 - **AoE** asks "Which enemy must be hit?", with "Any enemy" to skip.
 - **Retreat** has one Disengage and one Dash, both can be on.
 - **What you picked folds into one line** with "Next:" under it. Press the line to start that goal again.
+- Older self-test steps follow the new bar.
 
 ## 0.40.0
 - **Pact of the Chain familiar**: the bar now offers Attack (Instead of one of your attacks; with Investment of the Chain Master also Command it), Debuff (Scare, the Pseudodragon's Sting) and Buff (Invisibility, Burst of Ingenuity).
