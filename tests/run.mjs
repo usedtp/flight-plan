@@ -2530,6 +2530,8 @@ await test("B114 fold: finished levels fold into one line, no step list, Next on
   assert.ok(!html.includes('data-fp="choice"') && !html.includes('data-fp="card"') && !html.includes("<ol"), html);
   assert.equal(text.split("Next: You").length - 1, 1, text);
   assert.ok(text.includes("Any enemy") && !text.includes("Must hit") && !text.includes("Skip"), text);
+  const open = P.goalCards(GT.goalById("spellDamage"), summary, { choice: null, pick: { card: null } });
+  assert.ok(open.includes('data-fp="choice"') && !open.includes("Next:"), `the open level 2 card is the next thing, no Next line: ${open}`);
 });
 await test("B114 heading: What do you want to do? once above the goals, GM and player, not while planning", async () => {
   const P = await import("../scripts/panel.mjs");
