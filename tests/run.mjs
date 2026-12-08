@@ -2063,6 +2063,17 @@ await test("18.7a summaryFor: a Bestial Spirit by mark and spell or by name, a C
     assert.deepEqual(goalIds(s), BESTIAL, "no Grapple, no Healing");
     assert.deepEqual(GT.level2("attack", s), [], "commands are free");
     assert.ok(!JSON.stringify(GT.level2("shove", s)).includes("Command it"));
+    const fallen = add(makeToken({ id: "b73down", x: 2 * GRID, y: 0 }));
+    fallen.actor.system.attributes.hp = { value: 0, max: 10 };
+    combat.combatants.push({ tokenId: fallen.id }, { tokenId: pet.id }, { tokenId: owner.id });
+    assert.equal(GS.summaryFor(pet).downAlly, true, "an ally at 0 HP");
+    assert.ok(goalIds(GS.summaryFor(owner)).includes("healing"), "an ordinary creature gets first aid for it");
+    assert.ok(!goalIds(GS.summaryFor(pet)).includes("healing"), "the spirit does not");
+    pet.actor.statuses.add("grappled");
+    pet.actor.items = [{ name: "Rope", type: "loot", system: { properties: [] } }];
+    for (const id of ["escape", "utilize"]) assert.ok(goalIds(GS.summaryFor(pet)).includes(id), `${id}: ${goalIds(GS.summaryFor(pet))}`);
+    pet.actor.statuses.delete("grappled");
+    pet.actor.items = [];
     owner.actor.items = [];
     assert.equal(GS.summaryFor(pet).helper, "beast", "a summon without Summon Beast is not the spirit");
     flag = undefined;
@@ -2077,6 +2088,10 @@ await test("18.7a summaryFor: a Bestial Spirit by mark and spell or by name, a C
     assert.deepEqual(l2Labels("attack", GS.summaryFor(pet)), ["Instead of one of your attacks"]);
     owner.actor.items.push({ name: "Investment of the Chain Master", type: "feat", system: { identifier: "investment-of-the-chain-master", activities: [] } });
     assert.deepEqual(l2Labels("attack", GS.summaryFor(pet)), ["Command it", "Instead of one of your attacks"]);
+    owner.actor.items.push(cureWounds());
+    assert.deepEqual(GS.summaryFor(pet).touch, [], "200 ft: no touch spell, pact or not");
+    pet._source.x = GRID;
+    assert.deepEqual(GS.summaryFor(pet).touch.map(x => x.name), ["Cure Wounds"], "near: the touch spell");
   } finally { globalThis.game.settings = had; scene.tokens.length = 0; combat.combatants.length = 0; }
 });
 

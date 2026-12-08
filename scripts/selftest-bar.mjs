@@ -1753,10 +1753,10 @@ export async function goalSteps(t, h) {
   }, { proposals: false });
 
   await h.layoutStep("Bestial Spirit bar: level 1 offers Attack and Shove, never Grapple", async () => {
-    // asserts: scripts/goal-scene.mjs:132 (helperFacts), scripts/goal-tree.mjs:136 (helperHas)
+    // asserts: scripts/goal-scene.mjs:139 (helper "bestial"), scripts/goal-tree.mjs:161 (bestial goal list)
     let spirit = null, spiritActor = null;
     try {
-      spiritActor = await t.actor({ name: "Test Bestial Spirit", type: "npc", system: { attributes: { hp: { value: 20, max: 20 } }, details: { type: { value: "beast" } } },
+      spiritActor = await t.actor({ name: "Bestial Spirit", type: "npc", system: { attributes: { hp: { value: 20, max: 20 } }, details: { type: { value: "beast" } } },
         prototypeToken: { actorLink: true, disposition: 1 } });
       spirit = await t.token(spiritActor, { x: 1 * SQ, y: 7 * SQ });
       await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: spirit.id, sceneId: spirit.parent.id, actorId: spirit.actorId, initiative: 1 }]);
