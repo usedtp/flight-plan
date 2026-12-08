@@ -495,7 +495,7 @@ export async function areaSteps(t, h) {
 
 /** Spells, features and companions through the bar, cards and windows. */
 export async function spellUiSteps(t, h) {
-  const { BAR, SQ, ally: at, barStep, cardButton, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, pickCreature, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, useActivity, view, whereLeft: where } = h;
+  const { BAR, SQ, ally: at, barStep, cardButton, clickMap, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, pickCreature, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, useActivity, view, whereLeft: where } = h;
   /* ---- Spells and features (0.16.0) ---- */
 
   await barStep("Bar: Extra move menu, then the card's Skip", async () => {
@@ -680,18 +680,194 @@ export async function spellUiSteps(t, h) {
     } finally { await spider.delete(); }
   });
 
-  await barStep("Bar: Ready move, then Readied move now on the goblin's turn", async () => {
-    await savePlan(ft, [{ waypoints: [east(3)] }]);
+  /* ---- Ready any action (0.43.0, B69, 05 section 23) ---- */
+
+  const q = sel => document.querySelector(`${BAR} ${sel}`);
+  const readyFlag = () => ft.getFlag(MODULE_ID, "ready");
+  const fighterAttacks = before => messages().filter(m => !before.has(m.id) && (m.speaker?.token === ft.id || m.speaker?.actor === fighter.id) && m.rolls?.length);
+  const usageOf = (before, name) => messages().find(m => !before.has(m.id) && m.getAssociatedItem?.()?.name === name);
+  const closeRolls = async () => {
+    for (const app of [...foundry.applications.instances.values()]) if (app.constructor.name.includes("Roll")) await app.close();
+  };
+  /** Apply saves a plan only when the GM may not suggest paths. Starts with no readied action and a free Reaction. */
+  const readyStep = (name, fn) => barStep(name, async () => {
+    const proposals = game.settings.get(MODULE_ID, "gmProposals");
+    const cb = Array.from(combat.combatants).find(c => c.tokenId === ft.id);
+    const free = async () => {
+      if (readyFlag()) await ft.unsetFlag(MODULE_ID, "ready");
+      if (cb.getFlag(MODULE_ID, "reaction")) await cb.unsetFlag(MODULE_ID, "reaction");
+    };
+    try {
+      await game.settings.set(MODULE_ID, "gmProposals", false);
+      await free();
+      await turnOf(ft);
+      await fn(cb);
+    } finally {
+      await closeRolls();
+      await free();
+      await savePlan(ft, []);
+      await game.settings.set(MODULE_ID, "gmProposals", proposals);
+    }
+  }, { on: featureMovesOn() });
+  const pick = async (fp, sel, what) => {
+    await until(() => q(sel), () => `${what} on the bar`);
+    await press(t, fp, sel);
+  };
+  const readyWith = async trigger => {
+    await pick("when", `[data-fp="when"][data-when="ready"]`, "the When card");
+    await pick("trigger", `[data-fp="trigger"][data-trigger="${trigger ? "text" : "reach"}"]`, "the Trigger card");
+    if (!trigger) return;
+    await until(() => q(`[data-fp="triggertext"]`), "the trigger box");
+    const box = q(`[data-fp="triggertext"]`);
+    box.value = trigger;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  await readyStep("Bar: Ready an attack; a goblin entering reach is stopped there, and the readied attack is the Reaction", async cb => {
+    const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
+    try {
+      await made[0].update({ "system.equipped": true });
+      await place(gt, 5, 5);
+      let before = ids();
+      await select(ft);
+      await press(t, "goal-attack");
+      await pick("use", `[data-fp="use"][data-use="${made[0].id}"]`, "Longsword");
+      await readyWith(null);
+      await until(() => !q(`[data-fp="aim"]`), "no Target step on a readied attack");
+      await press(t, "apply");
+      await until(() => readyFlag()?.kind === "action" && readyFlag()?.trigger?.type === "reach", () => `flag: ${JSON.stringify(readyFlag())}`);
+      const card = await newCard(before, "ready");
+      const button = new DOMParser().parseFromString(card.content, "text/html").querySelector(`button[data-action="fp-readied"]`);
+      t.equal(button?.textContent.trim(), "Readied Longsword attack now", card.content);
+      t.equal(fighterAttacks(before).length, 0, "no attack roll yet");
+
+      await turnOf(gt);
+      before = ids();
+      const done = executePlan({ type: "submit", tokenUuid: gt.uuid, waypoints: [east(2), east(2, 3)], planId: foundry.utils.randomID(), from: game.user.id });
+      const stop = await newCard(before, "pam");
+      await until(() => gt._source.x === 2 * SQ && gt._source.y === 5 * SQ, () => `stopped on the first square within 5 ft: ${where(gt)}`);
+      const labels = [...new DOMParser().parseFromString(stop.content, "text/html").querySelectorAll("button")].map(b => b.textContent.trim()).join(" | ");
+      t.equal(labels, "Readied Longsword attack now | Continue", stop.content);
+      await cardButton(t, stop, "fp-readied");
+      await until(() => cb.getFlag(MODULE_ID, "reaction")?.what === "Readied Longsword attack", () => JSON.stringify(cb.getFlag(MODULE_ID, "reaction")));
+      t.ok(!readyFlag(), `flag gone: ${JSON.stringify(readyFlag())}`);
+      await until(() => usageOf(before, "Longsword"), "a usage card for the Longsword");
+      await done;
+      await until(() => gt._source.y === 3 * SQ, () => `the move went on: ${where(gt)}`);
+    } finally {
+      await place(gt, 12, 8);
+      for (const item of made) await item.delete();
+    }
+  });
+
+  await readyStep("Bar: Ready Help with a typed trigger; it uses the Reaction and no item", async cb => {
+    let before = ids();
     await select(ft);
-    await press(t, "ready");
-    await dialog(t, { title: "Ready move", fields: { trigger: "self-test" } });
-    await until(() => readyOf(ft), "held");
+    await press(t, "goal-help");
+    await pick("choice", `[data-fp="choice"][data-choice="check"]`, "Assist an ability check");
+    await readyWith("the door opens");
+    await press(t, "apply");
+    const card = await newCard(before, "ready");
+    t.ok(card.content.includes("Trigger: the door opens."), card.content);
+    await turnOf(gt);
+    before = ids();
+    await onReadiedMessage({ tokenUuid: ft.uuid, from: game.user.id });
+    await until(() => cb.getFlag(MODULE_ID, "reaction")?.what === "Readied Help", () => JSON.stringify(cb.getFlag(MODULE_ID, "reaction")));
+    const said = await newCard(before, "ready");
+    t.ok(said.content.includes("Take the Help action now."), said.content);
+    t.ok(!messages().some(m => !before.has(m.id) && m.getAssociatedItem?.()), "no usage card");
+  });
+
+  await readyStep("Bar: no When card once the Reaction is used", async cb => {
+    const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
+    try {
+      await made[0].update({ "system.equipped": true });
+      const open = async () => {
+        await select(ft);
+        await press(t, "goal-attack");
+        await pick("use", `[data-fp="use"][data-use="${made[0].id}"]`, "Longsword");
+      };
+      await open();
+      await until(() => q(`[data-fp="when"]`), "the When card with a free Reaction");
+      await press(t, "apply");
+      await markReaction(ft, "Shield");
+      await open();
+      await until(() => q(`[data-fp="use"][data-use="${made[0].id}"]`)?.getAttribute("aria-pressed") === "true", "Longsword marked");
+      t.ok(!q(`[data-fp="when"]`), "no When card");
+      await press(t, "apply");
+    } finally { for (const item of made) await item.delete(); }
+  });
+
+  await readyStep("Ready: what was readied is gone at the start of the next turn", async () => {
+    await onReadyMessage({ tokenUuid: ft.uuid, from: game.user.id, ready: { kind: "action", goal: "help", label: "Help", use: null, trigger: { type: "reach" } } });
+    t.equal(readyFlag()?.label, "Help", "readied");
+    await turnOf(gt);
+    await turnOf(ft);
+    await until(() => !readyFlag(), () => `gone: ${JSON.stringify(readyFlag())}`);
+  });
+
+  /** Ready Hold Person from the bar with two level 2 slots; ends with the slot spent and the spell held. */
+  const withHeldSpell = async fn => {
+    const was = { value: fighter.system.spells.spell2.value, override: fighter.system.spells.spell2.override };
+    const made = await t.items(fighter, "dnd5e.spells24", ["Hold Person"]);
+    const held = () => Array.from(fighter.concentration.effects);
+    try {
+      await made[0].update({ "system.prepared": 1 });
+      await fighter.update({ "system.spells.spell2.value": 2, "system.spells.spell2.override": 2 });
+      await select(ft);
+      await press(t, "goal-control");
+      await pick("choice", `[data-fp="choice"][data-choice="multiple"]`, "Multiple target"); // Hold Person upcasts to more targets
+      await pick("card", `[data-fp="card"][data-card="Hold Person"]`, "Hold Person");
+      await readyWith("it moves");
+      await press(t, "apply");
+      await until(() => readyFlag()?.label === "Hold Person", () => `flag: ${JSON.stringify(readyFlag())}`);
+      t.equal(fighter.system.spells.spell2.value, 1, "the slot is spent at Apply");
+      t.ok(held().some(e => e.name.includes("Hold Person")), `held with Concentration: ${held().map(e => e.name).join(", ")}`);
+      await fn(held);
+    } finally {
+      await fighter.endConcentration();
+      await fighter.update({ "system.spells.spell2.value": was.value, "system.spells.spell2.override": was.override });
+      for (const item of made) await item.delete();
+    }
+  };
+
+  await readyStep("Bar: a readied spell spends its slot at Apply, not again when it goes off", async () => {
+    await withHeldSpell(async () => {
+      await turnOf(gt);
+      const before = ids();
+      await onReadiedMessage({ tokenUuid: ft.uuid, from: game.user.id });
+      await until(() => usageOf(before, "Hold Person"), "a usage card for Hold Person");
+      t.equal(fighter.system.spells.spell2.value, 1, "still one slot spent");
+    });
+  });
+
+  await readyStep("Bar: a readied spell is lost when Concentration ends", async () => {
+    await withHeldSpell(async held => {
+      const before = ids();
+      await held()[0].delete();
+      await until(() => !readyFlag(), () => `flag gone: ${JSON.stringify(readyFlag())}`);
+      const card = await newCard(before, "ready");
+      t.ok(card.content.includes("Readied Hold Person is lost (Concentration ended)"), card.content);
+    });
+  });
+
+  await readyStep("Bar: a readied move holds still at Apply and runs when it goes off", async cb => {
+    await select(ft);
+    await press(t, "goal-movement");
+    await pick("choice", `[data-fp="choice"][data-choice="walk"]`, "Walk");
+    await clickMap(3, 5);
+    await readyWith("self-test");
+    await press(t, "apply");
+    await until(() => readyFlag()?.kind === "move", () => `held: ${JSON.stringify(readyFlag())}`);
+    await pause(500);
+    t.equal(ft._source.x, SQ, `not moved at Apply: ${where(ft)}`);
     await turnOf(gt);
     await select(ft);
+    t.ok(!q(`[data-fp="ready"]`), "no Ready move button");
     await press(t, "readied");
     await until(() => ft._source.x === 3 * SQ, () => where(ft));
-    await until(() => reactionUsed(ft), "Reaction used");
-  }, { on: featureMovesOn() });
+    await until(() => cb.getFlag(MODULE_ID, "reaction")?.what === "Readied move", () => JSON.stringify(cb.getFlag(MODULE_ID, "reaction")));
+  });
 
   /* ---- Companions (0.17.0) ---- */
 
