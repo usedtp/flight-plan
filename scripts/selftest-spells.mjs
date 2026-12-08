@@ -690,7 +690,10 @@ export async function spellUiSteps(t, h) {
     for (const app of [...foundry.applications.instances.values()]) if (app.constructor.name.includes("Roll")) await app.close();
   };
   /** Apply saves a plan only when the GM may not suggest paths. Starts with no readied action and a free Reaction. */
-  const readyStep = (name, fn) => barStep(name, async () => {
+  // A dry run presses the released bar, which has no When card.
+  const readyStep = (name, fn) => (globalThis.flightPlanDryRun && name.startsWith("Bar:")
+    ? t.step(name, async () => t.notRun("dry run: the new bar buttons are in the installed bar only"))
+    : barStep(name, async () => {
     const proposals = game.settings.get(MODULE_ID, "gmProposals");
     const cb = Array.from(combat.combatants).find(c => c.tokenId === ft.id);
     const free = async () => {
@@ -708,7 +711,7 @@ export async function spellUiSteps(t, h) {
       await savePlan(ft, []);
       await game.settings.set(MODULE_ID, "gmProposals", proposals);
     }
-  }, { on: featureMovesOn() });
+  }, { on: featureMovesOn() }));
   const pick = async (fp, sel, what) => {
     await until(() => q(sel), () => `${what} on the bar`);
     await press(t, fp, sel);
