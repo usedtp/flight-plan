@@ -726,12 +726,13 @@ export async function spellUiSteps(t, h) {
   await readyStep("Bar: Ready an attack; a goblin entering reach is stopped there, and the readied attack is the Reaction", async cb => {
     const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
     try {
-      await made[0].update({ "system.equipped": true });
+      const sword = made.find(i => i.name === "Longsword");
+      await sword.update({ "system.equipped": true });
       await place(gt, 5, 5);
       let before = ids();
       await select(ft);
       await press(t, "goal-attack");
-      await pick("use", `[data-fp="use"][data-use="${made[0].id}"]`, "Longsword");
+      await pick("use", `[data-fp="use"][data-use="${sword.id}"]`, "Longsword");
       await readyWith(null);
       await until(() => !q(`[data-fp="aim"]`), "no Target step on a readied attack");
       await press(t, "apply");
@@ -781,18 +782,19 @@ export async function spellUiSteps(t, h) {
   await readyStep("Bar: no When card once the Reaction is used", async cb => {
     const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
     try {
-      await made[0].update({ "system.equipped": true });
+      const sword = made.find(i => i.name === "Longsword");
+      await sword.update({ "system.equipped": true });
       const open = async () => {
         await select(ft);
         await press(t, "goal-attack");
-        await pick("use", `[data-fp="use"][data-use="${made[0].id}"]`, "Longsword");
+        await pick("use", `[data-fp="use"][data-use="${sword.id}"]`, "Longsword");
       };
       await open();
       await until(() => q(`[data-fp="when"]`), "the When card with a free Reaction");
       await press(t, "apply");
       await markReaction(ft, "Shield");
       await open();
-      await until(() => q(`[data-fp="use"][data-use="${made[0].id}"]`)?.getAttribute("aria-pressed") === "true", "Longsword marked");
+      await until(() => q(`[data-fp="use"][data-use="${sword.id}"]`)?.getAttribute("aria-pressed") === "true", "Longsword marked");
       t.ok(!q(`[data-fp="when"]`), "no When card");
       await press(t, "apply");
     } finally { for (const item of made) await item.delete(); }
@@ -812,7 +814,7 @@ export async function spellUiSteps(t, h) {
     const made = await t.items(fighter, "dnd5e.spells24", ["Hold Person"]);
     const held = () => Array.from(fighter.concentration.effects);
     try {
-      await made[0].update({ "system.prepared": 1 });
+      await made.find(i => i.name === "Hold Person").update({ "system.prepared": 1 });
       await fighter.update({ "system.spells.spell2.value": 2, "system.spells.spell2.override": 2 });
       await select(ft);
       await press(t, "goal-control");
