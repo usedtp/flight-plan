@@ -165,7 +165,7 @@ export function goalCards(goal, summary, state) {
   if (state?.away) cards += awayCard(state.away, row);
   if (state?.explore) cards += exploreCard(state.explore, row);
   const steps = stepsFor(goal.id, state?.choice ?? null, spell, { ...summary, flank: !!state?.flank });
-  const next = nextStep(steps, state);
+  const next = choices.length && !pickedChoice && steps[0]?.id === "targets" ? null : nextStep(steps, state); // the open card is the next thing
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><button type="button" class="fp-fold" data-fp="reopen" title="Open this goal again.">${fold}</button>${cards}${next ? `<div class="fp-next">Next: ${esc(next.label)}</div>` : ""}</div>`;
 }
 

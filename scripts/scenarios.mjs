@@ -964,19 +964,19 @@ async function retreatOn(d, h, token) {
 }
 
 const avoid = {
-  id: "avoid", title: "Retreat: How row, Avoid row and Opportunity Attack warning", summary: "The How and Avoid rows on the planning bar, and the warning when a path leaves an enemy's reach.",
+  id: "avoid", title: "Retreat: How row, Avoid row and Opportunity Attack warning", summary: "The How row and the Retreat card on the planning bar, and the warning when a path leaves an enemy's reach.",
   settings: [...on(), { key: "gmProposals", value: false }],
   setup: t => base(t, { goblinAt: [2, 6] }),
   steps: [
     {
       id: "how",
       instruction: "Look at the planning bar for Test Fighter after Goals, Retreat.",
-      expected: "A How row with Walk (marked), Climb, Swim, the jumps and Something else.... An Avoid row with Disengage.",
+      expected: "A How row with Walk (marked), Climb, Swim, the jumps and Something else.... The Retreat card has Disengage.",
       prepare: async (d, h) => { await reset(d, h); await retreatOn(d, h, d.ft); },
       check: () => {
         const ways = [...document.querySelectorAll(`${BAR} [data-fp="how"]`)].map(b => b.dataset.how);
         const walk = document.querySelector(`${BAR} [data-fp="how"][data-how=""]`);
-        const dis = document.querySelector(`${BAR} [data-fp="avoid"][data-avoid="disengage"]`);
+        const dis = document.querySelector(`${BAR} [data-fp="choice"][data-choice="disengageMove"]`);
         return result(["", "climb", "swim"].every(w => ways.includes(w)) && walk?.getAttribute("aria-pressed") === "true" && !!dis?.offsetParent,
           `How row: ${ways.map(w => w || "walk").join(", ") || "none"}; Walk marked ${walk?.getAttribute("aria-pressed")}; Disengage ${dis?.offsetParent ? "shown" : "missing"}`);
       }
@@ -990,10 +990,10 @@ const avoid = {
     },
     {
       id: "disengage",
-      instruction: "Look at the bar and the map after Disengage was chosen in the Avoid row of that path.",
+      instruction: "Look at the bar and the map after Disengage was chosen on the Retreat card for that path.",
       expected: "The bar reads No Opportunity Attacks: Disengage. The red ring and its label are gone.",
       prepare: thenDo(async (d, h) => avoid.steps[1].prepare(d, h), async (d, h) => {
-        await pressBar(h.t, "avoid", `[data-fp="avoid"][data-avoid="disengage"]`);
+        await pressBar(h.t, "choice", `[data-fp="choice"][data-choice="disengageMove"]`);
         await h.t.until(() => barStatus().includes("No Opportunity Attacks"), () => `bar: "${barStatus()}"`);
       }),
       check: () => result(barStatus().includes("No Opportunity Attacks: Disengage.") && !mapTexts().includes("Opportunity Attack: Test Goblin"), `bar: "${barStatus()}"; ${labels()}`)

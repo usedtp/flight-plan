@@ -598,15 +598,15 @@ export async function layoutSteps(t, h) {
     await until(() => !barText().includes("Dashed"), () => `Dashed gone from the bar: "${barText()}"`);
   });
 
-  await layoutStep("Bar layout: Goals opens the goal rows, and a goal opens the planner with its card and steps (05b 18.1)", async () => {
-    t.equal(visible("goal-retreat"), false, "goal rows hidden while Goals is closed");
+  await layoutStep("Bar layout: the goal rows are open, and a goal opens the planner with its card and next step (05b 18.1)", async () => {
+    t.equal(visible("goal-retreat"), true, "goal rows are open without a press (05 22.5)");
     await press(t, "goal-retreat");
     await until(() => visible("apply"), "planner open (Apply on the bar)");
     const box = () => document.querySelector(`${BAR} .fp-goal`)?.textContent ?? "";
-    t.ok(box().includes("Get away › Retreat") && box().includes("The path") && box().includes("Rest of turn"), `goal fold line and steps on the bar: "${box()}"`);
+    t.ok(box().includes("Get away › Retreat") && box().includes("Next: Way out"), `goal fold line and next step on the bar: "${box()}"`);
     await key("Escape");
     await until(() => !get("apply"), "planner closed");
-    // the goal rows are in the page (hidden while Goals is closed); read them as drawn
+    // read the goal rows as drawn
     const goalButtons = [...document.querySelectorAll(`${BAR} [data-fp^="goal-"]`)];
     t.ok(goalButtons.length >= 10, `goal buttons drawn: ${goalButtons.length}`);
     t.equal(goalButtons.filter(b => b.disabled || b.getAttribute("aria-disabled") === "true" || /fp-off|fp-grey/.test(b.className)).length, 0, `no goal button disabled or grey: ${goalButtons.map(b => b.className).join("|")}`);
@@ -838,7 +838,7 @@ export async function goalSteps(t, h) {
     const made = [...await equip(fighter, ["Longsword", "Longbow"]), ...await equip(fighter, ["Dagger"], false), ...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Fireball"])];
     const ours = u => made.some(i => i.id === u.id);
     try {
-      t.equal(usesFor(ft, "next").filter(ours).map(u => u.name).join(", "), "Longsword, Cure Wounds", `Get next to (items: ${carried()})`);
+      t.equal(usesFor(ft, "next").filter(ours).map(u => u.name).join(", "), "Longsword", `Get next to: Cure Wounds deals no damage (05 22.1) (items: ${carried()})`);
       t.equal(usesFor(ft, "range").filter(ours).map(u => u.name).join(", "), "Longbow, Fire Bolt", `Get in range (items: ${carried()})`);
       t.equal(usesFor(ft, "next").filter(u => !ours(u)).map(u => u.name).join(", "), before.next.join(", "), "what the fighter already had is unchanged");
       const kinds = usesFor(ft, "next").map(u => u.kind);
@@ -1294,7 +1294,7 @@ export async function goalSteps(t, h) {
   await h.layoutStep("AoE: Burning Hands, Any enemy, Out of enemy reach, Avoid all allies, first spot, its square, Apply", async () => {
     // asserts: scripts/panel.mjs:201 (words), scripts/panel.mjs:169 (fold line), scripts/planner.mjs:350 (open again)
     const was = { x: h.ally._source.x, y: h.ally._source.y, gx: gt._source.x, gy: gt._source.y, fx: ft._source.x, fy: ft._source.y };
-    const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands"]);
+    const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands", "Fire Bolt"]); // Fire Bolt: so Single target is offered too
     for (const i of made) await i.update({ "system.prepared": 1 });
     const extra = [], entries = [];
     const find = (node, name) => (node?.name === name ? node : (node?.children ?? []).reduce((hit, c) => hit ?? find(c, name), null));
