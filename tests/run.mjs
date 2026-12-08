@@ -2007,6 +2007,79 @@ await test("18.7 summaryFor reads who the creature is: familiar and its owner wi
   } finally { globalThis.game.settings = had; scene.tokens.length = 0; combat.combatants.length = 0; }
 });
 
+// ---------- 05b section 18.7a: Chain familiar and Bestial Spirit (B73) ----------
+const feat = (name, type = null) => ({ name, type: "feat", system: { activities: type ? [act({ type })] : [] } });
+const sting = type => ({ name: "Sting", type: "weapon", system: { equipped: true, properties: [], activities: [act({ type })] } });
+const chainOf = (items, ctx = {}, spells = []) => familiarOf(spells, { chain: true, ...ctx }, items);
+await test("18.7a chain attack: instead of one of your attacks, Chain Master adds Command it, none while you are Incapacitated", () => {
+  const s = chainOf([sting("attack")]);
+  assert.ok(goalIds(s).includes("attack"), `${goalIds(s)}`);
+  assert.deepEqual(l2Labels("attack", s), ["Instead of one of your attacks"]);
+  assert.deepEqual(l2Labels("attack", chainOf([sting("attack")], { investment: true })), ["Command it", "Instead of one of your attacks"]);
+  assert.ok(!goalIds(chainOf([sting("attack")], { ownerIncapacitated: true })).includes("attack"), "you cannot give up an attack");
+});
+await test("18.7a chain forms: Scare and a save Sting are Debuff, Invisibility and Burst of Ingenuity are Buff", () => {
+  const quasit = chainOf([feat("Scare", "save"), feat("Invisibility"), spellData("Invisibility", 2)]);
+  assert.deepEqual(l2Labels("debuff", quasit), ["Single target"]);
+  assert.deepEqual(GT.level3("debuff", "single", quasit).map(r => r.name), ["Scare"]);
+  assert.deepEqual(l2Labels("buff", quasit), ["Single target"]);
+  const inv = GT.level3("buff", "single", quasit);
+  assert.deepEqual(inv.map(r => r.name), ["Invisibility"], "one row, though the stat block has it twice");
+  assert.ok(inv[0].line2.includes("its own action"), inv[0].line2);
+  const dragon = chainOf([sting("save")]);
+  assert.deepEqual(GT.level3("debuff", "single", dragon).map(r => r.name), ["Sting"]);
+  assert.ok(!goalIds(chainOf([sting("attack")])).includes("debuff"), "an attack-roll Sting is just Attack");
+  const sphinx = chainOf([feat("Burst of Ingenuity", "utility")]);
+  assert.deepEqual(GT.level3("buff", "single", sphinx).map(r => r.name), ["Burst of Ingenuity"]);
+  const both = chainOf([feat("Invisibility")], {}, [spellData("Guidance", 0)]);
+  assert.deepEqual(l2Labels("buff", both), ["Your touch spell", "It does it"]);
+  const [touch, own] = GT.level2("buff", both).map(c => c.id);
+  assert.deepEqual(GT.level3("buff", touch, both).map(r => r.name), ["Guidance"]);
+  assert.deepEqual(GT.level3("buff", own, both).map(r => r.name), ["Invisibility"]);
+});
+await test("18.7a plain familiar: the same actions without the pact add no Attack, Debuff or Buff", () => {
+  const items = [feat("Scare", "save"), feat("Invisibility"), sting("attack")];
+  const plain = familiarOf([], {}, items), chain = chainOf(items);
+  for (const id of ["attack", "debuff", "buff"]) {
+    assert.ok(goalIds(chain).includes(id), `with the pact ${id}: ${goalIds(chain)}`);
+    assert.ok(!goalIds(plain).includes(id), `without the pact ${id}: ${goalIds(plain)}`);
+  }
+});
+const BESTIAL = ["attack", "cover", "dash", "disengage", "dodge", "help", "hide", "influence", "movement", "search", "shove", "study"];
+await test("18.7a summaryFor: a Bestial Spirit by mark and spell or by name, a Chain familiar by its owner's feat at any distance", async () => {
+  const GS = await import("../scripts/goal-scene.mjs");
+  const had = globalThis.game.settings;
+  globalThis.game.settings = { get: (m, k) => ["companions", "mounts"].includes(k) };
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  try {
+    const owner = add(makeToken({ id: "b73own", x: 0, y: 0 }));
+    Object.assign(owner.actor, { uuid: "Actor.b73own", name: "Test Ranger", items: [spellData("Summon Beast", 2)], effects: [] });
+    const pet = add(makeToken({ id: "b73pet", x: GRID, y: 0 }));
+    let flag = { owner: "Actor.b73own", type: "summon" };
+    Object.assign(pet.actor, { uuid: "Actor.b73pet", name: "Test Spirit", type: "npc", effects: [], items: [], getFlag: (m, k) => (k === "companion" ? flag : undefined) });
+    pet.actor.system.details = { type: { value: "beast" } };
+    const s = GS.summaryFor(pet);
+    assert.equal(s.helper, "bestial");
+    assert.deepEqual(goalIds(s), BESTIAL, "no Grapple, no Healing");
+    assert.deepEqual(GT.level2("attack", s), [], "commands are free");
+    assert.ok(!JSON.stringify(GT.level2("shove", s)).includes("Command it"));
+    owner.actor.items = [];
+    assert.equal(GS.summaryFor(pet).helper, "beast", "a summon without Summon Beast is not the spirit");
+    flag = undefined;
+    pet.actor.name = "Bestial Spirit (Land)";
+    assert.equal(GS.summaryFor(pet).helper, "bestial", "by name alone");
+    flag = { owner: "Actor.b73own", type: "familiar" };
+    pet.actor.name = "Test Imp";
+    pet.actor.items = [sting("attack")];
+    pet._source.x = 40 * GRID;
+    assert.ok(!goalIds(GS.summaryFor(pet)).includes("attack"), "no pact");
+    owner.actor.items = [{ name: "Pact of the Chain", type: "feat", system: { identifier: "pact-of-the-chain", activities: [] } }];
+    assert.deepEqual(l2Labels("attack", GS.summaryFor(pet)), ["Instead of one of your attacks"]);
+    owner.actor.items.push({ name: "Investment of the Chain Master", type: "feat", system: { identifier: "investment-of-the-chain-master", activities: [] } });
+    assert.deepEqual(l2Labels("attack", GS.summaryFor(pet)), ["Command it", "Instead of one of your attacks"]);
+  } finally { globalThis.game.settings = had; scene.tokens.length = 0; combat.combatants.length = 0; }
+});
+
 // ---------- 05a section 17j: reach you think (B52) ----------
 await test("17j kind shared by actor, AoE reach and lit squares use the pick for a player, the GM keeps real reach", async () => {
   const RC = await import("../scripts/reach.mjs");
