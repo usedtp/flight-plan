@@ -724,6 +724,7 @@ export async function spellUiSteps(t, h) {
   };
 
   await readyStep("Bar: Ready an attack; a goblin entering reach is stopped there, and the readied attack is the Reaction", async cb => {
+    // asserts: scripts/extra.mjs:279, scripts/strikes.mjs:275, scripts/extra.mjs:304, scripts/panel.mjs:436
     const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
     try {
       const sword = made.find(i => i.name === "Longsword");
@@ -733,6 +734,7 @@ export async function spellUiSteps(t, h) {
       await select(ft);
       await press(t, "goal-attack");
       await pick("use", `[data-fp="use"][data-use="${sword.id}"]`, "Longsword");
+      await until(() => q(`[data-fp="aim"]`), "a Target step before Ready is picked");
       await readyWith(null);
       await until(() => !q(`[data-fp="aim"]`), "no Target step on a readied attack");
       await press(t, "apply");
@@ -741,6 +743,7 @@ export async function spellUiSteps(t, h) {
       const button = new DOMParser().parseFromString(card.content, "text/html").querySelector(`button[data-action="fp-readied"]`);
       t.equal(button?.textContent.trim(), "Readied Longsword attack now", card.content);
       t.equal(fighterAttacks(before).length, 0, "no attack roll yet");
+      t.ok(!usageOf(before, "Longsword"), "the sword is not used at Apply");
 
       await turnOf(gt);
       before = ids();
@@ -762,6 +765,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Bar: Ready Help with a typed trigger; it uses the Reaction and no item", async cb => {
+    // asserts: scripts/extra.mjs:277, scripts/extra.mjs:312
     let before = ids();
     await select(ft);
     await press(t, "goal-help");
@@ -780,6 +784,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Bar: no When card once the Reaction is used", async cb => {
+    // asserts: scripts/panel.mjs:178
     const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
     try {
       const sword = made.find(i => i.name === "Longsword");
@@ -801,6 +806,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Ready: what was readied is gone at the start of the next turn", async () => {
+    // asserts: scripts/extra.mjs:353
     await onReadyMessage({ tokenUuid: ft.uuid, from: game.user.id, ready: { kind: "action", goal: "help", label: "Help", use: null, trigger: { type: "reach" } } });
     t.equal(readyFlag()?.label, "Help", "readied");
     await turnOf(gt);
@@ -834,6 +840,7 @@ export async function spellUiSteps(t, h) {
   };
 
   await readyStep("Bar: a readied spell spends its slot at Apply, not again when it goes off", async () => {
+    // asserts: scripts/extra.mjs:258, scripts/extra.mjs:328
     await withHeldSpell(async () => {
       await turnOf(gt);
       const before = ids();
@@ -844,6 +851,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Bar: a readied spell is lost when Concentration ends", async () => {
+    // asserts: scripts/extra.mjs:348
     await withHeldSpell(async held => {
       const before = ids();
       await held()[0].delete();
@@ -854,6 +862,12 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Bar: a readied move holds still at Apply and runs when it goes off", async cb => {
+    // asserts: scripts/extra.mjs:273, scripts/extra.mjs:298
+    await savePlan(ft, [{ waypoints: [east(2)] }]);
+    await select(ft);
+    await until(() => q(`[data-fp="plan"]`), "the bar with a saved plan on the fighter's turn");
+    t.ok(!q(`[data-fp="ready"]`), "no Ready move button");
+    await savePlan(ft, []);
     await select(ft);
     await press(t, "goal-movement");
     await pick("choice", `[data-fp="choice"][data-choice="walk"]`, "Walk");
@@ -865,7 +879,6 @@ export async function spellUiSteps(t, h) {
     t.equal(ft._source.x, SQ, `not moved at Apply: ${where(ft)}`);
     await turnOf(gt);
     await select(ft);
-    t.ok(!q(`[data-fp="ready"]`), "no Ready move button");
     await press(t, "readied");
     await until(() => ft._source.x === 3 * SQ, () => where(ft));
     await until(() => cb.getFlag(MODULE_ID, "reaction")?.what === "Readied move", () => JSON.stringify(cb.getFlag(MODULE_ID, "reaction")));
