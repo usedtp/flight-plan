@@ -18,7 +18,7 @@ import { registerApprovalButtons, registerApprovalSetting } from "./approval.mjs
 import { registerRequestButtons } from "./requests.mjs";
 import { applyPlan, barShows, barStatus, endScenario, fillWindow, keyPress, mapClick, mapTexts, mapWaypoint, pressBar, scenarios } from "./scenarios.mjs";
 import { isHalted, liftHalt } from "./strikes.mjs";
-import { origin, remainingFor } from "./tokens.mjs";
+import { origin, remainingFor, usedThisTurn } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep, diagonalSteps, diagonalRowStep } from "./selftest-movement.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep, avoidSteps } from "./selftest-reactions.mjs";
 import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps, goalSteps } from "./selftest-bar.mjs";
@@ -253,8 +253,11 @@ export async function suite(t) {
 
   // Start a token's turn.
   const turnOf = async token => {
-    for (let i = 0; i < 4 && combat.combatant?.tokenId !== token.id; i++) { await combat.nextTurn(); view(); }
+    let advanced = false;
+    for (let i = 0; i < 4 && combat.combatant?.tokenId !== token.id; i++) { await combat.nextTurn(); view(); advanced = true; }
     await t.waitFor(() => game.combat?.combatant?.tokenId === token.id, { message: `${token.name}'s turn` });
+    // The turn start clears the movement history a moment later: a move sent before that can run out of movement.
+    if (advanced) await t.waitFor(() => usedThisTurn(token) === 0, { message: `${token.name}'s movement is back at its turn start` });
   };
   const place = async (doc, x, y) => {
     await doc.update({ x: x * SQ, y: y * SQ }, { animate: false });
@@ -367,10 +370,22 @@ export async function suite(t) {
   const messages = () => game.messages.contents;
   const ids = () => t.messageIds();
   /** A card posted after `before`, of this kind. */
-  const newCard = (before, kind, test = () => true) => t.newCard(before, m => m.getFlag(MODULE_ID, "kind") === kind && test(m), { what: `"${kind}" card` });
+  // A card that never comes says why: whose turn it is, where both stand, what movement they have and which cards came.
+  const newCard = (before, kind, test = () => true) => t.newCard(before, m => m.getFlag(MODULE_ID, "kind") === kind && test(m), { what: `"${kind}" card` })
+    .catch(err => {
+      const came = messages().filter(m => !before.has(m.id)).map(m => m.getFlag(MODULE_ID, "kind") ?? "other");
+      throw new Error(`${err.message}; turn: ${game.combat?.combatant?.name}; ${whereLeft(ft)}; ${whereLeft(gt)}; new cards: ${came.join(", ") || "none"}`);
+    });
   const dropEffects = (actor, test) => t.dropEffects(actor, test);
   /** Use an activity of one of several items made at once. Found by name: the order returned varied between runs. */
   const useActivity = (made, name, id) => t.useActivity(fighter, name, id);
+  /** Pick a weapon or item on the bar. The only one is already picked, and a second press would drop it. */
+  const pickUse = async item => {
+    const sel = `[data-fp="use"][data-use="${item.id}"]`;
+    await until(() => document.querySelector(`${BAR} ${sel}`), () => `${item.name} on the bar`);
+    if (document.querySelector(`${BAR} ${sel}`).getAttribute("aria-pressed") !== "true") await press(t, "use", sel);
+    await until(() => document.querySelector(`${BAR} ${sel}`)?.getAttribute("aria-pressed") === "true", () => `${item.name} marked`);
+  };
   const untarget = () => { for (const o of Array.from(game.user.targets)) o.setTarget(false, { releaseOthers: false }); };
   const unplan = async () => { for (const planId of running.keys()) resolvePause(planId, "stop"); };
 
@@ -484,7 +499,7 @@ export async function suite(t) {
     SQ, BAR, fighter, goblin, ft, gt, combat, view, run, atXY: at, card, turnOf, place, fresh, oaCards, arrives, noPause,
     feat, state, offered, checkFor, east, clear, effectOn, setSpeeds, upright, sits, grappled, held, drop, side,
     lastCard, wallAt, unhide, spearFor, stab, cardAbout, unhalt,
-    newest, cardWith, lastWith, left, square, scene, until, pause, whereLeft, messages, ids, newCard, dropEffects,
+    newest, cardWith, lastWith, left, pickUse, square, scene, until, pause, whereLeft, messages, ids, newCard, dropEffects,
     useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, waypoint, apply, key, shiftWheel,
     statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, safeAdvance, ally: null
   };

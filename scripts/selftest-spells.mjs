@@ -497,7 +497,7 @@ export async function areaSteps(t, h) {
 
 /** Spells, features and companions through the bar, cards and windows. */
 export async function spellUiSteps(t, h) {
-  const { BAR, SQ, ally: at, barStep, cardButton, clickMap, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, pickCreature, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, useActivity, view, whereLeft: where } = h;
+  const { BAR, SQ, ally: at, barStep, cardButton, clickMap, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, pickCreature, pickUse, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, useActivity, view, whereLeft: where } = h;
   /* ---- Spells and features (0.16.0) ---- */
 
   await barStep("Bar: Extra move menu, then the card's Skip", async () => {
@@ -718,13 +718,6 @@ export async function spellUiSteps(t, h) {
     await until(() => q(sel), () => `${what} on the bar`);
     await press(t, fp, sel);
   };
-  /** The only weapon is already picked, and a second press would drop it. */
-  const pickUse = async item => {
-    const sel = `[data-fp="use"][data-use="${item.id}"]`;
-    await until(() => q(sel), () => `${item.name} on the bar`);
-    if (q(sel).getAttribute("aria-pressed") !== "true") await press(t, "use", sel);
-    await until(() => q(sel)?.getAttribute("aria-pressed") === "true", () => `${item.name} marked`);
-  };
   const readyWith = async trigger => {
     await pick("when", `[data-fp="when"][data-when="ready"]`, "the When card");
     await pick("trigger", `[data-fp="trigger"][data-trigger="${trigger ? "text" : "reach"}"]`, "the Trigger card");
@@ -759,8 +752,6 @@ export async function spellUiSteps(t, h) {
 
       await turnOf(gt);
       view();
-      // The turn start gives the goblin its Speed back a moment later; a move sent before that runs out of movement.
-      await until(() => h.left(gt) >= 25, () => `the goblin has 25 ft for its path, got ${h.left(gt)}`);
       before = ids();
       const why = () => JSON.stringify({ flag: readyFlag(), reaction: reactionUsed(ft)?.what ?? null, cant: cantReact(ft), react: canReact(ft),
         sees: canSee(ft, gt, { to: { x: 2 * SQ, y: 5 * SQ, elevation: 0, width: 1, height: 1 } }), turn: isTurnOf(gt), override: getOverride(gt),
