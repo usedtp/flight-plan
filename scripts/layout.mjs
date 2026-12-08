@@ -64,11 +64,11 @@ export const HOLD_PLACE = { escape: "now", slip: "now", escapeArtist: "now", fre
 /**
  * Sections of the bar, in drawing order.
  * @param {{fp: string, place?: string}[]} items  buttons the bar would show now
- * @param {{gm: boolean, planning: boolean, fixOpen?: boolean, goalsOpen?: boolean, moreOpen?: boolean}} o
+ * @param {{gm: boolean, planning: boolean, fixOpen?: boolean, moreOpen?: boolean}} o
  * @returns {{header: object[], rows: {id: string, label: string, items: object[], menu: string|null, hidden: boolean}[], toggles: string[]}}
- *   toggles: the menu buttons to draw (fix, goals, more); each sits at the right of its row.
+ *   toggles: the menu buttons to draw (more, fix).
  */
-export function layoutBar(items, { gm, planning, fixOpen = false, goalsOpen = false, moreOpen = false } = {}) {
+export function layoutBar(items, { gm, planning, fixOpen = false, moreOpen = false } = {}) {
   const by = new Map(Object.keys(ROWS).map(r => [r, []]));
   const header = [];
   for (const item of items) {
@@ -83,11 +83,10 @@ export function layoutBar(items, { gm, planning, fixOpen = false, goalsOpen = fa
   if (planning) {
     rows = [row("now"), row("what"), row("target"), row("travel"), row("avoid"), row("edit"), row("finish")];
   } else if (gm) {
-    // GM (17a): Now, Move, Action with Goals and Fix at its right; goal rows (05b 18.1) and the Fix menu open below.
-    rows = [row("now"), row("move"), row("action"),
-      ...GROUP_ROWS.map(id => row(id, "goals", goalsOpen)),
+    // GM like the player (05 22.5): Now, the goal rows, Move and Action under More, then the Fix menu.
+    rows = [row("now"), ...GROUP_ROWS.map(id => row(id)), row("move", "more", moreOpen), row("action", "more", moreOpen),
       row("speed", MENU.speed, fixOpen), row("position", MENU.position, fixOpen), row("setup", MENU.setup, fixOpen)];
-    toggles.push("goals", "fix");
+    toggles.push("more", "fix");
   } else {
     // Player (17a, 05b 18.1): goal rows replace Move, Action and Ask GM, which stay in the page under More.
     rows = [row("now"), ...GROUP_ROWS.map(id => row(id)),

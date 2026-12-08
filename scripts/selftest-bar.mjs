@@ -1024,6 +1024,7 @@ export async function goalSteps(t, h) {
       await press(t, "choice", '[data-fp="choice"][data-choice="single"]');
       await until(() => box().querySelector('[data-fp="card"]'), () => `level 3 card (box: "${box().textContent}")`);
       t.ok(box().querySelector(".fp-fold").textContent.endsWith("Single target"), `fold line grows: "${box().querySelector(".fp-fold").textContent}"`);
+      // asserts: scripts/panel.mjs:151 (level 2 folds), scripts/panel.mjs:152 (level 3 folds)
       t.equal(box().querySelectorAll('[data-fp="choice"]').length, 0, "level 2 folded away");
       const bolt = () => box().querySelector('[data-fp="card"][data-card="Fire Bolt"]');
       t.ok(bolt()?.querySelector(".fp-l2")?.textContent.startsWith("Action"), `Fire Bolt row, line 2: "${bolt()?.textContent}"`);
@@ -1291,6 +1292,7 @@ export async function goalSteps(t, h) {
   };
 
   await h.layoutStep("AoE: Burning Hands, Any enemy, Out of enemy reach, Avoid all allies, first spot, its square, Apply", async () => {
+    // asserts: scripts/panel.mjs:201 (words), scripts/panel.mjs:169 (fold line), scripts/planner.mjs:350 (open again)
     const was = { x: h.ally._source.x, y: h.ally._source.y, gx: gt._source.x, gy: gt._source.y, fx: ft._source.x, fy: ft._source.y };
     const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands"]);
     for (const i of made) await i.update({ "system.prepared": 1 });
@@ -1334,6 +1336,7 @@ export async function goalSteps(t, h) {
       await press(t, "aoeyou", '[data-fp="aoeyou"][data-you="safe"]');
       await until(() => q('[data-fp="aoeallies"][data-mode="avoid"]'), () => `Allies step: ${q(".fp-goal")?.textContent}`);
       const tall = document.querySelector(BAR).getBoundingClientRect().height, view = canvas.app.view.getBoundingClientRect().height;
+      console.log(`flight-plan self-test: bar height ${tall} of ${view}, window ${innerWidth} x ${innerHeight}`);
       t.ok(tall > 0 && tall < view / 2, `bar height ${tall} under half of the map view ${view}`);
       await press(t, "aoeallies", '[data-fp="aoeallies"][data-mode="avoid"]');
       await until(() => q('[data-fp="aoespot"][data-spot="0"]') && preview()?.fpArea, () => `spots and preview: ${q(".fp-goal")?.textContent}`);
@@ -2024,7 +2027,7 @@ export async function goalSteps(t, h) {
   }, { proposals: false });
 
   await h.layoutStep("Walk fixes bar: heading, goals without a press, Hide and Drop prone once, More shows Hide", async () => {
-    // asserts: scripts/layout.mjs layoutBar (GM), scripts/panel.mjs fp-ask
+    // asserts: scripts/layout.mjs:86 (GM rows), scripts/panel.mjs:582 (heading)
     const was = game.settings.get(MODULE_ID, "hide");
     try {
       await game.settings.set(MODULE_ID, "hide", true);
@@ -2079,7 +2082,7 @@ export async function goalSteps(t, h) {
   };
 
   await h.layoutStep("Walk fixes bar: Attack takes no heal, buff or control spell, and targets the enemy only", async () => {
-    // asserts: scripts/goal-core.mjs usesForGoal, scripts/goals.mjs targetsFor
+    // asserts: scripts/goal-core.mjs:78 (damage spells only), scripts/goals.mjs:49 (enemy targets)
     await walkFixes(["Sacred Flame", "Healing Word", "Bless", "Command"], async () => {
       await press(t, "goal-attack");
       await until(() => texts("use").some(x => x.startsWith("Sacred Flame")), () => `With row (bar shows: ${shown()})`);
@@ -2091,7 +2094,7 @@ export async function goalSteps(t, h) {
   }, { proposals: false });
 
   await h.layoutStep("Walk fixes bar: Healing Word targets You then the ally; Command targets the goblin only", async () => {
-    // asserts: scripts/familiar-sight.mjs sightTargets side
+    // asserts: scripts/familiar-sight.mjs:128 (side), scripts/familiar-sight.mjs:138 (You first)
     await walkFixes(["Healing Word", "Command"], async () => {
       await pickSpell("healing", "Healing Word");
       t.equal(sightNames().join(","), `You,${h.ally.name}`, "Healing Word targets");
@@ -2104,7 +2107,7 @@ export async function goalSteps(t, h) {
   }, { proposals: false });
 
   await h.layoutStep("Walk fixes bar: Retreat shows Disengage and Dash once each, both on, saved as disengageDash", async () => {
-    // asserts: scripts/goal-tree.mjs retreatChoice, scripts/panel.mjs Retreat rows
+    // asserts: scripts/goal-tree.mjs:277 (choice id), scripts/panel.mjs:147 (both on), scripts/panel.mjs:393 (no Avoid Disengage)
     await walkFixes([], async () => {
       await press(t, "goal-retreat");
       const row = id => `[data-fp="choice"][data-choice="${id}"]`;

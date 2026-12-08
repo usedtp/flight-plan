@@ -746,7 +746,7 @@ await test("17g.2 and 17g.4: warning and route words", () => {
 // ---------- 17i lit squares (0.26.0, B51) ----------
 const GC = await import("../scripts/goal-core.mjs");
 const weapon = (name, type, range, extra = {}) => ({ id: name, name, type: "weapon", system: { equipped: true, type: { value: type, baseItem: extra.base }, range: { units: "ft", ...range }, activities: [] , ...extra.sys } });
-const spell = (name, range, { attack = false, template = "" } = {}) => ({ id: name, name, type: "spell", system: { range, target: { template: { type: template } }, activities: attack ? [{ type: "attack", attack: { type: { value: "ranged" } } }] : [{ type: "heal" }] } });
+const spell = (name, range, { attack = false, template = "" } = {}) => ({ id: name, name, type: "spell", system: { range, target: { template: { type: template } }, activities: attack ? [{ type: "attack", attack: { type: { value: "ranged" } }, damage: { parts: [{}] } }] : [{ type: "heal" }] } });
 const longbow = GC.useOf(weapon("Longbow", "martialR", { value: 150, long: 600 }));
 const handXbow = GC.useOf(weapon("Hand Crossbow", "simpleR", { value: 30, long: 120 }, { base: "handcrossbow" }));
 const fireBolt = GC.useOf(spell("Fire Bolt", { units: "ft", value: "120" }, { attack: true }));
@@ -784,7 +784,7 @@ await test("17i uses: melee and touch for Get next to, ranged for Get in range; 
     spell("Fireball", { units: "ft", value: "150" }, { template: "sphere" }), spell("Shield", { units: "self" })
   ];
   const uses = items.map(i => GC.useOf(i, { character: true }));
-  assert.equal(GC.usesForGoal(uses, "next").map(u => u.name).join(", "), "Longsword, Cure Wounds");
+  assert.equal(GC.usesForGoal(uses, "next").map(u => u.name).join(", "), "Longsword", "a healing touch spell is not an attack (05 22.1)");
   assert.equal(GC.usesForGoal(uses, "range").map(u => u.name).join(", "), "Longbow, Fire Bolt");
   const npcDagger = GC.useOf(items[2], { character: false });
   assert.equal(npcDagger.melee && npcDagger.ranged, true, "an NPC's thrown dagger is both");
@@ -1583,9 +1583,9 @@ await test("18.5 hows apply: Movement shows only the hows this creature has", ()
   assert.deepEqual(GT.level2("movement", walker({ teleports: ["Misty Step"] })).find(c => c.id === "teleport").line2, "Misty Step");
 });
 await test("18.5 Retreat and Leave a hazard hows", () => {
-  assert.deepEqual(l2("retreat", walker()), ["Disengage then move", "Dash", "Disengage and Dash"]);
+  assert.deepEqual(l2("retreat", walker()), ["Disengage", "Dash"]);
   assert.deepEqual(l2("retreat", walker({ speeds: { walk: 30, fly: 30 }, teleports: ["Misty Step"], water: true, climbable: true })),
-    ["Disengage then move", "Dash", "Disengage and Dash", "Teleport", "Climb", "Swim", "Fly"]);
+    ["Disengage", "Dash", "Teleport", "Climb", "Swim", "Fly"]);
   assert.deepEqual(l2("hazard", walker()), ["Walk", "Long Jump", "High Jump", "Dash"]);
   assert.deepEqual(l2("hazard", walker({ climbable: true, water: true, teleports: ["Misty Step"] })), ["Walk", "Long Jump", "High Jump", "Climb", "Swim", "Dash", "Teleport"]);
 });
@@ -2502,11 +2502,12 @@ await test("B114 Targets card side: Healing and Buff list you and allies, Spell 
   assert.deepEqual(rows("debuff"), ["foe"]);
 });
 await test("B114 spells for another creature only are marked", () => {
-  const actor = d => ({ type: "character", system: { attributes: {} }, statuses: new Set(), items: [{ id: "x", name: "X", type: "spell", system: { level: 1, prepared: 1, target: { affects: { type: d.type } }, description: { value: d.text ?? "" }, range: { value: 30, units: "ft" }, activities: [] } }] });
-  const other = a => !!GT.summarise(a).spells[0]?.otherOnly;
-  assert.equal(other(actor({ type: "willing", text: "<p>You touch another creature that is willing.</p>" })), true);
-  assert.equal(other(actor({ type: "ally" })), true);
-  assert.equal(other(actor({ type: "creature", text: "<p>A creature of your choice regains Hit Points.</p>" })), false);
+  // Real pack values (knowledge/dnd5e-api.md, 2026-12-08): Warding Bond, Aura of Life, Healing Word (dnd5e.spells24).
+  const actor = (name, type, text) => ({ type: "character", system: { attributes: {} }, statuses: new Set(), items: [{ id: name, name, type: "spell", system: { level: 1, prepared: 1, target: { affects: { type } }, description: { value: text }, range: { value: 30, units: "ft" }, activities: [] } }] });
+  const other = (...a) => !!GT.summarise(actor(...a)).spells[0]?.otherOnly;
+  assert.equal(other("Warding Bond", "willing", "<p>You touch another creature that is willing and create a mystic connection.</p>"), true);
+  assert.equal(other("Aura of Life", "ally", ""), true);
+  assert.equal(other("Healing Word", "creature", "<p>A creature of your choice that you can see within range regains Hit Points.</p>"), false);
 });
 await test("B114 AoE words: the first step is Which enemy must be hit", () => {
   assert.equal(GT.stepsFor("spellDamage", "aoe")[0].label, "Which enemy must be hit");
@@ -2545,7 +2546,10 @@ await test("B114 heading: What do you want to do? once above the goals, GM and p
   try {
     globalThis.document = { createElement: element, body: element(), getElementById: () => null };
     scene.tokens.length = 0; combat.combatants.length = 0;
+    canvas.scene.tokens = scene.tokens; canvas.tokens = { controlled: [] };
+    await P.renderPanel(); // drop the bar an earlier test left, so this one draws into its own element
     const pc = add(makeToken({ id: "pcAsk", x: 0, y: 0 }));
+    pc.isOwner = true;
     canvas.scene.tokens = scene.tokens;
     canvas.tokens = { controlled: [{ document: pc }] };
     store.barHidden = null;
@@ -2557,12 +2561,18 @@ await test("B114 heading: What do you want to do? once above the goals, GM and p
       assert.ok(html.indexOf("data-fp-ask") > -1 && html.indexOf("data-fp-ask") < html.indexOf('data-row="g-hurt"'), `${user.name}: heading above the goals`);
     }
     game.user = saved.user; html = "";
+    // The planner draws on the map: a stand-in whose every drawing call does nothing.
+    const noop = () => new Proxy(function () {}, { set: () => true, get: (o, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : k === "children" ? [] : noop()), apply: () => noop(), construct: () => noop() });
+    Object.assign(canvas, { app: { view: noop() }, interface: noop(), stage: noop() });
+    globalThis.PIXI = noop();
+    window.removeEventListener ??= () => {};
+    Object.assign(globalThis.document, { addEventListener() {}, removeEventListener() {} });
     PL.startPlanning(pc, () => {});
     await P.renderPanel();
     assert.ok(html.includes('data-fp="apply"'), "planning bar drawn");
     assert.ok(!html.includes("What do you want to do?"), "no heading while planning");
     await PL.stopPlanning(false);
-  } finally { lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene; game.user = saved.user; }
+  } finally { delete globalThis.PIXI; delete canvas.app; delete canvas.interface; delete canvas.stage; lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene; game.user = saved.user; }
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

@@ -52,11 +52,13 @@
 #flight-plan-panel .fp-row[data-fp-menu="fix"] { border-top: 1px solid #555; padding-top: 4px; }
 #flight-plan-panel .fp-head .fp-report { margin-top: 0; }
 #flight-plan-panel .fp-goal { margin-top: 4px; border: 1px solid #ffd27f; border-radius: 6px; padding: 4px 8px; background: rgba(42, 34, 15, 0.9); }
-#flight-plan-panel .fp-goal ol { margin: 2px 0 0; padding-left: 18px; }
+#flight-plan-panel .fp-next { margin-top: 2px; }
+#flight-plan-panel .fp-ask { margin-top: 4px; font-weight: bold; }
 /* 05b 18.0: goal cards. Blue pill heading, full-width rows, grey line 2, one yellow outline per level, magic items blue. */
 #flight-plan-panel .fp-row[data-row^="g-"] .fp-k { width: 110px; }
 #flight-plan-panel .fp-conc { margin-top: 4px; font-style: italic; color: #9fd0ff; }
 #flight-plan-panel .fp-fold { font-weight: bold; }
+#flight-plan-panel button.fp-fold { display: block; width: auto; text-align: left; background: none; border: 0; padding: 0; color: inherit; line-height: 1.4; height: auto; cursor: pointer; }
 #flight-plan-panel .fp-card { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
 #flight-plan-panel .fp-pill { align-self: flex-start; background: #2f6fb0; color: #fff; border-radius: 10px; padding: 0 8px; font-size: 11px; }
 #flight-plan-panel .fp-opt { display: block; width: 100%; height: auto; min-height: 26px; line-height: 1.3; padding-top: 2px; padding-bottom: 2px; text-align: left; border: 1px solid transparent; }

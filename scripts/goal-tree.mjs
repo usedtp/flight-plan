@@ -260,15 +260,21 @@ const HOW = {
   walk: ["Walk"], climb: ["Climb", s => (s.speeds?.climb ?? 0) > 0 || !!s.climbable], swim: ["Swim", s => (s.speeds?.swim ?? 0) > 0 || !!s.water],
   crawl: ["Crawl"], longjump: ["Long Jump"], highjump: ["High Jump"], fly: ["Fly", s => (s.speeds?.fly ?? 0) > 0],
   burrow: ["Burrow", s => (s.speeds?.burrow ?? 0) > 0], dash: ["Dash"], teleport: ["Teleport", s => (s.teleports ?? []).length > 0],
-  disengageMove: ["Disengage then move"], disengageDash: ["Disengage and Dash"]
+  disengageMove: ["Disengage"]
 };
 const HOWS = {
   movement: ["walk", "climb", "swim", "crawl", "longjump", "highjump", "fly", "burrow", "dash", "teleport"],
   hazard: ["walk", "longjump", "highjump", "climb", "swim", "dash", "teleport"],
-  retreat: ["disengageMove", "dash", "disengageDash", "teleport", "climb", "swim", "fly"]
+  retreat: ["disengageMove", "dash", "teleport", "climb", "swim", "fly"]
 };
 const howRows = (goal, s) => HOWS[goal].filter(id => !HOW[id][1] || HOW[id][1](s))
-  .map(id => ({ id, label: HOW[id][0], ...(id === "teleport" ? { line2: s.teleports.join(", ") } : {}) }));
+  .map(id => ({ id, label: HOW[id][0], ...(id === "teleport" ? { line2: s.teleports.join(", ") } : {}),
+    ...(goal === "retreat" && RETREAT_LINE[id] ? { line2: RETREAT_LINE[id] } : {}) }));
+/** 05 22.4: Retreat has one Disengage and one Dash, both toggles. */
+const RETREAT_LINE = { disengageMove: "Action: no Opportunity Attacks", dash: "Action: move your Speed again" };
+export const RETREAT_TOGGLES = Object.keys(RETREAT_LINE);
+/** The saved choice id for the two Retreat toggles (away.mjs reads these). */
+export const retreatChoice = ({ disengage = false, dash = false } = {}) => (disengage && dash ? "disengageDash" : dash ? "dash" : disengage ? "disengageMove" : null);
 
 function awayRows(goal, s) {
   if (HOWS[goal]) return howRows(goal, s);
@@ -446,7 +452,7 @@ const PATH = [step("path", "The path"), step("rest", "Rest of turn")];
 function spellSteps(choice, spell, summary) {
   if (choice !== "aoe") return [step("targets", "Targets"), step("range", "Range"), step("movement", "Movement"), step("rest", "Rest of turn")];
   const allies = spell?.chooses && !summary?.choiceAllies ? [] : [step("allies", "Allies")];
-  return [step("mustHit", "Must hit"), step("you", "You"), ...allies, step("spots", "Spots, best first"), ...PATH];
+  return [step("mustHit", "Which enemy must be hit"), step("you", "You"), ...allies, step("spots", "Spots, best first"), ...PATH];
 }
 /** 18.2 step 3. Careful Spell (Sorcerer Metamagic) only when the creature has it and the spell asks for a saving throw. */
 export function allyChoices(summary = {}, spell = null) {
@@ -584,6 +590,8 @@ export function summarise(actor, ctx = {}) {
       ...(area ? { area: { type: template.type, size: Number(template.size) || null, width: Number(template.width) || null, self: sys.range?.units === "self", range: Number(sys.range?.value) || 0 } } : {}),
       ...(chooses ? { chooses } : {}),
       ...(sys.range?.units === "touch" ? { touch: true } : {}),
+      // 05 22.2: no "other creature" value in dnd5e (knowledge/dnd5e-api.md): the ally type, or the text of Warding Bond.
+      ...(affects.type === "ally" || /touch another creature|another creature that is willing/i.test(sys.description?.value ?? "") ? { otherOnly: true } : {}),
       ...(arr(sys.activities).some(a => a.type === "save") ? { save: true } : {})
     };
   });

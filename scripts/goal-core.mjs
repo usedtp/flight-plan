@@ -7,6 +7,7 @@
  * Check (09, rules.mjs rangeSpec).
  * Feats, matched by item name (not in dnd5e 6.1.2 packs): Sharpshooter p262, Crossbow Expert p256, Spell Sniper p263.
  */
+import { isHostile } from "./geometry.mjs";
 
 export const FEATS = { sharpshooter: "Sharpshooter", crossbow: "Crossbow Expert", sniper: "Spell Sniper" };
 /** Thrown gear that replaces one attack of the Attack action, by range in feet (PHB lines 8853 to 9024; knowledge/rules-2024.md). */
@@ -59,7 +60,8 @@ export function useOf(item, { character = true } = {}) {
     const r = sys.range ?? {};
     const area = !!sys.target?.template?.type;
     const attackRoll = attackKinds.length > 0;
-    const base = { id: item.id, name: item.name, kind: "spell", crossbow: false, attackRoll, area, normal: null, long: null, reach: null };
+    const damage = acts.some(a => list(a.damage?.parts).length > 0); // goal-tree.mjs tagsOf "damage"
+    const base = { id: item.id, name: item.name, kind: "spell", crossbow: false, attackRoll, area, damage, normal: null, long: null, reach: null };
     if (area) return { ...base, melee: false, ranged: false };
     if (r.units === "touch") return { ...base, melee: true, ranged: false, reach: 5 };
     const range = feet(r.value, r.units);
@@ -69,11 +71,11 @@ export function useOf(item, { character = true } = {}) {
   return null;
 }
 
-/** The uses a goal asks about: Attack takes melee and ranged weapons and spells (05b 18.2); "next" only melee and touch spells, "range" only ranged ones. */
+/** The uses a goal asks about: Attack takes melee and ranged weapons and damage spells (05 22.1); "next" only melee and touch, "range" only ranged. */
 export function usesForGoal(uses, goal) {
   const pick = goal === "attack" ? u => u.melee || u.ranged : goal === "next" ? u => u.melee : goal === "range" ? u => u.ranged : () => false;
   const kindOrder = u => (u.kind === "weapon" ? 0 : 1);
-  return uses.filter(Boolean).filter(pick).sort((a, b) => kindOrder(a) - kindOrder(b));
+  return uses.filter(Boolean).filter(u => u.kind !== "spell" || u.damage).filter(pick).sort((a, b) => kindOrder(a) - kindOrder(b));
 }
 
 /** The With what list of Attack for a creature's items (05b 18.2). */
@@ -130,12 +132,20 @@ export function shadeFor(goal, { use = null, feats = new Set(), feet: d = Infini
 }
 
 /** Goals of the tree (05b 18.1) that light squares, and what they ask for first. Attack, Retreat, Hide, Protect an ally reuse the 0.26 rules. */
-export const LIT_GOALS = { attack: { use: true, target: "any" }, retreat: {}, hide: {}, protect: { target: "ally" } };
+export const LIT_GOALS = { attack: { use: true, target: "enemy" }, retreat: {}, hide: {}, protect: { target: "ally" } };
 /** The 0.26 modes shadeFor and litSquares work in: the mode, not the goal, decides a square's shade. */
-const MODES = { next: { use: true, target: "any" }, range: { use: true, target: "any" }, away: {} };
+const MODES = { next: { use: true, target: "enemy" }, range: { use: true, target: "enemy" }, away: {} };
 /** Goals that get the Dash toggle: the squares they light depend on how far you can move (17i). */
-export const DASH_GOALS = ["attack", "retreat"];
+export const DASH_GOALS = ["attack"];
 export const litGoal = id => LIT_GOALS[id] ?? MODES[id] ?? null;
+/** Which side a goal's Target row lists: "enemy", "ally" or null. */
+export const targetSide = goal => litGoal(goal)?.target ?? null;
+/** Creatures on that side of the mover: enemy = hostile to it; ally = its own disposition. */
+export function sideFilter(side, mine, others) {
+  if (side === "enemy") return others.filter(t => isHostile(mine, t.disposition));
+  if (side === "ally") return others.filter(t => t.disposition === mine);
+  return others;
+}
 /** The goal's With and Target rows on the bar. Protect an ally picks the ally at level 2 and lights its guard spots (05b 18.4): none. */
 export const ruleNow = id => (id === "protect" ? null : litGoal(id));
 /** The mode a goal lights squares in. Attack: melee (reach) or ranged (range rings) by the picked weapon or spell; null until one is picked. */

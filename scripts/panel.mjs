@@ -10,7 +10,7 @@ import { activeCombat, extraMoveOf, inCombat, isTurnOf, label, ledger, remaining
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState, setSight } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, legCosts, MOVE_ACTIONS, newLeg, nextElevation, nextLeg, plannedProne, session, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, endSquare, bringable, openBringMenu, placing, howChoices, howNow, oaWarning, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, goalState, setSight, reopenGoal } from "./planner.mjs";
 import { litText } from "./goals.mjs";
 import { DASH_GOALS } from "./goal-core.mjs";
 import { avoidFor } from "./avoid.mjs";
@@ -36,7 +36,7 @@ import { dashButton, featureMovesOn, hasted, onRetreat, playerDashButton, retrea
 import { allMessages, answerWaiting, getRequest, needsApproval, takeBack, waitingCount, waitingList } from "./approval.mjs";
 import { openCompanionMenu, switchTo } from "./companions.mjs";
 import { layoutBar, pickerRows } from "./layout.mjs";
-import { goalById, goalItems, goalTree, GROUPS, level2, level3, stepsFor } from "./goal-tree.mjs";
+import { goalById, goalItems, goalTree, GROUPS, level2, level3, stepsFor, RETREAT_TOGGLES } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
 import { mountCost } from "./mounts-core.mjs";
@@ -89,11 +89,10 @@ function chosen() {
 }
 
 /** Open menus stay open across redraws (17b.4). */
-const menus = { fix: false, goals: false, more: false };
+const menus = { fix: false, more: false };
 const TOGGLES = {
   fix: ["fa-solid fa-screwdriver-wrench", "Fix", "Speed, position and setup fixes."],
-  goals: ["fa-solid fa-bullseye", "Goals", "Plan this creature's move by what it wants to do."],
-  more: ["fa-solid fa-ellipsis", "More", "Every other button: plan a path, Dash, Disengage, Hide, ask the GM."]
+  more: ["fa-solid fa-ellipsis", "More", "Every other button: plan a path, Dash, Disengage, Hide and more."]
 };
 
 /** The combat's creatures on this scene, in initiative order, for the picker (17h). */
@@ -137,16 +136,20 @@ async function startGoal(tokenDoc, goal) {
  * blue pill heading; choices are full-width rows (name, then a small grey line 2); one picked choice per level has a
  * yellow outline; magic items have a blue outline; nothing is greyed. The steps follow.
  */
-function goalCards(goal, summary, state) {
+export function goalCards(goal, summary, state) {
   const group = GROUPS.find(g => g.id === goal.group);
   const choices = summary ? level2(goal.id, summary) : [];
   const pickedChoice = choices.find(c => c.id === state?.choice) ?? null;
-  const fold = [group?.label, goal.label, pickedChoice?.label].filter(Boolean).map(esc).join(" › ");
+  // 05 22.7: a level card shows only while it has no pick. Retreat's two toggles keep their card (05 22.4).
+  const toggles = goal.id === "retreat" && (!state?.choice || state.choice === "disengageDash" || RETREAT_TOGGLES.includes(state.choice));
+  const choiceLabel = state?.choice === "disengageDash" && goal.id === "retreat" ? "Disengage and Dash" : pickedChoice?.label;
+  const fold = [group?.label, goal.label, choiceLabel, state?.pick?.card].filter(Boolean).map(esc).join(" › ");
+  const isOn = id => id === state?.choice || (state?.choice === "disengageDash" && RETREAT_TOGGLES.includes(id));
   const row = (fp, data, r, on) => `<button type="button" class="fp-opt${on ? " fp-on" : ""}${r.item ? " fp-item" : ""}" data-fp="${fp}" ${data} aria-pressed="${on}">`
     + `<span class="fp-l1">${esc(r.label ?? r.name)}</span>${r.line2 ? `<small class="fp-l2">${esc(r.line2)}</small>` : ""}</button>${on && r.warning ? `<div class="fp-warn">${esc(r.warning)}</div>` : ""}`;
   let cards = "";
-  if (choices.length) cards += `<div class="fp-card"><span class="fp-pill">${esc(goal.label)}</span>${choices.map(c => row("choice", `data-choice="${esc(c.id)}"`, c, c.id === state?.choice)).join("")}</div>`;
-  if (pickedChoice && goal.id !== "baAttack") {
+  if (choices.length && (!pickedChoice || toggles)) cards += `<div class="fp-card"><span class="fp-pill">${esc(goal.label)}</span>${choices.map(c => row("choice", `data-choice="${esc(c.id)}"`, c, isOn(c.id))).join("")}</div>`;
+  if (pickedChoice && goal.id !== "baAttack" && !state?.pick?.card) {
     const rows = level3(goal.id, pickedChoice.id, summary);
     if (rows.length) {
       let when = "";
@@ -162,7 +165,17 @@ function goalCards(goal, summary, state) {
   if (state?.away) cards += awayCard(state.away, row);
   if (state?.explore) cards += exploreCard(state.explore, row);
   const steps = stepsFor(goal.id, state?.choice ?? null, spell, { ...summary, flank: !!state?.flank });
-  return `<div class="fp-goal" data-goal="${esc(goal.id)}"><div class="fp-fold">${fold}</div>${cards}${steps.length ? `<ol>${steps.map(x => `<li>${esc(x.label)}</li>`).join("")}</ol>` : ""}</div>`;
+  const next = nextStep(steps, state);
+  return `<div class="fp-goal" data-goal="${esc(goal.id)}"><button type="button" class="fp-fold" data-fp="reopen" title="Open this goal again.">${fold}</button>${cards}${next ? `<div class="fp-next">Next: ${esc(next.label)}</div>` : ""}</div>`;
+}
+
+/** The step the goal waits for now (05 22.7). */
+function nextStep(steps, state) {
+  const find = id => steps.find(x => x.id === id || x.id === `${id}s` || `${x.id}s` === id);
+  const open = state?.area?.step ?? state?.hinder?.step ?? state?.assist?.step ?? state?.explore?.step
+    ?? (state?.sight ? (state.pick?.target ? "range" : "targets") : null)
+    ?? (state?.id === "attack" ? (!state.pick?.target ? "who" : !state.pick?.use ? "with" : "where") : null);
+  return (open && find(open)) || (state?.choice && ["way", "how", "spell"].includes(steps[0]?.id) ? steps[1] : steps[0]) || null;
 }
 
 /** The Targets step of a Single or Multiple target spell (05d 20.3, B72): creatures you can target, nearest first. */
@@ -178,15 +191,15 @@ function aoeCard(info, row) {
   const named = ids => ids.map(id => (id === "caster" ? "you" : info.creatures.find(c => c.id === id)?.name ?? "?")).join(", ");
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const done = [];
-  if (a.must !== null) done.push(`Must hit: ${a.must.length ? named(a.must) : "Skip"}`);
+  if (a.must !== null) done.push(a.must.length ? `Enemy that must be hit: ${named(a.must)}` : "Any enemy");
   if (a.you !== null) done.push(`You: ${a.you === "safe" ? "Out of enemy reach" : "In reach is fine"}`);
   if (info.ids.includes("allies") && a.allies !== null) done.push(`Allies: ${info.allyRows.find(r => r.id === a.allies)?.label}${a.allies === "pick" && a.avoid.length ? ` (${named(a.avoid)})` : ""}${a.safe.length ? ` · Careful Spell: ${named(a.safe)}` : ""}`);
   const pickRows = (fp, side, picked) => info.creatures.filter(c => c.side === side).map(c => row(fp, `data-token="${esc(c.id)}"`, { name: c.name }, picked.includes(c.id))).join("");
   const ok = '<button type="button" class="fp-primary" data-fp="aoeok">Done</button>';
   let title = "Spots, best first", body = "";
   if (info.step === "mustHit") {
-    title = "Must hit";
-    body = pickRows("aoemust", "enemy", a.mustSel) + (a.mustSel.length ? ok : "") + '<button type="button" class="fp-opt" data-fp="aoeskip">Skip</button>';
+    title = "Which enemy must be hit?";
+    body = pickRows("aoemust", "enemy", a.mustSel) + (a.mustSel.length ? ok : "") + '<button type="button" class="fp-opt" data-fp="aoeskip">Any enemy</button>';
   } else if (info.step === "you") {
     title = "You";
     body = [["safe", "Out of enemy reach"], ["any", "In reach is fine (max damage)"]].map(([id, label]) => row("aoeyou", `data-you="${id}"`, { label }, false)).join("");
@@ -200,7 +213,7 @@ function aoeCard(info, row) {
     body = info.spots.map((s, i) => row("aoespot", `data-spot="${i}"`, {
       label: `Spot ${i + 1}: ${count(s.enemies.length, "enemy", "enemies")}`,
       line2: [s.allies.length ? `hits ${named(s.allies)}` : "no ally", s.moved ? `move ${s.moved} ft` : "stay here"].join(" · ")
-    }, a.spot === i)).join("") || '<div class="fp-warn">No spot fits. Press the spell again to start over.</div>';
+    }, a.spot === i)).join("") || '<div class="fp-warn">No spot fits. Press the line at the top to start over.</div>';
   }
   return `${done.map(d => `<div class="fp-fold">${esc(d)}</div>`).join("")}<div class="fp-card fp-aoe"><span class="fp-pill">${esc(title)}</span>${body}</div>`;
 }
@@ -377,6 +390,7 @@ export const renderPanel = () => log().guard("panel", () => {
     }
     // 17g.3 Avoid row: only what this creature has, each with its cost. The use is spent on the sheet.
     for (const a of avoidFor(t)) {
+      if (a.id === "disengage" && session.goal === "retreat") continue; // 05 22.4: the Retreat card has it
       const on = session.avoid?.id === a.id || (a.kind === "teleport" && howNow() === a.how) || (a.kind === "fly" && howNow() === "fly");
       items.push({ fp: "avoid", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="avoid" data-avoid="${esc(a.id)}" aria-pressed="${on}" title="${esc(`${a.cost}. Spend it on the sheet; Flight Plan does not.`)}">${esc(a.label)} <small>${esc(a.cost)}</small></button>` });
     }
@@ -555,18 +569,21 @@ export const renderPanel = () => log().guard("panel", () => {
   const tree = mine ? goalTree(mine) : { concentration: null, groups: [] };
   if (!planning) items.push(...goalItems(tree));
   const goal = planning ? goalById(session?.goal) : null;
-  const layout = layoutBar(items, { gm, planning, fixOpen: menus.fix, goalsOpen: menus.goals, moreOpen: menus.more });
+  const layout = layoutBar(items, { gm, planning, fixOpen: menus.fix, moreOpen: menus.more });
   const itemHtml = i => i.html ?? `<button type="button" data-fp="${i.fp}" title="${esc(`Plan with this goal: ${i.label}. ${stepsFor(i.goal)[0]?.label ?? ""}`)}">${esc(i.label)}</button>`;
   const toggle = id => {
     const [icon, text, title] = TOGGLES[id];
     return `<button type="button" class="fp-toggle${menus[id] ? " fp-on" : ""}" data-fp="${id}" aria-expanded="${!!menus[id]}" title="${esc(title)}"><i class="${icon}"></i> ${esc(text)}</button>`;
   };
-  // Menu buttons sit at the right of the GM's Action row and the player's last goal row.
-  const toggleRow = gm ? "action" : "g-social";
+  // Menu buttons sit at the right of the last goal row, GM and player (05 22.5).
+  const goalRows = layout.rows.filter(r => r.id.startsWith("g-"));
+  const toggleRow = goalRows.at(-1)?.id ?? null;
+  // 05 22.6: the heading above the goals.
+  const askLine = r => (r === goalRows[0] ? `<div class="fp-ask" data-fp-ask>What do you want to do?</div>` : "");
   const rowHtml = r => `<div class="fp-row" data-row="${r.id}"${r.menu ? ` data-fp-menu="${r.menu}"` : ""}${r.hidden ? " hidden" : ""}>`
     + `${r.label ? `<span class="fp-k">${esc(r.label)}</span>` : ""}${r.items.map(itemHtml).join("")}`
     + `${r.id === toggleRow && layout.toggles.length ? `<span class="fp-right">${layout.toggles.map(toggle).join("")}</span>` : ""}</div>`;
-  let rows = layout.rows.map(rowHtml).join("");
+  let rows = layout.rows.map(r => askLine(r) + rowHtml(r)).join("");
   if (layout.toggles.length && !layout.rows.some(r => r.id === toggleRow)) rows += `<div class="fp-row"><span class="fp-right">${layout.toggles.map(toggle).join("")}</span></div>`;
   const head = id => layout.header.filter(i => i.fp === id).map(itemHtml).join("");
   const picker = pickerRows(pickerEntries(), { gm }).map(r => `<div class="fp-row fp-picker" data-row="${r.id}"><span class="fp-k">${esc(r.label)}</span><span class="fp-scroll">`
@@ -617,6 +634,7 @@ export const renderPanel = () => log().guard("panel", () => {
   }
   for (const b of el.querySelectorAll("[data-fp=avoid]")) b.addEventListener("click", () => log().guard("panel.avoid", () => setAvoid(b.dataset.avoid)));
   for (const b of el.querySelectorAll("[data-fp=choice]")) b.addEventListener("click", () => log().guard("panel.choice", () => setGoalChoice(b.dataset.choice)));
+  for (const b of el.querySelectorAll("[data-fp=reopen]")) b.addEventListener("click", () => log().guard("panel.reopen", () => reopenGoal()));
   for (const b of el.querySelectorAll("[data-fp=card]")) b.addEventListener("click", () => log().guard("panel.card", () => setGoalCard(b.dataset.card)));
   for (const [fp, kind] of [["aoemust", "must"], ["aoeskip", "skip"], ["aoeok", "ok"], ["aoeyou", "you"], ["aoeallies", "allies"], ["aoeally", "ally"], ["aoespot", "spot"]]) {
     for (const b of el.querySelectorAll(`[data-fp=${fp}]`)) b.addEventListener("click", () => log().guard(`panel.${fp}`, () => setAoe(kind, b.dataset.you ?? b.dataset.mode ?? b.dataset.token ?? b.dataset.spot)));
