@@ -837,7 +837,7 @@ await test("18.10 planning bar: Set waypoint only with an end square, then Undo,
   assert.match(panel, /addButton\("undo", "[^"]+", "Undo",/, "label Undo");
   assert.match(panel, /addButton\("apply", "[^"]+", "Apply",.*"fp-primary"\)/, "Apply is primary");
   assert.match(panel, /on\("setpoint", \(\) => setPoint\(\)\);/);
-  assert.match(panel, /on\("apply", \(\) => stopPlanning\(true\)\);/);
+  assert.match(panel, /on\("apply", \(\) => stopPlanning\(true, \{ applied: true \}\)\);/);
   assert.ok(!/addButton\("done"|on\("done"/.test(panel), "no Done button");
   assert.ok(panel.includes("Press Apply before you select another token."), "reminder");
   assert.ok(panel.includes("Click a square: end square. Click it again or Set waypoint to lock it. Right-click or Backspace: Undo. Enter: Apply."), "status line");

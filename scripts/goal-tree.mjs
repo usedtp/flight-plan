@@ -25,6 +25,7 @@ import { standUpCost } from "./geometry.mjs";
 
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
+  { id: "used", label: "Most used" }, // 18.11: filled by withMostUsed, never by goalTree
   { id: "hurt", label: "Hurt enemies" },
   { id: "hinder", label: "Hinder enemies" },
   { id: "help", label: "Help allies" },
@@ -214,6 +215,21 @@ export function goalTree(summary = {}) {
     goals: GOAL_LIST.filter(x => x.group === g.id && shows(x, summary)).map(({ id, label, group }) => ({ id, label, group }))
   })).filter(g => g.goals.length);
   return { concentration: summary.concentratingOn ? `Concentrating on ${summary.concentratingOn}` : null, groups };
+}
+
+/** 18.11: the character's 4 most used goals among those shown now, most used first; ties in 18.1 order. */
+export function mostUsedIds(uses = {}, shownIds = []) {
+  return GOAL_LIST.map(g => g.id).filter(id => shownIds.includes(id) && uses[id] > 0)
+    .sort((a, b) => uses[b] - uses[a]).slice(0, 4);
+}
+
+/** 18.11: move those goals to a "Most used" group on top; never shown twice, emptied groups left out. */
+export function withMostUsed(tree, ids = []) {
+  const all = tree.groups.flatMap(g => g.goals);
+  const top = ids.map(id => all.find(x => x.id === id)).filter(Boolean);
+  if (!top.length) return tree;
+  const rest = tree.groups.map(g => ({ ...g, goals: g.goals.filter(x => !top.includes(x)) })).filter(g => g.goals.length);
+  return { ...tree, groups: [{ ...GROUPS[0], goals: top }, ...rest] };
 }
 
 /** Bar items for the layout (one button per goal, placed in its group's row). */

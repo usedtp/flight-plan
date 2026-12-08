@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.42.0
+- **Most used row**: a player character's 4 most used goals move to a row on top of the goals. It changes at the start of the turn (or when the bar opens outside combat). A goal counts when you press Apply, once a turn.
+
 ## 0.41.0
 - **The GM bar is like the player bar**: the goals show first, under "What do you want to do?". Move and Action are under More. The Goals button is gone.
 - **Attack** offers weapons, thrown flasks and spells that deal damage, and targets enemies only.

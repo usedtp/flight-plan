@@ -2128,8 +2128,13 @@ export async function goalSteps(t, h) {
 
   /* ---- 05b 18.11 Most used row (B71) ---- */
   const usedFlags = ["goalUses", "goalUsedAt", "mostUsed"];
-  const clearUsed = async () => { for (const k of usedFlags) await fighter.unsetFlag(MODULE_ID, k); };
+  const clearUsed = async () => { for (const k of usedFlags) await ft.actor.unsetFlag(MODULE_ID, k); };
   const usedRow = () => Array.from(document.querySelectorAll(`${BAR} [data-row="g-used"] button[data-fp^="goal-"]`), b => b.dataset.fp).join(",");
+  // The test's player ownership is faked on the token only (selftest.mjs): the counts need it on the actor.
+  const owned = async fn => {
+    Object.defineProperty(ft.actor, "hasPlayerOwner", { get: () => true, configurable: true });
+    try { await clearUsed(); await fn(); } finally { await clearUsed(); delete ft.actor.hasPlayerOwner; }
+  };
   const retreatApply = async () => {
     const row = '[data-fp="choice"][data-choice="disengageMove"]';
     await press(t, "goal-retreat");
@@ -2142,43 +2147,46 @@ export async function goalSteps(t, h) {
   };
 
   await h.layoutStep("Most used bar: Apply counts the goal once a turn; a goal backed out of with Esc is not counted", async () => {
-    // asserts: scripts/planner.mjs stopPlanning (counts on Apply), scripts/most-used.mjs countUse
+    // asserts: scripts/planner.mjs:145 (counts on Apply), scripts/most-used.mjs:15 (once a turn)
     await walkFixes([], async () => {
-      await clearUsed();
-      const uses = () => JSON.stringify(fighter.getFlag(MODULE_ID, "goalUses") ?? null);
-      try {
+      const uses = () => JSON.stringify(ft.actor.getFlag(MODULE_ID, "goalUses") ?? null);
+      await owned(async () => {
         await retreatApply();
-        await h.waitIs(t, "counted on Apply", () => fighter.getFlag(MODULE_ID, "goalUses") ?? null, { retreat: 1 });
+        await h.waitIs(t, "counted on Apply", () => ft.actor.getFlag(MODULE_ID, "goalUses") ?? null, { retreat: 1 });
         await press(t, "goal-dodge");
         await until(() => hq('[data-fp="apply"]'), () => `Dodge planner (bar shows: ${shown()})`);
         await pressKey("Escape");
         await until(() => !hq('[data-fp="apply"]'), "planner closed");
+        await press(t, "goal-dodge");
+        await until(() => hq('[data-fp="apply"]'), () => `Dodge planner (bar shows: ${shown()})`);
+        await h.pickCreature(t, gt);
+        await until(() => !hq('[data-fp="apply"]'), "planner closed by switching creature");
+        await h.selectToken(ft);
         await retreatApply();
         await h.pause(500);
-        t.equal(uses(), JSON.stringify({ retreat: 1 }), "second Apply the same turn, and Dodge never counted");
-      } finally { await clearUsed(); }
+        t.equal(uses(), JSON.stringify({ retreat: 1 }), "second Apply the same turn, and Dodge never counted (Esc, switching creature)");
+      });
     });
   }, { proposals: false });
 
   await h.layoutStep("Most used bar: the row holds still mid-turn and changes at the next turn start", async () => {
-    // asserts: scripts/main.mjs combatTurnChange (snapshot), scripts/most-used.mjs barTree
+    // asserts: scripts/main.mjs:117 (snapshot), scripts/most-used.mjs:9 (row)
     await walkFixes([], async () => {
-      await clearUsed();
-      try {
-        await fighter.setFlag(MODULE_ID, "goalUses", { dodge: 4, retreat: 4 });
-        await fighter.setFlag(MODULE_ID, "mostUsed", ["dodge"]);
+      await owned(async () => {
+        await ft.actor.setFlag(MODULE_ID, "goalUses", { dodge: 4, retreat: 4 });
+        await ft.actor.setFlag(MODULE_ID, "mostUsed", ["dodge"]);
         await until(() => usedRow() === "goal-dodge", () => `Most used shows Dodge: "${usedRow()}" (bar shows: ${shown()})`);
         await retreatApply();
-        await h.waitIs(t, "Retreat counted", () => fighter.getFlag(MODULE_ID, "goalUses")?.retreat, 5);
+        await h.waitIs(t, "Retreat counted", () => ft.actor.getFlag(MODULE_ID, "goalUses")?.retreat, 5);
         t.equal(usedRow(), "goal-dodge", "no change mid-turn");
-        t.equal(JSON.stringify(fighter.getFlag(MODULE_ID, "mostUsed")), JSON.stringify(["dodge"]), "snapshot unchanged");
+        t.equal(JSON.stringify(ft.actor.getFlag(MODULE_ID, "mostUsed")), JSON.stringify(["dodge"]), "snapshot unchanged");
         await h.turnOf(gt);
         await h.turnOf(ft);
-        await h.waitIs(t, "snapshot at the turn start", () => fighter.getFlag(MODULE_ID, "mostUsed"), ["retreat", "dodge"]);
+        await h.waitIs(t, "snapshot at the turn start", () => ft.actor.getFlag(MODULE_ID, "mostUsed"), ["retreat", "dodge"]);
         await h.selectToken(ft);
         await until(() => usedRow() === "goal-retreat,goal-dodge", () => `Most used row: "${usedRow()}" (bar shows: ${shown()})`);
         t.ok(!document.querySelector(`${BAR} [data-row="g-away"] [data-fp="goal-retreat"]`), `Retreat is not also in Get away: ${shown()}`);
-      } finally { await clearUsed(); }
+      });
     });
   }, { proposals: false });
 

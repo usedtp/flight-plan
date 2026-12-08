@@ -6,6 +6,8 @@
 import { log } from "./diag.mjs";
 import { MODULE_ID, CHANNEL, record, receiveLog, flush, setLocalHandler } from "./movement-log.mjs";
 import { onPreMoveToken, drawPlans, getPlan } from "./plan.mjs";
+import { takeSnapshot } from "./most-used.mjs";
+import { summaryFor } from "./goal-scene.mjs";
 import { refreshPlanner } from "./planner.mjs";
 import { executePlan, resolvePause, rollback } from "./execute.mjs";
 import { gmOnly, handlers, registerCardHooks } from "./cards.mjs";
@@ -111,6 +113,8 @@ hook("combatTurnChange", async (combat, prior, current) => {
   if (prior && current && prior.round === current.round && prior.combatantId === current.combatantId) return;
   // The creature whose turn it is, then the companions that move on it.
   for (const t of turnGroup(combat, combat.combatant)) {
+    // 18.11: the Most used row changes here, never mid-turn.
+    if (game.user.isActiveGM && t.actor) await takeSnapshot(t.actor, summaryFor(t));
     const plan = getPlan(t);
     if (!plan) continue;
     // "Run on my turn": the GM's browser starts the first leg as the turn begins.
