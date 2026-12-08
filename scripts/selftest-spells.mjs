@@ -759,6 +759,8 @@ export async function spellUiSteps(t, h) {
 
       await turnOf(gt);
       view();
+      // The turn start gives the goblin its Speed back a moment later; a move sent before that runs out of movement.
+      await until(() => h.left(gt) >= 25, () => `the goblin has 25 ft for its path, got ${h.left(gt)}`);
       before = ids();
       const why = () => JSON.stringify({ flag: readyFlag(), reaction: reactionUsed(ft)?.what ?? null, cant: cantReact(ft), react: canReact(ft),
         sees: canSee(ft, gt, { to: { x: 2 * SQ, y: 5 * SQ, elevation: 0, width: 1, height: 1 } }), turn: isTurnOf(gt), override: getOverride(gt),
