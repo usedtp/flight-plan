@@ -17,6 +17,7 @@
  * Buff: those come from the name lists below (knowledge/rules-2024.md, "Combat spells by goal", B60).
  * Also on the summary: downAlly (an ally at 0 Hit Points), choiceAllies (the setting). Companions and mounts (18.7):
  * helper: "familiar" | "primal" | "controlledMount" | "beast" | null, touch: the owner's touch spells (familiar),
+ * "bestial" (Summon Beast); chain, investment (Pact of the Chain, 18.7a), form: a Chain familiar's own actions;
  * ownerIncapacitated, steed: { goal, name } for a Find Steed mount's Bonus Action.
  */
 
@@ -99,7 +100,8 @@ const FREE = ["dodge", "disengage", "cover", "movement", "dash"];
 const HELPER_GOALS = {
   familiar: ["spellDamage", "healing", "buff", "endCondition", "help", "dodge", "disengage", "hide", "cover", "escape", "movement", "dash", "seeThrough", "utilize", "search", "study", "influence"],
   primal: ["attack", "grapple", "shove", "healing", "help", "dodge", "disengage", "hide", "cover", "escape", "movement", "dash", "utilize", "search", "study", "influence"],
-  controlledMount: [...FREE, "healing", "debuff", "teleport"]
+  controlledMount: [...FREE, "healing", "debuff", "teleport"],
+  bestial: ["attack", "shove", "help", "dodge", "disengage", "hide", "cover", "escape", "movement", "dash", "utilize", "search", "study", "influence"]
 };
 /** Goals a familiar can do through its owner's touch spell. */
 const TOUCH_GOALS = ["spellDamage", "healing", "buff", "endCondition"];
@@ -123,10 +125,28 @@ const ownWays = (condition, s) => [...(s.items ?? []).filter(x => (x.cures ?? []
 const familiarWays = (condition, s) => [
   ...(s.touch ?? []).filter(x => (x.level ?? 0) <= MAX_SPELL_LEVEL && (x.cures ?? []).includes(condition)).map(x => touchRow(x, s)),
   ...said(ownWays(condition, s), "its own action")];
+/* ---- 18.7a Pact of the Chain ---- */
+
+/** A Chain familiar form's own action that fills a goal. A Sting counts only when it asks a saving throw. */
+const FORM = [["debuff", "scare"], ["debuff", "sting", "save"], ["buff", "invisibility"], ["buff", "burst of ingenuity"]];
+function formOf(items) {
+  return FORM.flatMap(([goal, name, kind]) => {
+    const item = items.find(i => i.type !== "spell" && norm(i.name) === name && (!kind || arr(i.system?.activities).some(a => a.type === kind)));
+    return item ? [{ goal, name: item.name, when: actionOf(item) }] : [];
+  });
+}
+const formRows = (goal, s) => (s.chain ? (s.form ?? []).filter(x => x.goal === goal).map(x => own(x.name, x.when, x.when)) : []);
+const hasFeat = (actor, name) => arr(actor?.items).some(i => i.type === "feat"
+  && (i.system?.identifier === name.replaceAll(" ", "-") || norm(i.name).endsWith(name)));
+/** What the owner's warlock invocations give its familiar. */
+export const chainFacts = owner => ({ chain: hasFeat(owner, "pact of the chain"), investment: hasFeat(owner, "investment of the chain master") });
+export const hasSummonBeast = owner => arr(owner?.items).some(i => i.type === "spell" && norm(i.name) === "summon beast");
+
 /** Each giver's rows for a goal now. */
 function givers(goal, s) {
   const conditions = s.allyConditions ?? [];
   const mine = goal === "healing" && s.downAlly ? stabilizeRows(s)
+    : goal === "buff" ? formRows(goal, s)
     : goal === "endCondition" ? conditions.flatMap(c => ownWays(c, s)).filter((r, i, all) => all.findIndex(x => x.name === r.name) === i) : [];
   return { touch: touchSpells(goal, s).map(x => touchRow(x, s)), own: mine };
 }
@@ -134,10 +154,15 @@ const canNow = (goal, s) => { const g = givers(goal, s); return g.touch.length +
 
 /** Does a familiar, Primal Companion or controlled mount have this goal now? */
 function helperHas(goal, s) {
+  if (s.helper === "familiar" && s.chain) {
+    if (goal.id === "attack") return !s.ownerIncapacitated;
+    if (goal.id === "debuff") return formRows("debuff", s).length > 0;
+  }
   if (!HELPER_GOALS[s.helper].includes(goal.id)) return false;
   if (goal.id === "escape" || goal.id === "utilize") return goal.when(s);
   if (s.helper === "familiar") return !TOUCH_GOALS.includes(goal.id) || canNow(goal.id, s);
   if (s.helper === "primal") return goal.id === "grapple" ? /beast of the sea/i.test(s.name ?? "") : goal.id !== "healing" || !!s.downAlly;
+  if (s.helper === "bestial") return true;
   return FREE.includes(goal.id) || s.steed?.goal === goal.id;
 }
 function shows(goal, s) {
@@ -153,12 +178,13 @@ function familiarChoices(goal, s) {
   if (g.touch.length && g.own.length) return [{ id: "touch", label: "Your touch spell", line2: "its Reaction, within 100 ft" }, { id: "own", label: "It does it", line2: "its own turn" }];
   if (goal === "endCondition") return CONDITIONS.filter(([id]) => (s.allyConditions ?? []).includes(id) && familiarWays(id, s).length).map(([id, label]) => ({ id, label }));
   if (g.touch.length) return SCOPES.filter(c => touchSpells(goal, s).some(x => (x.scopes ?? []).includes(c.id)));
+  if (goal === "buff") return g.own.length ? [SCOPES[0]] : [];
   return g.own.length ? [{ id: "stabilize", label: "Stabilize", line2: "its own action" }] : [];
 }
 function familiarCards(goal, choice, s) {
   if (choice === "touch") return givers(goal, s).touch;
   if (goal === "endCondition") return choice === "own" ? givers(goal, s).own : familiarWays(choice, s);
-  if (choice === "own" || choice === "stabilize") return said(givers(goal, s).own, "its own action");
+  if (choice === "own" || choice === "stabilize" || (goal === "buff" && !touchSpells(goal, s).length)) return said(givers(goal, s).own, "its own action");
   return touchSpells(goal, s).filter(x => (x.scopes ?? []).includes(choice)).map(x => touchRow(x, s));
 }
 
@@ -340,6 +366,10 @@ const studyCheck = s => step("check", `The check: ${quickStudy(s) ? "Action or B
 
 /** Level 2: the narrowing choice, only those that have something to pick at level 3. */
 export function level2(goal, summary = {}) {
+  if (summary.helper === "familiar" && summary.chain && goal === "attack") return summary.ownerIncapacitated ? [] : [
+    ...(summary.investment ? [{ id: "command", label: "Command it", line2: "your Bonus Action" }] : []),
+    { id: "instead", label: "Instead of one of your attacks", line2: "its Reaction" }];
+  if (summary.helper === "familiar" && goal === "debuff") return formRows(goal, summary).length ? [SCOPES[0]] : [];
   if (summary.helper === "familiar" && TOUCH_GOALS.includes(goal)) return familiarChoices(goal, summary);
   if (summary.helper === "controlledMount" && summary.steed?.goal === goal) return [SCOPES[0]];
   if (summary.helper === "primal" && goal === "attack") return summary.ownerIncapacitated ? []
@@ -386,6 +416,7 @@ export function itemRow(item) {
 export function level3(goal, choice, summary = {}) {
   const sorted = rows => rows.map((r, i) => ({ r, i })).sort((a, b) => (WHEN_ORDER[a.r.when] ?? 9) - (WHEN_ORDER[b.r.when] ?? 9) || a.i - b.i).map(x => x.r);
   if (summary.helper === "familiar" && TOUCH_GOALS.includes(goal)) return sorted(familiarCards(goal, choice, summary));
+  if (summary.helper === "familiar" && goal === "debuff") return sorted(said(formRows(goal, summary), "its own action"));
   if (summary.helper === "controlledMount" && summary.steed?.goal === goal) return [own(summary.steed.name, "Bonus Action, 1 use per Long Rest", "Bonus Action")];
   const rows = usualLevel3(goal, choice, summary, sorted);
   return commanded(goal, summary) ? said(rows, COMMAND) : rows;
@@ -589,6 +620,7 @@ export function summarise(actor, ctx = {}) {
   const owner = ctx.owner ? summarise(ctx.owner) : null;
   return {
     touch: (owner?.spells ?? []).filter(x => x.touch), ownerConcentratingOn: owner?.concentratingOn ?? null, ownerIncapacitated: !!ctx.ownerIncapacitated,
+    chain: !!ctx.chain, investment: !!ctx.investment, form: ctx.chain ? formOf(all) : [],
     steed: ctx.helper === "controlledMount" ? steedOf(all, actor?.system?.details?.type?.value) : null,
     name: actor?.name ?? "", kind: actor?.type ?? "npc",
     conditions: arr(actor?.statuses).map(norm), concentratingOn: effect ? String(effect.name).replace(/^concentrating:\s*/i, "") || null : null,

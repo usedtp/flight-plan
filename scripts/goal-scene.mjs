@@ -8,7 +8,7 @@ import { activeCombat, tokenDistance } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
 import { accepts, controlOf, mountOf, rideable } from "./mounts.mjs";
 import { companionInfo, incapacitated } from "./companion-core.mjs";
-import { summarise } from "./goal-tree.mjs";
+import { summarise, chainFacts, hasSummonBeast } from "./goal-tree.mjs";
 import { holdsOn } from "./grapple.mjs";
 import { teleportOn, teleportsOf } from "./teleport.mjs";
 import { answerOf } from "./walls-core.mjs";
@@ -134,13 +134,16 @@ function helperFacts(tokenDoc) {
   if (control === "controlled") return { helper: "controlledMount" };
   const info = companionInfo(tokenDoc);
   const helper = info?.type === "familiar" ? "familiar" : info?.type === "beast" ? "primal" : null;
+  const ownerToken = () => Array.from(tokenDoc.parent?.tokens ?? []).find(t => t.actor?.uuid === info?.owner) ?? null;
+  // 18.7a: a Bestial Spirit is the Summon Beast spell's creature, or any creature of that name.
+  if (!helper && (/bestial spirit/i.test(tokenDoc.actor.name ?? "") || (info?.type === "summon" && hasSummonBeast(ownerToken()?.actor)))) return { helper: "bestial" };
   if (!helper) {
     const beast = control === "independent" || (tokenDoc.actor.type === "npc" && tokenDoc.actor.system?.details?.type?.value === "beast");
     return { helper: beast ? "beast" : null };
   }
-  const owner = Array.from(tokenDoc.parent?.tokens ?? []).find(t => t.actor?.uuid === info.owner) ?? null;
+  const owner = ownerToken();
   const near = !!owner && tokenDistance(tokenDoc, owner) <= FAMILIAR_REACH;
-  return { helper, owner: helper === "familiar" && near ? owner.actor : null, ownerIncapacitated: !!owner && incapacitated(owner.actor) };
+  return { helper, ...(helper === "familiar" ? chainFacts(owner?.actor) : {}), owner: helper === "familiar" && near ? owner.actor : null, ownerIncapacitated: !!owner && incapacitated(owner.actor) };
 }
 
 /** The goal-tree summary of a token (05b 18.0). */

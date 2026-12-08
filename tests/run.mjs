@@ -2031,10 +2031,10 @@ await test("18.7a chain forms: Scare and a save Sting are Debuff, Invisibility a
   assert.ok(!goalIds(chainOf([sting("attack")])).includes("debuff"), "an attack-roll Sting is just Attack");
   const sphinx = chainOf([feat("Burst of Ingenuity", "utility")]);
   assert.deepEqual(GT.level3("buff", "single", sphinx).map(r => r.name), ["Burst of Ingenuity"]);
-  const both = chainOf([feat("Invisibility")], {}, [spellData("Guidance", 0)]);
+  const both = chainOf([feat("Invisibility")], {}, [spellData("Longstrider", 1)]);
   assert.deepEqual(l2Labels("buff", both), ["Your touch spell", "It does it"]);
   const [touch, own] = GT.level2("buff", both).map(c => c.id);
-  assert.deepEqual(GT.level3("buff", touch, both).map(r => r.name), ["Guidance"]);
+  assert.deepEqual(GT.level3("buff", touch, both).map(r => r.name), ["Longstrider"]);
   assert.deepEqual(GT.level3("buff", own, both).map(r => r.name), ["Invisibility"]);
 });
 await test("18.7a plain familiar: the same actions without the pact add no Attack, Debuff or Buff", () => {
