@@ -544,6 +544,8 @@ function withWhen(goal, steps) {
   const at = steps.findIndex(x => x.id === "path" || x.id === "rest");
   return at < 0 ? [...steps, when] : [...steps.slice(0, at), when, ...steps.slice(at)];
 }
+/** The When card follows the last pick: on an AoE spell that is the spot. */
+export const whenOpen = area => !area || (area.step === "spots" && area.picks.spot !== null);
 /** A readied spell is held with Concentration (PHB), which ends what was held before. */
 export const readyWarnings = (name, summary = {}) => [`Ready holds ${name} with Concentration until your next turn`,
   ...(summary.concentratingOn ? [`${summary.concentratingOn} will end`] : [])];

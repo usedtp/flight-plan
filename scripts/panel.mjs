@@ -36,7 +36,7 @@ import { dashButton, featureMovesOn, hasted, onRetreat, playerDashButton, retrea
 import { allMessages, answerWaiting, getRequest, needsApproval, takeBack, waitingCount, waitingList } from "./approval.mjs";
 import { openCompanionMenu, switchTo } from "./companions.mjs";
 import { layoutBar, pickerRows } from "./layout.mjs";
-import { goalById, goalItems, GROUPS, level2, level3, readyAllowed, readyWarnings, stepsFor, whenRows, RETREAT_TOGGLES } from "./goal-tree.mjs";
+import { goalById, goalItems, GROUPS, level2, level3, readyAllowed, readyWarnings, stepsFor, whenOpen, whenRows, RETREAT_TOGGLES } from "./goal-tree.mjs";
 import { barOpened, barTree } from "./most-used.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { accepts, controlOf, dismountBlock, dismountNow, influenceNow, influenceWait, mountBlock, mountDashNow, mountNow, mountOf, mountText, mountsOn, openAcceptMenu, rideable, ridersOf } from "./mounts.mjs";
@@ -175,7 +175,7 @@ export function goalCards(goal, summary, state) {
 
 /** 05 23.1: after the last pick, Now or Ready; Ready asks for the trigger. */
 function whenCard(goal, summary, state, choosing, row) {
-  if (!summary?.canReady || !state || state.proposal || choosing) return "";
+  if (!summary?.canReady || !state || state.proposal || choosing || !whenOpen(state.area)) return "";
   if (goal.id === "attack" && !state.pick?.use) return "";
   const rows = state.choice ? level3(goal.id, state.choice, summary) : [];
   if (rows.length && !state.pick?.card) return "";

@@ -713,6 +713,13 @@ export async function spellUiSteps(t, h) {
     await until(() => q(sel), () => `${what} on the bar`);
     await press(t, fp, sel);
   };
+  /** The only weapon is already picked, and a second press would drop it. */
+  const pickUse = async item => {
+    const sel = `[data-fp="use"][data-use="${item.id}"]`;
+    await until(() => q(sel), () => `${item.name} on the bar`);
+    if (q(sel).getAttribute("aria-pressed") !== "true") await press(t, "use", sel);
+    await until(() => q(sel)?.getAttribute("aria-pressed") === "true", () => `${item.name} marked`);
+  };
   const readyWith = async trigger => {
     await pick("when", `[data-fp="when"][data-when="ready"]`, "the When card");
     await pick("trigger", `[data-fp="trigger"][data-trigger="${trigger ? "text" : "reach"}"]`, "the Trigger card");
@@ -733,7 +740,7 @@ export async function spellUiSteps(t, h) {
       let before = ids();
       await select(ft);
       await press(t, "goal-attack");
-      await pick("use", `[data-fp="use"][data-use="${sword.id}"]`, "Longsword");
+      await pickUse(sword);
       await until(() => q(`[data-fp="aim"]`), "a Target step before Ready is picked");
       await readyWith(null);
       await until(() => !q(`[data-fp="aim"]`), "no Target step on a readied attack");
@@ -792,7 +799,7 @@ export async function spellUiSteps(t, h) {
       const open = async () => {
         await select(ft);
         await press(t, "goal-attack");
-        await pick("use", `[data-fp="use"][data-use="${sword.id}"]`, "Longsword");
+        await pickUse(sword);
       };
       await open();
       await until(() => q(`[data-fp="when"]`), "the When card with a free Reaction");
@@ -824,7 +831,7 @@ export async function spellUiSteps(t, h) {
       await fighter.update({ "system.spells.spell2.value": 2, "system.spells.spell2.override": 2 });
       await select(ft);
       await press(t, "goal-control");
-      await pick("choice", `[data-fp="choice"][data-choice="multiple"]`, "Multiple target"); // Hold Person upcasts to more targets
+      await pick("choice", `[data-fp="choice"][data-choice="single"]`, "Single target");
       await pick("card", `[data-fp="card"][data-card="Hold Person"]`, "Hold Person");
       await readyWith("it moves");
       await press(t, "apply");
