@@ -2702,5 +2702,12 @@ await test("B69 enters reach: the first square inside; a teleport's landing; not
   assert.deepEqual(at(walk, { sees: () => false }), []);
 });
 
+await test("B69 AoE: the When card waits for the picked spot, so the AoE steps keep the bar short", () => {
+  assert.equal(GT.whenOpen(null), true, "not an AoE");
+  assert.equal(GT.whenOpen({ step: "allies", picks: { spot: null } }), false);
+  assert.equal(GT.whenOpen({ step: "spots", picks: { spot: null } }), false);
+  assert.equal(GT.whenOpen({ step: "spots", picks: { spot: 0 } }), true);
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
