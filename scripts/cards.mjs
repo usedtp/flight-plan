@@ -111,8 +111,6 @@ function decorate(message, root, data) {
   root.append(b);
 }
 
-/** Tell a token's owners (players) something, optionally opening their sheet. */
-export function notifyOwners(tokenDoc, text, openSheet = false) {
-  game.socket.emit(`module.${MODULE_ID}`, { type: "notify", tokenUuid: tokenDoc.uuid, text, openSheet });
-}
+/** Tell a token's owners (players) something, optionally opening their sheet. A GM query, not a socket (FP-1). */
+export { notifyOwners } from "./gm-messages.mjs";
 

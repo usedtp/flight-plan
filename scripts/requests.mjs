@@ -5,13 +5,14 @@
  *   (Opportunity Attack or movement ran out), then the GM approves.
  */
 import { log } from "./diag.mjs";
-import { MODULE_ID, CHANNEL, record, sendToGM } from "./movement-log.mjs";
+import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
+import { notifyOwners } from "./gm-messages.mjs";
 import { label, turnKey, updateLedger } from "./tokens.mjs";
 import { gmOnly, handlers, postCard } from "./cards.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 
 const gm = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
-const notify = (tokenDoc, text) => game.socket.emit(CHANNEL, { type: "notify", tokenUuid: tokenDoc.uuid, text });
+const notify = (tokenDoc, text) => notifyOwners(tokenDoc, text);
 
 export const DURATIONS = {
   turn: "This turn",

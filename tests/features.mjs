@@ -1,6 +1,6 @@
 // Reactions, overrides, check cards and wiring (0.8.0). Run: node tests/features.mjs
 import assert from "node:assert/strict";
-import { escapeHTML } from "./support/foundry.mjs";
+import { catchGMRequests, escapeHTML } from "./support/foundry.mjs";
 import fs from "node:fs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
@@ -531,12 +531,12 @@ A.registerApprovalButtons();
 F.registerFeatureButtons();
 (await import("../scripts/requests.mjs")).registerRequestButtons();
 const asPlayer = async fn => {
-  const saved = { user: game.user, socket: game.socket };
+  const saved = { user: game.user };
   const sent = [];
   game.user = { id: "p1", name: "Player", isGM: false, isActiveGM: false };
-  // The movement log also goes to the GM: leave it out.
-  game.socket = { emit: (c, m) => { if (m.type !== "log") sent.push(m); }, on() {} };
-  try { await fn(sent); } finally { Object.assign(game, saved); }
+  // Module messages only; the movement log goes to the GM as its own request.
+  const undo = catchGMRequests(sent);
+  try { await fn(sent); } finally { Object.assign(game, saved); undo(); }
 };
 const turnOf = t => { t.isOwner = true; combat.combatant = combat.combatants.find(c => c.tokenId === t.id); settings.set("enabled", true); settings.set("gmProposals", true); };
 const routeCards = () => [...chat.values()].filter(m => m.flags["flight-plan"]?.kind === "route");
@@ -583,7 +583,7 @@ await test("17b.1 Send to GM (go) asks; Take it back withdraws the request", asy
     assert.ok(id, "waiting for the GM");
     await A.takeBack(pc);
     assert.equal(A.getRequest(pc), undefined, "request flag gone after Take it back");
-    assert.deepEqual(sent.at(-1), { type: "routeWithdraw", tokenUuid: pc.uuid, requestId: id, from: "p1" });
+    assert.deepEqual(sent.at(-1), { type: "routeWithdraw", tokenUuid: pc.uuid, requestId: id }, "no from: the GM takes the sender from Foundry");
     assert.deepEqual(P2.getPlan(pc)?.legs[0].waypoints, [{ x: 200, y: 0 }], "plan kept");
   });
 });

@@ -7,7 +7,7 @@
  */
 import { dnd5eTeleporting } from "./teleport.mjs";
 import { log } from "./diag.mjs";
-import { MODULE_ID, CHANNEL, record } from "./movement-log.mjs";
+import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { inCombat, isTurnOf, keep, origin, strip } from "./tokens.mjs";
 import { getRequest, needsApproval, sendRoute } from "./approval.mjs";
 import { goalFromOldPlan } from "./goal-tree.mjs";
@@ -110,7 +110,7 @@ export function sendMove(tokenDoc, waypoints, fromPlan) {
   const msg = { type: "submit", tokenUuid: tokenDoc.uuid, waypoints, fromPlan, planId, from: game.user.id };
   record("plan.submit", { planId, token: tokenDoc.uuid, count: waypoints.length, fromPlan });
   if (game.user.isActiveGM) return import("./execute.mjs").then(m => m.executePlan(msg));
-  game.socket.emit(CHANNEL, msg);
+  sendToGM(msg);
 }
 
 export async function clearPlan(tokenDoc) {

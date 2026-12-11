@@ -9,6 +9,7 @@
  * Every override is written to the movement log.
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
+import { notifyOwners } from "./gm-messages.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { actionsOf, label, ledger, remainingFor, tokenSpeed, turnKey, updateLedger, usedThisTurn, writeLedger } from "./tokens.mjs";
 import { getPlan } from "./plan.mjs";
@@ -155,8 +156,5 @@ export async function answerAllow(message, yes) {
   if (yes) await setOverride(tokenDoc, { allow: true }, { card: message.id });
   else record("override.refused", { token: tokenDoc.uuid, card: message.id });
   await markAllowed(message, ["fp-allow-yes", "fp-allow-no"], yes ? "GM: allowed" : "GM: refused");
-  game.socket.emit(`module.${MODULE_ID}`, {
-    type: "notify", tokenUuid: tokenDoc.uuid,
-    text: yes ? "The GM allowed your path. Press Next." : "The GM did not allow your path."
-  });
+  notifyOwners(tokenDoc, yes ? "The GM allowed your path. Press Next." : "The GM did not allow your path.");
 }

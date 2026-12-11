@@ -29,3 +29,19 @@ export function usersOf(list, { activeGM } = {}) {
     activeGM: activeGM === undefined ? (all.find(u => u.isGM && u.active) ?? null) : activeGM
   };
 }
+
+/**
+ * Catch what this browser sends the active GM (gm-messages.mjs goes through UsedtpLogger.gm.request).
+ * Pushes module messages into `sent` (movement-log entries too when withLog). Returns a function that undoes it.
+ */
+export function catchGMRequests(sent, { withLog = false, reply = { ok: true, value: null } } = {}) {
+  const had = Object.getOwnPropertyDescriptor(globalThis, "UsedtpLogger");
+  const registered = [];
+  globalThis.UsedtpLogger = { ...(had?.value ?? {}), gm: {
+    register: (mod, name, spec) => registered.push({ mod, name, spec }),
+    request: async (mod, name, data) => { if (name === "message" || withLog) sent.push(structuredClone(data)); return reply; }
+  } };
+  const undo = () => { if (had) Object.defineProperty(globalThis, "UsedtpLogger", had); else delete globalThis.UsedtpLogger; };
+  undo.registered = registered;
+  return undo;
+}
