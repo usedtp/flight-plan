@@ -11,7 +11,7 @@ import { activeCombat, label, ledger, origin, spaceCenters, speeds, tokenDistanc
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact, hitResult, timing } from "./blocks.mjs";
 import { canSee } from "./sight.mjs";
-import { floorAt } from "./pricing.mjs";
+import { floorAt } from "./surface.mjs";
 import { DESTRUCTIVE_STRIDE, FEATHER_FALL, GUST, LEVITATE, PSI_LEAP, STEP_CARRY, WATER_WALK } from "./movement-traits.mjs";
 import { gustCosts, straightEnd } from "./spell-core.mjs";
 

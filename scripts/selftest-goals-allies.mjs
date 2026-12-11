@@ -1,0 +1,385 @@
+/*
+ * Flight Plan self-test, goal steps: Help allies, Summon, Protect, Illusion, the Goals bar, familiar and Bestial Spirit bars, Flanking and the reach ring.
+ * Run by goalSteps (selftest-goal-steps.mjs) with `g`, the shared goal context. Split from selftest-bar.mjs (FP-6).
+ */
+import { MODULE_ID } from "./movement-log.mjs";
+import { stopPlanning } from "./planner.mjs";
+import { getPlan } from "./plan.mjs";
+import { usesFor } from "./goals.mjs";
+import { level2, level3 } from "./goal-tree.mjs";
+import { summaryFor } from "./goal-scene.mjs";
+import { setMaster } from "./selftest-master.mjs";
+
+export async function allySteps(t, h, g) {
+  const { BAR, SQ, cleanStep, clickMap, fighter, ft, goblin, gt, place, press, shown, until, pressKey, equip, useId, idsIn, rowText, status, get, fullMove, hq, square } = g;
+
+  /** The test ally joins the fight for one step: only allies in the combat count (05b 18.4). */
+  const withAlly = async fn => {
+    const combatants = () => Array.from(h.combat.combatants).filter(c => c.tokenId === h.ally.id);
+    const joined = combatants().length > 0;
+    const was = { x: h.ally._source.x, y: h.ally._source.y };
+    if (!joined) await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: h.ally.id, sceneId: h.ally.parent.id, actorId: h.ally.actorId }]);
+    try { await fn(); }
+    finally {
+      if (!joined) await h.combat.deleteEmbeddedDocuments("Combatant", combatants().map(c => c.id));
+      await place(h.ally, was.x / SQ, was.y / SQ);
+    }
+  };
+
+  await cleanStep("Help allies: a Poisoned ally in the combat shows End a condition with Lesser Restoration; cured: not", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Lesser Restoration"]);
+    for (const i of made) await i.update({ "system.prepared": 1 });
+    try {
+      await withAlly(async () => {
+        t.ok(!summaryFor(ft).allyConditions.includes("poisoned"), `before: ${summaryFor(ft).allyConditions}`);
+        await h.ally.actor.toggleStatusEffect("poisoned", { active: true });
+        await until(() => summaryFor(ft).allyConditions.includes("poisoned"), () => `ally poisoned: ${summaryFor(ft).allyConditions}`);
+        t.ok(idsIn("help").includes("endCondition"), `Help allies: ${idsIn("help")}`);
+        const row = level3("endCondition", "poisoned", summaryFor(ft)).find(r => r.name === "Lesser Restoration");
+        t.equal(row?.when, "Bonus Action", `the pack's Lesser Restoration: ${JSON.stringify(row)}`);
+        await h.ally.actor.toggleStatusEffect("poisoned", { active: false });
+        await until(() => !summaryFor(ft).allyConditions.includes("poisoned"), () => `cured: ${summaryFor(ft).allyConditions}`);
+      });
+    } finally {
+      await h.ally.actor.toggleStatusEffect("poisoned", { active: false });
+      for (const i of made) await i.delete();
+    }
+  });
+
+  await cleanStep("Help allies: an ally asleep from the pack's Sleep effect can be shaken awake; at 0 HP: not", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Sleep"]);
+    const effects = () => Array.from(h.ally.actor.effects).filter(e => e.name === "Sleeping");
+    const hp = h.ally.actor.system.attributes.hp.value;
+    try {
+      await withAlly(async () => {
+        const source = Array.from(made[0].effects).find(e => e.name === "Sleeping");
+        t.ok(source, `Sleep has its effect: ${Array.from(made[0].effects, e => e.name)}`);
+        t.ok(!summaryFor(ft).allyConditions.includes("spellbound"), `before: ${summaryFor(ft).allyConditions}`);
+        // As the card's Apply does: a copy of the spell's effect on the target, with the spell as its origin.
+        await h.ally.actor.createEmbeddedDocuments("ActiveEffect", [{ ...source.toObject(), origin: source.uuid, transfer: false, disabled: false }]);
+        await until(() => summaryFor(ft).allyConditions.includes("spellbound"), () => `asleep: ${summaryFor(ft).allyConditions}, statuses ${Array.from(h.ally.actor.statuses)}`);
+        t.ok(level3("endCondition", "spellbound", summaryFor(ft)).some(r => r.name === "Shake them awake"), "Shake them awake");
+        await h.ally.actor.update({ "system.attributes.hp.value": 0 });
+        await until(() => !summaryFor(ft).allyConditions.includes("spellbound"), () => `at 0 HP: ${summaryFor(ft).allyConditions}`);
+        t.ok(summaryFor(ft).downAlly, "that is Stabilize");
+      });
+    } finally {
+      await h.ally.actor.update({ "system.attributes.hp.value": hp });
+      if (effects().length) await h.ally.actor.deleteEmbeddedDocuments("ActiveEffect", effects().map(e => e.id));
+      for (const i of made) await i.delete();
+    }
+  });
+
+  await cleanStep("Summon by name: the pack's Mage Hand shows no Summon goal; Find Steed shows it as A steed", async () => {
+    t.ok(!idsIn("help").includes("summon"), `before: ${idsIn("help")}`);
+    const made = await t.items(fighter, "dnd5e.spells24", ["Mage Hand"]);
+    try {
+      t.ok(!idsIn("help").includes("summon"), `with Mage Hand: ${idsIn("help")}`);
+      made.push(...await t.items(fighter, "dnd5e.spells24", ["Find Steed"]));
+      for (const i of made) await i.update({ "system.prepared": 1 });
+      t.ok(idsIn("help").includes("summon"), `with Find Steed (cast as an action, not dropped): ${idsIn("help")}`);
+      t.ok(level2("summon", summaryFor(ft)).some(c => c.label === "A steed"), JSON.stringify(level2("summon", summaryFor(ft))));
+    } finally { for (const i of made) await i.delete(); }
+  });
+
+  await h.layoutStep("Help bar: Help action, the ally, the goblin, first spot, its square, Apply saves the goal", async () => {
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    try {
+      await withAlly(async () => {
+        await place(ft, 2, 5);
+        await place(gt, 5, 5);
+        await place(h.ally, 6, 4);
+        await fullMove();
+        await h.selectToken(ft);
+        await press(t, "goal-help");
+        await until(() => hq('[data-fp="choice"][data-choice="attack"]'), () => `level 2 (bar shows: ${shown()})`);
+        await press(t, "choice", '[data-fp="choice"][data-choice="attack"]');
+        const ally = `[data-fp="sally"][data-token="${h.ally.id}"]`;
+        await until(() => hq(ally), () => `Which ally: ${hq(".fp-goal")?.textContent}`);
+        await press(t, "sally", ally);
+        const foe = `[data-fp="senemy"][data-token="${gt.id}"]`;
+        await until(() => hq(foe), () => `Which enemy: ${hq(".fp-goal")?.textContent}`);
+        await press(t, "senemy", foe);
+        await until(() => hq('[data-fp="sspot"][data-spot="0"]'), () => `spots: ${hq(".fp-goal")?.textContent}`);
+        t.ok(hq('[data-fp="sspot"][data-spot="0"]').offsetParent, "the first spot row is visible");
+        const [sx, sy] = square(hq('[data-fp="sspot"][data-spot="0"]').dataset.stand);
+        t.equal(Math.max(Math.abs(sx - 5), Math.abs(sy - 5)), 1, `within 5 ft of the goblin: ${sx},${sy}`);
+        await press(t, "sspot", '[data-fp="sspot"][data-spot="0"]');
+        await until(() => hq('[data-fp="sspot"][data-spot="0"][aria-pressed="true"]'), "the spot is picked");
+        await clickMap(sx, sy);
+        await h.apply();
+        await until(() => getPlan(ft)?.goal?.id === "help", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
+        const plan = getPlan(ft);
+        t.equal(JSON.stringify({ choice: plan.goal.choice, target: plan.goal.target }), JSON.stringify({ choice: "attack", target: "Test Ally" }), JSON.stringify(plan.goal));
+        const last = plan.legs[0].waypoints.at(-1);
+        t.equal(`${last.x / SQ},${last.y / SQ}`, `${sx},${sy}`, `the path ends on the spot: ${JSON.stringify(plan.legs)}`);
+      });
+    } finally {
+      await pressKey("Escape");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Protect bar: pick the ally, first guard spot between them and the goblin, its square, Apply", async () => {
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    try {
+      await withAlly(async () => {
+        await place(ft, 5, 6);
+        await place(h.ally, 6, 4);
+        await place(gt, 8, 4);
+        await fullMove();
+        await h.selectToken(ft);
+        await press(t, "goal-protect");
+        const ally = `[data-fp="choice"][data-choice="${h.ally.id}"]`;
+        await until(() => hq(ally), () => `Pick the ally (bar shows: ${shown()})`);
+        await press(t, "choice", ally);
+        await until(() => hq('[data-fp="sspot"][data-spot="0"]'), () => `guard spots: ${hq(".fp-goal")?.textContent}`);
+        const [sx, sy] = square(hq('[data-fp="sspot"][data-spot="0"]').dataset.stand);
+        t.equal(`${sx},${sy}`, "7,4", "between the ally and the goblin, touching both");
+        await press(t, "sspot", '[data-fp="sspot"][data-spot="0"]');
+        await until(() => hq('[data-fp="sspot"][data-spot="0"][aria-pressed="true"]'), "the spot is picked");
+        await clickMap(sx, sy);
+        await h.apply();
+        await until(() => getPlan(ft)?.goal?.id === "protect", () => `plan: ${JSON.stringify(ft.getFlag(MODULE_ID, "plan"))}`);
+        const plan = getPlan(ft);
+        t.equal(plan.goal.target, "Test Ally", JSON.stringify(plan.goal));
+        const last = plan.legs[0].waypoints.at(-1);
+        t.equal(`${last.x / SQ},${last.y / SQ}`, "7,4", `the path ends on the guard spot: ${JSON.stringify(plan.legs)}`);
+      });
+    } finally {
+      await pressKey("Escape");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Summon bar: A helper, Unseen Servant, a spot beside the fighter is offered and picked", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Unseen Servant"]);
+    for (const i of made) await i.update({ "system.prepared": 1 });
+    try {
+      await fullMove();
+      await h.selectToken(ft);
+      await press(t, "goal-summon");
+      await until(() => hq('[data-fp="choice"][data-choice="helper"]'), () => `level 2 (bar shows: ${shown()})`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="helper"]');
+      await until(() => hq('[data-fp="card"][data-card="Unseen Servant"]'), () => `level 3: ${hq(".fp-goal")?.textContent}`);
+      await press(t, "card", '[data-fp="card"][data-card="Unseen Servant"]');
+      await until(() => hq('[data-fp="sspot"][data-spot="0"]'), () => `where it appears: ${hq(".fp-goal")?.textContent}`);
+      const [sx, sy] = square(hq('[data-fp="sspot"][data-spot="0"]').dataset.stand);
+      t.equal(Math.max(Math.abs(sx - ft._source.x / SQ), Math.abs(sy - ft._source.y / SQ)), 1, `beside the fighter: ${sx},${sy}`);
+      await press(t, "sspot", '[data-fp="sspot"][data-spot="0"]');
+      await until(() => hq('[data-fp="sspot"][data-spot="0"][aria-pressed="true"]'), "the spot is picked");
+    } finally {
+      await pressKey("Escape");
+      for (const i of made) await i.delete();
+    }
+  });
+
+  await h.layoutStep("Illusion bar: Silent Image gives Frighten or entrance with its image of a creature; no Deceive without Disguise Self", async () => {
+    const made = await t.items(fighter, "dnd5e.spells24", ["Silent Image"]);
+    for (const i of made) await i.update({ "system.prepared": 1 });
+    try {
+      // The bar does not redraw when an item is added: select the fighter again, as a person would.
+      await h.selectToken(ft);
+      await press(t, "goal-illusion");
+      await until(() => hq('[data-fp="choice"][data-choice="frighten"]'), () => `level 2 (bar shows: ${shown()})`);
+      t.equal([...document.querySelectorAll(`${BAR} [data-fp="choice"]`)].map(b => b.dataset.choice).join(","), "block,lure,frighten,intimidate", "rows for Silent Image only");
+      await press(t, "choice", '[data-fp="choice"][data-choice="frighten"]');
+      const card = '[data-fp="card"][data-card="Silent Image"]';
+      await until(() => hq(card), () => `level 3: ${hq(".fp-goal")?.textContent}`);
+      t.ok(hq(card).offsetParent && hq(card).querySelector(".fp-l2")?.textContent.includes("an image of a creature"), `line 2: ${hq(card).textContent}`);
+    } finally {
+      await pressKey("Escape");
+      for (const i of made) await i.delete();
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Goals bar: Attack asks With and Target; Dash lights 8 squares; the goal is saved with the plan", async () => {
+    const made = await equip(fighter, ["Longsword", "Glaive"]);
+    try {
+      await place(gt, 9, 5);
+      await press(t, "goal-attack");
+      await until(() => document.querySelector(`${BAR} [data-fp="use"]`), () => `With row on the bar (bar shows: ${shown()})`);
+      // Exactly the module's list (the fighter also keeps an earlier step's Shocking Grasp), with both new weapons first.
+      const listed = usesFor(ft, "attack").map(u => u.name.split(" ")[0]).join(",");
+      const ours = usesFor(ft, "attack").filter(u => made.some(i => i.id === u.id)).map(u => u.name).sort().join(","); // the list follows the actor's item order, which the pack gives
+      t.equal(rowText("use"), listed, "With row, shown, the same as usesFor");
+      t.equal(ours, "Glaive,Longsword", `the step's own weapons (both listed): ${ours}`);
+      t.ok(status().includes("Pick the weapon or spell"), `asks for the weapon: "${status()}"`);
+      await press(t, "use", `[data-fp="use"][data-use="${useId("Longsword").id}"]`);
+      await until(() => document.querySelector(`${BAR} [data-fp="aim"]`), () => `Target row (bar shows: ${shown()})`);
+      t.equal(rowText("aim"), "Test", "Target row: Test Goblin only, shown");
+      t.equal(document.querySelector(`${BAR} [data-fp="aim"]`)?.textContent, "Test Goblin", "target name");
+      await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+      await until(() => status().includes("No square serves this goal"), () => `nothing within 30 ft: "${status()}"`);
+      t.ok(get("goaldash")?.offsetParent, `Dash shown (bar shows: ${shown()})`);
+      await press(t, "goaldash");
+      await until(() => status().includes("8 squares lit"), () => `with Dash, lit count on the bar: "${status()}"`);
+      t.equal(get("goaldash")?.getAttribute("aria-pressed"), "true", "Dash marked");
+      await clickMap(8, 5);
+      await press(t, "apply");
+      const want = JSON.stringify({ id: "attack", label: "Attack", use: "Longsword", target: "Test Goblin" });
+      await until(() => JSON.stringify(getPlan(ft)?.goal) === want, () => `goal saved with the plan: ${JSON.stringify(getPlan(ft))}`);
+      t.equal(getPlan(ft)?.legs?.[0]?.waypoints?.at(-1)?.x, 8 * SQ, "the clicked square is the plan's last point");
+    } finally { for (const i of made) await i.delete(); }
+  }, { proposals: false });
+
+  await h.layoutStep("Familiar bar: Healing asks Your touch spell or It does it; the touch spell lists Cure Wounds", async () => {
+    // asserts: scripts/goal-tree.mjs:151 (familiarChoices), :343 (level2); scripts/panel.mjs:148 (choice rows)
+    const hp = h.ally.actor.system.attributes.hp.value;
+    const made = await t.items(fighter, "dnd5e.spells24", ["Cure Wounds"]);
+    let owl = null, owlActor = null;
+    try {
+      for (const i of made) await i.update({ "system.prepared": 1 });
+      owlActor = await t.actor({ name: "Test Owl", type: "npc", system: { attributes: { hp: { value: 2, max: 2 } } },
+        flags: { [MODULE_ID]: { companion: { owner: fighter.uuid, type: "familiar" } } }, prototypeToken: { actorLink: true, disposition: 1 } });
+      owl = await t.token(owlActor, { x: 1 * SQ, y: 7 * SQ });
+      await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: owl.id, sceneId: owl.parent.id, actorId: owl.actorId, initiative: 1 }]);
+      await withAlly(async () => {
+        await h.ally.actor.update({ "system.attributes.hp.value": 0 });
+        await until(() => summaryFor(owl).downAlly, () => `an ally at 0 HP: ${JSON.stringify(summaryFor(owl).allies)}`);
+        await h.selectToken(owl);
+        await until(() => hq('[data-fp="goal-healing"]'), () => `the familiar's Healing (bar shows: ${shown()})`);
+        t.ok(!hq('[data-fp="goal-attack"]'), `a familiar never attacks: ${shown()}`);
+        await press(t, "goal-healing");
+        const choices = () => Array.from(document.querySelectorAll(`${BAR} [data-fp="choice"]`));
+        await h.waitIs(t, "level 2 of Healing", () => choices().map(b => b.querySelector(".fp-l1")?.textContent), ["Your touch spell", "It does it"]);
+        t.equal(choices().filter(b => b.offsetParent).length, 2, "both rows are visible");
+        await press(t, "choice", '[data-fp="choice"][data-choice="touch"]');
+        const card = () => hq('[data-fp="card"][data-card="Cure Wounds"]');
+        await until(() => card()?.offsetParent, () => `level 3 lists the touch spell: ${hq(".fp-goal")?.textContent}`);
+        t.ok(!hq('[data-fp="choice"][data-choice="single"]'), `no Single target step: ${hq(".fp-goal")?.textContent}`);
+      });
+    } finally {
+      await pressKey("Escape");
+      await h.ally.actor.update({ "system.attributes.hp.value": hp });
+      if (owl) {
+        await h.combat.deleteEmbeddedDocuments("Combatant", Array.from(h.combat.combatants).filter(c => c.tokenId === owl.id).map(c => c.id));
+        await owl.delete();
+      }
+      await owlActor?.delete();
+      for (const i of made) await i.delete();
+      await h.selectToken(ft);
+    }
+    t.ok(!owl || !ft.parent.tokens.has(owl.id), "the familiar is gone");
+  }, { proposals: false });
+
+  await h.layoutStep("Bestial Spirit bar: level 1 offers Attack and Shove, never Grapple", async () => {
+    // asserts: scripts/goal-scene.mjs:139 (helper "bestial"), scripts/goal-tree.mjs:161 (bestial goal list)
+    let spirit = null, spiritActor = null;
+    try {
+      spiritActor = await t.actor({ name: "Bestial Spirit", type: "npc", system: { attributes: { hp: { value: 20, max: 20 } }, details: { type: { value: "beast" } } },
+        prototypeToken: { actorLink: true, disposition: 1 } });
+      spirit = await t.token(spiritActor, { x: 1 * SQ, y: 7 * SQ });
+      await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: spirit.id, sceneId: spirit.parent.id, actorId: spirit.actorId, initiative: 1 }]);
+      await h.selectToken(spirit);
+      await until(() => hq('[data-fp="goal-attack"]') && !hq('[data-fp="goal-grapple"]'), () => `the spirit's goals (bar shows: ${shown()})`);
+      await until(() => hq('[data-fp="goal-attack"]')?.offsetParent, () => `Attack on screen (bar shows: ${shown()})`);
+      t.ok(hq('[data-fp="goal-shove"]')?.offsetParent, `Shove is offered: ${shown()}`);
+      t.ok(!hq('[data-fp="goal-grapple"]'), `no Grapple: ${shown()}`);
+    } finally {
+      await pressKey("Escape");
+      if (spirit) {
+        await h.combat.deleteEmbeddedDocuments("Combatant", Array.from(h.combat.combatants).filter(c => c.tokenId === spirit.id).map(c => c.id));
+        await spirit.delete();
+      }
+      await spiritActor?.delete();
+      await h.selectToken(ft);
+    }
+    t.ok(!spirit || !ft.parent.tokens.has(spirit.id), "the spirit is gone");
+  }, { proposals: false });
+
+  await h.layoutStep("Flanking bar: with the house rule on, only the square opposite the ally is marked, and the Where step says so", async () => {
+    // asserts: scripts/goals.mjs:128 (flank on a lit square), scripts/planner.mjs:511 (mark drawn), scripts/goal-tree.mjs:427 (Where step)
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    const rules = { flanking: game.settings.get(MODULE_ID, "flanking"), homebrew: game.settings.get(MODULE_ID, "homebrew") };
+    const made = await equip(fighter, ["Longsword"]);
+    const planner = () => canvas.interface.children.find(c => c.name === "flight-plan-planner" && !c.destroyed); // M31 ok: emptied below, before this step plans
+    const marks = () => (planner()?.fpFlanks ?? []).map(p => `${p.x / SQ},${p.y / SQ}`).sort();
+    if (planner()) planner().fpFlanks = []; // an earlier closed planner keeps its drawing
+    try {
+      await game.settings.set(MODULE_ID, "homebrew", true);
+      await game.settings.set(MODULE_ID, "flanking", true);
+      await withAlly(async () => {
+        await place(ft, 8, 5);
+        await place(gt, 5, 5);
+        await place(h.ally, 4, 5);
+        await fullMove();
+        await h.selectToken(ft);
+        await press(t, "goal-attack");
+        const use = `[data-fp="use"][data-use="${useId("Longsword")?.id}"]`;
+        await until(() => hq(use), () => `With row (bar shows: ${shown()})`);
+        if (hq(use).getAttribute("aria-pressed") !== "true") await press(t, "use", use);
+        await until(() => hq(use)?.getAttribute("aria-pressed") === "true", "Longsword picked");
+        await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+        await h.waitIs(t, "flank marks on the map", marks, ["6,5"]);
+        await h.waitHas(t, "the Where step", () => hq(".fp-goal")?.textContent, ["Flank: Flanking (house rule)"]);
+      });
+    } finally {
+      await stopPlanning(false);
+      await game.settings.set(MODULE_ID, "flanking", rules.flanking);
+      await game.settings.set(MODULE_ID, "homebrew", rules.homebrew);
+      await ft.unsetFlag(MODULE_ID, "plan");
+      for (const i of made) await i.delete();
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Reach ring bar: planning draws a ring labelled with the reach the player picked for the goblin (17j)", async () => {
+    // asserts: scripts/planner.mjs:815 (label pushed to reachLayer.fpLabels), :793 (reset), scripts/reach.mjs:36 (reachRings)
+    const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
+    const made = await equip(goblin, ["Glaive"]);
+    const drawing = () => canvas.interface.children.find(c => c.name === "flight-plan-reach" && !c.destroyed); // M31 ok: emptied below, before this step plans
+    const words = () => (drawing()?.fpLabels ?? []).join(" / ");
+    if (drawing()) drawing().fpLabels = []; // an earlier closed planner keeps its drawing
+    try {
+      await place(ft, 1, 5);
+      await place(gt, 3, 5);
+      await fullMove();
+      await ft.actor.unsetFlag(MODULE_ID, "knownReach"); // M31: the pick is replaced, not merged
+      await ft.actor.setFlag(MODULE_ID, "knownReach", { [gt.actorId]: 10 });
+      await h.selectToken(ft);
+      await press(t, "goal-attack");
+      await h.waitIs(t, "the reach ring label", words, "Test Goblin 10 ft");
+    } finally {
+      await stopPlanning(false);
+      await ft.actor.unsetFlag(MODULE_ID, "knownReach");
+      await ft.unsetFlag(MODULE_ID, "plan");
+      for (const i of made) await i.delete();
+      await place(ft, was.x / SQ, was.y / SQ);
+      await place(gt, was.gx / SQ, was.gy / SQ);
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Flanking setting: off by default, shown off in Table Rules, set on there reads in Flight Plan, put back", async () => {
+    // asserts: scripts/features.mjs:181 (setting), :226 (Table Rules row)
+    if (!game.modules.get("table-rules")?.active) t.notRun("Table Rules is not active in this world");
+    const hub = game.modules.get("table-rules").api;
+    const was = { master: game.settings.get("table-rules", "allowHouseRules"), allow: hub.rules().map(m => [m.moduleId, m.allowKey, m.allowed]), rule: game.settings.get(MODULE_ID, "flanking") };
+    const win = () => foundry.applications.instances.get("table-rules")?.element;
+    const box = () => win()?.querySelector(`[name="rule:${MODULE_ID}:flanking"]`);
+    t.equal(game.settings.settings.get(`${MODULE_ID}.flanking`)?.default, false, "registered off");
+    try {
+      await game.settings.set(MODULE_ID, "flanking", false);
+      hub.open();
+      await until(box, () => `Table Rules lists the setting: ${win()?.textContent}`);
+      t.equal(box().checked, false, "shown off in Table Rules");
+      const master = win().querySelector('[name="master"]');
+      if (!master.checked) master.click();
+      await until(() => !box().disabled, "rule row enabled");
+      box().click();
+      win().querySelector('button[type="submit"]').click();
+      await h.waitIs(t, "Flight Plan's Flanking setting", () => game.settings.get(MODULE_ID, "flanking"), true);
+    } finally {
+      await foundry.applications.instances.get("table-rules")?.close();
+      await game.settings.set(MODULE_ID, "flanking", was.rule);
+      await setMaster(hub, was.master);
+      for (const [id, key, value] of was.allow) await game.settings.set(id, key, value);
+    }
+    t.equal(game.settings.get(MODULE_ID, "flanking"), was.rule, "put back");
+  });
+}

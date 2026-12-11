@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.45.1
+- No change in play. Code reorganised so changes touch fewer files: the 13-file import loop around pricing and plans is gone (plan storage, floor and light checks, and two small helpers moved to files with no feature imports), and a test now fails on any new import loop.
+- The big test file and the bar self-test are split by feature; CLAUDE.md describes the layers, messages to the GM, adding a feature and which tests to run.
+
 ## 0.45.0
 - **Faster in combat**: the Flight Plan bar redraws once for a burst of changes instead of once per change, and counts the GM's waiting requests for every token in one pass instead of once per token.
 - Ending a combat clears Flight Plan's per-token marks in one update per scene instead of one per mark.

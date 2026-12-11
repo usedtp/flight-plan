@@ -16,13 +16,20 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - Tests catch what a player sends with `catchGMRequests(sent)` from tests/support/foundry.mjs, not by replacing `game.socket`. (2026-12-11)
 
 ## Speed (0.45.0)
-- `renderPanel()` is coalesced: calls within 16 ms share one draw and return the same promise. Await it if a test needs the drawn bar. (2026-12-11, tests/run.mjs)
+- `renderPanel()` is coalesced: calls within 16 ms share one draw and return the same promise. Await it if a test needs the drawn bar. (2026-12-11, tests/run-ready.mjs)
 - Counting open GM cards: use `waitingByToken(messages)` (one pass, Map uuid → count), not `waitingCount` per token in a loop. (2026-12-11)
 - Clearing several flags on many tokens: `dropFlags(tokens, keys)` (features.mjs) writes one `updateEmbeddedDocuments` per scene with `-=key` paths; never `unsetFlag` in a loop. (2026-12-11)
 - `litSquares` has a time budget (`LIT_BUDGET_MS` 250, param `timeBudget`); it prices nearest squares first and sets `.stopped` to the number skipped. Pass `timeBudget: -1` in a test to see the cut. (2026-12-11)
 - Self-test and scenarios are dynamic imports in main.mjs; don't add a static import of selftest*.mjs or scenarios.mjs (a source test checks). (2026-12-11)
 - Render-time guards use `log().guard(name, fn, { notify: false })`: logged, no toast. The `notify` option needs logger 1.9.0 (CI's LOGGER_API check enforces the minimum). (2026-12-11)
 - scripts/diag.mjs must equal usedtp-logger templates/diag.mjs except MODULE_ID and TITLE (CI checks from logger minimum 1.9.0). It gets the logger from `UsedtpLogger.forModule`. Tests that stub `game.modules.get("usedtp-logger").api.register` import tests/support/logger.mjs, which bridges forModule to that stub and keeps the first logger. (2026-12-11, 11 tests failed until bridged)
+
+## Layout (0.45.1)
+- No static import cycles in scripts/: tests/cycles.mjs (part of `npm test`, so CI) prints the loop if one appears. Shared state goes in a leaf (plan-store.mjs, surface.mjs, hold-core.mjs `grappleOn`, teleport-core.mjs `castSource`); old import paths still re-export them. (2026-12-11, cycle was 13 files)
+- Five `await import()` calls stay on purpose (approval to execute, planner, panel; extra to execute; cards to checks): each would close a cycle as a static import. (2026-12-11)
+- tests/run.mjs is now tests/run-*.mjs, one file per area, sharing tests/support/run-env.mjs (mocks plus helpers used by more than one file). A helper used by one file stays in that file. (2026-12-11)
+- goalSteps lives in scripts/selftest-goal-steps.mjs: `goalContext(t, h)` builds the shared helpers once, then four parts run in the old order (selftest-goals, -hinder, -allies, -views). Tests that count bar steps read all five bar self-test files. `setMaster` is in selftest-master.mjs. (2026-12-11)
+- Not split yet: planner.mjs (1,134 lines) and panel.mjs (829). Both share module state (`session`, drawing layers) with their goal and draw code; splitting them needs a redraw registry so parts don't import each other. (2026-12-11)
 
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)

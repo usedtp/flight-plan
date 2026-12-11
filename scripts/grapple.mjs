@@ -15,6 +15,9 @@ import { NO_REACTION_STATUSES } from "./geometry.mjs";
 import { sourceActor, sourceItem } from "./sources.mjs";
 import { hasFreedom } from "./blocks.mjs";
 import { wearsStriding } from "./jump.mjs";
+import { grappleOn } from "./hold-core.mjs";
+
+export { grappleOn };
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const norm = s => String(s ?? "").trim().toLowerCase();
@@ -22,9 +25,6 @@ const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
 const KINDS = ["grappled", "restrained"];
 const SKILLS = { ath: "Athletics", acr: "Acrobatics", slt: "Sleight of Hand" };
 
-export function grappleOn() {
-  try { return game.settings.get(MODULE_ID, "grapple") !== false; } catch { return false; }
-}
 
 const effectsOf = actor => Array.from(actor?.effects ?? []).concat(
   Array.from(actor?.appliedEffects ?? []).filter(e => e.parent?.documentName !== "Actor"));

@@ -109,3 +109,11 @@ export function rings(max) {
   return out.sort((a, b) => Math.max(Math.abs(a.dx), Math.abs(a.dy)) - Math.max(Math.abs(b.dx), Math.abs(b.dy))
     || Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
 }
+
+/** The item that cast this spell (a cast activity, such as a wondrous item's), or null. */
+export function castSource(activity) {
+  const ref = activity?.item?.flags?.dnd5e?.cachedFor;
+  if (!ref) return null;
+  const id = /Item\.([^.]+)/.exec(ref)?.[1];
+  return activity.actor?.items?.get?.(id) ?? null;
+}
