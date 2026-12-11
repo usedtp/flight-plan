@@ -30,10 +30,10 @@ export async function speedEffectSteps(t, h) {
     await turnOf(gt);
     await turnOf(ft);
     await addSpeedEffect(gt, { kind: "minus", feet: 15, until: "sourceStart", source: ft });
-    await t.waitFor(() => speedFor(goblin, ["walk"]) === 15, { message: "goblin Speed 15" });
+    await t.until(() => speedFor(goblin, ["walk"]) === 15, "goblin Speed 15");
     await turnOf(gt);
     await turnOf(ft);
-    await t.waitFor(() => speedFor(goblin, ["walk"]) === 30, { timeout: 10000, message: "goblin Speed back to 30" });
+    await t.until(() => speedFor(goblin, ["walk"]) === 30, "goblin Speed back to 30", { timeout: 10000 });
   });
 
   await t.step("Freedom of Movement: magical slowing does not count", async () => {
@@ -53,7 +53,7 @@ export async function speedEffectSteps(t, h) {
       await setAura(gt, "spirit-guardians", []);
       await run([{ x: 5 * SQ, y: 5 * SQ }]);
       await arrives(4, 5);
-      await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { timeout: 10000, message: "no movement left" });
+      await t.until(() => remainingFor(ft, ["walk"]) === 0, "no movement left", { timeout: 10000 });
     } finally {
       await clearEffects(gt);
       await savePlan(ft, []);
@@ -104,14 +104,14 @@ export async function compelSteps(t, h) {
     await place(gt, 6, 5);
     await turnOf(gt);
     await onCompelSpell({ what: "command", targets: [ft.uuid], source: goblin.uuid, spell: "Command", dc: 10 });
-    const msg = await t.waitFor(() => card("command"), { message: "Command card" });
+    const msg = await t.until(() => card("command"), "Command card");
     await onCommandMessage({ messageId: msg.id, word: "approach" });
     await turnOf(ft);
     await run([east(9)]);
     await arrives(5, 5);
-    await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { message: "turn ended" });
+    await t.until(() => remainingFor(ft, ["walk"]) === 0, "turn ended");
     await turnOf(gt);
-    await t.waitFor(() => !compelledOf(ft), { timeout: 10000, message: "constraint gone" });
+    await t.until(() => !compelledOf(ft), "constraint gone", { timeout: 10000 });
     await savePlan(ft, []);
   });
 
@@ -133,8 +133,8 @@ export async function compelSteps(t, h) {
     const effect = await effectOn(fighter, { name: "Fear", statuses: ["frightened"], origin: goblin.uuid });
     try {
       await turnOf(ft);
-      await t.waitFor(() => ledger(ft).bonus === 30, { timeout: 10000, message: "Dash added" });
-      await t.waitFor(() => getPlan(ft)?.legs[0].waypoints[0].x < 5 * SQ, { timeout: 10000, message: "path suggested away" });
+      await t.until(() => ledger(ft).bonus === 30, "Dash added", { timeout: 10000 });
+      await t.until(() => getPlan(ft)?.legs[0].waypoints[0].x < 5 * SQ, "path suggested away", { timeout: 10000 });
       t.equal(pricePlan(ft, [east(6)]).end, 0, "closer is red");
     } finally {
       await effect.delete();
@@ -146,9 +146,9 @@ export async function compelSteps(t, h) {
     await clear();
     await place(gt, 4, 5);
     await onCompelSpell({ what: "whispers", targets: [gt.uuid], source: fighter.uuid, spell: "Dissonant Whispers" });
-    const msg = await t.waitFor(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "whispers"), { message: "card" });
+    const msg = await t.until(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "whispers"), "card");
     await answerWhispers(msg, { dataset: { value: "failed" } });
-    await t.waitFor(() => gt._source.x > 4 * SQ, { timeout: 10000, message: "goblin moved away" });
+    await t.until(() => gt._source.x > 4 * SQ, "goblin moved away", { timeout: 10000 });
     t.ok(reactionUsed(gt), "Reaction used");
   });
 }
@@ -161,7 +161,7 @@ export async function spellSteps(t, h) {
     await t.step("a Haste effect doubles Speed", async () => {
       await clear();
       const haste = await effectOn(fighter, { name: "Hasted", system: { changes: [{ key: "system.attributes.movement.multiplier", type: "multiply", value: 2 }] } });
-      try { await t.waitFor(() => remainingFor(ft, ["walk"]) === 60, { message: `60 ft, got ${remainingFor(ft, ["walk"])}` }); }
+      try { await t.until(() => remainingFor(ft, ["walk"]) === 60, () => `60 ft, got ${remainingFor(ft, ["walk"])}`); }
       finally { await haste.delete(); }
     });
 
@@ -178,7 +178,7 @@ export async function spellSteps(t, h) {
         t.equal(lethargy().length, 0, "a Potion of Speed leaves no Lethargy");
         const haste = await effectOn(fighter, { name: "Hasted", origin: "Compendium.dnd5e.spells24.Item.phbsplHaste00000" });
         await haste.delete(); // asserts: scripts/spells.mjs:111
-        await t.waitFor(() => lethargy().length === 1, { message: `Lethargy after Haste ended: ${fighter.effects.map(e => e.name)}` });
+        await t.until(() => lethargy().length === 1, () => `Lethargy after Haste ended: ${fighter.effects.map(e => e.name)}`);
         t.ok(fighter.statuses.has("incapacitated"), "Incapacitated");
       } finally {
         await game.settings.set(MODULE_ID, "homebrew", was[0]);
@@ -192,7 +192,7 @@ export async function spellSteps(t, h) {
       await offerExtra(ft, "withdraw");
       t.equal(remainingFor(ft, ["walk"]), 15, "half Speed");
       await noPause([east(4)], 4, 5);
-      await t.waitFor(() => !extraMoveOf(ft) && remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: `30 ft still left, got ${remainingFor(ft, ["walk"])}` });
+      await t.until(() => !extraMoveOf(ft) && remainingFor(ft, ["walk"]) === 30, () => `30 ft still left, got ${remainingFor(ft, ["walk"])}`, { timeout: 10000 });
     });
 
     await t.step("Ready: the held path runs on the goblin's turn and uses the Reaction", async () => {
@@ -204,7 +204,7 @@ export async function spellSteps(t, h) {
         await turnOf(gt);
         await onReadiedMessage({ tokenUuid: ft.uuid, from: game.user.id });
         await arrives(3, 5);
-        await t.waitFor(() => reactionUsed(ft), { timeout: 10000, message: "Reaction used" });
+        await t.until(() => reactionUsed(ft), "Reaction used", { timeout: 10000 });
         t.ok(!readyOf(ft), "readied move spent");
       } finally { await savePlan(ft, []); }
     });
@@ -254,15 +254,15 @@ export async function spellSteps(t, h) {
       const hp = fighter.system.attributes.hp.value;
       try {
         await run([east(2, 5, { elevation: 20 })]);
-        const msg = await t.waitFor(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "fall"
-          && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid && m.content.includes("fp-feather")), { timeout: 10000, message: "fall card with Feather Fall" });
+        const msg = await t.until(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "fall"
+          && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid && m.content.includes("fp-feather")), "fall card with Feather Fall", { timeout: 10000 });
         await onFeatherMessage({ tokenUuid: ft.uuid, caster: gt.uuid, messageId: msg.id, from: game.user.id });
         t.equal(ft.getFlag(MODULE_ID, "slowFall"), 60, "slow fall");
         t.ok(reactionUsed(gt), "caster's Reaction used");
         await descend(ft);
-        await t.waitFor(() => ft._source.elevation === 0, { timeout: 10000, message: "landed" });
+        await t.until(() => ft._source.elevation === 0, "landed", { timeout: 10000 });
         await fighter._falling;
-        await t.waitFor(() => !fighter.statuses.has("falling"), { timeout: 5000, message: "Falling removed" });
+        await t.until(() => !fighter.statuses.has("falling"), "Falling removed", { timeout: 5000 });
         t.equal(fighter.system.attributes.hp.value, hp, "no damage");
         t.ok(!fighter.statuses.has("prone"), "not Prone");
       } finally {
@@ -287,7 +287,7 @@ export async function companionSteps(t, h) {
       await setCompanion(gt, fighter.uuid, "familiar");
       try {
         await noPause([east(4)], 4, 5);
-        const note = await t.waitFor(() => card("oaskip"), { timeout: 10000, message: "No Opportunity Attack card" });
+        const note = await t.until(() => card("oaskip"), "No Opportunity Attack card", { timeout: 10000 });
         t.ok(note.content.includes("familiar"), `card says familiar: ${note.content}`); // M13 ok: note is the waited card itself, its content is set when it is created
       } finally {
         await setCompanion(gt, null, "");
@@ -309,27 +309,25 @@ export async function companionSteps(t, h) {
         view();
         await combat[step]();
         view();
-        await t.waitFor(() => combat.combatant?.tokenId === token.id, { timeout: 10000, message: `${token.name}'s turn, got ${now()}` });
+        await t.until(() => combat.combatant?.tokenId === token.id, () => `${token.name}'s turn, got ${now()}`, { timeout: 10000 });
       };
       try {
         await setCompanion(wt, fighter.uuid, "beast");
         const order = turnOrder;
-        await t.waitFor(() => combat.turns.findIndex(c => c.id === cb.id) === combat.turns.findIndex(c => c.tokenId === ft.id) + 1,
-          { timeout: 10000, message: `wolf right after the fighter, got ${order()}` });
+        await t.until(() => combat.turns.findIndex(c => c.id === cb.id) === combat.turns.findIndex(c => c.tokenId === ft.id) + 1, () => `wolf right after the fighter, got ${order()}`, { timeout: 10000 });
         t.equal(now(), ft.name, "still the fighter's turn");
         t.ok(isTurnOf(wt), "the wolf can move on the fighter's turn");
         view();
         await executePlan({ type: "submit", tokenUuid: wt.uuid, waypoints: [east(10, 2)], planId: foundry.utils.randomID(), from: game.user.id });
-        await t.waitFor(() => wt._source.x === 10 * SQ, { timeout: 15000, message: "wolf 2 squares east" });
-        await t.waitFor(() => remainingFor(wt, ["walk"]) === 30, { timeout: 10000, message: `30 ft left, got ${remainingFor(wt, ["walk"])}` });
+        await t.until(() => wt._source.x === 10 * SQ, "wolf 2 squares east", { timeout: 15000 });
+        await t.until(() => remainingFor(wt, ["walk"]) === 30, () => `30 ft left, got ${remainingFor(wt, ["walk"])}`, { timeout: 10000 });
         t.equal(remainingFor(ft, ["walk"]), 30, "the fighter's movement is its own");
         await markReaction(wt, "self-test");
         await turn("nextTurn", gt);
         await turn("previousTurn", ft);
         await turn("nextTurn", gt);
         await turn("nextTurn", ft);
-        await t.waitFor(() => !reactionUsed(wt) && remainingFor(wt, ["walk"]) === 40,
-          { timeout: 10000, message: `wolf reset at the fighter's turn: Reaction ${reactionUsed(wt)?.what ?? "free"}, ${remainingFor(wt, ["walk"])} ft` });
+        await t.until(() => !reactionUsed(wt) && remainingFor(wt, ["walk"]) === 40, () => `wolf reset at the fighter's turn: Reaction ${reactionUsed(wt)?.what ?? "free"}, ${remainingFor(wt, ["walk"])} ft`, { timeout: 10000 });
         await fighter.toggleStatusEffect("incapacitated", { active: true });
         t.ok(!isTurnOf(wt), "owner Incapacitated: not on the fighter's turn");
         await turn("nextTurn", wt);
@@ -371,11 +369,11 @@ export async function areaSteps(t, h) {
     const r = scene.regions.get(id);
     return r ? `name "${r.name}", flight-plan ${JSON.stringify(r.flags?.["flight-plan"])}` : "no Region";
   };
-  const stored = region => t.waitFor(() => scene.regions.get(region.id)?.flags?.["flight-plan"]?.area, { timeout: 5000, message: "the area is stored" })
+  const stored = region => t.until(() => scene.regions.get(region.id)?.flags?.["flight-plan"]?.area, "the area is stored", { timeout: 5000 })
     .catch(err => { throw new Error(`${err.message}; ${state(region.id)}`); });
-  const named = (region, name) => t.waitFor(() => scene.regions.get(region.id)?.name === name, { timeout: 5000, message: `name "${name}"` })
+  const named = (region, name) => t.until(() => scene.regions.get(region.id)?.name === name, () => `name "${name}"`, { timeout: 5000 })
     .catch(err => { throw new Error(`${err.message}; round ${combat.round} turn ${combat.combatant?.token?.name}; ${state(region.id)}`); });
-  const gone = region => t.waitFor(() => !scene.regions.get(region.id), { timeout: 5000, message: "the area is removed" })
+  const gone = region => t.until(() => !scene.regions.get(region.id), "the area is removed", { timeout: 5000 })
     .catch(err => { throw new Error(`${err.message}; round ${combat.round} turn ${combat.combatant?.token?.name}; ${state(region.id)}`); });
   const concentrating = actor => Array.from(actor.effects).filter(e => e.statuses.has("concentrating"));
   const regionIds = () => Array.from(scene.regions, r => r.id);

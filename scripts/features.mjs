@@ -444,7 +444,9 @@ export function registerFeatureButtons() {
 
 export function registerFeatureHooks(rerender = () => {}) {
   ensureHaltStatus();
-  const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
+  const hook = (name, fn, options) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args), options));
+  // Hot hooks that only redraw: an error is logged, with no "failed" notice each time.
+  const QUIET = { notify: false };
   registerReadyQuery();
   hook("dnd5e.postUseActivity", onReactionActivity);
   hook("dnd5e.postUseActivity", onJumpActivity);
@@ -483,26 +485,26 @@ export function registerFeatureHooks(rerender = () => {}) {
   Hooks.on("preCreateActiveEffect", effect => keepAloft(effect));
   hook("createActiveEffect", onMountEffect);
   hook("deleteToken", onTokenGone);
-  hook("renderTokenHUD", onTokenHud);
+  hook("renderTokenHUD", onTokenHud, QUIET);
   afterForced.fn = onMountForced;
   hook("combatStart", onMountCombatStart);
   Hooks.on("dnd5e.determineOccupiedGridSpaceBlocking", dropLinked);
   Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); await onHasteEnd(effect); await onReadyConcentrationEnd(effect); } });
-  hook("renderCombatTracker", markTracker);
+  hook("renderCombatTracker", markTracker, QUIET);
   // Foundry's diagonal rule: the first change creates the setting, later ones update it.
   const diagonals = async setting => { if (await onCoreDiagonals(setting)) { refreshPlanner(); rerender(); } };
   hook("createSetting", diagonals);
   hook("updateSetting", diagonals);
   // A wall answered or changed: reprice the path being drawn and the bar.
-  hook("updateWall", () => { refreshPlanner(); rerender(); });
+  hook("updateWall", () => { refreshPlanner(); rerender(); }, QUIET);
   // The bar shows Hidden.
-  hook("createActiveEffect", () => rerender());
-  hook("deleteActiveEffect", () => rerender());
+  hook("createActiveEffect", () => rerender(), QUIET);
+  hook("deleteActiveEffect", () => rerender(), QUIET);
   // B83: goals read the creature's items (spells, weapons, gear), so the bar redraws when one is added, changed or removed.
   const onCreature = item => { if (item?.parent?.documentName === "Actor") rerender(); };
-  for (const name of ["createItem", "updateItem", "deleteItem"]) hook(name, onCreature);
-  hook("updateCombatant", () => rerender());
+  for (const name of ["createItem", "updateItem", "deleteItem"]) hook(name, onCreature, QUIET);
+  hook("updateCombatant", () => rerender(), QUIET);
   hook("combatTurnChange", async (combat, prior, current) => {
     if (!game.user.isActiveGM) return;
     // A renumbered turn is not a new turn.

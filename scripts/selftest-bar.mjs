@@ -52,7 +52,7 @@ export async function hideBarStep(t, h) {
       view();
       await game.settings.set(MODULE_ID, "barHidden", null);
       await renderPanel();
-      await t.waitFor(() => bar()?.querySelector(".fp-titlebar"), { message: "bar with a title strip" });
+      await t.until(() => bar()?.querySelector(".fp-titlebar"), "bar with a title strip");
       const strip = bar().querySelector(".fp-titlebar");
       const sr = strip.getBoundingClientRect();
       t.ok(sr.width > 0 && sr.height > 0, `the strip is laid out: ${sr.width} x ${sr.height}`);
@@ -70,11 +70,11 @@ export async function hideBarStep(t, h) {
       t.ok(!bar().querySelector(".fp-main [data-fp=dismiss], .fp-main .fp-report"), "no close button and no Error/Unclear row in the name row");
       // The menu holds the reports and the reset.
       menu.click();
-      await t.waitFor(() => bar().querySelector(".fp-menu:not([hidden])"), { message: "menu open" });
+      await t.until(() => bar().querySelector(".fp-menu:not([hidden])"), "menu open");
       const items = [...bar().querySelectorAll(".fp-menu button")].map(b => b.textContent.trim());
       t.equal(items.join(" | "), "Report: Error | Report: Unclear | Reset bar position", "menu items");
       menu.click();
-      await t.waitFor(() => !bar().querySelector(".fp-menu:not([hidden])"), { message: "menu closed" });
+      await t.until(() => !bar().querySelector(".fp-menu:not([hidden])"), "menu closed");
       // Drag by empty space in the strip.
       const title = strip.querySelector(".fp-title");
       const tr = title.getBoundingClientRect();
@@ -83,7 +83,7 @@ export async function hideBarStep(t, h) {
       title.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: x0, clientY: y0 }));
       window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x0 - 80, clientY: y0 }));
       window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: x0 - 80, clientY: y0 }));
-      await t.waitFor(() => Math.abs(bar().getBoundingClientRect().left - left0) > 20, { message: "bar moved by its strip" });
+      await t.until(() => Math.abs(bar().getBoundingClientRect().left - left0) > 20, "bar moved by its strip");
       t.ok(bar().getBoundingClientRect().left < left0, `moved left: ${left0} -> ${bar().getBoundingClientRect().left}`);
     } finally {
       await game.settings.set(MODULE_ID, "panelPos", null);
@@ -103,13 +103,13 @@ export async function hideBarStep(t, h) {
       view();
       await game.settings.set(MODULE_ID, "barHidden", null);
       await renderPanel();
-      await t.waitFor(() => bar()?.querySelector("[data-fp=dismiss]"), { message: "bar with a hide button" });
+      await t.until(() => bar()?.querySelector("[data-fp=dismiss]"), "bar with a hide button");
       assertOneBar(t);
       await hideBar();
-      await t.waitFor(() => !bar(), { message: "bar hidden" });
+      await t.until(() => !bar(), "bar hidden");
       await combat.nextTurn();
       view();
-      await t.waitFor(() => bar(), { timeout: 10000, message: "bar back on the goblin's turn" });
+      await t.until(() => bar(), "bar back on the goblin's turn", { timeout: 10000 });
     } finally {
       await game.settings.set(MODULE_ID, "barHidden", before);
       await renderPanel();
@@ -131,7 +131,7 @@ export async function barDrawStep(t, h) {
       await savePlan(ft, [{ waypoints: [east(2)] }]);
       view();
       await renderPanel();
-      await t.waitFor(() => document.querySelector("#flight-plan-panel [data-fp=go]"), { message: "Next button on the bar" });
+      await t.until(() => document.querySelector("#flight-plan-panel [data-fp=go]"), "Next button on the bar");
       assertOneBar(t);
     } finally {
       await savePlan(ft, []);
@@ -346,10 +346,10 @@ export async function cardSteps(t, h) {
       t.ok(isHidden(ft), "still hidden");
       before = first.id;
       await goblin.rollSkill({ skill: "prc" }, { configure: false });
-      const second = await t.waitFor(() => {
+      const second = await t.until(() => {
         const m = newest(x => x.content.includes('data-action="fp-found"'));
         return m && m.id !== before ? m : null;
-      }, { timeout: 10000, message: "second Search card" });
+      }, "second Search card", { timeout: 10000 });
       await cardButton(t, second, "fp-found");
       await until(() => !isHidden(ft), "found");
     } finally { await endHiding(ft, "self-test"); }

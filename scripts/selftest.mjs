@@ -109,7 +109,7 @@ export async function safeAdvance(t, seconds, body) {
   const was = game.time.worldTime;
   await game.time.advance(seconds);
   try {
-    await t.waitFor(() => game.time.worldTime === was + seconds, { message: `${seconds} s later` });
+    await t.until(() => game.time.worldTime === was + seconds, () => `${seconds} s later`);
     return await body();
   } finally { await game.time.advance(-seconds); }
 }
@@ -241,7 +241,7 @@ export async function suite(t) {
   // the tracker over after a move, so keep it on the sandbox combat before every move.
   const view = () => { if (game.combat?.id !== combat.id) ui.combat?.initialize?.({ combat, render: false }); };
   view();
-  await t.waitFor(() => game.combat?.combatant?.tokenId === ft.id, { message: "fighter's turn" });
+  await t.until(() => game.combat?.combatant?.tokenId === ft.id, "fighter's turn");
 
   const run = (waypoints, extra = {}) => {
     view();
@@ -255,11 +255,11 @@ export async function suite(t) {
   // Start a token's turn.
   const turnOf = async token => {
     for (let i = 0; i < 4 && combat.combatant?.tokenId !== token.id; i++) { await combat.nextTurn(); view(); }
-    await t.waitFor(() => game.combat?.combatant?.tokenId === token.id, { message: `${token.name}'s turn` });
+    await t.until(() => game.combat?.combatant?.tokenId === token.id, () => `${token.name}'s turn`);
   };
   const place = async (doc, x, y) => {
     await doc.update({ x: x * SQ, y: y * SQ }, { animate: false });
-    await t.waitFor(() => doc._source.x === x * SQ && doc._source.y === y * SQ, { message: `${doc.name} placed` });
+    await t.until(() => doc._source.x === x * SQ && doc._source.y === y * SQ, () => `${doc.name} placed`);
   };
   // Each step below starts on the fighter's turn in a new round, with the fighter at column 1 and the goblin diagonal to it.
   const fresh = async () => {
@@ -269,10 +269,10 @@ export async function suite(t) {
     await place(gt, 2, 6);
     await savePlan(ft, []);
     await turnOf(ft);
-    await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: "30 ft at the start of the turn" });
+    await t.until(() => remainingFor(ft, ["walk"]) === 30, "30 ft at the start of the turn", { timeout: 10000 });
   };
   const oaCards = () => game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa").length;
-  const arrives = (x, y) => t.waitFor(() => ft._source.x === x * SQ && ft._source.y === y * SQ, { timeout: 15000, message: `fighter at column ${x}` });
+  const arrives = (x, y) => t.until(() => ft._source.x === x * SQ && ft._source.y === y * SQ, () => `fighter at column ${x}`, { timeout: 15000 });
   // A run that waits for an Opportunity Attack card would hang the suite: stop it and fail instead.
   const noPause = async (waypoints, x, y) => {
     const before = oaCards();
@@ -292,7 +292,7 @@ export async function suite(t) {
   const checkFor = async (type, dc) => {
     const msg = await postCheckCard(ft, { roll: { type, key: "str" }, dc, title: "Test check", purpose: "selftest" });
     await rollCheck(msg, { dialog: { configure: false } });
-    await t.waitFor(() => state(msg).result, { timeout: 10000, message: "roll recorded" });
+    await t.until(() => state(msg).result, "roll recorded", { timeout: 10000 });
     return msg;
   };
 
@@ -308,8 +308,7 @@ export async function suite(t) {
   const upright = async () => { if (fighter.statuses.has("prone")) await fighter.toggleStatusEffect("prone", { active: false }); };
 
   // Forced movement, Grappled and Restrained, dragging (0.11.0).
-  const sits = (doc, x, y) => t.waitFor(() => doc._source.x === x * SQ && doc._source.y === y * SQ,
-    { timeout: 10000, message: `${doc.name} at column ${x} row ${y}` })
+  const sits = (doc, x, y) => t.until(() => doc._source.x === x * SQ && doc._source.y === y * SQ, () => `${doc.name} at column ${x} row ${y}`, { timeout: 10000 })
     .catch(err => { throw new Error(`${err.message}; it is at ${doc._source.x},${doc._source.y}`); });
   const grappled = (actor, by, dc = 10) => effectOn(actor, {
     name: "Grappled", statuses: ["grappled"], description: `<p>escape DC ${dc}</p>`, system: { origin: { actor: by.uuid } }
@@ -328,7 +327,7 @@ export async function suite(t) {
     await place(gt, 2, 5);
     await savePlan(ft, []);
     await turnOf(ft);
-    await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: "30 ft at the start of the turn" });
+    await t.until(() => remainingFor(ft, ["walk"]) === 30, "30 ft at the start of the turn", { timeout: 10000 });
   };
 
   // Sight and Hide (0.12.0).
@@ -352,10 +351,10 @@ export async function suite(t) {
   const unhalt = async () => { for (const token of [ft, gt]) if (isHalted(token)) await liftHalt(token); };
   // Check cards and bar buttons (were in selftest-ui.mjs).
   const newest = test => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") && test(m));
-  const cardWith = (action, before) => t.waitFor(() => {
+  const cardWith = (action, before) => t.until(() => {
     const m = newest(x => x.content.includes(`data-action="${action}"`));
     return m && m.id !== before ? m : null;
-  }, { timeout: 10000, message: `a new card with ${action}` });
+  }, () => `a new card with ${action}`, { timeout: 10000 });
   const lastWith = action => newest(x => x.content.includes(`data-action="${action}"`))?.id;
   const left = token => remainingFor(token, ["walk"]);
   const square = token => `${token._source.x / SQ},${token._source.y / SQ}`;
@@ -538,8 +537,7 @@ export async function suite(t) {
     for (const s of cast) {
       const back = { x: s.x, y: s.y, elevation: s.elevation };
       if (Object.entries(back).some(([k, v]) => (s.doc._source[k] ?? 0) !== v)) await s.doc.update(back, { animate: false });
-      await t.waitFor(() => s.doc._source.x === s.x && s.doc._source.y === s.y && (s.doc._source.elevation ?? 0) === s.elevation,
-        { timeout: 10000, message: `${s.doc.name} back on its setup square` });
+      await t.until(() => s.doc._source.x === s.x && s.doc._source.y === s.y && (s.doc._source.elevation ?? 0) === s.elevation, () => `${s.doc.name} back on its setup square`, { timeout: 10000 });
     }
     // The actor's own numbers (HP, Speeds) go back once it stands on its setup square.
     for (const s of cast) await s.doc.actor.update({ system: copy(s.system) }, { recursive: false, diff: false });
@@ -547,7 +545,7 @@ export async function suite(t) {
     for (const s of cast) {
       await s.doc.actor._falling;
       await dropEffects(s.doc.actor, e => !s.effects.has(e.id));
-      await t.waitFor(() => !s.doc.actor.statuses.has("falling"), { timeout: 5000, message: `${s.doc.name} not Falling` });
+      await t.until(() => !s.doc.actor.statuses.has("falling"), () => `${s.doc.name} not Falling`, { timeout: 5000 });
     }
     await turnOf(ft);
     for (const s of cast) {
@@ -597,7 +595,7 @@ export async function suite(t) {
       await setSpeeds(goblin, { fly: 30 });
       await ft.update({ x: 4 * SQ, y: 4 * SQ, elevation: 10 }, { animate: false });
       await gt.update({ x: 8 * SQ, y: 6 * SQ, elevation: 5 }, { animate: false });
-      await t.waitFor(() => ft._source.x === 4 * SQ && ft._source.elevation === 10 && gt._source.x === 8 * SQ, { message: "both moved" });
+      await t.until(() => ft._source.x === 4 * SQ && ft._source.elevation === 10 && gt._source.x === 8 * SQ, "both moved");
       for (const actor of [fighter, goblin]) await actor._falling;
       await fighter.toggleStatusEffect("prone", { active: true });
       await effectOn(goblin, { name: "Reset Probe Mark", img: "icons/svg/aura.svg" });

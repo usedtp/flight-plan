@@ -263,12 +263,12 @@ export async function goalPickSteps(t, h, g) {
       const region = results?.templates?.[0]; // M40 ok: the usage results' templates are the Regions dnd5e returned
       t.equal(region?.documentName, "Region", `a cast makes a Region: ${JSON.stringify(results?.templates)}`); // M40 ok: the same returned Regions, in the failure message
       const nameNow = () => canvas.scene.regions.get(region.id)?.name ?? "no Region";
-      await t.waitFor(() => nameNow().endsWith(" left"), { timeout: 5000, message: "the cast area shows its time left" })
+      await t.until(() => nameNow().endsWith(" left"), "the cast area shows its time left", { timeout: 5000 })
         .catch(err => { throw new Error(`${err.message}; "${nameNow()}"`); });
       const castName = nameNow();
       await turnOf(ft);
       // The turn handler has run on this Region once its count has moved (the ally is last: the fighter's turn is a new round).
-      await t.waitFor(() => nameNow() !== castName, { timeout: 5000, message: "the turn change reached the area" })
+      await t.until(() => nameNow() !== castName, "the turn change reached the area", { timeout: 5000 })
         .catch(err => { throw new Error(`${err.message}; at the cast "${castName}", now "${nameNow()}", round ${combat.round}, order ${Array.from(combat.turns, c => c.token?.name)}`); });
       t.ok(canvas.scene.regions.get(region.id) && nameNow().endsWith(" left"), `the area is still there on the fighter's turn: "${nameNow()}"`);
       t.equal(allyFocus().length, 1, `the ally still concentrates: ${Array.from(h.ally.actor.effects, e => e.name)}`);

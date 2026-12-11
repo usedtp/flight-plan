@@ -104,9 +104,9 @@ await test("fillWindow waits for what the window saves, not only for it to close
   const t = {
     ok: (v, m) => assert.ok(v, m), equal: (a, b, m) => assert.equal(a, b, m),
     press: async (sel, { root }) => root.querySelector(sel).click(),
-    waitFor: async (fn, { message, timeout = 1000 } = {}) => {
+    until: async (fn, message, { timeout = 1000 } = {}) => {
       for (const end = Date.now() + timeout; Date.now() < end; await new Promise(r => setTimeout(r, 5))) { const v = fn(); if (v) return v; }
-      throw new Error(`timed out waiting for ${message}`);
+      throw new Error(`timed out waiting for ${typeof message === "function" ? message() : message}`);
     }
   };
   try {

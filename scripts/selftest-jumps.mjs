@@ -36,7 +36,7 @@ export async function jumpSteps(t, h) {
       const before = card("fall")?.id;
       await run([east(3), leap(3, "high", 6)]);
       await arrives(3, 5);
-      await t.waitFor(() => remainingFor(ft, ["walk"]) === 14, { timeout: 10000, message: `14 ft left, got ${remainingFor(ft, ["walk"])}` });
+      await t.until(() => remainingFor(ft, ["walk"]) === 14, () => `14 ft left, got ${remainingFor(ft, ["walk"])}`, { timeout: 10000 });
       t.equal(ft._source.elevation, 0, "back on the ground");
       await fighter._falling;
       t.ok(!fighter.statuses.has("falling") && card("fall")?.id === before, "no fall");
@@ -74,14 +74,14 @@ export async function jumpSteps(t, h) {
         behaviors: [{ type: "dnd5e.difficultTerrain", system: {} }]
       }]);
       try {
-        await t.waitFor(() => pricePlan(ft, [leap(2)]).jumps[0]?.difficult, { message: "landing seen as Difficult Terrain" });
+        await t.until(() => pricePlan(ft, [leap(2)]).jumps[0]?.difficult, "landing seen as Difficult Terrain");
         t.equal(pricePlan(ft, [leap(2)]).cost, 5, "the ground under a jump is not priced");
         await run([leap(2)]);
         await arrives(2, 5);
-        const msg = await t.waitFor(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "check")?.purpose === "jumpLand"
-          && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid), { timeout: 10000, message: "landing check card" });
+        const msg = await t.until(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "check")?.purpose === "jumpLand"
+          && m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid), "landing check card", { timeout: 10000 });
         await decide(msg, false);
-        await t.waitFor(() => fighter.statuses.has("prone"), { timeout: 10000, message: "Prone" });
+        await t.until(() => fighter.statuses.has("prone"), "Prone", { timeout: 10000 });
       } finally {
         await upright();
         await region.delete();

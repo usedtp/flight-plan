@@ -28,11 +28,11 @@ export async function reachSteps(t, h) {
     await turnOf(gt);
     await place(ft, 4, 2);
     await turnOf(ft);
-    await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: "30 ft at the start of the turn" });
+    await t.until(() => remainingFor(ft, ["walk"]) === 30, "30 ft at the start of the turn", { timeout: 10000 });
     await gt.update({ x: 5 * SQ, y: 3 * SQ }); // diagonal to the fighter: inside 5 ft reach
-    await t.waitFor(() => gt.x === 5 * SQ && gt.y === 3 * SQ, { message: "goblin next to the fighter" });
+    await t.until(() => gt.x === 5 * SQ && gt.y === 3 * SQ, "goblin next to the fighter");
     const done = run([{ x: 2 * SQ, y: 2 * SQ }]);
-    const msg = await t.waitFor(() => card("oa"), { timeout: 10000, message: "Opportunity Attack card" })
+    const msg = await t.until(() => card("oa"), "Opportunity Attack card", { timeout: 10000 })
       .catch(err => { throw new Error(`${err.message}; token at ${ft.x},${ft.y}, ${remainingFor(ft, ["walk"])} ft left`); });
     t.ok(msg.content.includes("fp-continue") && msg.content.includes("fp-stop"), "card has Continue and Stop");
     t.ok(at(4 * SQ, 2 * SQ), "token waits inside the goblin's reach");
@@ -40,7 +40,7 @@ export async function reachSteps(t, h) {
     t.ok(running.has(planId), "plan is waiting for the GM");
     t.ok(resolvePause(planId, "continue"), "Continue accepted");
     await done;
-    await t.waitFor(() => at(2 * SQ, 2 * SQ), { timeout: 10000, message: "token finishes the path" });
+    await t.until(() => at(2 * SQ, 2 * SQ), "token finishes the path", { timeout: 10000 });
   });
 
   // asserts: scripts/execute.mjs:114 (the pause uses reachTester's real reach, not the pick), :421 (card flags.hostiles)
@@ -52,18 +52,18 @@ export async function reachSteps(t, h) {
       await turnOf(gt);
       await place(ft, 4, 2);
       await turnOf(ft);
-      await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: "30 ft at the start of the turn" });
+      await t.until(() => remainingFor(ft, ["walk"]) === 30, "30 ft at the start of the turn", { timeout: 10000 });
       await gt.update({ x: 6 * SQ, y: 2 * SQ }); // 10 ft from the fighter: inside the Glaive's reach, outside the picked 5 ft
-      await t.waitFor(() => gt.x === 6 * SQ && gt.y === 2 * SQ, { message: "goblin 10 ft from the fighter" });
+      await t.until(() => gt.x === 6 * SQ && gt.y === 2 * SQ, "goblin 10 ft from the fighter");
       const before = card("oa")?.id;
       const done = run([{ x: 2 * SQ, y: 2 * SQ }]);
-      const msg = await t.waitFor(() => (card("oa")?.id !== before ? card("oa") : null), { timeout: 10000, message: "Opportunity Attack card" })
+      const msg = await t.until(() => (card("oa")?.id !== before ? card("oa") : null), "Opportunity Attack card", { timeout: 10000 })
         .catch(err => { throw new Error(`${err.message}; token at ${ft.x},${ft.y}`); });
       t.equal(JSON.stringify(msg.getFlag(MODULE_ID, "hostiles")), JSON.stringify([gt.uuid]), "the card is about the goblin: the pause uses its real reach, the pick of 5 ft is ignored");
       t.ok(at(4 * SQ, 2 * SQ), "token waits where it is, 10 ft from the goblin");
       t.ok(resolvePause(msg.getFlag(MODULE_ID, "planId"), "continue"), "Continue accepted");
       await done;
-      await t.waitFor(() => at(2 * SQ, 2 * SQ), { timeout: 10000, message: "token finishes the path" });
+      await t.until(() => at(2 * SQ, 2 * SQ), "token finishes the path", { timeout: 10000 });
     } finally {
       await fighter.unsetFlag(MODULE_ID, "knownReach");
       await glaive.delete();
@@ -72,11 +72,11 @@ export async function reachSteps(t, h) {
 
   await t.step("after Disengage, leaving reach does not pause", async () => {
     await gt.update({ x: 3 * SQ, y: 3 * SQ });
-    await t.waitFor(() => gt.x === 3 * SQ, { message: "goblin next to the fighter again" });
+    await t.until(() => gt.x === 3 * SQ, "goblin next to the fighter again");
     await setDisengaged(ft, true, "self-test");
     const before = game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa").length;
     await run([{ x: 1 * SQ, y: 2 * SQ }]);
-    await t.waitFor(() => at(1 * SQ, 2 * SQ), { timeout: 10000, message: "token walks out of reach" });
+    await t.until(() => at(1 * SQ, 2 * SQ), "token walks out of reach", { timeout: 10000 });
     const after = game.messages.contents.filter(m => m.getFlag(MODULE_ID, "kind") === "oa").length;
     t.equal(after, before, "no new Opportunity Attack card");
   });
@@ -93,10 +93,10 @@ export async function usedReactionStep(t, h) {
       system: { activities: { fptestreaction01: { _id: "fptestreaction01", type: "utility", activation: { type: "reaction" } } } }
     }]);
     await item.system.activities.get("fptestreaction01").use({ subsequentActions: false, consume: false }, { configure: false });
-    await t.waitFor(() => reactionUsed(gt), { timeout: 10000, message: "goblin's Reaction marked used" });
+    await t.until(() => reactionUsed(gt), "goblin's Reaction marked used", { timeout: 10000 });
     await noPause([{ x: 4 * SQ, y: 5 * SQ }], 4, 5);
     await turnOf(gt);
-    await t.waitFor(() => !reactionUsed(gt), { message: "Reaction back on the goblin's turn" });
+    await t.until(() => !reactionUsed(gt), "Reaction back on the goblin's turn");
   });
 }
 
@@ -110,10 +110,10 @@ export async function blockSteps(t, h) {
     const activity = spell.system.activities.find(a => a.type === "attack");
     t.target(gt);
     await activity.rollAttack({}, { configure: false });
-    await t.waitFor(() => cantOpportunityAttack(gt), { timeout: 10000, message: "goblin blocked by the hit" });
+    await t.until(() => cantOpportunityAttack(gt), "goblin blocked by the hit", { timeout: 10000 });
     await noPause([{ x: 4 * SQ, y: 5 * SQ }], 4, 5);
     await turnOf(gt);
-    await t.waitFor(() => !cantOpportunityAttack(gt), { timeout: 10000, message: "block gone on the goblin's turn" });
+    await t.until(() => !cantOpportunityAttack(gt), "block gone on the goblin's turn", { timeout: 10000 });
   });
 
   await t.step("an Arms of Hadar effect stops Reactions", async () => {
@@ -131,17 +131,17 @@ export async function hideSteps(t, h) {
     t.ok(open.content.includes("Test Goblin can see Test Fighter"), `in sight: ${open.content}`);
     const wall = await wallAt(6, 0, 6, 10);
     try {
-      await t.waitFor(() => canSee(gt, ft) === false, { message: "the wall blocks sight" });
+      await t.until(() => canSee(gt, ft) === false, "the wall blocks sight");
       const hidden = await onHideMessage({ tokenUuid: ft.uuid, from: game.user.id });
       t.ok(hidden.content.includes("Test Goblin can't see Test Fighter"), `behind the wall: ${hidden.content}`);
       // The runner rolls d20 = ceil((1 - n) * 20): 0.22 is a 16, 0.12 an 18.
       t.fixDice(0.22);
       const check = await allowHide(hidden);
       await rollCheck(check, { dialog: { configure: false } });
-      await t.waitFor(() => state(check).result, { timeout: 10000, message: "Stealth rolled" });
+      await t.until(() => state(check).result, "Stealth rolled", { timeout: 10000 });
       t.ok(state(check).result.success, `Stealth succeeds, total ${state(check).result.total}`);
       await accept(check);
-      await t.waitFor(() => isHidden(ft), { timeout: 10000, message: "Hiding" });
+      await t.until(() => isHidden(ft), "Hiding", { timeout: 10000 });
       t.ok(fighter.statuses.has("invisible"), "Invisible");
       t.equal(hiddenState(ft).dc, state(check).result.total, "the total is the DC to find it");
     } finally {
@@ -158,14 +158,14 @@ export async function hideSteps(t, h) {
     await turnOf(ft);
     const wall = await wallAt(5, 0, 5, 5);
     try {
-      await t.waitFor(() => canSee(gt, ft, { unhidden: true }) === false, { message: "the wall blocks sight" });
+      await t.until(() => canSee(gt, ft, { unhidden: true }) === false, "the wall blocks sight");
       await setHidden(ft, 16);
       const done = run([{ x: 2 * SQ, y: 8 * SQ }]);
-      const msg = await t.waitFor(() => lastCard("spot"), { timeout: 10000, message: "In sight card" });
+      const msg = await t.until(() => lastCard("spot"), "In sight card", { timeout: 10000 });
       t.ok(ft._source.y < 8 * SQ, "waiting on the way");
       await answerSpot(msg, spotStays);
       await done;
-      await t.waitFor(() => ft._source.y === 8 * SQ, { timeout: 15000, message: "walks on" });
+      await t.until(() => ft._source.y === 8 * SQ, "walks on", { timeout: 15000 });
       t.ok(isHidden(ft) && hiddenState(ft).seen.includes(gt.id), "still hidden, goblin remembered");
     } finally {
       for (const planId of running.keys()) resolvePause(planId, "stop");
@@ -181,14 +181,14 @@ export async function hideSteps(t, h) {
     try {
       t.fixDice(0.12);
       await goblin.rollSkill({ skill: "prc" }, { configure: false });
-      const find = await t.waitFor(() => lastCard("find"), { timeout: 10000, message: "Search card" });
+      const find = await t.until(() => lastCard("find"), "Search card", { timeout: 10000 });
       t.ok(find.content.indexOf("fp-found") < find.content.indexOf("fp-notfound"), `Found first: ${find.content}`);
       t.fixDice(0.53);
       const spell = fighter.items.find(i => i.name === "Shocking Grasp") ?? (await t.items(fighter, "dnd5e.spells24", ["Shocking Grasp"]))[0];
       t.target(gt);
       await spell.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
-      await t.waitFor(() => !isHidden(ft), { timeout: 10000, message: "no longer hidden" });
-      await t.waitFor(() => lastCard("hideend"), { message: "Keep hidden card" });
+      await t.until(() => !isHidden(ft), "no longer hidden", { timeout: 10000 });
+      await t.until(() => lastCard("hideend"), "Keep hidden card");
     } finally {
       await unhide();
       await clearEffects(gt);
@@ -200,7 +200,7 @@ export async function hideSteps(t, h) {
     await setHidden(ft, 16);
     try {
       await noPause([east(4)], 4, 5);
-      await t.waitFor(() => lastCard("oaskip")?.content.includes("see them"), { message: "GM note" });
+      await t.until(() => lastCard("oaskip")?.content.includes("see them"), "GM note");
     } finally { await unhide(); }
     await fresh();
     try {
@@ -232,14 +232,14 @@ export async function strikeSteps(t, h) {
     const spear = await spearFor(fighter);
     try {
       await setDisengaged(gt, true, "self-test");
-      const msg = await t.waitFor(() => lastCard("sentinel"), { message: "Sentinel card" });
+      const msg = await t.until(() => lastCard("sentinel"), "Sentinel card");
       await guardButton(msg);
       t.ok(reactionUsed(ft), "Reaction used");
       await stab(spear, gt);
-      await t.waitFor(() => isHalted(gt), { timeout: 10000, message: "goblin Halted" });
-      await t.waitFor(() => speedFor(goblin, ["walk"]) === 0, { message: "Speed 0" });
+      await t.until(() => isHalted(gt), "goblin Halted", { timeout: 10000 });
+      await t.until(() => speedFor(goblin, ["walk"]) === 0, "Speed 0");
       await turnOf(gt);
-      await t.waitFor(() => !isHalted(gt), { timeout: 10000, message: "Halt gone when the turn ends" });
+      await t.until(() => !isHalted(gt), "Halt gone when the turn ends", { timeout: 10000 });
     } finally {
       await unhalt();
       await spear.delete();
@@ -254,10 +254,10 @@ export async function strikeSteps(t, h) {
     try {
       const before = card("oa")?.id;
       const done = run([east(4)]);
-      const msg = await t.waitFor(() => (card("oa")?.id !== before ? card("oa") : null), { timeout: 10000, message: "Opportunity Attack card" });
+      const msg = await t.until(() => (card("oa")?.id !== before ? card("oa") : null), "Opportunity Attack card", { timeout: 10000 });
       await stab(spear, ft);
-      await t.waitFor(() => isHalted(ft), { timeout: 10000, message: "fighter Halted" });
-      await t.waitFor(() => msg.content.includes("fp-unhalt"), { message: "Allow anyway on the card" });
+      await t.until(() => isHalted(ft), "fighter Halted", { timeout: 10000 });
+      await t.until(() => msg.content.includes("fp-unhalt"), "Allow anyway on the card");
       t.ok(!msg.content.includes('data-action="fp-continue"'), "no Continue while Halted");
       resolvePause(msg.getFlag(MODULE_ID, "planId"), "stop");
       await done;
@@ -279,29 +279,29 @@ export async function strikeSteps(t, h) {
     const spear = await spearFor(fighter);
     try {
       await turnOf(gt);
-      await t.waitFor(() => !reactionUsed(ft), { message: "fighter's Reaction free" });
+      await t.until(() => !reactionUsed(ft), "fighter's Reaction free");
       // The goblin was just moved to set up. Its whole Speed has to be back before it plans.
       await gt.clearMovementHistory();
-      await t.waitFor(() => remainingFor(gt, ["walk"]) === 30, { timeout: 10000, message: "goblin has 30 ft" });
+      await t.until(() => remainingFor(gt, ["walk"]) === 30, "goblin has 30 ft", { timeout: 10000 });
       view();
       const done = executePlan({ type: "submit", tokenUuid: gt.uuid, waypoints: [east(2), east(2, 3)], planId: foundry.utils.randomID(), from: game.user.id });
-      const msg = await t.waitFor(() => cardAbout("pam", gt), { timeout: 15000, message: "Reactive Strike card" });
+      const msg = await t.until(() => cardAbout("pam", gt), "Reactive Strike card", { timeout: 15000 });
       t.equal(gt._source.x, 2 * SQ, "stopped just inside reach");
       t.equal(gt._source.y, 5 * SQ, "stopped just inside reach");
       t.ok(msg.content.includes("fp-continue"), `Continue on the card: ${msg.content}`);
       t.ok(msg.content.includes("fp-strike"), `Grant on the card: ${msg.content}`);
       await stab(spear, gt);
-      await t.waitFor(() => reactionUsed(ft)?.what === "Reactive Strike", { timeout: 10000, message: "Reaction used" });
+      await t.until(() => reactionUsed(ft)?.what === "Reactive Strike", "Reaction used", { timeout: 10000 });
       resolvePause(msg.getFlag(MODULE_ID, "planId"), "continue");
       await done;
-      await t.waitFor(() => gt._source.y === 3 * SQ, { timeout: 15000, message: "goblin finishes" });
+      await t.until(() => gt._source.y === 3 * SQ, "goblin finishes", { timeout: 15000 });
       t.equal(cardAbout("pam", gt).id, msg.id, "a planned move posts no second card");
 
       // A push into reach can't be paused: the GM is told it is available.
       await fresh();
       await place(gt, 4, 5);
       view();
-      await t.waitFor(() => !reactionUsed(ft), { timeout: 10000, message: "fighter's Reaction free again" });
+      await t.until(() => !reactionUsed(ft), "fighter's Reaction free again", { timeout: 10000 });
       const before = cardAbout("pam", gt)?.id;
       // What the move hook saw, so a failure names its cause.
       const seen = [];
@@ -313,7 +313,7 @@ export async function strikeSteps(t, h) {
       let after;
       try {
         const moved = await forcedMove(gt, { feet: 10, direction: "w", noAsk: true });
-        after = await t.waitFor(() => (cardAbout("pam", gt)?.id !== before ? cardAbout("pam", gt) : null), { timeout: 10000, message: "Reactive Strike available card" })
+        after = await t.until(() => (cardAbout("pam", gt)?.id !== before ? cardAbout("pam", gt) : null), "Reactive Strike available card", { timeout: 10000 })
           .catch(err => {
             throw new Error(`${err.message}; moved=${JSON.stringify(moved)} goblin=${gt._source.x / SQ},${gt._source.y / SQ} hooks=[${seen.join(" | ")}] testCombat=${game.combat?.id === combat.id} used=${JSON.stringify(reactionUsed(ft))} holders=${polearmHolders(gt).length} reach=${polearmReach(fighter)}`);
           });
@@ -352,7 +352,7 @@ export async function darkSteps(t, h) {
           const old = last()?.id;
           view();
           done = executePlan({ type: "submit", tokenUuid: ft.uuid, waypoints: [east(4)], planId: foundry.utils.randomID(), from: game.user.id });
-          const msg = await t.waitFor(() => (last()?.id !== old ? last() : null), { timeout: 10000, message: "Opportunity Attack card" });
+          const msg = await t.until(() => (last()?.id !== old ? last() : null), "Opportunity Attack card", { timeout: 10000 });
           t.ok(resolvePause(msg.getFlag(MODULE_ID, "planId"), "stop"), "stopped");
           await done;
           t.ok(ft._source.x < 4 * SQ, "stopped before the end");

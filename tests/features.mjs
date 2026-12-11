@@ -901,7 +901,7 @@ await test("B101: safeAdvance moves the clock and puts it back, or does not run 
   const world = worldOf();
   world.time.advance = async s => { moves.push(s); world.time.worldTime += s; };
   Object.assign(game, world);
-  const t = { notRun: reason => { throw new Error("NOT RUN " + reason); }, waitFor: async fn => { assert.ok(fn(), "the clock moved"); } };
+  const t = { notRun: reason => { throw new Error("NOT RUN " + reason); }, until: async fn => { assert.ok(fn(), "the clock moved"); } };
   try {
     let seen = null;
     await safeAdvance(t, 120, async () => { seen = game.time.worldTime; });

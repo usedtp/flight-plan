@@ -19,19 +19,19 @@ export async function pathSteps(t, h) {
   await t.step("a path inside the fighter's speed is walked to the end", async () => {
     t.equal(remainingFor(ft, ["walk"]), 30, "30 ft at the start of the turn");
     await run([{ x: 4 * SQ, y: 2 * SQ }]);
-    await t.waitFor(() => at(4 * SQ, 2 * SQ), { timeout: 10000, message: "token 2 squares east" });
+    await t.until(() => at(4 * SQ, 2 * SQ), "token 2 squares east", { timeout: 10000 });
     t.equal(remainingFor(ft, ["walk"]), 20, "20 ft left");
   });
 
   await t.step("a path longer than movement left stops where movement runs out", async () => {
     await run([{ x: 12 * SQ, y: 2 * SQ }]);
-    await t.waitFor(() => at(8 * SQ, 2 * SQ), { timeout: 15000, message: "token stops 4 more squares east (20 ft)" });
-    await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { timeout: 10000, message: "no movement left" });
+    await t.until(() => at(8 * SQ, 2 * SQ), "token stops 4 more squares east (20 ft)", { timeout: 15000 });
+    await t.until(() => remainingFor(ft, ["walk"]) === 0, "no movement left", { timeout: 10000 });
     const plan = getPlan(ft);
     t.ok(plan, "the rest is saved as a plan");
     const last = plan.legs[0].waypoints.at(-1);
     t.equal(last.x, 12 * SQ, "saved plan ends at the planned point");
-    const msg = await t.waitFor(() => { const m = card("overspeed"); return m?.content.includes('data-action="fp-rollback"') ? m : null; }, { message: `Movement ran out card with Roll back; card: ${card("overspeed")?.content}` });
+    const msg = await t.until(() => { const m = card("overspeed"); return m?.content.includes('data-action="fp-rollback"') ? m : null; }, () => `Movement ran out card with Roll back; card: ${card("overspeed")?.content}`);
     t.ok(msg.content.includes('data-action="fp-rollback"'), "card has Roll back"); // M13 ok: the wait above waits for this text
   });
 
@@ -39,8 +39,8 @@ export async function pathSteps(t, h) {
     const f = card("overspeed").flags[MODULE_ID];
     view();
     await rollback(f.tokenUuid, f.movementIds, f.original, f.laterLegs);
-    await t.waitFor(() => at(4 * SQ, 2 * SQ), { timeout: 15000, message: "token back 2 squares east" });
-    await t.waitFor(() => remainingFor(ft, ["walk"]) === 20, { timeout: 10000, message: "movement given back (20 ft)" });
+    await t.until(() => at(4 * SQ, 2 * SQ), "token back 2 squares east", { timeout: 15000 });
+    await t.until(() => remainingFor(ft, ["walk"]) === 20, "movement given back (20 ft)", { timeout: 10000 });
     t.equal(getPlan(ft)?.legs[0].waypoints.at(-1).x, 12 * SQ, "original plan restored");
     await savePlan(ft, []);
   });
@@ -53,7 +53,7 @@ export async function overrideSteps(t, h) {
     await fresh();
     await setOverride(ft, { free: true });
     await noPause([{ x: 13 * SQ, y: 5 * SQ }], 13, 5);
-    await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { message: "still 30 ft left" });
+    await t.until(() => remainingFor(ft, ["walk"]) === 30, "still 30 ft left");
     t.equal(getOverride(ft), null, "the override is spent after one move");
   });
 
@@ -99,7 +99,7 @@ export async function coreSteps(t, h) {
       name: "FP test mud", shapes: [{ type: "rectangle", x: 2 * SQ, y: 5 * SQ, width: SQ, height: SQ }],
       behaviors: [{ type: "dnd5e.difficultTerrain", system: {} }]
     }]);
-    try { await t.waitFor(() => pricePlan(ft, [east(2)]).cost === 10, { message: `cost 10, got ${pricePlan(ft, [east(2)]).cost}` }); }
+    try { await t.until(() => pricePlan(ft, [east(2)]).cost === 10, () => `cost 10, got ${pricePlan(ft, [east(2)]).cost}`); }
     finally { await region.delete(); }
   });
 
@@ -108,13 +108,13 @@ export async function coreSteps(t, h) {
     try {
       await fighter.toggleStatusEffect("prone", { active: true });
       await onStandUp({ tokenUuid: ft.uuid, from: game.user.id });
-      await t.waitFor(() => !fighter.statuses.has("prone") && remainingFor(ft, ["walk"]) === 15, { message: "stood up, 15 ft left" });
+      await t.until(() => !fighter.statuses.has("prone") && remainingFor(ft, ["walk"]) === 15, "stood up, 15 ft left");
       await clear();
       const points = [east(3, 5, { fpBefore: "drop" })];
       t.equal(pricePlan(ft, points).cost, 20, "crawl cost");
       await run(points);
       await arrives(3, 5);
-      await t.waitFor(() => fighter.statuses.has("prone"), { message: "Prone" });
+      await t.until(() => fighter.statuses.has("prone"), "Prone");
     } finally { await upright(); }
   });
 
@@ -125,13 +125,13 @@ export async function coreSteps(t, h) {
     t.equal(pricePlan(ft, points).falls, 20, "Falls 20 ft");
     try {
       await run(points);
-      await t.waitFor(() => fighter.statuses.has("falling"), { timeout: 10000, message: "Falling" });
-      await t.waitFor(() => card("fall"), { timeout: 10000, message: "fall card" });
+      await t.until(() => fighter.statuses.has("falling"), "Falling", { timeout: 10000 });
+      await t.until(() => card("fall"), "fall card", { timeout: 10000 });
     } finally {
       // dnd5e removes Falling itself once the token is down; removing it at the same time fails.
       await ft.update({ elevation: 0 }, { animate: false });
       await fighter._falling;
-      await t.waitFor(() => !fighter.statuses.has("falling"), { timeout: 5000, message: "Falling removed on landing" });
+      await t.until(() => !fighter.statuses.has("falling"), "Falling removed on landing", { timeout: 5000 });
     }
   });
 
@@ -163,7 +163,7 @@ export async function withDiagonals(t, h, rule, body) {
   const apply = async value => {
     await game.settings.set("core", "gridDiagonals", value);
     h.scene.reset();
-    await t.waitFor(() => canvas.scene?.id === h.scene.id && canvas.grid.diagonals === value, { timeout: 10000, message: `grid diagonal rule ${value}; the grid has ${canvas.grid?.diagonals}` });
+    await t.until(() => canvas.scene?.id === h.scene.id && canvas.grid.diagonals === value, () => `grid diagonal rule ${value}; the grid has ${canvas.grid?.diagonals}`, { timeout: 10000 });
   };
   try {
     await apply(rule);
@@ -185,7 +185,7 @@ export async function diagonalSteps(t, h) {
     // asserts: scripts/help-core.mjs:30 (spot cost), scripts/help.mjs:41 (passes the grid's measure), scripts/tokens.mjs:206 (reach)
     await h.freshStep(`B61 ${r.name}: path cost, reach, distance and the lit Help spot on a diagonal`, async make => {
       await withDiagonals(t, h, r.rule, async () => {
-        const left = want => t.waitFor(() => remainingFor(ft, ["walk"]) === want, { timeout: 10000, message: `${want} ft left; ${remainingFor(ft, ["walk"])} ft is left` });
+        const left = want => t.until(() => remainingFor(ft, ["walk"]) === want, () => `${want} ft left; ${remainingFor(ft, ["walk"])} ft is left`, { timeout: 10000 });
         await clear();
         await run([east(4, 2)]);
         await sits(ft, 4, 2);
@@ -229,7 +229,7 @@ export async function diagonalRowStep(t, h) {
     const was = { core: core(), row: row(), master: game.settings.get("table-rules", "allowHouseRules"), allow: hub.rules().map(m => [m.moduleId, m.allowKey, m.allowed]) };
     const win = () => foundry.applications.instances.get("table-rules")?.element;
     const box = () => win()?.querySelector(`[name="rule:${MODULE_ID}:diagonals"]`);
-    const wait = (pred, what) => t.waitFor(pred, { timeout: 10000, message: `${what}; Foundry ${core()}, map ${canvas.grid?.diagonals}, row ${row()}` });
+    const wait = (pred, what) => t.until(pred, () => `${what}; Foundry ${core()}, map ${canvas.grid?.diagonals}, row ${row()}`, { timeout: 10000 });
     // Nothing here rebuilds the scene itself: the map must follow on its own.
     const follows = (rule, what) => wait(() => core() === rule && canvas.grid.diagonals === rule, `${what}: rule ${rule}`);
     const open = async () => {

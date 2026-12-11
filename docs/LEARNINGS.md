@@ -35,6 +35,12 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - Source checks in tests/run-*.mjs read a split file whole: `src("panel.mjs")` and `src("planner.mjs")` in tests/support/run-env.mjs join all parts. Add a new part to its PARTS list. (2026-12-11)
 - Line numbers in the self-test "asserts:" comments for panel.mjs and planner.mjs predate the split; search by function name. (2026-12-11)
 
+## Logger API (0.45.3)
+- Self-tests wait with `t.until(fn, message, { timeout })` only; `t.waitFor` is deprecated in usedtp Logger and is gone from scripts/. Default timeout is 10 s (waitFor's was 5 s). A message with live values ("got ${x}") is a function, `() => \`...\``, so it is read at the timeout, not at the start. Test stubs of `t` give `until`. (2026-12-11, 153 calls converted by script)
+- Hook helpers in main.mjs and features.mjs take guard options: `hook(name, fn, QUIET)` for hooks that only redraw (token, actor, chat, effect, item, combatant, wall, HUD and tracker renders). Action hooks keep the "failed" notice. (2026-12-11)
+- No own dedup of warnings: usedtp Logger collapses the same message after 10 a minute. (2026-12-11)
+- dryRunSetup and t.feature were already in scripts/selftest.mjs before item 11; nothing to add. (2026-12-11)
+
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
 - scripts/selftest-movement.mjs and selftest-bar.mjs wrote table-rules `allowHouseRules` with `game.settings.set`, which skips every module's allow key, and passed `{ whisper: true }`. Fixed in 0.43.1 with `setMaster` (table-rules `api.setAllowed`) and `notice: "gm"`. Source: table-rules build, LEARNINGS. (2026-12-11)
@@ -46,3 +52,6 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - FP-9: a bug in the bar or card render toasted an error on every world update. Fixed in 0.45.0 (`notify: false`). Source: Foundry modules review. (2026-12-11)
 - FP-3: lighting "Get away"/"Reach" squares priced every square in range with no limit; on a big map it froze the client. Fixed in 0.45.0 (time budget, nearest first). Source: Foundry modules review. (2026-12-11)
 - report.mjs said "Report saved." when usedtp Logger was missing and nothing was saved (the old adapter answered "queued" and toasted). Fixed in 0.45.0. Source: adopting the logger adapter template. (2026-12-11)
+- report.mjs said "Report saved." when the GM's usedtp Logger refused the report ("rejected": size or rate), and nothing was saved. Fixed in 0.45.3. Source: item 12, logger report() outcomes in MIGRATION.md. (2026-12-11)
+- Self-test wait messages with "got ${...}" were built when the wait started, so a timeout reported the first value, not the last. Fixed in 0.45.3 (function messages). Source: item 12, converting to t.until. (2026-12-11)
+- familiar-sight.mjs kept its own Set of warned token pairs that grew for the whole session. Removed in 0.45.3; the logger's rate limit replaces it. Source: item 12, MIGRATION.md. (2026-12-11)
