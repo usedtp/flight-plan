@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.45.2
+- No change in play. The planner (1,134 lines) and the bar (829 lines) are split into smaller files by job, so a change reads and touches less code. Every button, label and message on the bar and the map is the same.
+
 ## 0.45.1
 - No change in play. Code reorganised so changes touch fewer files: the 13-file import loop around pricing and plans is gone (plan storage, floor and light checks, and two small helpers moved to files with no feature imports), and a test now fails on any new import loop.
 - The big test file and the bar self-test are split by feature; CLAUDE.md describes the layers, messages to the GM, adding a feature and which tests to run.

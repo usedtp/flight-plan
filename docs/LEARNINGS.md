@@ -29,7 +29,11 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - Five `await import()` calls stay on purpose (approval to execute, planner, panel; extra to execute; cards to checks): each would close a cycle as a static import. (2026-12-11)
 - tests/run.mjs is now tests/run-*.mjs, one file per area, sharing tests/support/run-env.mjs (mocks plus helpers used by more than one file). A helper used by one file stays in that file. (2026-12-11)
 - goalSteps lives in scripts/selftest-goal-steps.mjs: `goalContext(t, h)` builds the shared helpers once, then four parts run in the old order (selftest-goals, -hinder, -allies, -views). Tests that count bar steps read all five bar self-test files. `setMaster` is in selftest-master.mjs. (2026-12-11)
-- Not split yet: planner.mjs (1,134 lines) and panel.mjs (829). Both share module state (`session`, drawing layers) with their goal and draw code; splitting them needs a redraw registry so parts don't import each other. (2026-12-11)
+- planner.mjs and panel.mjs are split into parts (0.45.2); the old files re-export every public name, so callers and tests import from them as before. A part never imports planner.mjs or panel.mjs (that closes a cycle). (2026-12-11, export lists compared before and after)
+- Shared `let` state lives in the lowest part with a setter: `session` and `setSession` in planner-state.mjs (only planner.mjs sets it), `showRider`/`setShowRider` in panel-state.mjs. An imported `let` is read-only to the importer but stays live. (2026-12-11)
+- `renderPanel` lives in panel-state.mjs and calls the draw that panel.mjs registers with `setDrawer(drawPanel)` at load; the bar's lower parts redraw through it without importing panel.mjs. (2026-12-11)
+- Source checks in tests/run-*.mjs read a split file whole: `src("panel.mjs")` and `src("planner.mjs")` in tests/support/run-env.mjs join all parts. Add a new part to its PARTS list. (2026-12-11)
+- Line numbers in the self-test "asserts:" comments for panel.mjs and planner.mjs predate the split; search by function name. (2026-12-11)
 
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)

@@ -106,7 +106,11 @@ game.settings.set = async (m, k, v) => { store[k] = v; };
 const L = await import("../../scripts/layout.mjs");
 const GT = await import("../../scripts/goal-tree.mjs");
 const { readFileSync } = await import("node:fs");
-const src = f => readFileSync(new URL(`../../scripts/${f}`, import.meta.url), "utf8");
+// panel.mjs and planner.mjs are split into parts (0.45.2); a source check of either reads all its parts.
+const PARTS = { "panel.mjs": ["panel", "panel-state", "panel-cards", "panel-items", "panel-wire"],
+  "planner.mjs": ["planner", "planner-state", "planner-measure", "planner-view", "planner-draw", "planner-goals", "planner-edit", "planner-reach", "planner-input"] };
+const read = f => readFileSync(new URL(`../../scripts/${f}`, import.meta.url), "utf8");
+const src = f => (PARTS[f] ? PARTS[f].map(p => read(`${p}.mjs`)).join("\n") : read(f));
 const baseSummary = { name: "Test Fighter", kind: "character", conditions: [], spells: [], items: [{ name: "Longsword", kind: "weapon" }], features: [], concentratingOn: null, mount: { near: false, mounted: false }, hazard: false, bonusAttacks: [], allyConditions: [], gear: true, objectNear: false };
 const AV = await import("../../scripts/avoid-core.mjs");
 const GC = await import("../../scripts/goal-core.mjs");
