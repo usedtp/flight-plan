@@ -2,6 +2,7 @@
 // Run: node tests/walls.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { escapeHTML } from "./support/foundry.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 // The same mocked Foundry as tests/movement.mjs.
@@ -9,8 +10,8 @@ const src = fs.readFileSync(new URL("./movement.mjs", import.meta.url), "utf8");
 const mock = src.slice(src.indexOf("const GRID = 100;"), src.indexOf('await test("Speed for each movement type"'));
 const body = mock.replaceAll('await import("../', `await import("${new URL("..", import.meta.url).href}`);
 const AsyncFunction = (async () => {}).constructor;
-const env = await new AsyncFunction(`${body}
-return { F, P, T, mover, at, reset, settings, chat, errors, go, tick, game, docs, scene };`)();
+const env = await new AsyncFunction("escapeHTML", `${body}
+return { F, P, T, mover, at, reset, settings, chat, errors, go, tick, game, docs, scene };`)(escapeHTML);
 const { F, P, mover, at, reset, settings, chat, errors, go, game, docs, scene } = env;
 const C = await import("../scripts/walls-core.mjs");
 const W = await import("../scripts/walls.mjs");

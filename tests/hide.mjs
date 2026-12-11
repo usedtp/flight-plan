@@ -1,12 +1,13 @@
 // Hide, sight and Opportunity Attacks (0.12.0). Run: node tests/hide.mjs
 import assert from "node:assert/strict";
+import { escapeHTML } from "./support/foundry.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const errors = [], chat = [], sent = [], settings = new Map();
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {},
   guard: async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } } };
-globalThis.foundry = { utils: { randomID: () => "id", escapeHTML: s => s, deepClone: o => structuredClone(o) }, applications: { apps: {}, api: {} } };
+globalThis.foundry = { utils: { randomID: () => "id", escapeHTML, deepClone: o => structuredClone(o) }, applications: { apps: {}, api: {} } };
 globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0 } };
 globalThis.ui = { notifications: { info() {}, warn() {} } };
 globalThis.ChatMessage = { getWhisperRecipients: () => [{ id: "gm" }], create: async d => { const m = { id: "m" + chat.length, ...d, getFlag: (mod, k) => m.flags[mod]?.[k], update: async c => Object.assign(m, c) }; chat.push(m); return m; } };

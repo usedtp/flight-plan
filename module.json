@@ -2,7 +2,7 @@
   "id": "flight-plan",
   "title": "Flight Plan",
   "description": "During combat, players plan their movement by clicking the map and run it leg by leg. dnd5e prices the path, the token stops when movement runs out, and movement pauses before each Opportunity Attack so the GM can roll it. Keeps a movement log. Diagnostics and Error/Unclear reports go through usedtp Logger.",
-  "version": "0.43.0",
+  "version": "0.43.1",
   "compatibility": {
     "minimum": "14",
     "verified": "14.370"

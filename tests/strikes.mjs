@@ -1,5 +1,6 @@
 // Sentinel and Polearm Master (0.13.0). Run: node tests/strikes.mjs
 import assert from "node:assert/strict";
+import { escapeHTML } from "./support/foundry.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
@@ -7,7 +8,7 @@ const GRID = 100;
 const errors = [], docs = new Map(), settings = new Map(), chat = [], notes = [];
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {},
   guard: async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } } };
-globalThis.foundry = { utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML: s => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;"), deepClone: o => structuredClone(o) },
+globalThis.foundry = { utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML, deepClone: o => structuredClone(o) },
   applications: { apps: {}, api: {} } };
 globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0 } };
 globalThis.CONFIG = { DND5E: { conditionEffects: { noMovement: new Set() } }, Token: { movement: { actions: { walk: {}, blink: { teleport: true }, displace: { teleport: true } } } } };

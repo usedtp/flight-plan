@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.43.1
+- Self-test: the house rules master switch is set through table-rules' own API (table-rules 0.3.0 or later), so every module's allow key follows it; the GM-only notice option is now `notice: "gm"`.
+- Self-test: a scenario that fails no longer has its own error replaced by a cleanup error.
+- Every pull request now runs the shared usedtp checks (syntax, lint, all tests, module.json and CHANGELOG). Tests use one shared Foundry mock with the real HTML escape and owner-only permissions.
+
 ## 0.43.0
 - **Ready any action**: on your turn, after you pick an attack, spell, Help, Search and the like, a **When** card offers Now or Ready. Ready asks for the trigger: "An enemy enters my reach" (Flight Plan stops the enemy there) or your own words.
 - A readied spell spends its slot at Apply and is held with Concentration.

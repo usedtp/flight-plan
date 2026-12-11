@@ -1,12 +1,13 @@
 // Companions (0.17.0). Run: node tests/companions.mjs
 import assert from "node:assert/strict";
+import { escapeHTML } from "./support/foundry.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const errors = [], records = [], settings = new Map();
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {},
   guard: async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } } };
-globalThis.foundry = { utils: { escapeHTML: s => s, randomID: () => "x" } };
+globalThis.foundry = { utils: { escapeHTML, randomID: () => "x" } };
 globalThis.ui = { notifications: { warn() {}, info() {} } };
 globalThis.Hooks = { on() {}, once() {} };
 globalThis.canvas = { scene: { id: "s1" } };

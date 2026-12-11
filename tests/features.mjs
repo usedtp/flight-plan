@@ -1,5 +1,6 @@
 // Reactions, overrides, check cards and wiring (0.8.0). Run: node tests/features.mjs
 import assert from "node:assert/strict";
+import { escapeHTML } from "./support/foundry.mjs";
 import fs from "node:fs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
@@ -9,7 +10,7 @@ const errors = [], notes = [], chat = new Map(), docs = new Map(), settings = ne
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {}, report: async () => "logged",
   guard: async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } } };
 const hooks = new Map();
-globalThis.foundry = { utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML: s => s, deepClone: o => structuredClone(o) },
+globalThis.foundry = { utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML, deepClone: o => structuredClone(o) },
   applications: { apps: { FilePicker: { implementation: {} } }, api: {} } };
 globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0 } };
 globalThis.CONFIG = { DND5E: { movementTypes: { walk: {}, fly: {} }, abilities: { str: { label: "Strength" } }, skills: {} }, Token: { movement: { actions: { walk: {} } } } };
@@ -755,7 +756,7 @@ await test("B80: every feature file's calls sit in one t.feature that starts wit
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../scripts/selftest.mjs", import.meta.url), "utf8");
   const ids = ["movement", "reactions", "bar", "checks", "holds", "jumps", "teleports", "spells", "mounts", "walls"];
-  const blocks = new Map([...src.matchAll(/^  await t\.feature\("([^"]+)", async \(\) => \{\n([\s\S]*?)^  \}\);$/gm)].map(m => [m[1], m[2]]));
+  const blocks = new Map([...src.matchAll(/^ {2}await t\.feature\("([^"]+)", async \(\) => \{\n([\s\S]*?)^ {2}\}\);$/gm)].map(m => [m[1], m[2]]));
   assert.deepEqual([...blocks.keys()].sort(), [...ids, "scenarios"].sort(), "one block per feature file, plus the scenario builds");
   assert.equal((src.match(/t\.feature\(/g) ?? []).length, ids.length + 1, "no second block for a feature");
   for (const id of ids) assert.ok(blocks.get(id).startsWith(`    await h.resetStep("${id}");\n`), `${id} starts with its reset step: ${blocks.get(id).slice(0, 80)}`);
@@ -1295,6 +1296,14 @@ await test("B83: the bar redraws when an item is added to, changed on or removed
     draws = 0;
     for (const f of hooks.get(name)) await f(inWorld);
     assert.equal(draws, 0, `${name} on a world item does not redraw`);
+  }
+});
+
+await test("Self-tests set the table-rules master switch only through its API, and ask for notices with notice", async () => {
+  for (const name of ["selftest-movement.mjs", "selftest-bar.mjs"]) {
+    const src = fs.readFileSync(new URL(`../scripts/${name}`, import.meta.url), "utf8").replace(/^const setMaster = .*$/m, "");
+    assert.doesNotMatch(src, /settings\.set\("table-rules", "allowHouseRules"/, `${name} writes the master directly`);
+    assert.doesNotMatch(src, /whisper: true/, `${name} uses the old whisper option`);
   }
 });
 

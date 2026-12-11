@@ -1,5 +1,6 @@
 // Smoke test for the click planner with mocked DOM and PIXI. Run: node tests/planner.mjs
 import assert from "node:assert/strict";
+import { escapeHTML } from "./support/foundry.mjs";
 const L = {};
 globalThis.window = { addEventListener: (t, f) => (L[t] ??= []).push(f), removeEventListener: (t, f) => { L[t] = (L[t] ?? []).filter(x => x !== f); } };
 globalThis.document = { addEventListener: (t, f) => (L[t] ??= []).push(f), removeEventListener: (t, f) => { L[t] = (L[t] ?? []).filter(x => x !== f); } };
@@ -10,7 +11,7 @@ class Tx { constructor(t) { this.text = t; this.anchor = { set() {} }; this.posi
 globalThis.PIXI = { Graphics: G, Container: C, TextStyle: TS, Text: Tx };
 const view = { style: {} };
 const flags = {};
-globalThis.foundry = { utils: { deepClone: o => structuredClone(o), randomID: () => "x", escapeHTML: s => s } };
+globalThis.foundry = { utils: { deepClone: o => structuredClone(o), randomID: () => "x", escapeHTML } };
 globalThis.CONFIG = { DND5E: { movementTypes: { walk: {} } }, Token: { movement: { actions: {} } } };
 globalThis.ui = { notifications: { info() {}, warn() {}, error() {} } };
 globalThis.game = { user: { id: "p", isGM: false }, combat: null, settings: { get: () => false }, users: { activeGM: null } };

@@ -1,6 +1,7 @@
 // Test Bench scenarios (0.22.0, rebuilt B41): shape, driven steps, registration, test cards. Run: node tests/scenarios.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { escapeHTML } from "./support/foundry.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 // The same mocked Foundry as tests/movement.mjs.
@@ -8,8 +9,8 @@ const src = fs.readFileSync(new URL("./movement.mjs", import.meta.url), "utf8");
 const mock = src.slice(src.indexOf("const GRID = 100;"), src.indexOf('await test("Speed for each movement type"'));
 const body = mock.replaceAll('await import("../', `await import("${new URL("..", import.meta.url).href}`);
 const AsyncFunction = (async () => {}).constructor;
-const env = await new AsyncFunction(`${body}
-return { game, errors };`)();
+const env = await new AsyncFunction("escapeHTML", `${body}
+return { game, errors };`)(escapeHTML);
 const { game, errors } = env;
 const S = await import("../scripts/scenarios.mjs");
 

@@ -11,6 +11,9 @@ import { answerAllow, getOverride, onAllowRequest, setMovementLeft, setOverride 
 import { getPlan, savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
 
+/** The table-rules master switch through its API (0.3.0+), which also sets every module's allow key; older hubs get the setting. */
+const setMaster = (hub, value) => (typeof hub.setAllowed === "function" ? hub.setAllowed(value, { notice: "none" }) : game.settings.set("table-rules", "allowHouseRules", value));
+
 /** Walking a path, running out of movement, Roll back. */
 export async function pathSteps(t, h) {
   const { SQ, atXY: at, card, east, fighter, ft, run, view } = h;
@@ -256,7 +259,7 @@ export async function diagonalRowStep(t, h) {
     };
     try {
       await game.settings.set(MODULE_ID, "diagonals", "foundry");
-      await game.settings.set("table-rules", "allowHouseRules", false);
+      await setMaster(hub, false);
       await game.settings.set(MODULE_ID, "homebrew", false);
       await game.settings.set("core", "gridDiagonals", FIVE);
       await follows(FIVE, "start");
@@ -287,7 +290,7 @@ export async function diagonalRowStep(t, h) {
     } finally {
       await foundry.applications.instances.get("table-rules")?.close();
       await game.settings.set(MODULE_ID, "diagonals", "foundry");
-      await game.settings.set("table-rules", "allowHouseRules", was.master);
+      await setMaster(hub, was.master);
       for (const [id, key, value] of was.allow) await game.settings.set(id, key, value);
       await game.settings.set("core", "gridDiagonals", was.core);
       await game.settings.set(MODULE_ID, "diagonals", was.row);
