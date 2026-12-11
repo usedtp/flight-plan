@@ -22,6 +22,8 @@ import { flanksAny } from "./flank-core.mjs";
 
 const EPS = 1e-6;
 const MAX_SQUARES = 2500;
+/** Main-thread time one lighting may take (FP-3). Squares are checked nearest first, so a cut keeps the near ones. */
+export const LIT_BUDGET_MS = 250;
 
 /** The weapons and spells a goal asks about, for this creature. */
 export function usesFor(tokenDoc, goal) {
@@ -73,7 +75,7 @@ function flankersFor(from, foe) {
  * @param {boolean} [o.current]  false for a later leg (priced as if it starts there)
  * @returns {{x: number, y: number, shade: string, why: string}[]}
  */
-export function litSquares(from, { goal, use = null, target = null, prior = [], budget = 0, gm = !!game.user?.isGM, constrain = null, override = null, action = null, current = true } = {}) {
+export function litSquares(from, { goal, use = null, target = null, prior = [], budget = 0, gm = !!game.user?.isGM, constrain = null, override = null, action = null, current = true, timeBudget = LIT_BUDGET_MS } = {}) {
   const rule = litGoal(goal);
   if (!rule || (rule.use && !use) || (rule.target && !target)) return [];
   const grid = canvas.grid;
@@ -106,7 +108,15 @@ export function litSquares(from, { goal, use = null, target = null, prior = [], 
     }
   }
   const out = [];
-  for (const p of candidates) {
+  const far = p => Math.max(Math.abs(p.x - end.x), Math.abs(p.y - end.y));
+  candidates.sort((a, b) => far(a) - far(b));
+  const until = (globalThis.performance?.now?.() ?? Date.now()) + timeBudget;
+  for (const [i, p] of candidates.entries()) {
+    if ((globalThis.performance?.now?.() ?? Date.now()) > until) {
+      out.stopped = candidates.length - i;
+      log().warn("goals: lit squares stopped at the time budget", { goal, checked: i, left: out.stopped });
+      break;
+    }
     // The goal's rule first (cheap), then sight, then occupancy, then the full price.
     const facts = { use, feats };
     if (target) facts.feet = tokenDistance(from, target, { posA: p });
@@ -189,8 +199,10 @@ export function cheapest(from, prior, p, o) {
 /** "8 squares lit (3 amber: long range: Disadvantage)." for the bar's status. */
 export function litText(lit) {
   if (!lit) return "";
+  if (!lit.length && lit.stopped) return "No near square serves this goal, and farther ones were skipped to keep the game responsive. Place the path by hand.";
   if (!lit.length) return "No square serves this goal within your movement. Try Dash, or another way.";
   const amber = lit.filter(s => s.shade === "amber");
   const whys = [...new Set(amber.map(s => s.why))];
-  return `${lit.length} square${lit.length === 1 ? "" : "s"} lit${amber.length ? ` (${amber.length} amber: ${whys.join("; ")})` : ""}. Click one.`;
+  const cut = lit.stopped ? ` Only the nearest squares were checked (${lit.stopped} farther ones skipped to keep the game responsive).` : "";
+  return `${lit.length} square${lit.length === 1 ? "" : "s"} lit${amber.length ? ` (${amber.length} amber: ${whys.join("; ")})` : ""}. Click one.${cut}`;
 }

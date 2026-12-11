@@ -87,7 +87,7 @@ export function registerCardHooks() {
       text: [...root.querySelectorAll(".fp-line")].map(p => p.textContent.trim()),
       flags: data
     }));
-  }));
+  }, { notify: false }));
 }
 
 /** Hide buttons this user may not use, and offer the GM "Give Heroic Inspiration" on a character's card. */

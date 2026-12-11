@@ -243,6 +243,17 @@ export function waitingList(messages, nameOf = nameOfToken) {
 /** Open requests for one token (the picker shows the count). */
 export const waitingCount = (messages, tokenUuid) => Array.from(messages ?? []).filter(m => isOpen(m) && m.flags[MODULE_ID].tokenUuid === tokenUuid).length;
 
+/** Open requests by token uuid, from one pass over the chat log (FP-2: the picker used one pass per creature). */
+export function waitingByToken(messages) {
+  const out = new Map();
+  for (const m of messages ?? []) {
+    if (!isOpen(m)) continue;
+    const uuid = m.flags[MODULE_ID].tokenUuid;
+    out.set(uuid, (out.get(uuid) ?? 0) + 1);
+  }
+  return out;
+}
+
 export const allMessages = () => Array.from(game.messages?.values?.() ?? []);
 
 /** GM: answer from the bar. Runs the card's own handler, so the card closes too. */

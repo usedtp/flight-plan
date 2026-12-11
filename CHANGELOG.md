@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.45.0
+- **Faster in combat**: the Flight Plan bar redraws once for a burst of changes instead of once per change, and counts the GM's waiting requests for every token in one pass instead of once per token.
+- Ending a combat clears Flight Plan's per-token marks in one update per scene instead of one per mark.
+- Lighting the squares for "Get away" or "Reach" stops after a quarter of a second on very large maps, nearest squares first, and says how many it skipped.
+- The self-test and testbench scenario code loads only when it is used.
+- An error while drawing the bar or a chat card is logged to usedtp Logger without a pop-up on every update.
+- scripts/diag.mjs is now the shared usedtp Logger adapter, word for word (CI checks it). Without usedtp Logger, Report says to install it instead of "Report saved."
+- Requires usedtp Logger 1.9.0 or later.
+
 ## 0.44.0
 - **Security**: a player's browser can no longer make the GM move, undo or change a token the player does not own. Requests to the GM now go through usedtp Logger's GM requests, where Foundry says who sent them; the GM checks that sender owns the token (or the caster, or the card) before anything runs, and refuses unknown requests. Before, the sender was whatever the message said.
 - Notices to players (Opportunity Attack granted, path allowed, GM's suggested path) are accepted only from a GM, and only for the player's own token.
