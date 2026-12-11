@@ -63,6 +63,7 @@ export async function openReport(category, ctx) {
   };
   if (ctx.messageId) context.messageId = ctx.messageId;
   const outcome = await log().report(category, { comment: result.comment, context });
+  if (outcome === "not-saved") return void ui.notifications.warn("Install usedtp Logger to send reports.");
   ui.notifications.info(outcome === "queued"
     ? "No GM is online. Your report will be sent when a GM connects."
     : outcome === "sent" ? "Report sent to the GM." : "Report saved.");

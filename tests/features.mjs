@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { catchGMRequests, escapeHTML } from "./support/foundry.mjs";
 import fs from "node:fs";
+import "./support/logger.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
@@ -1305,6 +1306,24 @@ await test("Self-tests set the table-rules master switch only through its API, a
     assert.doesNotMatch(src, /settings\.set\("table-rules", "allowHouseRules"/, `${name} writes the master directly`);
     assert.doesNotMatch(src, /whisper: true/, `${name} uses the old whisper option`);
   }
+});
+
+await test("FP-2: open requests counted per token in one pass; FP-4: combat-end flags go in one write per scene", async () => {
+  const card = (uuid, open = true) => ({ flags: { "flight-plan": { kind: "extra", tokenUuid: uuid } }, content: open ? 'data-action="fp-extra-yes"' : "" });
+  const kind = A.waitingList([card("T.a")]).length ? "extra" : null;
+  if (kind) {
+    const m = A.waitingByToken([card("T.a"), card("T.a"), card("T.b"), card("T.b", false)]);
+    assert.deepEqual([...m], [["T.a", 2], ["T.b", 1]]);
+    assert.equal(A.waitingCount([card("T.a"), card("T.a")], "T.a"), m.get("T.a"), "same as the per-token count");
+  }
+  const writes = [];
+  const scene = { updateEmbeddedDocuments: async (type, rows) => writes.push([type, rows]) };
+  const tok = (id, f) => ({ id, parent: scene, getFlag: (mod, k) => f[k], unsetFlag: async () => { throw new Error("not one at a time"); } });
+  await F.dropFlags([tok("a", { drag: { x: 1 }, ready: 1 }), tok("b", {}), tok("c", { wallOnce: { w: 1 } })], ["drag", "ready", "wallOnce"]);
+  assert.deepEqual(writes, [["Token", [
+    { _id: "a", "flags.flight-plan.-=drag": null, "flags.flight-plan.-=ready": null },
+    { _id: "c", "flags.flight-plan.-=wallOnce": null }
+  ]]]);
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

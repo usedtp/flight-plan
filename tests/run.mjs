@@ -1,6 +1,7 @@
 // Node tests with a mocked Foundry. Run: node tests/run.mjs
 import assert from "node:assert/strict";
 import { catchGMRequests, escapeHTML, ownedBy, usersOf } from "./support/foundry.mjs";
+import "./support/logger.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.message); } };
 
@@ -2131,6 +2132,11 @@ await test("17j kind shared by actor, AoE reach and lit squares use the pick for
     assert.equal(RC.thoughtReach(me, orc, { gm: false }), 5, "another kind");
     assert.equal(AOE.areaCreatures(me, { gm: false }).find(c => c.id === "b52g1").reach, 10, "AoE reach uses the pick");
     assert.ok(!lit().some(spot), "with a 10 ft pick that square is inside the reach: not lit");
+    // FP-3: a lighting stops at its time budget, nearest squares first, and says so.
+    const cut = GO.litSquares(me, { goal: "away", use: null, target: null, budget: 30, gm: false, timeBudget: -1 });
+    assert.ok(cut.stopped > 0 && cut.length === 0, `stopped: ${cut.stopped}`);
+    assert.match(GO.litText(cut), /skipped to keep the game responsive/);
+    assert.ok(!GO.litText(lit()).includes("skipped"), "a full lighting says nothing about skipping");
     await RC.setReachPick(me, g1, 15);
     assert.equal(RC.thoughtReach(me, g1, { gm: true }), 10, "the GM sees the real reach, the pick is ignored");
     assert.equal(RC.thoughtReach(me, orc, { gm: true }), 10, "the GM: the orc's own real reach");
@@ -2709,6 +2715,21 @@ await test("B69 AoE: the When card waits for the picked spot, so the AoE steps k
   assert.equal(GT.whenOpen({ step: "allies", picks: { spot: null } }), false);
   assert.equal(GT.whenOpen({ step: "spots", picks: { spot: null } }), false);
   assert.equal(GT.whenOpen({ step: "spots", picks: { spot: 0 } }), true);
+});
+
+await test("FP-2: bar redraws in one burst share one draw; FP-8: self-test code is not imported at load; FP-9: render guards don't toast", async () => {
+  const P = await import("../scripts/panel.mjs");
+  const a = P.renderPanel(), b = P.renderPanel(), c = P.renderPanel();
+  assert.ok(a === b && b === c, "one pending draw for three calls");
+  await a;
+  assert.notEqual(P.renderPanel(), a, "a later call schedules a new draw");
+  const fs = await import("node:fs");
+  const main = fs.readFileSync(new URL("../scripts/main.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(main, /^import .* from "\.\/(selftest|scenarios)\.mjs";$/m, "no static import of the self-test or scenarios");
+  const panel = fs.readFileSync(new URL("../scripts/panel.mjs", import.meta.url), "utf8");
+  assert.match(panel, /const drawPanel = \(\) => log\(\)\.guard\("panel"[\s\S]*?\n\}, \{ notify: false \}\);/, "bar draw: no toast");
+  const cards = fs.readFileSync(new URL("../scripts/cards.mjs", import.meta.url), "utf8");
+  assert.match(cards, /guard\("renderCard"[\s\S]*?\}, \{ notify: false \}\)\);/, "card render: no toast");
 });
 
 console.log(`\n${pass} passed, ${failN} failed`);

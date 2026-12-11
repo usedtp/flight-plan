@@ -33,7 +33,7 @@ import { cantJump, isAthlete, jumpingOn, limitText, openJumpMultiplier } from ".
 import { isHalted } from "./strikes.mjs";
 import { NO_CLIMB_CHECK } from "./movement-traits.mjs";
 import { dashButton, featureMovesOn, hasted, onRetreat, playerDashButton, retreating } from "./spells.mjs";
-import { allMessages, answerWaiting, getRequest, needsApproval, takeBack, waitingCount, waitingList } from "./approval.mjs";
+import { allMessages, answerWaiting, getRequest, needsApproval, takeBack, waitingByToken, waitingList } from "./approval.mjs";
 import { openCompanionMenu, switchTo } from "./companions.mjs";
 import { layoutBar, pickerRows } from "./layout.mjs";
 import { goalById, goalItems, GROUPS, level2, level3, readyAllowed, readyWarnings, stepsFor, whenOpen, whenRows, RETREAT_TOGGLES } from "./goal-tree.mjs";
@@ -103,12 +103,13 @@ function pickerEntries() {
   if (!combat || !canvas?.scene) return [];
   const seen = new Set();
   const out = [];
+  const waiting = game.user.isGM ? waitingByToken(allMessages()) : null;
   for (const c of Array.from(combat.turns ?? [])) {
     const tok = c.token;
     if (!tok || tok.parent?.id !== canvas.scene.id || seen.has(tok.id)) continue;
     seen.add(tok.id);
     out.push({ id: tok.id, name: tok.name, pc: !!tok.actor?.hasPlayerOwner, owned: !!tok.isOwner, defeated: !!c.isDefeated, turn: c.id === combat.combatant?.id,
-      pending: game.user.isGM ? waitingCount(allMessages(), tok.uuid) : 0 });
+      pending: waiting?.get(tok.uuid) ?? 0 });
   }
   return out;
 }
@@ -303,7 +304,19 @@ const btn = (fp, icon, text, title = "", cls = "") =>
 
 let barFor = null; // the token the bar is about
 
-export const renderPanel = () => log().guard("panel", () => {
+/**
+ * Redraw the bar. Calls in one burst (a long rest, a multi-target spell, a turn change writing many flags) share
+ * one draw a frame later (FP-2). Resolves after that draw, so `await renderPanel()` still sees the new bar.
+ */
+let pendingDraw = null;
+export const renderPanel = () => (pendingDraw ??= new Promise(resolve => setTimeout(() => {
+  pendingDraw = null;
+  resolve(drawPanel());
+}, DRAW_DELAY_MS)));
+const DRAW_DELAY_MS = 16;
+
+// A bar bug must not toast on every world update mid-combat (FP-9): logged, no notice.
+const drawPanel = () => log().guard("panel", () => {
   const t = enabled() ? subject() : null;
   if (!t || isDismissed(activeCombat())) {
     if (isPlanning()) stopPlanning(true);
@@ -779,7 +792,7 @@ export const renderPanel = () => log().guard("panel", () => {
   on("skipextra", () => skipExtra(t));
   on("plus", () => adjust(t, 5, "+5 ft"));
   on("minus", () => adjust(t, -5, "-5 ft"));
-});
+}, { notify: false });
 
 /** Hide the bar. A path being planned is saved first. */
 export async function hideBar() {

@@ -17,8 +17,9 @@ import { renderPanel, onToggleKey, showBar } from "./panel.mjs";
 import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
 import { label } from "./tokens.mjs";
 import { onProposalReply } from "./proposals.mjs";
-import { suite } from "./selftest.mjs";
-import { registerScenarios } from "./scenarios.mjs";
+// Self-test and Test Bench code (about 7,000 lines) loads only when used: on a run, and for a GM with Test Bench (FP-8).
+const suite = async (...args) => (await import("./selftest.mjs")).suite(...args);
+const registerScenarios = async () => { if (game.user.isGM && game.modules.get("usedtp-testbench")?.active) return (await import("./scenarios.mjs")).registerScenarios(); return false; };
 import { onActivityUsed, onDisengage, setDisengaged } from "./disengage.mjs";
 import { onExtraRequest, onBack, markDone, registerRequestButtons } from "./requests.mjs";
 import { registerDragSetting } from "./drag.mjs";
@@ -80,7 +81,7 @@ Hooks.once("ready", () => log().guard("ready", () => {
   try {
     (game.modules.get("usedtp-logger")?.api ?? globalThis.UsedtpLogger)?.selfTest?.register(MODULE_ID, suite, { title: "Flight Plan" });
   } catch (err) { log().error("self-test register", err); }
-  try { registerScenarios(); } catch (err) { log().error("scenario register", err); }
+  registerScenarios().catch(err => log().error("scenario register", err));
   checkFamiliarVision();
 }));
 

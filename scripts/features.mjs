@@ -271,6 +271,26 @@ export function registerHouseRules() {
   });
 }
 
+/** Flags that end with the combat. */
+const COMBAT_FLAGS = ["compelled", "proneChoice", "slowFall", "drag", "extraMove", "ready", "straight", "stepCarry", "wallOnce"];
+
+/** Remove these flags from these tokens: one updateEmbeddedDocuments per scene, only for tokens that have one. */
+export async function dropFlags(tokens, keys) {
+  const byScene = new Map();
+  for (const t of tokens) {
+    const gone = keys.filter(k => t.getFlag(MODULE_ID, k));
+    if (!gone.length) continue;
+    const change = { _id: t.id };
+    for (const k of gone) change[`flags.${MODULE_ID}.-=${k}`] = null;
+    if (!byScene.has(t.parent)) byScene.set(t.parent, []);
+    byScene.get(t.parent).push([t, change, gone]);
+  }
+  for (const [scene, rows] of byScene) {
+    if (typeof scene?.updateEmbeddedDocuments === "function") await scene.updateEmbeddedDocuments("Token", rows.map(r => r[1]));
+    else for (const [t, , gone] of rows) for (const k of gone) await t.unsetFlag(MODULE_ID, k);
+  }
+}
+
 /** Module messages handled here, by type. Built on call: these handlers come from modules in an import cycle. */
 const featureMessages = () => ({
     standUp: onStandUp, dropProne: onDropProne, compelSpell: onCompelSpell, command: onCommandMessage, direction: onDirectionMessage,
@@ -536,13 +556,9 @@ export function registerFeatureHooks(rerender = () => {}) {
   });
   hook("deleteCombat", async combat => {
     if (!game.user.isActiveGM) return;
-    for (const cb of combat.combatants) {
-      if (!cb.token) continue;
-      await clearOverride(cb.token);
-      await clearEffects(cb.token);
-      for (const flag of ["compelled", "proneChoice", "slowFall", "drag", "extraMove", "ready", "straight", "stepCarry", "wallOnce"]) {
-        if (cb.token.getFlag(MODULE_ID, flag)) await cb.token.unsetFlag(MODULE_ID, flag);
-      }
-    }
+    const tokens = Array.from(combat.combatants, cb => cb.token).filter(Boolean);
+    // Each token's own clean-up in parallel, then the leftover flags in one write per scene (FP-4: was up to 9 a token).
+    await Promise.all(tokens.map(async t => { await clearOverride(t); await clearEffects(t); }));
+    await dropFlags(tokens, COMBAT_FLAGS);
   });
 }

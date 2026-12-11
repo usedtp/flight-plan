@@ -15,8 +15,23 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - The test kit's `env.query` switches `game.user` while a handler runs, so two requests in flight at once get the wrong sender in a test. Send one, await, then the next. (2026-12-11, tests/gm-messages.mjs)
 - Tests catch what a player sends with `catchGMRequests(sent)` from tests/support/foundry.mjs, not by replacing `game.socket`. (2026-12-11)
 
+## Speed (0.45.0)
+- `renderPanel()` is coalesced: calls within 16 ms share one draw and return the same promise. Await it if a test needs the drawn bar. (2026-12-11, tests/run.mjs)
+- Counting open GM cards: use `waitingByToken(messages)` (one pass, Map uuid → count), not `waitingCount` per token in a loop. (2026-12-11)
+- Clearing several flags on many tokens: `dropFlags(tokens, keys)` (features.mjs) writes one `updateEmbeddedDocuments` per scene with `-=key` paths; never `unsetFlag` in a loop. (2026-12-11)
+- `litSquares` has a time budget (`LIT_BUDGET_MS` 250, param `timeBudget`); it prices nearest squares first and sets `.stopped` to the number skipped. Pass `timeBudget: -1` in a test to see the cut. (2026-12-11)
+- Self-test and scenarios are dynamic imports in main.mjs; don't add a static import of selftest*.mjs or scenarios.mjs (a source test checks). (2026-12-11)
+- Render-time guards use `log().guard(name, fn, { notify: false })`: logged, no toast. The `notify` option needs logger 1.9.0 (CI's LOGGER_API check enforces the minimum). (2026-12-11)
+- scripts/diag.mjs must equal usedtp-logger templates/diag.mjs except MODULE_ID and TITLE (CI checks from logger minimum 1.9.0). It gets the logger from `UsedtpLogger.forModule`. Tests that stub `game.modules.get("usedtp-logger").api.register` import tests/support/logger.mjs, which bridges forModule to that stub and keeps the first logger. (2026-12-11, 11 tests failed until bridged)
+
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
 - scripts/selftest-movement.mjs and selftest-bar.mjs wrote table-rules `allowHouseRules` with `game.settings.set`, which skips every module's allow key, and passed `{ whisper: true }`. Fixed in 0.43.1 with `setMaster` (table-rules `api.setAllowed`) and `notice: "gm"`. Source: table-rules build, LEARNINGS. (2026-12-11)
 - FP-1 (high): about 45 GM-side message handlers took the sender from the message's own `from` field and passed when it was missing; about 17 checked nothing (back, hit, aura, influence, command, direction, log and others). Any player could act on any token from the console. Fixed in 0.44.0 (gm-messages.mjs). Source: Foundry modules review. (2026-12-11)
 - tests: 3 no-regex-spaces in test regexes (features.mjs, run.mjs), fixed by eslint --fix. (2026-12-11)
+- FP-2: the bar counted waiting GM cards by scanning every chat message once per token, and redrew on every hook in a burst (a combat round fired dozens). Fixed in 0.45.0 (waitingByToken, coalesced renderPanel). Source: Foundry modules review. (2026-12-11)
+- FP-4: combat end cleared each flag on each token with its own `unsetFlag`, one server round trip each. Fixed in 0.45.0 (dropFlags). Source: Foundry modules review. (2026-12-11)
+- FP-8: main.mjs imported the self-test (about 9 files) and scenarios on every client at load, though only a GM running a test uses them. Fixed in 0.45.0 (dynamic import). Source: Foundry modules review. (2026-12-11)
+- FP-9: a bug in the bar or card render toasted an error on every world update. Fixed in 0.45.0 (`notify: false`). Source: Foundry modules review. (2026-12-11)
+- FP-3: lighting "Get away"/"Reach" squares priced every square in range with no limit; on a big map it froze the client. Fixed in 0.45.0 (time budget, nearest first). Source: Foundry modules review. (2026-12-11)
+- report.mjs said "Report saved." when usedtp Logger was missing and nothing was saved (the old adapter answered "queued" and toasted). Fixed in 0.45.0. Source: adopting the logger adapter template. (2026-12-11)

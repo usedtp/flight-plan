@@ -1,6 +1,7 @@
 // Forced movement, grapples, restraints and dragging (0.11.0). Run: node tests/holds.mjs
 import assert from "node:assert/strict";
 import { escapeHTML } from "./support/foundry.mjs";
+import "./support/logger.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 

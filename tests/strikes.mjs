@@ -1,6 +1,7 @@
 // Sentinel and Polearm Master (0.13.0). Run: node tests/strikes.mjs
 import assert from "node:assert/strict";
 import { escapeHTML } from "./support/foundry.mjs";
+import "./support/logger.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
