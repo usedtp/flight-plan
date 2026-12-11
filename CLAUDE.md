@@ -8,6 +8,8 @@ Foundry VTT v14 module for dnd5e 6.x: plans token moves on the grid, prices them
 - **Feature modules**: one per rule area (grapple, hide, teleport, spells, mounts, walls...). They read and write token flags and post chat cards.
 - **Pricing and running a move**: `pricing.mjs` (cost of a path), `execute.mjs` (runs a leg), `plan.mjs`, `approval.mjs`, `requests.mjs`, `proposals.mjs`.
 - **UI**: `panel.mjs` (the bar), `layout.mjs`, `planner.mjs` (click-to-plan on the canvas), `cards.mjs`, `goals.mjs`.
+- **planner parts** (planner.mjs starts and ends a session and re-exports the rest): `planner-state` (session, leg helpers; imports nothing) < `-measure` (leg prices) < `-view` (what the goal shows) < `-draw` (canvas) < `-goals`, `-edit`, `-reach` (changes, then redraw) < `-input` (clicks).
+- **panel parts** (panel.mjs draws the bar and re-exports the rest): `panel-state` (who the bar is about, open menus, `renderPanel` scheduler; panel.mjs hands in the draw with `setDrawer`) < `panel-cards` (goal card HTML) < `panel-items` (buttons and status line) < `panel-wire` (what each button does, show/hide/pick).
 - **Wiring**: `features.mjs` (hooks and the feature message table), `main.mjs`.
 - A call into a higher layer at event time (execute, planner, panel, checks) uses `await import()`; never a static import that closes a cycle.
 
