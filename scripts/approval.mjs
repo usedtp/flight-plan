@@ -14,8 +14,8 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { notifyOwners } from "./gm-messages.mjs";
 import { gmOnly, handlers, postCard } from "./cards.mjs";
 import { label } from "./tokens.mjs";
-import { getPlan, savePlan } from "./plan.mjs";
-import { saveProposal } from "./proposals.mjs";
+import { getPlan, savePlan } from "./plan-store.mjs";
+import { plansAsProposal, saveProposal } from "./proposals.mjs";
 import { markDone } from "./requests.mjs";
 import { howText, routeLine } from "./avoid-core.mjs";
 import { goalLine } from "./goal-core.mjs";
@@ -156,7 +156,6 @@ export async function changeRoute(message, { open = true } = {}) {
   if (!isOpen(message) || !tokenDoc) return;
   await markDone(message, "Changing it");
   await clearRequest(tokenDoc, f.requestId);
-  const { plansAsProposal } = await import("./proposals.mjs");
   if (plansAsProposal(tokenDoc)) await saveProposal(tokenDoc, [{ waypoints: f.waypoints }]);
   else await savePlan(tokenDoc, [{ waypoints: f.waypoints }]);
   notify(tokenDoc, "The GM is changing your route.");

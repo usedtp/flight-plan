@@ -4,6 +4,7 @@
  */
 
 import { squareFeet } from "./geometry.mjs";
+import { MODULE_ID } from "./movement-log.mjs";
 
 const SIZES = ["tiny", "sm", "med", "lg", "huge", "grg"];
 const sizeIndex = s => { const i = SIZES.indexOf(s); return i < 0 ? 2 : i; };
@@ -206,3 +207,8 @@ export const PRESETS = [
   { id: "ram", label: "Ring of the Ram: push 5 ft per charge", mode: "away", feet: 5 },
   { id: "cavalier", label: "Shield of the Cavalier: push 10 ft and Prone", mode: "away", feet: 10, prone: true }
 ];
+
+/** Is Flight Plan's grapple handling on? Here, not in grapple.mjs, so disengage.mjs needs no grapple import (FP-5). */
+export function grappleOn() {
+  try { return game.settings.get(MODULE_ID, "grapple") !== false; } catch { return false; }
+}

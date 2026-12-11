@@ -10,9 +10,8 @@ import { MODULE_ID } from "./movement-log.mjs";
 import { answerAllow, getOverride, onAllowRequest, setMovementLeft, setOverride } from "./override.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
+import { setMaster } from "./selftest-master.mjs";
 
-/** The table-rules master switch through its API (0.3.0+), which also sets every module's allow key; older hubs get the setting. */
-const setMaster = (hub, value) => (typeof hub.setAllowed === "function" ? hub.setAllowed(value, { notice: "none" }) : game.settings.set("table-rules", "allowHouseRules", value));
 
 /** Walking a path, running out of movement, Roll back. */
 export async function pathSteps(t, h) {

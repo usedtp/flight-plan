@@ -15,7 +15,10 @@ import { getOverride, countAs, setOverride } from "./override.mjs";
 import { checkPath } from "./constraints.mjs";
 import { activeEffects } from "./fear.mjs";
 import { heldBy } from "./grapple.mjs";
-import { brightAt } from "./pricing.mjs";
+import { brightAt } from "./surface.mjs";
+import { castSource } from "./teleport-core.mjs";
+
+export { castSource };
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -282,13 +285,6 @@ const last = plan => plan?.destination ?? plan?.waypoints?.at(-1) ?? null;
 /** The teleporter's own plan among dnd5e's plans: the activity's actor. */
 const ownPlan = (activity, plans) => plans?.find(p => p.token?.document?.actor?.uuid === activity?.actor?.uuid) ?? null;
 
-/** The item that cast this spell (a cast activity, such as a wondrous item's), or null. */
-export function castSource(activity) {
-  const ref = activity?.item?.flags?.dnd5e?.cachedFor;
-  if (!ref) return null;
-  const id = /Item\.([^.]+)/.exec(ref)?.[1];
-  return activity.actor?.items?.get?.(id) ?? null;
-}
 
 const traitFor = (tokenDoc, activity) => matchTeleport(teleportsOf(tokenDoc),
   [castSource(activity)?.name, activity?.item?.name, activity?.name]);

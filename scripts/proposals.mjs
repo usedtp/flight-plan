@@ -9,7 +9,7 @@
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { notifyOwners } from "./gm-messages.mjs";
 import { label } from "./tokens.mjs";
-import { getPlan, savePlan } from "./plan.mjs";
+import { getPlan, savePlan } from "./plan-store.mjs";
 
 export function proposalsOn() {
   try { return game.settings.get(MODULE_ID, "gmProposals"); } catch { return false; }

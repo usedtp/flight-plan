@@ -1,0 +1,34 @@
+# Flight Plan: guide for agents
+
+Foundry VTT v14 module for dnd5e 6.x: plans token moves on the grid, prices them by the 2024 rules, and handles the reactions and actions movement touches. Entry point: scripts/main.mjs (the only `esmodules` file). Read docs/LEARNINGS.md before changing anything; add a line there for every bug you find or rule you learn.
+
+## Layers (imports only point down; tests/cycles.mjs fails on any static import cycle)
+- **Leaves, no feature imports**: `*-core.mjs` (pure rules: no Foundry documents), `geometry.mjs`, `surface.mjs`, `plan-store.mjs` (getPlan/savePlan), `goal-tree.mjs`, `diag.mjs`.
+- **Messages**: `gm-messages.mjs` (player to GM through usedtp Logger GM requests; GM to player notices), `movement-log.mjs` (MODULE_ID, log entries).
+- **Feature modules**: one per rule area (grapple, hide, teleport, spells, mounts, walls...). They read and write token flags and post chat cards.
+- **Pricing and running a move**: `pricing.mjs` (cost of a path), `execute.mjs` (runs a leg), `plan.mjs`, `approval.mjs`, `requests.mjs`, `proposals.mjs`.
+- **UI**: `panel.mjs` (the bar), `layout.mjs`, `planner.mjs` (click-to-plan on the canvas), `cards.mjs`, `goals.mjs`.
+- **Wiring**: `features.mjs` (hooks and the feature message table), `main.mjs`.
+- A call into a higher layer at event time (execute, planner, panel, checks) uses `await import()`; never a static import that closes a cycle.
+
+## Messages to the GM
+- Player code calls `sendToGM({ type, ... })`. The type must be listed in main.mjs `GM_MESSAGES` or features.mjs `featureMessages`, or the GM refuses it.
+- `mayAct` in gm-messages.mjs checks the sender owns the subject (default `msg.tokenUuid`; other subjects in its `SUBJECT` table). Never trust a `from` field a sender wrote.
+- Notices to players: `notifyOwners(tokenDoc, text)`. No module socket.
+
+## Adding a feature
+1. Rules with no Foundry objects go in a `*-core.mjs` with Node tests.
+2. The feature module wires them to documents; register hooks in features.mjs, messages in `featureMessages` (plus a `SUBJECT` line if it acts on something other than its own token).
+3. Add the files and tests to tests/features.json under the feature id; add a live self-test step in the matching `selftest-*.mjs`.
+4. CHANGELOG entry `## x.y.z` and module.json version in the same PR (CI checks both).
+
+## Tests
+- `npm install` once, then `npm test`: every tests/*.mjs in its own process, failures only, one total.
+- One file in full: `node tests/<file>.mjs`. tests/features.json lists which files cover each feature.
+- Shared mocks: tests/support/foundry.mjs (real escapeHTML, owner-only permissions, `catchGMRequests`), tests/support/run-env.mjs (the mocked scene for tests/run-*.mjs), tests/support/logger.mjs.
+- Live self-test in Foundry: selftest.mjs runs selftest-*.mjs in order; the goal steps are selftest-goal-steps.mjs and its four selftest-goals*.mjs parts.
+
+## Rules for changes
+- Branch and PR; merge only after the "check / check" CI job passes. Every release keeps its tag, zip and manifest.
+- No player character names anywhere (code, tests, docs, commits).
+- Logging: `import { log } from "./diag.mjs"` and call `log()` at use time. scripts/diag.mjs must match usedtp-logger templates/diag.mjs except MODULE_ID and TITLE.

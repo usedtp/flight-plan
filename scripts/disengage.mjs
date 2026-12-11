@@ -8,7 +8,7 @@
  *   - the Disengage button on the Flight Plan bar.
  * While a token is disengaged, its moves never pause for, or post, an Opportunity Attack.
  */
-import { grappleOn } from "./grapple.mjs";
+import { grappleOn } from "./hold-core.mjs";
 import { log } from "./diag.mjs";
 import { record, sendToGM } from "./movement-log.mjs";
 import { activeCombat, label, ledger, updateLedger } from "./tokens.mjs";

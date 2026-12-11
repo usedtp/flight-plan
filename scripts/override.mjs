@@ -12,7 +12,7 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { notifyOwners } from "./gm-messages.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { actionsOf, label, ledger, remainingFor, tokenSpeed, turnKey, updateLedger, usedThisTurn, writeLedger } from "./tokens.mjs";
-import { getPlan } from "./plan.mjs";
+import { getPlan } from "./plan-store.mjs";
 import { dragSurcharge } from "./grapple.mjs";
 import { openWallAnswers, wallCrossingOn } from "./walls.mjs";
 

@@ -4,7 +4,7 @@
  * a noise, or being found. A hidden creature that moves into an enemy's line of sight is put to the GM.
  * The GM can overrule every step.
  */
-import { castSource } from "./teleport.mjs";
+import { castSource } from "./teleport-core.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { markAllowed, notifyOwners, postCard } from "./cards.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";

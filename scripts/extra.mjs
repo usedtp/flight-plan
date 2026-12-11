@@ -14,7 +14,7 @@ import { canSee } from "./sight.mjs";
 import { hideOn } from "./hide.mjs";
 import { goalLabel } from "./goal-tree.mjs";
 import { normalizeReady, readyStops, triggerWords } from "./ready-core.mjs";
-import { getPlan, savePlan } from "./plan.mjs";
+import { getPlan, savePlan } from "./plan-store.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact, hitResult } from "./blocks.mjs";
 import { EXTRA_MOVES } from "./movement-traits.mjs";

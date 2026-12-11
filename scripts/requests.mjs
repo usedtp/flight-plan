@@ -9,7 +9,7 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { notifyOwners } from "./gm-messages.mjs";
 import { label, turnKey, updateLedger } from "./tokens.mjs";
 import { gmOnly, handlers, postCard } from "./cards.mjs";
-import { getPlan, savePlan } from "./plan.mjs";
+import { getPlan, savePlan } from "./plan-store.mjs";
 
 const gm = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
 const notify = (tokenDoc, text) => notifyOwners(tokenDoc, text);

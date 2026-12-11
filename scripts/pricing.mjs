@@ -5,6 +5,7 @@
 import { ZEPHYR_NAME } from "./mounts-core.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { lastReachableIndex, standUpCost } from "./geometry.mjs";
+import { brightAt, floorAt } from "./surface.mjs";
 import { extraMoveOf, ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
 import { applyProne, eventSteps, FREE_ACTIONS, standCosts, stepSegments } from "./movement-core.mjs";
 import { areaReach } from "./effects.mjs";
@@ -72,6 +73,8 @@ function wallCosts(tokenDoc, steps, costs, distances, walls, { override, zephyr 
 }
 
 /** Does Foundry's own movement measure count height? If not, Flight Plan adds it. */
+export { brightAt, floorAt };
+
 export function coreCountsElevation(tokenDoc) {
   const o = origin(tokenDoc);
   const measurer = tokenDoc.object ?? tokenDoc;
@@ -96,10 +99,6 @@ function heightExtra(steps) {
   });
 }
 
-/** The floor under a position, in feet. */
-export function floorAt(tokenDoc, position) {
-  return tokenDoc._findSupportingSurface?.({ position })?.elevation ?? 0;
-}
 
 /** Feet the creature would fall from a position, or 0. */
 export function fallsFrom(tokenDoc, position, { prone = false, action = "walk" } = {}) {
@@ -119,16 +118,6 @@ const regionHas = (tokenDoc, pos, word) => {
   return Array.from(tokenDoc.parent?.regions ?? []).some(r =>
     String(r.name).toLowerCase().includes(word) && !!r.polygonTree?.testPoint(point));
 };
-
-/** Is a position in Bright Light? Global light, or inside a light source's bright radius (walls ignored). */
-export function brightAt(point) {
-  if (canvas.environment?.globalLightSource?.active) return true;
-  for (const s of canvas.effects?.lightSources ?? []) {
-    const bright = s.data?.bright ?? 0;
-    if (s.active !== false && bright > 0 && Math.hypot(point.x - s.data.x, point.y - s.data.y) <= bright) return true;
-  }
-  return false;
-}
 
 /** Item rules that forbid a step. Returns {index, why} or null. */
 function itemViolation(tokenDoc, steps) {
