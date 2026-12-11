@@ -52,7 +52,7 @@ export async function holdSteps(t, h) {
           await place(gt, 2, 2);
           await place(ft, 3, 3);
           await turnOf(ft);
-          await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: `30 ft at the start of the turn; ${remainingFor(ft, ["walk"])} ft is left` });
+          await t.until(() => remainingFor(ft, ["walk"]) === 30, () => `30 ft at the start of the turn; ${remainingFor(ft, ["walk"])} ft is left`, { timeout: 10000 });
           const path = suggestPath(ft, { kind: "away", source: gt.id }, row.path);
           t.equal(JSON.stringify(path.map(p => [p.x / SQ, p.y / SQ])), JSON.stringify([[row.pathTo, row.pathTo]]), `rule ${r.rule}: compelled path of ${row.path} ft`);
           const got = await forcedMove(ft, { from: gt, feet: row.push, noAsk: true });
@@ -76,36 +76,36 @@ export async function holdSteps(t, h) {
     await side();
     t.fixDice(0.53);
     const effect = await grappled(fighter, goblin, 10);
-    await t.waitFor(() => holdsOn(ft)[0]?.source === gt.id && holdsOn(ft)[0]?.dc === 10, { message: "held by the goblin, DC 10" });
+    await t.until(() => holdsOn(ft)[0]?.source === gt.id && holdsOn(ft)[0]?.dc === 10, "held by the goblin, DC 10");
     t.equal(speedFor(fighter, ["walk"]), 0, "Speed 0");
     const msg = await onEscapeMessage({ tokenUuid: ft.uuid, effectId: effect.id, skill: "ath", from: game.user.id });
     await rollCheck(msg, { dialog: { configure: false } });
-    await t.waitFor(() => msg.getFlag(MODULE_ID, "check").result, { timeout: 10000, message: "roll recorded" });
+    await t.until(() => msg.getFlag(MODULE_ID, "check").result, "roll recorded", { timeout: 10000 });
     await accept(msg);
-    await t.waitFor(() => !held(ft), { timeout: 10000, message: "grapple ended" });
+    await t.until(() => !held(ft), "grapple ended", { timeout: 10000 });
   });
 
   await t.step("a grapple ends when the grappler is out of range, and the GM can keep it", async () => {
     await side();
     await grappled(fighter, goblin);
-    await t.waitFor(() => holdsOn(ft)[0]?.range === 5 && fighter.effects.contents.some(e => e.getFlag(MODULE_ID, "hold")), { message: "hold stored, range 5 ft" });
+    await t.until(() => holdsOn(ft)[0]?.range === 5 && fighter.effects.contents.some(e => e.getFlag(MODULE_ID, "hold")), "hold stored, range 5 ft");
     await gt.update({ x: 8 * SQ }, { animate: false });
-    await t.waitFor(() => !held(ft), { timeout: 10000, message: "grapple ended" });
-    const msg = await t.waitFor(() => card("holdend"), { message: "ended card" });
+    await t.until(() => !held(ft), "grapple ended", { timeout: 10000 });
+    const msg = await t.until(() => card("holdend"), "ended card");
     await keepHold(msg);
-    await t.waitFor(() => held(ft), { message: "grapple kept" });
+    await t.until(() => held(ft), "grapple kept");
     await drop(fighter);
   });
 
   await t.step("Drag: 10 ft costs 20, the grappled goblin follows, and Over capacity caps Speed at 5", async () => {
     await side();
     await grappled(goblin, fighter);
-    await t.waitFor(() => holdsOn(gt)[0]?.source === ft.id, { message: "held by the fighter" });
+    await t.until(() => holdsOn(gt)[0]?.source === ft.id, "held by the fighter");
     await onDragMessage({ tokenUuid: ft.uuid, targetId: gt.id, on: true, from: game.user.id });
     t.equal(pricePlan(ft, [east(5)]).cost, 20, "cost");
     await noPause([east(5)], 5, 5);
     await sits(gt, 4, 5);
-    await t.waitFor(() => remainingFor(ft, ["walk"]) === 10, { timeout: 10000, message: `10 ft left, got ${remainingFor(ft, ["walk"])}` });
+    await t.until(() => remainingFor(ft, ["walk"]) === 10, () => `10 ft left, got ${remainingFor(ft, ["walk"])}`, { timeout: 10000 });
     t.ok(held(gt), "still grappled");
     await onDragMessage({ tokenUuid: ft.uuid, over: true, from: game.user.id });
     t.equal(remainingFor(ft, ["walk"]), 0, "over capacity: nothing left of 5 ft");
@@ -116,10 +116,10 @@ export async function holdSteps(t, h) {
   await t.step("an Incapacitated grappler lets go", async () => {
     await side();
     await grappled(goblin, fighter);
-    await t.waitFor(() => held(gt), { message: "goblin grappled" });
+    await t.until(() => held(gt), "goblin grappled");
     try {
       await fighter.toggleStatusEffect("incapacitated", { active: true });
-      await t.waitFor(() => !held(gt), { timeout: 10000, message: "grapple ended" });
+      await t.until(() => !held(gt), "grapple ended", { timeout: 10000 });
     } finally { await fighter.toggleStatusEffect("incapacitated", { active: false }); }
   });
 
@@ -127,7 +127,7 @@ export async function holdSteps(t, h) {
     await side();
     const effect = await effectOn(fighter, { name: "Net", statuses: ["restrained"] });
     try {
-      await t.waitFor(() => holdsOn(ft)[0]?.dc === 10, { message: "DC 10" });
+      await t.until(() => holdsOn(ft)[0]?.dc === 10, "DC 10");
       const h = holdsOn(ft)[0];
       t.ok(h.skills.includes("ath") && h.helper, "Athletics, with help");
     } finally { await effect.delete(); }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.45.3
+- If the GM's usedtp Logger refuses a report, the report button now says it was not saved instead of "Report saved."
+- An error in a hook that only redraws (token, actor, chat, effects, walls, the token HUD, the combat tracker) is logged without a notice each time.
+- Self-test: every wait uses usedtp Logger's `t.until`, and a timed-out wait reports the value it last saw.
+
 ## 0.45.2
 - No change in play. The planner (1,134 lines) and the bar (829 lines) are split into smaller files by job, so a change reads and touches less code. Every button, label and message on the bar and the map is the same.
 

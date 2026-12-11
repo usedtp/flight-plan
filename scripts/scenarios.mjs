@@ -108,7 +108,7 @@ export const openWindow = title => [...foundry.applications.instances.values()].
 export async function fillWindow(t, { title = null, button = "ok", fields = {}, done = null, saved = "what the window saves" } = {}) {
   const wanted = () => [...foundry.applications.instances.values()].find(a => a.rendered && a.element
     && (title ? String(a.title ?? "").startsWith(title) : a.element.querySelector(`button[data-action="${button}"]`)));
-  const app = await t.waitFor(wanted, { message: `window ${title ?? `with a "${button}" button`}` });
+  const app = await t.until(wanted, () => `window ${title ?? `with a "${button}" button`}`);
   try {
     for (const [name, value] of Object.entries(fields)) {
       const field = app.element.querySelector(`[name="${name}"]`);
@@ -118,11 +118,11 @@ export async function fillWindow(t, { title = null, button = "ok", fields = {}, 
       if (field.tagName === "SELECT") t.equal(field.value, String(value), `${app.title}: "${name}" has no option "${value}"`);
     }
     await t.press(`button[data-action="${button}"]`, { root: app.element, label: `${app.title}: button "${button}"` });
-    await t.waitFor(() => !app.rendered, { message: `${app.title} closed` });
+    await t.until(() => !app.rendered, () => `${app.title} closed`);
   } finally {
     if (app.rendered) await app.close();
   }
-  if (done) await t.waitFor(done, { message: `${app.title}: ${saved}` });
+  if (done) await t.until(done, () => `${app.title}: ${saved}`);
 }
 
 /* -------------------------------------------- */

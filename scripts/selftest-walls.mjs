@@ -57,12 +57,12 @@ export async function wallSteps(t, h) {
       t.equal(plan.cost, 30, `cost: ${JSON.stringify(plan.costs)}`);
       await run([east(5)]);
       await sits(ft, 5, 5);
-      await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { timeout: 10000, message: "no movement left" })
+      await t.until(() => remainingFor(ft, ["walk"]) === 0, "no movement left", { timeout: 10000 })
         .catch(err => { throw new Error(`${err.message}; ${where()}`); });
       // Back through another piece of the same wall, on a new turn: Normal ground, no question.
       await turnOf(gt);
       await turnOf(ft);
-      await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: "30 ft again" });
+      await t.until(() => remainingFor(ft, ["walk"]) === 30, "30 ft again", { timeout: 10000 });
       const back = pricePlan(ft, [east(5, 6), east(3, 6)]);
       t.equal(back.wallAsk, null, "no question");
       t.equal(back.cost, 15, `back costs normal ground: ${JSON.stringify(back.costs)}`);
@@ -75,7 +75,7 @@ export async function wallSteps(t, h) {
       await setAnswer(ft.parent, wall.id, west(wall), { type: "climb", feet: 10 });
       await run([east(3)]);
       await sits(ft, 3, 5);
-      await t.waitFor(() => remainingFor(ft, ["walk"]) === 0, { timeout: 10000, message: "no movement left" })
+      await t.until(() => remainingFor(ft, ["walk"]) === 0, "no movement left", { timeout: 10000 })
         .catch(err => { throw new Error(`${err.message}; ${where()}`); });
       t.equal(ft._source.elevation, 0, "elevation unchanged");
       t.ok(!fighter.statuses.has("falling"), "not Falling");
@@ -101,7 +101,7 @@ export async function wallSteps(t, h) {
       await sits(ft, 2, 5);
       t.equal(getPlan(ft)?.legs[0]?.waypoints.at(-1).x, 5 * SQ, `rest saved: ${where()}`);
       await onWallAsk({ type: "wallAsk", tokenUuid: ft.uuid, wallId: wall.id, side: plan.wallAsk.side, from: game.user.id });
-      const msg = await t.waitFor(() => card("wallask"), { timeout: 10000, message: "request card" });
+      const msg = await t.until(() => card("wallask"), "request card", { timeout: 10000 });
       t.ok(msg.content.includes("fp-wall-answer"), "card has Answer");
     });
 
@@ -111,12 +111,12 @@ export async function wallSteps(t, h) {
       const before = card("fall")?.id;
       await run([east(5)]);
       await sits(ft, 3, 5);
-      const msg = await t.waitFor(() => (card("fall")?.id !== before ? card("fall") : null), { timeout: 10000, message: "fall card" });
+      const msg = await t.until(() => (card("fall")?.id !== before ? card("fall") : null), "fall card", { timeout: 10000 });
       t.ok(msg.content.includes("Falls 20 ft"), msg.content);
       t.ok(!getPlan(ft)?.legs.length, `plan cleared: ${where()}`);
       const count = game.messages.size;
       await dropNow(msg);
-      await t.waitFor(() => game.messages.size > count, { timeout: 10000, message: "fall damage card" });
+      await t.until(() => game.messages.size > count, "fall damage card", { timeout: 10000 });
     });
 
     await wallStep("Free move is still stopped by a wall, and the setting off leaves walls alone", async () => {
@@ -124,7 +124,7 @@ export async function wallSteps(t, h) {
       t.equal(pricePlan(ft, [east(5)], { override: { free: true } }).walls, null, "Free move asks nothing");
       await setOverride(ft, { free: true });
       await run([east(5)]);
-      await t.waitFor(() => !running.size, { timeout: 10000, message: "move finished" });
+      await t.until(() => !running.size, "move finished", { timeout: 10000 });
       t.ok(ft._source.x < 3 * SQ, `Free move stopped: ${where()}`);
       const was = game.settings.get(MODULE_ID, "wallCrossing");
       try {

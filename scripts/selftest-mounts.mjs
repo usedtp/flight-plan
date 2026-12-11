@@ -32,7 +32,7 @@ export async function mountSteps(t, h) {
       view();
       await combat.nextTurn();
       view();
-      await t.waitFor(() => combat.combatant?.tokenId === token.id, { timeout: 10000, message: `${token.name}'s turn, got ${combat.combatant?.token?.name}` });
+      await t.until(() => combat.combatant?.tokenId === token.id, () => `${token.name}'s turn, got ${combat.combatant?.token?.name}`, { timeout: 10000 });
     };
     const drive = waypoints => {
       view();
@@ -51,35 +51,34 @@ export async function mountSteps(t, h) {
       await offMountAndReady();
       await setAccepts(hs, "trained");
       await run([east(2, 5, { fpMount: { id: hs.id, control: "controlled" } })]);
-      await t.waitFor(() => mounted()?.id === hs.id, { timeout: 15000, message: "mounted" });
-      await t.waitFor(() => ft._source.x === 3.5 * SQ && ft._source.y === 4.5 * SQ, { timeout: 10000, message: `rider centered, at ${ft._source.x},${ft._source.y}` });
+      await t.until(() => mounted()?.id === hs.id, "mounted", { timeout: 15000 });
+      await t.until(() => ft._source.x === 3.5 * SQ && ft._source.y === 4.5 * SQ, () => `rider centered, at ${ft._source.x},${ft._source.y}`, { timeout: 10000 });
       t.equal(remainingFor(ft, ["walk"]), 10, "5 ft walked and 15 ft to mount");
       t.equal(controlOf(hs), "controlled", "controlled");
       const order = turnOrder;
-      await t.waitFor(() => combat.turns.findIndex(c => c.id === entry()?.id) === combat.turns.findIndex(c => c.tokenId === ft.id) + 1,
-        { timeout: 10000, message: `horse right after the fighter, got ${order()}` });
+      await t.until(() => combat.turns.findIndex(c => c.id === entry()?.id) === combat.turns.findIndex(c => c.tokenId === ft.id) + 1, () => `horse right after the fighter, got ${order()}`, { timeout: 10000 });
       t.ok(isTurnOf(hs), "the horse moves on the fighter's turn");
     });
 
     await t.step("the rider follows the horse, through the air too, and does not fall", async () => {
       await drive([east(6, 4, { action: "fly", elevation: 10 })]);
-      await t.waitFor(() => ft._source.x === 6.5 * SQ && ft._source.elevation === 10, { timeout: 15000, message: `rider with the horse, at ${ft._source.x},${ft._source.elevation}` });
+      await t.until(() => ft._source.x === 6.5 * SQ && ft._source.elevation === 10, () => `rider with the horse, at ${ft._source.x},${ft._source.elevation}`, { timeout: 15000 });
       await fighter._falling;
       t.ok(!fighter.statuses.has("falling"), "rider is not Falling");
       t.equal(remainingFor(ft, ["walk"]), 10, "following uses none of the rider's movement");
       await drive([east(6, 4, { action: "fly", elevation: 0 })]);
-      await t.waitFor(() => ft._source.elevation === 0, { timeout: 15000, message: "landed with the horse" });
+      await t.until(() => ft._source.elevation === 0, "landed with the horse", { timeout: 15000 });
     });
 
     await t.step("the horse's tracker entry is passed over; Dismount here mid-path costs 15 ft", async () => {
       await step(gt);
       await step(ft);
-      await t.waitFor(() => remainingFor(ft, ["walk"]) === 30, { timeout: 10000, message: `30 ft, got ${remainingFor(ft, ["walk"])}` });
+      await t.until(() => remainingFor(ft, ["walk"]) === 30, () => `30 ft, got ${remainingFor(ft, ["walk"])}`, { timeout: 10000 });
       await drive([east(8, 4, { fpDismount: true }), east(11, 4)]);
-      await t.waitFor(() => hs._source.x === 8 * SQ, { timeout: 15000, message: `horse stops at the Dismount here point, at ${hs._source.x / SQ}` });
-      await t.waitFor(() => cardOf("dismount"), { timeout: 10000, message: "Dismount here card" });
+      await t.until(() => hs._source.x === 8 * SQ, () => `horse stops at the Dismount here point, at ${hs._source.x / SQ}`, { timeout: 15000 });
+      await t.until(() => cardOf("dismount"), "Dismount here card", { timeout: 10000 });
       await doDismount(ft, { x: 10 * SQ, y: 4 * SQ });
-      await t.waitFor(() => !mounted() && ft._source.x === 10 * SQ, { timeout: 10000, message: "off, next to the horse" });
+      await t.until(() => !mounted() && ft._source.x === 10 * SQ, "off, next to the horse", { timeout: 10000 });
       t.equal(remainingFor(ft, ["walk"]), 15, "half Speed to dismount");
       await step(hs);
     });
@@ -101,13 +100,13 @@ export async function mountSteps(t, h) {
       await place(hs, 2, 4);
       await doMount(ft, hs, { free: true });
       await horse.actor.toggleStatusEffect("prone", { active: true });
-      const msg = await t.waitFor(() => cardOf("check", "fallOff"), { timeout: 10000, message: "Stay mounted card" });
+      const msg = await t.until(() => cardOf("check", "fallOff"), "Stay mounted card", { timeout: 10000 });
       await decide(msg, true);
       t.ok(mounted(), "success: still mounted");
       await horse.actor.toggleStatusEffect("prone", { active: false });
       const again = await askToStayOn(ft, "Self-test.", { auto: true });
       await decide(again, false);
-      await t.waitFor(() => !mounted() && fighter.statuses.has("prone"), { timeout: 10000, message: "off and Prone" });
+      await t.until(() => !mounted() && fighter.statuses.has("prone"), "off and Prone", { timeout: 10000 });
       await upright();
     });
 
@@ -121,12 +120,12 @@ export async function mountSteps(t, h) {
       await onInfluenceMessage({ tokenUuid: ft.uuid, mountId: og.id, from: game.user.id });
       t.ok(game.messages.contents.length > before, "Influence card");
       await decide(await influenceCheck(ft, og, { skill: "per" }), false);
-      await t.waitFor(() => influenceWait(ft, og), { message: "24 hour wait" });
+      await t.until(() => influenceWait(ft, og), "24 hour wait");
       await onInfluenceMessage({ tokenUuid: ft.uuid, mountId: og.id, from: game.user.id });
       t.ok(cardOf("influence").content.includes("fp-inf-clear"), "the next try offers only the GM's bypass");
       await ogre.actor.unsetFlag(MODULE_ID, "urged");
       await decide(await influenceCheck(ft, og, { skill: "per" }), true);
-      await t.waitFor(() => mounted()?.id === og.id, { timeout: 10000, message: "mounted the ogre" });
+      await t.until(() => mounted()?.id === og.id, "mounted the ogre", { timeout: 10000 });
       t.equal(controlOf(og), "independent", "untrained: independent");
       t.equal(remainingFor(ft, ["walk"]), 15, "half Speed");
       await unlink(ft, "self-test");

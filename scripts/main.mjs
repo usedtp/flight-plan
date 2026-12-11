@@ -94,7 +94,9 @@ Hooks.on("preMoveToken", (doc, movement) => {
   try { return onPreMoveToken(doc, movement); } catch (err) { log().error("preMoveToken", err, { token: doc?.uuid }); }
 });
 /** Run a hook handler through the logger: any error is logged and shown, never thrown into Foundry. */
-const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
+const hook = (name, fn, options) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args), options));
+/** Hot hooks that only redraw: an error is logged, with no "failed" notice on every token update. */
+const QUIET = { notify: false };
 
 registerFeatureHooks(() => renderPanel());
 registerCompanionHooks();
@@ -106,8 +108,8 @@ hook("updateToken", (doc, change) => {
   if (change.flags?.[MODULE_ID] !== undefined || "x" in change || "y" in change || "_movementHistory" in change) drawPlans();
   renderPanel();
   refreshPlanner();
-});
-hook("controlToken", () => renderPanel());
+}, QUIET);
+hook("controlToken", () => renderPanel(), QUIET);
 hook("updateCombat", () => { renderPanel(); drawPlans(); });
 hook("deleteCombat", () => renderPanel());
 hook("combatTurnChange", async (combat, prior, current) => {
@@ -131,12 +133,12 @@ hook("combatTurnChange", async (combat, prior, current) => {
     }
   }
 });
-hook("updateActor", () => renderPanel());
+hook("updateActor", () => renderPanel(), QUIET);
 // Waiting for you (17b.2) lists the open request cards: redraw the GM's bar when cards change.
 const onCard = message => { if (game.user.isGM && message?.flags?.[MODULE_ID]?.kind) renderPanel(); };
-hook("createChatMessage", onCard);
-hook("updateChatMessage", onCard);
-hook("deleteChatMessage", onCard);
+hook("createChatMessage", onCard, QUIET);
+hook("updateChatMessage", onCard, QUIET);
+hook("deleteChatMessage", onCard, QUIET);
 
 /* -------------------------------------------- */
 /*  Socket                                      */

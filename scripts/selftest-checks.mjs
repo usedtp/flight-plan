@@ -14,11 +14,11 @@ export async function checkCardSteps(t, h) {
     await fighter.update({ "system.attributes.inspiration": true });
     const msg = await postCheckCard(ft, { roll: { type: "ability", key: "str" }, dc: 10, title: "Test check" });
     await rollCheck(msg, { dialog: { configure: false } });
-    await t.waitFor(() => msg.getFlag(MODULE_ID, "check").result?.by === "roll", { timeout: 10000, message: "roll recorded" });
+    await t.until(() => msg.getFlag(MODULE_ID, "check").result?.by === "roll", "roll recorded", { timeout: 10000 });
     t.ok(msg.content.includes(`inspiration|${ft.uuid}`), "reroll offered");
     t.ok(hasInspiration(fighter), "fighter has Heroic Inspiration");
     await useInspiration(msg);
-    await t.waitFor(() => msg.getFlag(MODULE_ID, "check").result?.by === "inspiration", { timeout: 10000, message: "reroll recorded" });
+    await t.until(() => msg.getFlag(MODULE_ID, "check").result?.by === "inspiration", "reroll recorded", { timeout: 10000 });
     t.ok(!hasInspiration(fighter), "Heroic Inspiration spent");
     await accept(msg);
     t.ok(msg.getFlag(MODULE_ID, "check").resolved, "Accept closes the card when no one else has an option");
@@ -33,9 +33,9 @@ export async function checkCardSteps(t, h) {
       t.ok(offered(msg, "indomitable"), "offered on a failed save");
       const before = state(msg).result.total;
       await useOption(msg, "indomitable");
-      await t.waitFor(() => state(msg).result.by === "indomitable", { timeout: 10000, message: "reroll recorded" });
+      await t.until(() => state(msg).result.by === "indomitable", "reroll recorded", { timeout: 10000 });
       t.equal(state(msg).result.total, before, "same die, and no Fighter levels to add");
-      await t.waitFor(() => item.system.uses.spent === 1, { message: "one use spent" });
+      await t.until(() => item.system.uses.spent === 1, "one use spent");
       t.ok(!offered(msg, "indomitable"), "only once per roll");
     } finally { await item.delete(); }
   });

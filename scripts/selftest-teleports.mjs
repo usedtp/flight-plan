@@ -23,9 +23,9 @@ export async function teleportSteps(t, h) {
         t.ok(/range 30 ft/.test(pricePlan(ft, [port(8, "clouds-jaunt")]).why ?? ""), "35 ft is red");
         const wall = await wallAt(4, 0, 4, 10);
         try {
-          await t.waitFor(() => /must see/.test(pricePlan(ft, [port(7, "clouds-jaunt")]).why ?? ""), { message: `unseen space is red, got ${pricePlan(ft, [port(7, "clouds-jaunt")]).why}` });
+          await t.until(() => /must see/.test(pricePlan(ft, [port(7, "clouds-jaunt")]).why ?? ""), () => `unseen space is red, got ${pricePlan(ft, [port(7, "clouds-jaunt")]).why}`);
         } finally { await wall.delete(); }
-        await t.waitFor(() => pricePlan(ft, [port(7, "clouds-jaunt")]).why === null, { message: `seen space allowed, got ${pricePlan(ft, [port(7, "clouds-jaunt")]).why}` });
+        await t.until(() => pricePlan(ft, [port(7, "clouds-jaunt")]).why === null, () => `seen space allowed, got ${pricePlan(ft, [port(7, "clouds-jaunt")]).why}`);
         await noPause([port(7, "clouds-jaunt")], 7, 5);
         t.equal(remainingFor(ft, ["walk"]), 30, "no movement used");
       } finally {
@@ -41,7 +41,7 @@ export async function teleportSteps(t, h) {
       const wall = await wallAt(4, 0, 4, 10);
       try {
         await noPause([port(9, "dimension-door", { passengers: [{ id: gt.id }] })], 9, 5);
-        await t.waitFor(() => gt._source.x > 4 * SQ, { timeout: 10000, message: `passenger arrived, at ${gt._source.x / SQ},${gt._source.y / SQ}` });
+        await t.until(() => gt._source.x > 4 * SQ, () => `passenger arrived, at ${gt._source.x / SQ},${gt._source.y / SQ}`, { timeout: 10000 });
         t.ok(Math.abs(gt._source.x - ft._source.x) <= SQ && Math.abs(gt._source.y - ft._source.y) <= SQ, "within 5 ft");
         t.equal(remainingFor(ft, ["walk"]), 30, "no movement used");
       } finally {

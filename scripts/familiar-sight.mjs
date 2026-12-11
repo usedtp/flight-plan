@@ -25,14 +25,10 @@ export function familiarOf(caster) {
   return Array.from(caster.parent?.tokens ?? []).find(t => t.id !== caster.id && t.actor && companionInfo(t)?.type === "familiar" && companionInfo(t).owner === uuid) ?? null;
 }
 
-const warned = new Set();
-/** canSee answers null when the scene is not on the canvas: that counts as not seen, logged once. */
+/** canSee answers null when the scene is not on the canvas: that counts as not seen. usedtp Logger rate-limits the warning. */
 const sees = (a, b, o) => {
   const r = canSee(a, b, o);
-  if (r === null && !warned.has(`${a?.id}:${b?.id}`)) {
-    warned.add(`${a?.id}:${b?.id}`);
-    log().warn("familiar sight: the scene is not on the canvas, counted as not seen", { observer: a?.id, target: b?.id });
-  }
+  if (r === null) log().warn("familiar sight: the scene is not on the canvas, counted as not seen", { observer: a?.id, target: b?.id });
   return r === true;
 };
 
