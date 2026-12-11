@@ -9,9 +9,12 @@
  * Diagnostics (errors, warnings, reports) do not go here: they go to usedtp Logger via diag.mjs.
  */
 import { log } from "./diag.mjs";
+import { sendLog } from "./gm-messages.mjs";
+
+// Player-to-GM messages moved to gm-messages.mjs (FP-1); re-exported for the files that import them from here.
+export { sendToGM, setLocalHandler } from "./gm-messages.mjs";
 
 export const MODULE_ID = "flight-plan";
-export const CHANNEL = `module.${MODULE_ID}`;
 const FLUSH_MS = 60_000;
 const FLUSH_SIZE = 200;
 
@@ -63,7 +66,7 @@ export function record(event, data = {}, level = "info") {
     data: plain(data)
   };
   if (game.user?.isActiveGM) push(entry);
-  else if (game.users?.activeGM && game.socket) game.socket.emit(CHANNEL, { type: "log", entry, from: game.user.id });
+  else sendLog(entry);
 }
 
 function push(entry) {
@@ -130,22 +133,3 @@ export function receiveLog(entry) {
   if (game.user?.isActiveGM && entry) push({ ...entry, relayed: true });
 }
 
-/** Handler for module messages when this browser is the active GM (sockets don't echo to the sender). */
-let localHandler = null;
-export function setLocalHandler(fn) { localHandler = fn; }
-
-/**
- * Send a module message (move, stand up, extra movement, undo, proposal answer) to the active GM.
- * @returns {"sent"|"no-gm"}
- */
-export function sendToGM(message) {
-  if (game.user?.isActiveGM && localHandler) {
-    Promise.resolve(localHandler({ ...message, from: game.user.id })).catch(err => log().error("local message failed", err, { type: message?.type }));
-    return "sent";
-  }
-  if (game.users?.activeGM && game.socket) {
-    game.socket.emit(CHANNEL, { ...message, from: game.user.id });
-    return "sent";
-  }
-  return "no-gm";
-}

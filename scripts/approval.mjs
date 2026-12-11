@@ -10,7 +10,8 @@
  * and an answered card drops out of Waiting for you.
  */
 import { log } from "./diag.mjs";
-import { MODULE_ID, CHANNEL, record, sendToGM } from "./movement-log.mjs";
+import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
+import { notifyOwners } from "./gm-messages.mjs";
 import { gmOnly, handlers, postCard } from "./cards.mjs";
 import { label } from "./tokens.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
@@ -32,7 +33,7 @@ export function routeHow(tokenDoc, waypoints) {
 }
 
 const gm = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
-const notify = (tokenDoc, text) => game.socket.emit(CHANNEL, { type: "notify", tokenUuid: tokenDoc.uuid, text });
+const notify = (tokenDoc, text) => notifyOwners(tokenDoc, text);
 
 export function registerApprovalSetting(rerender = () => {}) {
   if (game.settings.settings?.has?.(`${MODULE_ID}.routeApproval`)) return;

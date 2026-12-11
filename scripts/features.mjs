@@ -271,9 +271,8 @@ export function registerHouseRules() {
   });
 }
 
-/** Module messages handled here. Called on the active GM only. Returns true when handled. */
-export function onFeatureMessage(msg) {
-  const fn = {
+/** Module messages handled here, by type. Built on call: these handlers come from modules in an import cycle. */
+const featureMessages = () => ({
     standUp: onStandUp, dropProne: onDropProne, compelSpell: onCompelSpell, command: onCommandMessage, direction: onDirectionMessage,
     reaction: onReactionMessage, allowRequest: onAllowRequest, checkResult: applyResult,
     checkOption: applyCheckOption, checkAccept: applyAccept, hit: onHitMessage, aura: onAuraMessage,
@@ -286,7 +285,14 @@ export function onFeatureMessage(msg) {
     dash: onDashMessage, feather: onFeatherMessage, charge: onChargeMessage, stepWind: onStepMessage,
     mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, urge: onUrgeMessage, mountDash: onMountDashMessage,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
-  }[msg.type];
+});
+
+/** The types onFeatureMessage handles (gm-messages.mjs refuses any other). */
+export const featureMessageTypes = () => Object.keys(featureMessages());
+
+/** Module messages handled here. Called on the active GM only. Returns true when handled. */
+export function onFeatureMessage(msg) {
+  const fn = Object.hasOwn(featureMessages(), msg.type) ? featureMessages()[msg.type] : null;
   if (!fn) return false;
   return Promise.resolve(fn(msg)).then(() => true);
 }

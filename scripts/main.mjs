@@ -4,7 +4,8 @@
  * and pauses before each Opportunity Attack for the GM.
  */
 import { log } from "./diag.mjs";
-import { MODULE_ID, CHANNEL, record, receiveLog, flush, setLocalHandler } from "./movement-log.mjs";
+import { MODULE_ID, record, receiveLog, flush } from "./movement-log.mjs";
+import { knownTypes, notifyOwners, registerMessages, setLocalHandler } from "./gm-messages.mjs";
 import { onPreMoveToken, drawPlans, getPlan } from "./plan.mjs";
 import { takeSnapshot } from "./most-used.mjs";
 import { summaryFor } from "./goal-scene.mjs";
@@ -27,7 +28,7 @@ import { forcedMove } from "./forced.mjs";
 import { ensureHaltStatus, openStrike } from "./strikes.mjs";
 import { checkFamiliarVision, registerCompanionHooks, turnGroup } from "./companions.mjs";
 import { registerAreaHooks } from "./areas.mjs";
-import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
+import { featureMessageTypes, onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "enabled", {
@@ -71,8 +72,9 @@ Hooks.once("setup", () => log().guard("setup", () => {
 
 Hooks.once("ready", () => log().guard("ready", () => {
   log().info("ready", { gm: game.user.isGM });
-  game.socket.on(CHANNEL, msg => log().guard("socket", () => onSocket(msg)));
-  setLocalHandler(msg => log().guard("local message", () => onSocket(msg)));
+  knownTypes([...Object.keys(GM_MESSAGES), ...featureMessageTypes()]);
+  registerMessages(msg => onGMMessage(msg), receiveLog);
+  setLocalHandler(msg => log().guard("local message", () => onGMMessage(msg)));
   record("ready", { gm: game.user.isGM });
   renderPanel();
   try {
@@ -139,27 +141,20 @@ hook("deleteChatMessage", onCard);
 /*  Socket                                      */
 /* -------------------------------------------- */
 
-async function onSocket(msg) {
-  if (!msg?.type) return;
-  // Messages for players
-  if (msg.type === "notify") {
-    const t = await fromUuid(msg.tokenUuid);
-    if (!t || game.user.isGM || !t.isOwner) return;
-    ui.notifications.info(msg.text);
-    if (msg.openSheet) t.actor?.sheet?.render(true);
-    return;
-  }
-  // Everything else is for the active GM
-  if (!game.user.isActiveGM) return;
+/** Messages main.mjs handles itself; features.mjs handles the rest (featureMessageTypes). */
+const GM_MESSAGES = {
+  submit: msg => executePlan(msg), extraRequest: msg => onExtraRequest(msg), back: msg => onBack(msg),
+  proposalReply: msg => onProposalReply(msg), disengage: msg => onDisengage(msg)
+};
+
+/**
+ * A module message on the active GM. Reaches here only through gm-messages.mjs, which checked the sender
+ * (mayAct) and set msg.from to the real sender, or from this browser (the active GM itself).
+ */
+async function onGMMessage(msg) {
+  if (!msg?.type || !game.user.isActiveGM) return;
   if (await onFeatureMessage(msg)) return;
-  switch (msg.type) {
-    case "submit": return executePlan(msg);
-    case "extraRequest": return onExtraRequest(msg);
-    case "back": return onBack(msg);
-    case "proposalReply": return onProposalReply(msg);
-    case "disengage": return onDisengage(msg);
-    case "log": return receiveLog(msg.entry);
-  }
+  if (Object.hasOwn(GM_MESSAGES, msg.type)) return GM_MESSAGES[msg.type](msg);
 }
 
 /* -------------------------------------------- */
@@ -193,10 +188,7 @@ function registerButtons() {
     if (blocked) return ui.notifications.warn(`Flight Plan: ${label(pc)}: ${blocked}.`);
     await markReaction(pc, "Opportunity Attack");
     openStrike(pc, npc, { messageId: m.id, back: m.getFlag(MODULE_ID, "back")?.find(b => b.pc === pc.uuid)?.pos ?? null });
-    game.socket.emit(CHANNEL, {
-      type: "notify", tokenUuid: pc.uuid, openSheet: true,
-      text: `Opportunity Attack: ${label(npc)} left your reach. Make one melee attack with your Reaction.`
-    });
+    notifyOwners(pc, `Opportunity Attack: ${label(npc)} left your reach. Make one melee attack with your Reaction.`, true);
     record("npc.granted", { pc: pc.uuid, npc: npc?.uuid });
     ui.notifications.info(`Flight Plan: Opportunity Attack granted to ${label(pc)}.`);
   });

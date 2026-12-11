@@ -6,6 +6,7 @@
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
+import { notifyOwners } from "./gm-messages.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { label, speeds } from "./tokens.mjs";
 import { WATER_WALK } from "./movement-traits.mjs";
@@ -279,7 +280,7 @@ export async function answerCard(message) {
   const answer = answerOf(tokenDoc.getFlag(MODULE_ID, "wallOnce")?.[`${wallId}_${side}`]) ?? answerOf(wall?.getFlag(MODULE_ID, "ground")?.[side]);
   if (!answer) return;
   await markAllowed(message, ["fp-wall-answer"], `GM: ${answerText(answer)}`);
-  game.socket.emit(`module.${MODULE_ID}`, { type: "notify", tokenUuid: tokenDoc.uuid, text: "The GM answered what is beyond the wall. Your path is updated." });
+  notifyOwners(tokenDoc, "The GM answered what is beyond the wall. Your path is updated.");
 }
 
 /** A Climb Speed, from the sheet or an effect such as Spider Climb. */

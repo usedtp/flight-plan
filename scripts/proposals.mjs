@@ -6,7 +6,8 @@
  * Stored on the token: flags.flight-plan.proposal = { legs, by, status: "draft"|"sent", t, avoid, note }
  * avoid and note (17g, B59) are the Avoid pick and the "Something else..." note; they become the plan's on Accept or Edit.
  */
-import { MODULE_ID, CHANNEL, record, sendToGM } from "./movement-log.mjs";
+import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
+import { notifyOwners } from "./gm-messages.mjs";
 import { label } from "./tokens.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 
@@ -37,7 +38,7 @@ export async function sendProposal(tokenDoc) {
   const p = getProposal(tokenDoc);
   if (!p) return ui.notifications.warn("Flight Plan: plan a path for this character first.");
   await tokenDoc.setFlag(MODULE_ID, "proposal", { ...p, status: "sent", t: Date.now() });
-  game.socket.emit(CHANNEL, { type: "notify", tokenUuid: tokenDoc.uuid, text: "The GM suggested a path for you. Review it on the Flight Plan bar." });
+  notifyOwners(tokenDoc, "The GM suggested a path for you. Review it on the Flight Plan bar.");
   record("proposal.sent", { token: tokenDoc.uuid, legs: p.legs.length });
   ui.notifications.info(`Flight Plan: path sent to ${label(tokenDoc)}'s player.`);
 }

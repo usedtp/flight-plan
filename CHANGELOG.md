@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.44.0
+- **Security**: a player's browser can no longer make the GM move, undo or change a token the player does not own. Requests to the GM now go through usedtp Logger's GM requests, where Foundry says who sent them; the GM checks that sender owns the token (or the caster, or the card) before anything runs, and refuses unknown requests. Before, the sender was whatever the message said.
+- Notices to players (Opportunity Attack granted, path allowed, GM's suggested path) are accepted only from a GM, and only for the player's own token.
+- Movement-log entries from players are size-capped and carry the real sender's name.
+- A player whose request is refused sees why. Flight Plan no longer uses a module socket.
+- Requires usedtp Logger 1.8.0 or later.
+
 ## 0.43.1
 - Self-test: the house rules master switch is set through table-rules' own API (table-rules 0.3.0 or later), so every module's allow key follows it; the GM-only notice option is now `notice: "gm"`.
 - Self-test: a scenario that fails no longer has its own error replaced by a cleanup error.
