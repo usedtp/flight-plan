@@ -10,6 +10,7 @@ import { MODULE_ID } from "./movement-log.mjs";
 import { savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { ledger, remainingFor, turnKey, updateLedger } from "./tokens.mjs";
+import { fallSettled } from "./compat.mjs";
 
 /** Jumping (0.14.0). */
 export async function jumpSteps(t, h) {
@@ -38,7 +39,7 @@ export async function jumpSteps(t, h) {
       await arrives(3, 5);
       await t.until(() => remainingFor(ft, ["walk"]) === 14, () => `14 ft left, got ${remainingFor(ft, ["walk"])}`, { timeout: 10000 });
       t.equal(ft._source.elevation, 0, "back on the ground");
-      await fighter._falling;
+      await fallSettled(fighter);
       t.ok(!fighter.statuses.has("falling") && card("fall")?.id === before, "no fall");
     });
 

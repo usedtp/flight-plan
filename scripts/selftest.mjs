@@ -30,6 +30,7 @@ import { teleportSteps, teleportUiSteps } from "./selftest-teleports.mjs";
 import { speedEffectSteps, compelSteps, spellSteps, companionSteps, spellUiSteps, areaSteps } from "./selftest-spells.mjs";
 import { mountSteps, mountUiSteps } from "./selftest-mounts.mjs";
 import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
+import { checkVersions, fallSettled, privateApis } from "./compat.mjs";
 
 /*
  * Live self-test, run by usedtp Logger in the GM's browser once per module version.
@@ -543,7 +544,7 @@ export async function suite(t) {
     for (const s of cast) await s.doc.actor.update({ system: copy(s.system) }, { recursive: false, diff: false });
     // A creature that was in the air: dnd5e may still be setting or clearing Falling. Wait, then clear what it added.
     for (const s of cast) {
-      await s.doc.actor._falling;
+      await fallSettled(s.doc.actor);
       await dropEffects(s.doc.actor, e => !s.effects.has(e.id));
       await t.until(() => !s.doc.actor.statuses.has("falling"), () => `${s.doc.name} not Falling`, { timeout: 5000 });
     }
@@ -586,6 +587,13 @@ export async function suite(t) {
   };
   Object.assign(h, { reset: resetSandbox, asSetUp, resetStep, leave, setupCounts });
 
+  /* ---- FP-12: every private Foundry and dnd5e member Flight Plan calls (compat.mjs) is here. Outside any feature, so every run checks. ---- */
+  // asserts: compat.mjs privateApis and checkVersions
+  for (const [name, present] of privateApis({ token: ft.object, tokenDoc: ft })) {
+    await t.step(`private API present: ${name}`, async () => t.ok(present, `${name} is missing: sight or falling will misjudge until compat.mjs is updated`));
+  }
+  await t.step("Foundry and dnd5e are major versions compat.mjs was tested on", async () => t.ok(checkVersions(), `untested: Foundry ${game.release?.generation}, dnd5e ${game.system?.version}`));
+
   await t.feature("movement", async () => {
     await h.resetStep("movement");
     await t.step("reset really resets: both moved, hurt, with a new effect, item and plan, the fighter in the air", async () => {
@@ -596,7 +604,7 @@ export async function suite(t) {
       await ft.update({ x: 4 * SQ, y: 4 * SQ, elevation: 10 }, { animate: false });
       await gt.update({ x: 8 * SQ, y: 6 * SQ, elevation: 5 }, { animate: false });
       await t.until(() => ft._source.x === 4 * SQ && ft._source.elevation === 10 && gt._source.x === 8 * SQ, "both moved");
-      for (const actor of [fighter, goblin]) await actor._falling;
+      for (const actor of [fighter, goblin]) await fallSettled(actor);
       await fighter.toggleStatusEffect("prone", { active: true });
       await effectOn(goblin, { name: "Reset Probe Mark", img: "icons/svg/aura.svg" });
       for (const actor of [fighter, goblin]) {

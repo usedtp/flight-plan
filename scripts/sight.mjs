@@ -6,6 +6,7 @@
  */
 import { log } from "./diag.mjs";
 import { origin } from "./tokens.mjs";
+import { visibilityTestConfig, visionBlindedStates, visionSourceData } from "./compat.mjs";
 
 const OUT = ["unconscious", "dead"];
 
@@ -62,11 +63,14 @@ export function canSee(observer, target, { from = null, to = null, unhidden = fa
     source = new Source({ sourceId: `flight-plan.sight.${observer.id}`, object: token });
     const eye = observer.getVisionOrigin(defined(place(from ?? origin(observer))));
     const far = canvas.dimensions.maxR;
-    Object.assign(source.blinded, token._getVisionBlindedStates?.() ?? {});
+    const data = visionSourceData(token);
+    if (!data) return null;
+    Object.assign(source.blinded, visionBlindedStates(token));
     // initialize() only: add() would register the source on the canvas.
-    source.initialize({ ...token._getVisionSourceData(), x: eye.x, y: eye.y, elevation: eye.elevation, angle: 360, radius: far, lightRadius: far, disabled: false, preview: false });
+    source.initialize({ ...data, x: eye.x, y: eye.y, elevation: eye.elevation, angle: 360, radius: far, lightRadius: far, disabled: false, preview: false });
     const points = target.getVisibilityTestPoints(defined(place(to ?? origin(target))));
-    const config = canvas.visibility._createVisibilityTestConfig(points, { tolerance: 0, object: unhidden ? null : target.object });
+    const config = visibilityTestConfig(points, { tolerance: 0, object: unhidden ? null : target.object });
+    if (!config) return null;
     return [...sightModes(observer)].some(([id, range]) => !!modes[id]?.testVisibility(source, { enabled: true, range }, config));
   } catch (err) {
     log().error("sight test failed", err, { observer: observer.uuid, target: target.uuid });

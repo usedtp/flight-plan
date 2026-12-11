@@ -8,6 +8,7 @@ import { savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { onTeleported, teleportOn } from "./teleport.mjs";
 import { ledger, origin, remainingFor } from "./tokens.mjs";
+import { fallSettled } from "./compat.mjs";
 
 /** Teleporting (0.15.0). */
 export async function teleportSteps(t, h) {
@@ -143,7 +144,7 @@ export async function teleportUiSteps(t, h) {
       await newCard(before, "fall", m => m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
     } finally {
       await ft.update({ elevation: 0 }, { animate: false });
-      await fighter._falling;
+      await fallSettled(fighter);
       if (fighter.statuses.has("falling")) await fighter.toggleStatusEffect("falling", { active: false });
       await jaunt.delete();
     }

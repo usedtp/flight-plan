@@ -34,3 +34,19 @@ export function firstSpotted(end, sees) {
   for (let i = 1; i <= end; i++) if (sees(i)) return i;
   return null;
 }
+
+/**
+ * Sight a reaction needs, from conditions alone (2024 PHB): an Opportunity Attack, or a readied "enters my reach",
+ * needs a creature the reactor can see. Unconscious or dead: sees nothing. Blinded: only Blindsight. Invisible
+ * target: Blindsight, Truesight or See Invisibility. Ranges are not compared: these senses reach past melee reach.
+ * @param {{ statuses?: Iterable<string>, senses?: { blindsight?: number, truesight?: number, seeInvisibility?: number } }} observer
+ * @param {{ statuses?: Iterable<string> }} target
+ */
+export function conditionSight(observer, target) {
+  const has = (o, s) => new Set(o?.statuses ?? []).has(s);
+  const sense = k => Number(observer?.senses?.[k]) > 0;
+  if (has(observer, "unconscious") || has(observer, "dead")) return false;
+  if (has(observer, "blinded") && !sense("blindsight")) return false;
+  if (has(target, "invisible") && !["blindsight", "truesight", "seeInvisibility"].some(sense)) return false;
+  return true;
+}

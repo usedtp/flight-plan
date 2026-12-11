@@ -4,7 +4,7 @@
  * and pauses before each Opportunity Attack for the GM.
  */
 import { log } from "./diag.mjs";
-import { MODULE_ID, record, receiveLog, flush } from "./movement-log.mjs";
+import { MODULE_ID, record, receiveLog, flush, registerLogFlush } from "./movement-log.mjs";
 import { knownTypes, notifyOwners, registerMessages, setLocalHandler } from "./gm-messages.mjs";
 import { onPreMoveToken, drawPlans, getPlan } from "./plan.mjs";
 import { takeSnapshot } from "./most-used.mjs";
@@ -75,6 +75,7 @@ Hooks.once("ready", () => log().guard("ready", () => {
   log().info("ready", { gm: game.user.isGM });
   knownTypes([...Object.keys(GM_MESSAGES), ...featureMessageTypes()]);
   registerMessages(msg => onGMMessage(msg), receiveLog);
+  registerLogFlush();
   setLocalHandler(msg => log().guard("local message", () => onGMMessage(msg)));
   record("ready", { gm: game.user.isGM });
   renderPanel();

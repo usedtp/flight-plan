@@ -10,8 +10,7 @@ import { log } from "./diag.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { actionsOf, activeCombat, canReact, extraMoveOf, isTurnOf, keep, label, reachTester, speedFor, strip, tokenDistance, turnKey } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
-import { canSee } from "./sight.mjs";
-import { hideOn } from "./hide.mjs";
+import { reactionSees } from "./hide.mjs";
 import { goalLabel } from "./goal-tree.mjs";
 import { normalizeReady, readyStops, triggerWords } from "./ready-core.mjs";
 import { getPlan, savePlan } from "./plan-store.mjs";
@@ -368,6 +367,6 @@ export function readyEntries(mover, steps, end) {
     end, inReach: reachTester(mover),
     hostile: h => isHostile(mover.disposition, h.disposition),
     // The readier must see the mover, as for an Opportunity Attack.
-    sees: (h, step) => !hideOn() || canSee(h, mover, { to: strip(step) }) !== false
+    sees: (h, step) => reactionSees(h, mover, strip(step))
   });
 }

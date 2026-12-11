@@ -386,4 +386,59 @@ await test("a refused movement-log upload goes to the logger and keeps the entri
   Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse }); lg.error = saved.error;
 });
 
+await test("FP-11: the movement-log buffer keeps the newest entries when uploads fail, and the next file counts the dropped", async () => {
+  const ML = await import("../scripts/movement-log.mjs");
+  const FP = foundry.applications.apps.FilePicker.implementation;
+  const { log } = await import("../scripts/diag.mjs");
+  const lg = log();
+  const saved = { up: FP.uploadPersistent, browse: FP.browse, error: lg.error, warn: lg.warn };
+  const warns = [], uploads = [];
+  lg.error = () => {}; lg.warn = m => warns.push(m);
+  FP.browse = async () => ({ files: [] });
+  let refuse = true, calls = 0;
+  FP.uploadPersistent = async (id, path, file) => { calls++; if (refuse) return false; uploads.push(JSON.parse(await file.text())); return { path: "x" }; };
+  try {
+    for (let i = 0; i < ML.MAX_BUFFER + 300; i++) ML.record("step", { i });
+    await ML.flush();
+    assert.equal(calls, 1, "one upload at a time, not one per entry while it runs");
+    for (let i = 0; i < 50; i++) ML.record("later", { i });
+    assert.equal(calls, 1, "after a refusal no upload until the retry");
+    assert.ok(warns.some(m => m.includes("oldest were dropped")), "dropping is logged");
+    refuse = false;
+    await ML.flush();
+    assert.equal(uploads.length, 1);
+    const { entries, data } = uploads[0];
+    assert.equal(entries.length, ML.MAX_BUFFER, "capped");
+    assert.equal(entries.at(-1).event, "later", "the newest are kept");
+    assert.equal(data.dropped, 350, "the file says how many were dropped");
+    ML.record("after", {});
+    await ML.flush();
+    assert.equal(uploads[1].data.dropped, undefined, "counted once");
+  } finally { Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse }); Object.assign(lg, { error: saved.error, warn: saved.warn }); }
+});
+
+await test("FP-11: the GM's page going away writes the buffer", async () => {
+  const ML = await import("../scripts/movement-log.mjs");
+  const FP = foundry.applications.apps.FilePicker.implementation;
+  const saved = { up: FP.uploadPersistent, browse: FP.browse };
+  const listeners = {}, docListeners = {};
+  const target = { addEventListener: (n, f) => { listeners[n] = f; },
+    document: { visibilityState: "visible", addEventListener: (n, f) => { docListeners[n] = f; } } };
+  let calls = 0;
+  FP.browse = async () => ({ files: [] });
+  FP.uploadPersistent = async () => { calls++; return { path: "x" }; };
+  try {
+    ML.registerLogFlush(target);
+    ML.record("before reload", {});
+    await listeners.pagehide();
+    await ML.flush();
+    assert.equal(calls, 1, "pagehide writes");
+    ML.record("tab hidden", {});
+    target.document.visibilityState = "hidden";
+    docListeners.visibilitychange();
+    await ML.flush();
+    assert.equal(calls, 2, "hidden tab writes");
+  } finally { Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse }); }
+});
+
 done();

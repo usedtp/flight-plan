@@ -8,6 +8,7 @@ import { askToStayOn, controlOf, doDismount, doMount, influenceCheck, influenceW
 import { MODULE_ID } from "./movement-log.mjs";
 import { setMovementLeft } from "./override.mjs";
 import { isTurnOf, ledger, origin, remainingFor } from "./tokens.mjs";
+import { fallSettled } from "./compat.mjs";
 
 /** Mounts (0.18.0). */
 export async function mountSteps(t, h) {
@@ -63,7 +64,7 @@ export async function mountSteps(t, h) {
     await t.step("the rider follows the horse, through the air too, and does not fall", async () => {
       await drive([east(6, 4, { action: "fly", elevation: 10 })]);
       await t.until(() => ft._source.x === 6.5 * SQ && ft._source.elevation === 10, () => `rider with the horse, at ${ft._source.x},${ft._source.elevation}`, { timeout: 15000 });
-      await fighter._falling;
+      await fallSettled(fighter);
       t.ok(!fighter.statuses.has("falling"), "rider is not Falling");
       t.equal(remainingFor(ft, ["walk"]), 10, "following uses none of the rider's movement");
       await drive([east(6, 4, { action: "fly", elevation: 0 })]);

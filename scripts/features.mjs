@@ -97,7 +97,7 @@ export function registerFeatureSettings(rerender = () => {}) {
   });
   add("hide", {
     name: "Hide checks and hidden movement",
-    hint: "The Hide action, what ends it, finding, and moving into an enemy's sight. Also: Opportunity Attacks need sight of the creature (2024 PHB). Off: none of this.",
+    hint: "The Hide action, what ends it, finding, and moving into an enemy's sight. Also: an Opportunity Attack needs sight of the creature, tested with walls, light and Darkvision (2024 PHB). Off: none of this, though a Blinded attacker or an Invisible mover still gets no Opportunity Attack.",
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => rerender()
   });

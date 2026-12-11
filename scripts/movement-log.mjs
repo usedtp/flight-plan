@@ -17,10 +17,15 @@ export { sendToGM, setLocalHandler } from "./gm-messages.mjs";
 export const MODULE_ID = "flight-plan";
 const FLUSH_MS = 60_000;
 const FLUSH_SIZE = 200;
+/** FP-11: the most entries held while uploads fail; past this the oldest are dropped, with a warning. */
+export const MAX_BUFFER = 2000;
 
 let buffer = [];
 let batch = 0;
 let timer = null;
+let inflight = null;
+let dropped = 0;
+let retryAfter = 0;
 
 function versions() {
   return {
@@ -71,8 +76,21 @@ export function record(event, data = {}, level = "info") {
 
 function push(entry) {
   buffer.push(entry);
-  if (buffer.length >= FLUSH_SIZE) flush();
-  else if (!timer) timer = setTimeout(flush, FLUSH_MS);
+  trim();
+  // After a failed upload, wait for the retry timer instead of trying again on every entry.
+  if (buffer.length >= FLUSH_SIZE && Date.now() >= retryAfter) flush();
+  else later();
+}
+
+const later = () => { if (!timer) timer = setTimeout(flush, FLUSH_MS); };
+
+/** Keep at most MAX_BUFFER entries: drop the oldest and say so. The next file's header counts them. */
+function trim() {
+  const over = buffer.length - MAX_BUFFER;
+  if (over <= 0) return;
+  buffer.splice(0, over);
+  dropped += over;
+  log().warn("movement log: too many entries waiting to be written, the oldest were dropped", { dropped: over, total: dropped });
 }
 
 const STORAGE = `modules/${MODULE_ID}/storage`;
@@ -106,15 +124,22 @@ export function batchText(now, versionInfo, entries) {
   return JSON.stringify({ t: now.toISOString(), event: "batch", data: versionInfo, entries }) + "\n";
 }
 
-/** Write the buffered entries to a new file. GM only. */
-export async function flush() {
+/** Write the buffered entries to a new file. GM only. A call while a write is running waits for that write. */
+export function flush() {
+  if (inflight) return inflight;
+  inflight = write().finally(() => { inflight = null; });
+  return inflight;
+}
+
+async function write() {
   clearTimeout(timer); timer = null;
   if (!buffer.length || !game.user?.isActiveGM) return;
   const entries = buffer; buffer = [];
+  const lost = dropped;
   const now = new Date();
   const day = now.toISOString().slice(0, 10);
   const name = batchFileName(now, ++batch);
-  const text = batchText(now, versions(), entries);
+  const text = batchText(now, lost ? { ...versions(), dropped: lost } : versions(), entries);
   try {
     const FP = foundry.applications.apps.FilePicker.implementation;
     await ensureDir(`${STORAGE}/logs/${day}`);
@@ -122,10 +147,24 @@ export async function flush() {
     const res = await FP.uploadPersistent(MODULE_ID, `logs/${day}`, file, {}, { notify: false });
     // Foundry returns false (and shows its own error) instead of throwing when the server refuses an upload.
     if (res === false || !res?.path) throw new Error("upload refused by the server");
+    dropped -= lost;
+    retryAfter = 0;
   } catch (err) {
     log().error("movement log write failed", err, { day, entries: entries.length });
-    buffer = entries.concat(buffer); // keep them for the next try
+    buffer = entries.concat(buffer); // keep them for the next try, within MAX_BUFFER
+    trim();
+    retryAfter = Date.now() + FLUSH_MS;
+    later();
   }
+}
+
+/**
+ * Write what is buffered when the GM's page is hidden or closed, so a reload does not lose up to a minute of
+ * entries (FP-11). Best effort: the browser may end the upload as the page goes.
+ */
+export function registerLogFlush(target = globalThis) {
+  target.addEventListener?.("pagehide", () => { flush(); });
+  target.document?.addEventListener?.("visibilitychange", () => { if (target.document.visibilityState === "hidden") flush(); });
 }
 
 /** GM side: store a movement-log entry relayed from a player's browser. */

@@ -41,6 +41,12 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - No own dedup of warnings: usedtp Logger collapses the same message after 10 a minute. (2026-12-11)
 - dryRunSetup and t.feature were already in scripts/selftest.mjs before item 11; nothing to add. (2026-12-11)
 
+## Sight, log and private APIs (0.46.0)
+- Opportunity Attack and readied-reach sight go through hide.mjs `reactionSees`: hide-core `conditionSight` (Blinded, Invisible, Blindsight, Truesight, See Invisibility) always; Foundry's vision test (`canSee`) only with Hide on. A null from canSee falls back to the conditions and logs a warning; it is never read as "seen" on its own. (2026-12-11)
+- Relayed player log entries were already capped at 4 KB by the GM request registration (`maxBytes`, 0.44.0); FP-11 needed only the buffer cap, retry wait and page-hide flush. (2026-12-11)
+- `flush()` returns the write in progress instead of starting a second one; tests that record many entries then `await flush()` see one upload. (2026-12-11)
+- scripts/compat.mjs holds every underscore call into Foundry or dnd5e (vision source data and blinded states, the visibility test config, the supporting surface, `_isFalling`, `_falling`). New private calls go there with a `privateApis` entry, which the self-test checks on every run (outside any feature). `TESTED` lists the major versions; update it after a live run on a new major. (2026-12-11)
+
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
 - scripts/selftest-movement.mjs and selftest-bar.mjs wrote table-rules `allowHouseRules` with `game.settings.set`, which skips every module's allow key, and passed `{ whisper: true }`. Fixed in 0.43.1 with `setMaster` (table-rules `api.setAllowed`) and `notice: "gm"`. Source: table-rules build, LEARNINGS. (2026-12-11)
@@ -55,3 +61,7 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - report.mjs said "Report saved." when the GM's usedtp Logger refused the report ("rejected": size or rate), and nothing was saved. Fixed in 0.45.3. Source: item 12, logger report() outcomes in MIGRATION.md. (2026-12-11)
 - Self-test wait messages with "got ${...}" were built when the wait started, so a timeout reported the first value, not the last. Fixed in 0.45.3 (function messages). Source: item 12, converting to t.until. (2026-12-11)
 - familiar-sight.mjs kept its own Set of warned token pairs that grew for the whole session. Removed in 0.45.3; the logger's rate limit replaces it. Source: item 12, MIGRATION.md. (2026-12-11)
+- FP-10: with Hide checks off, an Invisible mover or a Blinded attacker still got the Opportunity Attack pause, and a sight test that could not run (null) counted as seen. Fixed in 0.46.0 (`reactionSees`). Source: Foundry modules review. (2026-12-11)
+- FP-11: a refused movement-log upload kept every entry with no limit and retried on every new entry; nothing was written when the GM reloaded. Fixed in 0.46.0. Source: Foundry modules review. (2026-12-11)
+- FP-12: sight and falling called private Foundry and dnd5e members from four files with no check; a removed member made canSee return null, read as "seen". Fixed in 0.46.0 (compat.mjs, self-test steps). Source: Foundry modules review. (2026-12-11)
+- execute.mjs imported `extraMoveOf` and pricing.mjs imported `MODULE_ID` without using them. Removed in 0.46.0. Source: strict lint while changing those files. (2026-12-11)
