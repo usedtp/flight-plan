@@ -10,12 +10,33 @@ import { markAllowed, notifyOwners, postCard } from "./cards.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { activeCombat, inCombat, label, origin, strip } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
-import { canSee } from "./sight.mjs";
-import { firstSpotted, hideCost } from "./hide-core.mjs";
+import { log } from "./diag.mjs";
+import { canSee, sightModes } from "./sight.mjs";
+import { conditionSight, firstSpotted, hideCost } from "./hide-core.mjs";
 import { hitResult } from "./blocks.mjs";
 
 export function hideOn() {
   try { return game.settings.get(MODULE_ID, "hide") !== false; } catch { return false; }
+}
+
+/** Conditions and senses that decide sight without Foundry's vision: statuses, Blindsight, Truesight, See Invisibility. */
+const sightOf = tokenDoc => {
+  const modes = tokenDoc?.actor ? sightModes(tokenDoc) : new Map();
+  return { statuses: Array.from(tokenDoc?.actor?.statuses ?? []),
+    senses: { blindsight: modes.get("blindsight") ?? 0, truesight: modes.get("seeAll") ?? 0, seeInvisibility: modes.get("seeInvisibility") ?? 0 } };
+};
+
+/**
+ * Can this creature see the mover at `to`, for an Opportunity Attack or a readied "enters my reach" (2024 PHB)?
+ * Blinded and Invisible always count (FP-10). With Hide on, Foundry's sight test (walls, light, Darkvision) counts too;
+ * when that test can't run here (scene not on this canvas), the conditions alone decide and a warning is logged.
+ */
+export function reactionSees(observer, mover, to) {
+  if (!conditionSight(sightOf(observer), sightOf(mover))) return false;
+  if (!hideOn()) return true;
+  const seen = canSee(observer, mover, { to });
+  if (seen === null) log().warn("reaction sight: the sight test could not run here, so only Blinded and Invisible were checked", { observer: observer?.uuid, mover: mover?.uuid });
+  return seen !== false;
 }
 
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);

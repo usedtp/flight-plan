@@ -3,7 +3,6 @@
  * Used by the planner (preview) and by the GM when running it, so both agree.
  */
 import { ZEPHYR_NAME } from "./mounts-core.mjs";
-import { MODULE_ID } from "./movement-log.mjs";
 import { lastReachableIndex, standUpCost } from "./geometry.mjs";
 import { brightAt, floorAt } from "./surface.mjs";
 import { extraMoveOf, ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
@@ -23,6 +22,7 @@ import { compelViolation } from "./movement-core.mjs";
 import { analyzeWalls, hasClimbSpeed, waterWalker } from "./walls.mjs";
 import { climbCost } from "./walls-core.mjs";
 import { distancesTo } from "./constraints.mjs";
+import { hasFalling, isFalling } from "./compat.mjs";
 
 const EPS = 1e-6;
 const isTeleport = a => !!CONFIG.Token?.movement?.actions?.[a]?.teleport || a === "fall";
@@ -102,7 +102,7 @@ function heightExtra(steps) {
 
 /** Feet the creature would fall from a position, or 0. */
 export function fallsFrom(tokenDoc, position, { prone = false, action = "walk" } = {}) {
-  if (action === "climb" || !tokenDoc._isFalling) return 0;
+  if (action === "climb" || !hasFalling(tokenDoc)) return 0;
   try { if (game.settings.get("dnd5e", "disableFalling")) return 0; } catch { /* not set */ }
   const full = { ...tokenDoc._source, ...position };
   const height = (full.elevation ?? 0) - floorAt(tokenDoc, full);
@@ -110,7 +110,7 @@ export function fallsFrom(tokenDoc, position, { prone = false, action = "walk" }
   // A flier that will be Prone at the end falls too.
   const flying = (Number(speeds(tokenDoc.actor).fly) || 0) > 0;
   if (prone && flying && !tokenDoc.actor?.system?.attributes?.movement?.hover) return height;
-  return tokenDoc._isFalling({ position: full }) ? height : 0;
+  return isFalling(tokenDoc, { position: full }) ? height : 0;
 }
 
 const regionHas = (tokenDoc, pos, word) => {

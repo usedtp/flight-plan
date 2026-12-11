@@ -11,6 +11,7 @@ import { answerAllow, getOverride, onAllowRequest, setMovementLeft, setOverride 
 import { getPlan, savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { setMaster } from "./selftest-master.mjs";
+import { fallSettled } from "./compat.mjs";
 
 
 /** Walking a path, running out of movement, Roll back. */
@@ -130,7 +131,7 @@ export async function coreSteps(t, h) {
     } finally {
       // dnd5e removes Falling itself once the token is down; removing it at the same time fails.
       await ft.update({ elevation: 0 }, { animate: false });
-      await fighter._falling;
+      await fallSettled(fighter);
       await t.until(() => !fighter.statuses.has("falling"), "Falling removed on landing", { timeout: 5000 });
     }
   });

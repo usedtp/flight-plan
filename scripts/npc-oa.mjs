@@ -11,9 +11,8 @@ import { reactionUsed } from "./reaction.mjs";
 import { getOverride } from "./override.mjs";
 import { cantOpportunityAttack, effectsOn, oaDisadvantage } from "./blocks.mjs";
 import { draggedBy } from "./grapple.mjs";
-import { canSee } from "./sight.mjs";
 import { provokeExempt } from "./hide-core.mjs";
-import { hideOn } from "./hide.mjs";
+import { reactionSees } from "./hide.mjs";
 import { skipLine } from "./oa-skip.mjs";
 import { cantAttack } from "./companion-core.mjs";
 
@@ -61,7 +60,7 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
   for (const o of oas) {
     for (const pc of o.hostiles) {
       if (cantAttack(pc)) skipped.set(pc, "familiar: can't attack");
-      else if (hideOn() && canSee(pc, tokenDoc, { to: strip(steps[o.index]) }) === false) skipped.set(pc, "can't see them");
+      else if (!reactionSees(pc, tokenDoc, strip(steps[o.index]))) skipped.set(pc, "can't see them");
       else leavers.push(pc);
       back.push({ pc: pc.uuid, pos: { x: steps[o.index].x, y: steps[o.index].y, elevation: steps[o.index].elevation } });
     }

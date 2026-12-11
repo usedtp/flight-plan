@@ -18,6 +18,7 @@ import { rings } from "./teleport-core.mjs";
 import { companionInfo, incapacitated, mountsOn, riderFlag } from "./companion-core.mjs";
 import { placeCompanions } from "./companions.mjs";
 import { clearPlan } from "./plan.mjs";
+import { fallSettled, isFalling } from "./compat.mjs";
 import {
   attitudeMode, bigEnough, costBlock, INFLUENCE_SKILLS, INFLUENCE_WAIT, influenceDc, influenceSkill, isBroom, isCarpet,
   mountCost, needsSaddle, RIDDEN_OBJECTS, SADDLE_NAME, seatBlock, waitLeft, waitText
@@ -192,8 +193,8 @@ export async function unlink(rider, why = "") {
 
 /** Left in the air without a mount: dnd5e's Falling status, so the fall card comes up. */
 async function fallIfAloft(tokenDoc) {
-  await tokenDoc.actor?._falling;
-  if (tokenDoc._isFalling?.() && !tokenDoc.actor.statuses.has("falling")) await tokenDoc.actor.toggleStatusEffect("falling", { active: true });
+  await fallSettled(tokenDoc.actor);
+  if (isFalling(tokenDoc) && !tokenDoc.actor.statuses.has("falling")) await tokenDoc.actor.toggleStatusEffect("falling", { active: true });
 }
 
 /** May the rider stand at this spot after getting off? */

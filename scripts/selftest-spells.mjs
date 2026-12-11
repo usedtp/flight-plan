@@ -21,6 +21,7 @@ import { markReaction, reactionUsed } from "./reaction.mjs";
 import { featherCasters, featureMovesOn, onDashMessage, onFeatherMessage } from "./spells.mjs";
 import { guardiansOf } from "./strikes.mjs";
 import { canReact, extraMoveOf, isTurnOf, ledger, origin, remainingFor, speedFor, speeds } from "./tokens.mjs";
+import { fallSettled } from "./compat.mjs";
 
 /** Speed effects, Freedom of Movement, Spirit Guardians. */
 export async function speedEffectSteps(t, h) {
@@ -261,13 +262,13 @@ export async function spellSteps(t, h) {
         t.ok(reactionUsed(gt), "caster's Reaction used");
         await descend(ft);
         await t.until(() => ft._source.elevation === 0, "landed", { timeout: 10000 });
-        await fighter._falling;
+        await fallSettled(fighter);
         await t.until(() => !fighter.statuses.has("falling"), "Falling removed", { timeout: 5000 });
         t.equal(fighter.system.attributes.hp.value, hp, "no damage");
         t.ok(!fighter.statuses.has("prone"), "not Prone");
       } finally {
         if (ft._source.elevation) await ft.update({ elevation: 0 }, { animate: false });
-        await fighter._falling;
+        await fallSettled(fighter);
         await upright();
         await spell.delete();
         await ft.unsetFlag(MODULE_ID, "slowFall");
@@ -653,7 +654,7 @@ export async function spellUiSteps(t, h) {
     } finally {
       if (fighter.effects.get(float.id)) await float.delete();
       if (ft._source.elevation) await ft.update({ elevation: 0 }, { animate: false });
-      await fighter._falling;
+      await fallSettled(fighter);
       if (fighter.statuses.has("falling")) await fighter.toggleStatusEffect("falling", { active: false });
     }
   }, { on: featureMovesOn() });

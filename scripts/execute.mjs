@@ -7,7 +7,7 @@ import { log } from "./diag.mjs";
 import { MODULE_ID, record as recordMove } from "./movement-log.mjs";
 import { findOpportunityAttacks, segmentsFor } from "./geometry.mjs";
 import {
-  actionsOf, extraMoveOf, hostilesOf, keep, label, reachOf, reachTester, remainingFor, speedFor, strip, turnKey, updateLedger, usedThisTurn, ledger
+  actionsOf, hostilesOf, keep, label, reachOf, reachTester, remainingFor, speedFor, strip, turnKey, updateLedger, usedThisTurn, ledger
 } from "./tokens.mjs";
 import { postCard } from "./cards.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
@@ -22,9 +22,8 @@ import { midJump } from "./jump.mjs";
 import { SPRING } from "./jump-core.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { fallHeight, postFallCard } from "./falls.mjs";
-import { canSee } from "./sight.mjs";
 import { provokeExempt } from "./hide-core.mjs";
-import { hideOn, isHidden, onHideNoise, postSpotCard, spotStops } from "./hide.mjs";
+import { isHidden, onHideNoise, postSpotCard, reactionSees, spotStops } from "./hide.mjs";
 import { postSkipCard, skipLine } from "./oa-skip.mjs";
 import { doMount, mountOf, postDismountCard, ridersOf } from "./mounts.mjs";
 import { onTeleported, teleportsOf } from "./teleport.mjs";
@@ -34,6 +33,7 @@ import { fallsFreely, noteStraight } from "./spells.mjs";
 import { consumeOnce } from "./walls.mjs";
 import { readyEntries, readyOf } from "./extra.mjs";
 import { closeStrikes, isHalted, openStrike, postStrikeCard, stillAble, strikeStops } from "./strikes.mjs";
+import { fallSettled } from "./compat.mjs";
 
 /** Plans being run right now, keyed by plan ID. Holds the resolver for an Opportunity Attack pause. */
 export const running = new Map();
@@ -252,8 +252,8 @@ export async function executePlan(msg) {
       }
       // Checked again here: a Reaction may have been used since the path was measured.
       let attackers = seg.pause && oaAt.has(seg.to) ? oaAt.get(seg.to).filter(h => !reactionUsed(h) && !cantOpportunityAttack(h)) : [];
-      // An Opportunity Attack needs sight of the creature (2024 PHB).
-      const unseen = hideOn() ? attackers.filter(h => canSee(h, tokenDoc, { to: strip(steps[seg.to]) }) === false) : [];
+      // An Opportunity Attack needs sight of the creature (2024 PHB): Blinded and Invisible always, vision with Hide on.
+      const unseen = attackers.filter(h => !reactionSees(h, tokenDoc, strip(steps[seg.to])));
       if (unseen.length) {
         attackers = attackers.filter(h => !unseen.includes(h));
         const lines = unseen.map(hostile => ({ hostile, why: "can't see them" }));
@@ -285,7 +285,7 @@ export async function executePlan(msg) {
     const dropped = walls?.fall && reached >= walls.fall.step ? walls.fall : null;
     if (walls) await consumeOnce(tokenDoc, walls.passes.filter(p => p.step <= reached));
     // Falling clears the plan (the fall card does it); don't write it back. dnd5e sets the status just after a move.
-    await tokenDoc.actor?._falling;
+    await fallSettled(tokenDoc.actor);
     const falling = !!tokenDoc.actor?.statuses?.has("falling");
     // Left in the air at the end of a jump: now it is a fall.
     if (midJump.delete(tokenDoc.actor?.uuid) && falling && fallHeight(tokenDoc) > 0) await postFallCard(tokenDoc);

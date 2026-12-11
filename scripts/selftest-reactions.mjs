@@ -209,6 +209,23 @@ export async function hideSteps(t, h) {
     } finally { await goblin.toggleStatusEffect("blinded", { active: false }); }
   });
 
+  // asserts: hide.mjs reactionSees, FP-10: Blinded and Invisible count with the Hide setting off
+  await t.step("Hide setting off: still no Opportunity Attack on an Invisible fighter, or from a Blinded goblin", async () => {
+    const was = game.settings.get(MODULE_ID, "hide");
+    await game.settings.set(MODULE_ID, "hide", false);
+    try {
+      await fresh();
+      await fighter.toggleStatusEffect("invisible", { active: true });
+      try {
+        await noPause([east(4)], 4, 5);
+        await t.until(() => lastCard("oaskip")?.content.includes("see them"), "GM note");
+      } finally { await fighter.toggleStatusEffect("invisible", { active: false }); }
+      await fresh();
+      await goblin.toggleStatusEffect("blinded", { active: true });
+      try { await noPause([east(4)], 4, 5); } finally { await goblin.toggleStatusEffect("blinded", { active: false }); }
+    } finally { await game.settings.set(MODULE_ID, "hide", was); }
+  });
+
   await t.step("Flyby when flying, and Agile, provoke nothing", async () => {
     await fresh();
     await speeds(fighter, { fly: 30 });

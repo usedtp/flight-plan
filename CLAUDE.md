@@ -3,7 +3,7 @@
 Foundry VTT v14 module for dnd5e 6.x: plans token moves on the grid, prices them by the 2024 rules, and handles the reactions and actions movement touches. Entry point: scripts/main.mjs (the only `esmodules` file). Read docs/LEARNINGS.md before changing anything; add a line there for every bug you find or rule you learn.
 
 ## Layers (imports only point down; tests/cycles.mjs fails on any static import cycle)
-- **Leaves, no feature imports**: `*-core.mjs` (pure rules: no Foundry documents), `geometry.mjs`, `surface.mjs`, `plan-store.mjs` (getPlan/savePlan), `goal-tree.mjs`, `diag.mjs`.
+- **Leaves, no feature imports**: `*-core.mjs` (pure rules: no Foundry documents), `geometry.mjs`, `surface.mjs`, `plan-store.mjs` (getPlan/savePlan), `goal-tree.mjs`, `diag.mjs`, `compat.mjs` (every private Foundry and dnd5e call, with a version check; add new ones there).
 - **Messages**: `gm-messages.mjs` (player to GM through usedtp Logger GM requests; GM to player notices), `movement-log.mjs` (MODULE_ID, log entries).
 - **Feature modules**: one per rule area (grapple, hide, teleport, spells, mounts, walls...). They read and write token flags and post chat cards.
 - **Pricing and running a move**: `pricing.mjs` (cost of a path), `execute.mjs` (runs a leg), `plan.mjs`, `approval.mjs`, `requests.mjs`, `proposals.mjs`.

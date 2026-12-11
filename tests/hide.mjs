@@ -187,5 +187,50 @@ await test("setting off: no Hide card, no spotting", async () => {
   assert.equal(chat.length, 0);
 });
 
+// ---------- FP-10 (0.46.0): Opportunity Attack sight without the Hide setting ----------
+await test("conditionSight: Blinded needs Blindsight, Invisible needs Blindsight, Truesight or See Invisibility", () => {
+  const see = (statuses = [], senses = {}) => ({ statuses, senses });
+  assert.equal(Core.conditionSight(see(), see()), true);
+  assert.equal(Core.conditionSight(see(["blinded"]), see()), false);
+  assert.equal(Core.conditionSight(see(["blinded"], { blindsight: 10 }), see()), true);
+  assert.equal(Core.conditionSight(see(["unconscious"], { blindsight: 10 }), see()), false);
+  assert.equal(Core.conditionSight(see(), see(["invisible"])), false);
+  for (const k of ["blindsight", "truesight", "seeInvisibility"]) assert.equal(Core.conditionSight(see([], { [k]: 30 }), see(["invisible"])), true, k);
+  assert.equal(Core.conditionSight(see(["blinded"], { truesight: 30 }), see()), false, "Truesight does not help a Blinded creature");
+  assert.equal(Core.conditionSight({}, {}), true, "no data: nothing blocks sight");
+});
+await test("reactionSees with Hide off: Invisible mover and Blinded attacker count; walls do not", () => {
+  reset();
+  settings.set("hide", false);
+  const gob = token("gob", { disposition: -1 });
+  const pc = token("pc", { x: 500, type: "character" });
+  wallX = 300;
+  assert.equal(H.reactionSees(gob, pc, pc._source), true, "a wall is only tested with Hide on");
+  pc.extra.add("invisible");
+  assert.equal(H.reactionSees(gob, pc, pc._source), false, "Invisible mover");
+  pc.extra.delete("invisible");
+  gob.extra.add("blinded");
+  assert.equal(H.reactionSees(gob, pc, pc._source), false, "Blinded attacker");
+  const bat = token("bat", { disposition: -1, senses: { blindsight: 60 } });
+  bat.extra.add("blinded");
+  assert.equal(H.reactionSees(bat, pc, pc._source), true, "Blindsight sees while Blinded");
+});
+await test("reactionSees with Hide on: the sight test decides; when it can't run, conditions do", () => {
+  reset();
+  const gob = token("gob", { disposition: -1 });
+  const pc = token("pc", { x: 500, type: "character" });
+  wallX = 300;
+  assert.equal(H.reactionSees(gob, pc, pc._source), false, "behind a wall");
+  wallX = Infinity;
+  assert.equal(H.reactionSees(gob, pc, pc._source), true, "in the open");
+  canvas.ready = false;
+  try {
+    assert.equal(S.canSee(gob, pc), null, "no canvas: canSee can't answer");
+    assert.equal(H.reactionSees(gob, pc, pc._source), true, "conditions alone: nothing blocks");
+    pc.extra.add("invisible");
+    assert.equal(H.reactionSees(gob, pc, pc._source), false, "null is not seen when the mover is Invisible");
+  } finally { canvas.ready = true; }
+});
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

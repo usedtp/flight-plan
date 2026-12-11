@@ -1,7 +1,9 @@
-/** Floor and light at a point. No imports: spells, teleport and pricing all read these (FP-5). */
+/** Floor and light at a point. Imports only compat.mjs (a leaf): spells, teleport and pricing all read these (FP-5). */
+import { supportingSurface } from "./compat.mjs";
+
 /** The floor under a position, in feet. */
 export function floorAt(tokenDoc, position) {
-  return tokenDoc._findSupportingSurface?.({ position })?.elevation ?? 0;
+  return supportingSurface(tokenDoc, position);
 }
 
 /** Is a position in Bright Light? Global light, or inside a light source's bright radius (walls ignored). */
