@@ -1,5 +1,6 @@
 // Spells, features and extra moves (0.16.0). Run: node tests/spells.mjs
 import assert from "node:assert/strict";
+import { escapeHTML } from "./support/foundry.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
@@ -8,7 +9,7 @@ const errors = [], notes = [], chat = new Map(), docs = new Map(), settings = ne
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {}, report: async () => "logged",
   guard: async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } } };
 const hooks = new Map();
-globalThis.foundry = { utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML: s => s, deepClone: o => structuredClone(o) },
+globalThis.foundry = { utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML, deepClone: o => structuredClone(o) },
   applications: { apps: { FilePicker: { implementation: {} } }, api: {} } };
 globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0 } };
 globalThis.CONFIG = { DND5E: { movementTypes: { walk: {}, fly: {} }, abilities: { str: { label: "Strength" } }, skills: {} }, Token: { movement: { actions: { walk: {} } } } };

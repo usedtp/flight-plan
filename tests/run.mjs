@@ -1,5 +1,6 @@
 // Node tests with a mocked Foundry. Run: node tests/run.mjs
 import assert from "node:assert/strict";
+import { escapeHTML, ownedBy, usersOf } from "./support/foundry.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.message); } };
 
@@ -10,7 +11,7 @@ const chat = [];
 const sheetsOpened = [];
 const notes = [];
 globalThis.foundry = {
-  utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML: s => s, deepClone: o => structuredClone(o) },
+  utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML, deepClone: o => structuredClone(o) },
   applications: { apps: { FilePicker: { implementation: { uploadPersistent: async () => ({}) } } }, api: { ApplicationV2: class {}, DialogV2: {} } }
 };
 globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0, SQUARE: 1 } };
@@ -33,7 +34,7 @@ const combat = { id: "c1", round: 1, turn: 0, started: true, scene: null, combat
 globalThis.game = {
   combat, version: "14.369", system: { id: "dnd5e", version: "6.1.0" },
   user: { id: "gm", name: "GM", isGM: true, isActiveGM: true },
-  users: { activeGM: { id: "gm" }, get: id => ({ id, name: id, isGM: id === "gm" }) },
+  users: usersOf([{ id: "gm", name: "GM", isGM: true }, { id: "p1", name: "Player" }, { id: "player", name: "player" }]),
   modules: { get: () => ({ version: "0.1.0" }) },
   settings: { get: (m, k) => (k === "enabled" || k === "gmProposals" ? true : []) },
   socket: { emit() {}, on() {} }
@@ -51,7 +52,8 @@ function makeToken({ id, x, y, disposition = 1, speed = 30, reach = 5, owner = t
     hasPlayerOwner: owner,
     actor: { type: owner ? "character" : "npc", statuses: new Set(statuses), items: weapons, system: { isCreature: true, attributes: { hp: { value: 10 }, movement: { speeds: { walk: speed } } } } },
     getFlag: (m, k) => f[k], setFlag: async (m, k, v) => { f[k] = structuredClone(v); }, unsetFlag: async (m, k) => { delete f[k]; },
-    testUserPermission: () => true,
+    // A GM, or a player when the token is player-owned (ids p1 and player); any other id is refused.
+    testUserPermission: u => ownedBy(...(owner ? ["p1", "player"] : []))(u),
     getOccupiedGridSpaceOffsets: d => [{ i: Math.round(d.y / GRID), j: Math.round(d.x / GRID) }],
     // Straight-line steps, one square at a time.
     getCompleteMovementPath(path) {
@@ -1298,7 +1300,7 @@ await test("self-test 'Card: Ask to allow' waits for the card, not only for the 
 // Installed 0.29.0 217/1: with "GM can propose paths" on, Apply on the player-owned fighter wrote only a suggestion.
 await test("B60 installed fix: the AoE bar step turns GM suggestions off, as every step that applies and reads the plan", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("../scripts/selftest-bar.mjs", import.meta.url), "utf8");
-  const steps = src.split(/\n(?=  await (?:h\.)?layoutStep\()/).slice(1).map(b => b.slice(0, b.search(/\n  \}(?:, \{[^\n]*\})?\);/) + 40));
+  const steps = src.split(/\n(?= {2}await (?:h\.)?layoutStep\()/).slice(1).map(b => b.slice(0, b.search(/\n {2}\}(?:, \{[^\n]*\})?\);/) + 40));
   const applies = steps.filter(b => /h\.apply\(\)|await apply\(\)|press\(t, "apply"\)/.test(b) && /getPlan\(/.test(b));
   assert.ok(applies.some(b => b.includes('layoutStep("AoE: Burning Hands')), "the AoE step is one of them");
   // B59: one step tests the suggestion itself, so it turns suggestions ON; every other one turns them off.

@@ -1,5 +1,6 @@
 // Forced movement, grapples, restraints and dragging (0.11.0). Run: node tests/holds.mjs
 import assert from "node:assert/strict";
+import { escapeHTML } from "./support/foundry.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
@@ -98,7 +99,7 @@ async function onGrid(feet, body) {
   const token = (id, x, y) => ({ id, uuid: id, name: id, documentName: "Token", parent: { tokens: [] }, actor: null,
     _source: { x: x * 100, y: y * 100, width: 1, height: 1, elevation: 0 }, move: async points => { moves.push(points.map(p => [p.x / 100, p.y / 100])); return true; } });
   globalThis.game = { ...kept.game, user: { isGM: true }, settings: { get: () => false } };
-  globalThis.foundry = { utils: { escapeHTML: t => t } };
+  globalThis.foundry = { utils: { escapeHTML } };
   try { return await body({ token, moves }); } finally {
     Object.defineProperty(globalThis, "canvas", kept.canvas ?? { configurable: true, writable: true, value: undefined });
     globalThis.game = kept.game; globalThis.foundry = kept.foundry; globalThis.fromUuid = kept.fromUuid;

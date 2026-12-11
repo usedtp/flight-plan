@@ -1,5 +1,6 @@
 // Mounts (0.18.0). Run: node tests/mounts.mjs
 import assert from "node:assert/strict";
+import { escapeHTML } from "./support/foundry.mjs";
 let pass = 0, failN = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
@@ -7,7 +8,7 @@ const GRID = 100;
 const errors = [], notes = [], settings = new Map(), cards = [];
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {},
   guard: async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } } };
-globalThis.foundry = { utils: { escapeHTML: s => s, randomID: () => "x", deepClone: o => structuredClone(o) } };
+globalThis.foundry = { utils: { escapeHTML, randomID: () => "x", deepClone: o => structuredClone(o) } };
 globalThis.ui = { notifications: { warn: m => notes.push(m), info: m => notes.push(m) } };
 globalThis.Hooks = { on() {}, once() {} };
 globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0 } };

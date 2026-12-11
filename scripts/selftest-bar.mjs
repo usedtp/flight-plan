@@ -33,6 +33,9 @@ import { awayInfo } from "./away.mjs";
 import { onUrgeMessage, urgeWait } from "./explore.mjs";
 import { onDragMessage } from "./grapple.mjs";
 
+/** The table-rules master switch through its API (0.3.0+), which also sets every module's allow key; older hubs get the setting. */
+const setMaster = (hub, value) => (typeof hub.setAllowed === "function" ? hub.setAllowed(value, { notice: "none" }) : game.settings.set("table-rules", "allowHouseRules", value));
+
 /*
  * Bar steps click the installed bar, so a dry run leaves them out as not run (never as passed, B84) unless it was asked
  * for them (dryRun({ ..., layout: true }), only when the branch changes no bar file: checks/batch.py decides).
@@ -1277,7 +1280,7 @@ export async function goalSteps(t, h) {
       } finally {
         await foundry.applications.instances.get("table-rules")?.close();
         await game.settings.set(MODULE_ID, "choiceAllies", was.rule);
-        await game.settings.set("table-rules", "allowHouseRules", was.master);
+        await setMaster(hub, was.master);
         for (const [id, key, value] of was.allow) await game.settings.set(id, key, value);
       }
       t.equal(game.settings.get(MODULE_ID, "choiceAllies"), was.rule, "put back");
@@ -1882,7 +1885,7 @@ export async function goalSteps(t, h) {
     } finally {
       await foundry.applications.instances.get("table-rules")?.close();
       await game.settings.set(MODULE_ID, "flanking", was.rule);
-      await game.settings.set("table-rules", "allowHouseRules", was.master);
+      await setMaster(hub, was.master);
       for (const [id, key, value] of was.allow) await game.settings.set(id, key, value);
     }
     t.equal(game.settings.get(MODULE_ID, "flanking"), was.rule, "put back");
@@ -2199,7 +2202,7 @@ export async function goalSteps(t, h) {
     const was = game.settings.get(MODULE_ID, "familiarSight");
     try {
       await game.settings.set(MODULE_ID, "familiarSight", "off");
-      await hub.applyChanges([{ moduleId: MODULE_ID, key: "familiarSight", value: "both" }], { whisper: true });
+      await hub.applyChanges([{ moduleId: MODULE_ID, key: "familiarSight", value: "both" }], { notice: "gm" });
       await h.waitIs(t, "Flight Plan's value", () => game.settings.get(MODULE_ID, "familiarSight"), "both");
       const rule = hub.rules().find(m => m.moduleId === MODULE_ID)?.rules?.find(r => r.key === "familiarSight");
       t.equal(rule?.value, "both", `Table Rules reads the same: ${JSON.stringify(rule)}`);

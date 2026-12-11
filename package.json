@@ -4,6 +4,9 @@
   "type": "module",
   "description": "Foundry VTT module. package.json exists only to run the tests; it is not shipped in the release zip.",
   "scripts": {
-    "test": "node tests/run.mjs && node tests/planner.mjs && node tests/drag.mjs && node tests/features.mjs && node tests/movement.mjs && node tests/holds.mjs && node tests/hide.mjs && node tests/strikes.mjs && node tests/jump.mjs && node tests/teleport.mjs && node tests/spells.mjs && node tests/companions.mjs && node tests/mounts.mjs && node tests/walls.mjs && node tests/scenarios.mjs && node tests/game-clock.mjs"
+    "test": "node tests/all.mjs"
+  },
+  "devDependencies": {
+    "usedtp-logger": "github:usedtp/usedtp-logger#69d9ec2bfbfa5b58ce7908d64f58f669558da2af"
   }
 }
