@@ -6,7 +6,7 @@ Foundry VTT v14 module for dnd5e (6.0+). During combat, players draw their movem
 
 The bar is laid out by what each user does most.
 - **Top: the creature picker.** GM: two rows, NPCs and PCs, in initiative order; the creature whose turn it is is marked "(turn)". Player: "You run", every creature in the combat you own (shown when there is more than one). Picking one makes the bar about it, selects it and centres on it. Picking while you plan saves the path first. Same names are numbered; defeated NPCs are left out. Only creatures in the combat are listed.
-- **Header:** name, feet left, state, the GM's **Reaction** chip, **Error**, **Unclear** and **X**.
+- **Header:** name (click it to open the sheet and centre on the token), feet left, state, the GM's **Reaction** chip, **Error**, **Unclear** and **X**.
 - **Now:** buttons that apply only at this moment (Next leg, Readied move now, Escape, Mount, What is beyond, accept a GM suggestion).
 - **GM:** **Move** (Plan path, Undo leg, suggestions), **Action** (Dash, Disengage, Hide, Drop prone), then **Goals** and **Fix** at the right. **Fix** opens Speed (+5 ft, -5 ft, Give a move, Jump multiplier, Override), Position (Forced move, Teleport, Swap, Carry, Compel) and Setup (Effects, Companion of..., Rider...). An open menu stays open.
 - **Most used** (player characters): the 4 goals applied most often move to a row on top; it changes at the start of the turn, or when the bar opens outside combat. A goal counts on Apply or Enter, once a turn.
@@ -174,6 +174,7 @@ A wall on the map may be a wall, a cliff or a water's edge. When a path reaches 
 - **Dash:** the GM's Dash button asks which Speed when there is more than one. Charger and Speedy apply.
 - **Gust of Wind:** draw a region over the Line with "Gust of Wind" in its name.
 - **Haste:** dnd5e does not apply the end of Haste by itself. Press **Apply Lethargy** on the spell.
+- **Abilities in the goals (0.49.0):** Control, Debuff, Buff, Healing and Spell damage also list class, species and weapon mastery abilities: Rage, Bardic Inspiration, Stunning Strike, Cunning Strike (Trip, Poison), Battle Master maneuvers (Trip, Pushing, Menacing, Disarming Attack, Rally), Turn Undead and Divine Spark (Cleric), Breath Weapon, Healing Hands, Adrenaline Rush, Hill's Tumble, Frost's Chill, Stone's Endurance, and Topple, Push, Sap and Slow on an equipped weapon the character has mastered. Found by name.
 - Limits: an extra move can't be undone with Undo last move. Features that dnd5e has no activity for are offered only if the item's activity or name matches.
 
 ## Companions

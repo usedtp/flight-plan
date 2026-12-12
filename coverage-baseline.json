@@ -1,4 +1,5 @@
 {
+  "scripts/abilities-core.mjs": 100,
   "scripts/aoe.mjs": 43,
   "scripts/approval.mjs": 92,
   "scripts/area-core.mjs": 92,

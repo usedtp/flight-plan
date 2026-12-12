@@ -5,7 +5,8 @@
   padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,0.5); pointer-events: auto;
 }
 #flight-plan-panel .fp-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-#flight-plan-panel .fp-name { font-weight: bold; }
+#flight-plan-panel .fp-name { font-weight: bold; cursor: pointer; }
+#flight-plan-panel .fp-name:hover, #flight-plan-panel .fp-name:focus-visible { text-decoration: underline; }
 #flight-plan-panel .fp-left b { font-size: 16px; color: #ffd27f; }
 #flight-plan-panel .fp-status { opacity: 0.8; font-style: italic; }
 #flight-plan-panel .fp-buttons { display: flex; gap: 4px; margin-left: auto; }

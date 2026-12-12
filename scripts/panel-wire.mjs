@@ -43,6 +43,17 @@ export async function pickCreature(tokenId) {
   return renderPanel();
 }
 
+/** B94: the bar's name opens the creature's sheet, centres the canvas on its token and pings it. */
+export async function showCreature(tokenId) {
+  const o = canvas.scene?.tokens.get(tokenId);
+  if (!o) return;
+  o.actor?.sheet?.render(true);
+  const c = o.object?.center;
+  if (!c) return;
+  await canvas.animatePan({ x: c.x, y: c.y });
+  canvas.ping?.(c);
+}
+
 /** A goal button: plan with that goal's cards and steps on the bar (05b 18), and its With, Target and Dash rows and lit squares (17i). */
 async function startGoal(tokenDoc, goal) {
   startPlanning(tokenDoc, () => renderPanel());
@@ -117,6 +128,11 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   }
   for (const [fp, kind] of [["sally", "ally"], ["senemy", "enemy"], ["sspot", "spot"]]) {
     for (const b of el.querySelectorAll(`[data-fp=${fp}]`)) b.addEventListener("click", () => log().guard(`panel.${fp}`, () => setAssist(kind, b.dataset.token ?? b.dataset.spot)));
+  }
+  for (const b of el.querySelectorAll("[data-fp=who]")) {
+    const go = () => log().guard("panel.who", () => showCreature(b.dataset.token));
+    b.addEventListener("click", go);
+    b.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } });
   }
   for (const b of el.querySelectorAll("[data-fp=when]")) b.addEventListener("click", () => log().guard("panel.when", () => setWhen(b.dataset.when)));
   for (const b of el.querySelectorAll("[data-fp=trigger]")) b.addEventListener("click", () => log().guard("panel.trigger", () => setTrigger(b.dataset.trigger)));

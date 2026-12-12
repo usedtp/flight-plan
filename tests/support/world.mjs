@@ -46,6 +46,8 @@ export function flightWorld(o = {}) {
   env.gridScene = (data = {}) => {
     const scene = env.scene({ name: "Grid", ...data });
     env.view(scene);
+    // KIT-GAP: Canvas#animatePan and Canvas#ping, recorded so a test can see where the canvas went.
+    Object.assign(globalThis.canvas, { pans: [], pings: [], async animatePan(p) { this.pans.push(p); }, ping(p) { this.pings.push(p); } });
     // canvas.grid measuring (getCenterPoint, getOffset, measurePath) is the kit's.
     return scene;
   };
