@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.46.2
+- Self-test: a scenario step that selects a creature now shows the scenario's combat again and selects once more when another started combat in the world takes the bar away (it timed out on "Familiar sight: what a player sees", owl-on, in the 0.46.1 live run). The step's check already did this (B111).
+
 ## 0.46.1
 - The movement log's one-minute write timer no longer keeps a Node process open. Nothing changes in Foundry.
 - Tests run on `node:test` (tests/*.test.mjs) with usedtp Logger's failures-only reporter, so one run shows every failure with its file and line.

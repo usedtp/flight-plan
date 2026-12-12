@@ -186,3 +186,46 @@ await test("the Protect scenario's check passes on the spot the module ranks fir
     assert.equal(run(spots[1]).ok, false, `the second spot must not pass: ${JSON.stringify(spots[1])}`);
   } finally { globalThis.document = was; }
 });
+
+// Live self-test 0.46.1 (2026-12-12): familiar-player/owl-on prepare timed out with the bar empty and the wizard selected.
+// Another started combat in the world was shown just after the select (B111); the check tried again, prepare did not.
+await test("a prepare that selects a creature shows the scenario's combat again and selects once more when the bar is gone", async t => {
+  const step = S.scenarios.find(s => s.id === "familiar-player").steps.find(x => x.id === "owl-on");
+  const ours = { id: "ours", turn: 0 }, other = { id: "other" };
+  let shown = other, controls = 0;
+  const token = { id: "wa", name: "Walk Wizard A", parent: { id: globalThis.canvas.scene.id },
+    object: { controlled: false, center: { x: 0, y: 0 }, release() { this.controlled = false; } } };
+  const h = {
+    control: tk => { tk.object.controlled = true; if (++controls === 1) shown = other; }, // the world's other combat takes over once
+    t: { until: async (fn, message) => {
+      for (let i = 0; i < 20; i++) { if (fn()) return true; await settle(1); }
+      throw new Error(`timed out waiting for ${typeof message === "function" ? message() : message}`);
+    } }
+  };
+  // KIT-GAP: which combat Foundry shows (ui.combat), canvas.tokens, and the bar in the DOM; set here for this one case.
+  const had = { combat: Object.getOwnPropertyDescriptor(game, "combat"), ui: globalThis.ui.combat, doc: globalThis.document,
+    tokens: globalThis.canvas.tokens, pan: globalThis.canvas.animatePan, ready: globalThis.canvas.ready };
+  Object.defineProperty(game, "combat", { configurable: true, get: () => shown });
+  globalThis.ui.combat = { initialize: ({ combat }) => { shown = combat; } };
+  globalThis.canvas.tokens = { activate() {}, releaseAll() {} };
+  globalThis.canvas.animatePan = () => {};
+  globalThis.canvas.ready = true;
+  globalThis.document = {
+    querySelector: sel => (sel.endsWith(".fp-name") ? { textContent: shown === ours && token.object.controlled ? token.name : "" } : null),
+    querySelectorAll: () => []
+  };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    let done = false, error = null;
+    step.prepare({ combat: ours, ft: token }, h).then(() => { done = true; }, err => { error = err; });
+    for (let i = 0; i < 200 && !done && !error; i++) { t.mock.timers.tick(200); await settle(1); }
+    assert.equal(error?.message, undefined, "prepare finished");
+    assert.ok(done, "prepare finished");
+    assert.equal(controls, 2, "selected once more after the other combat took over");
+  } finally {
+    t.mock.timers.reset();
+    if (had.combat) Object.defineProperty(game, "combat", had.combat); else delete game.combat;
+    globalThis.ui.combat = had.ui; globalThis.document = had.doc;
+    globalThis.canvas.tokens = had.tokens; globalThis.canvas.animatePan = had.pan; globalThis.canvas.ready = had.ready;
+  }
+});
