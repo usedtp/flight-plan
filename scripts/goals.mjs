@@ -26,10 +26,10 @@ const MAX_SQUARES = 2500;
 export const LIT_BUDGET_MS = 250;
 
 /** The weapons and spells a goal asks about, for this creature. */
-export function usesFor(tokenDoc, goal) {
+export function usesFor(tokenDoc, goal, choice = null) {
   const actor = tokenDoc?.actor;
   const character = actor?.type === "character";
-  return usesForGoal(Array.from(actor?.items ?? [], i => useOf(i, { character })), goal);
+  return usesForGoal(Array.from(actor?.items ?? [], i => useOf(i, { character })), goal, choice);
 }
 
 export const featsFor = tokenDoc => featsOf(Array.from(tokenDoc?.actor?.items ?? [], i => i.name));

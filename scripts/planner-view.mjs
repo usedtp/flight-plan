@@ -7,7 +7,7 @@ import { activeCombat, remainingFor, tokenSpeed } from "./tokens.mjs";
 import { legStart } from "./plan.mjs";
 import { getOverride } from "./override.mjs";
 import { warningText } from "./avoid-core.mjs";
-import { modeOf, ruleNow } from "./goal-core.mjs";
+import { modeOf, ruleNow, useOf } from "./goal-core.mjs";
 import { litSquares, plannerConstrain, targetsFor, usesFor } from "./goals.mjs";
 import { goalById, level3, readyAllowed } from "./goal-tree.mjs";
 import { readyFrom } from "./ready-core.mjs";
@@ -43,10 +43,10 @@ export function goalState() {
   if (!session?.goal) return null;
   const t = session.tokenDoc;
   const rule = ruleNow(session.goal);
-  const use = rule?.use ? usesFor(t, session.goal).find(u => u.id === session.pick.use) ?? null : null;
+  const use = rule?.use ? usesFor(t, session.goal, session.choice).find(u => u.id === session.pick.use) ?? null : null;
   return {
     id: session.goal, rule, choice: session.choice ?? null, mode: modeOf(session.goal, use),
-    uses: rule?.use ? usesFor(t, session.goal) : [],
+    uses: rule?.use ? usesFor(t, session.goal, session.choice) : [],
     targets: rule?.target ? targetsFor(t, session.goal) : [],
     pick: { ...session.pick },
     when: session.when,
@@ -95,7 +95,7 @@ export const lookRow = s => { const info = sightNow(s.tokenDoc, s); return info?
 export function goalWords(s) {
   if (!s.goal) return undefined;
   const g = goalById(s.goal);
-  const use = s.pick.use ? usesFor(s.tokenDoc, s.goal).find(u => u.id === s.pick.use)?.name ?? null : s.choice === "aoe" ? s.pick.card ?? null : null;
+  const use = s.pick.use ? usesFor(s.tokenDoc, s.goal, s.choice).find(u => u.id === s.pick.use)?.name ?? null : s.choice === "aoe" ? s.pick.card ?? null : null;
   const target = s.pick.target ? s.tokenDoc.parent?.tokens.get(s.pick.target)?.name ?? null : null;
   const look = lookRow(s) ? { steps: [`${SEE_THROUGH_STEP}: your Bonus Action`] } : {};
   return { id: s.goal, label: g?.label ?? s.goal, use, target, ...(s.choice ? { choice: s.choice } : {}), ...(s.pick.card ? { card: s.pick.card } : {}), ...look };
@@ -133,18 +133,36 @@ export function exploreNow(t) {
   return exploreInfo(t, session.goal, session.choice, { ...session.explore, card: session.pick.card }, summaryFor(t));
 }
 
+/**
+ * Healing an ally (0.48.0): the picked spell or item as a use, so its squares light like Attack's. A spell reaches as far
+ * as its range (touch: 5 ft); a potion, Battle Medic and other gear reach 5 ft; null for a self-only row (Second Wind),
+ * an area spell, or before the card and the ally are picked.
+ */
+export function healUse(t, s = session) {
+  if (s?.goal !== "healing" || !["single", "multiple"].includes(s.choice) || !s.pick.card || !s.pick.target) return null;
+  const item = Array.from(t.actor?.items ?? []).find(i => i.name === s.pick.card);
+  if (item?.type === "spell") {
+    const use = useOf(item, { character: false });
+    return use && (use.melee || use.ranged) ? use : null;
+  }
+  const row = summaryFor(t).items.find(x => x.name === s.pick.card);
+  if (!row || /\bself\b/i.test(row.line2 ?? "")) return null;
+  return { id: item?.id ?? row.name, name: row.name, kind: "gear", melee: true, ranged: false, reach: 5, attackRoll: false, area: false };
+}
+
 /** Recompute the lit squares only when the goal, a pick or the current leg's points change. */
 export function relight(t) {
   const rule = ruleNow(session.goal);
-  if (!rule) { session.lit = null; session.litKey = ""; return; }
+  const heal = rule ? null : healUse(t);
+  if (!rule && !heal) { session.lit = null; session.litKey = ""; return; }
   const placed = lockedPoints(session.legs[session.current]); // an end square does not move the goal's squares
-  const key = JSON.stringify([session.goal, session.pick, session.current, placed.map(w => [w.x, w.y, w.elevation])]);
+  const key = JSON.stringify([session.goal, session.choice, session.pick, session.current, placed.map(w => [w.x, w.y, w.elevation])]);
   if (key === session.litKey) return;
   session.litKey = key;
-  const use = rule.use ? usesFor(t, session.goal).find(u => u.id === session.pick.use) ?? null : null;
-  const target = rule.target ? t.parent?.tokens.get(session.pick.target) ?? null : null;
-  if ((rule.use && !use) || (rule.target && !target)) { session.lit = null; return; }
-  const mode = modeOf(session.goal, use);
+  const use = heal ?? (rule.use ? usesFor(t, session.goal, session.choice).find(u => u.id === session.pick.use) ?? null : null);
+  const target = heal || rule.target ? t.parent?.tokens.get(session.pick.target) ?? null : null;
+  if ((rule?.use && !use) || ((heal || rule.target) && !target)) { session.lit = null; return; }
+  const mode = heal ? (heal.melee ? "next" : "range") : modeOf(session.goal, use);
   const earlier = (session.preview ?? []).slice(0, session.current).reduce((sum, p) => sum + (p?.cost ?? 0), 0);
   const budget = remainingFor(t, ["walk"]) + (session.pick.dash ? tokenSpeed(t, ["walk"]) : 0) - earlier;
   const from = session.current === 0 ? t : startingAt(t, legStart(t, session.legs, session.current), session.legs, session.current);

@@ -49,8 +49,12 @@ export function useOf(item, { character = true } = {}) {
     const melee = /M$/.test(type) || (type === "natural" || !type ? attackKinds.includes("melee") : false);
     const ranged = /R$/.test(type) || (melee && !!normal) || (!/[MR]$/.test(type) && attackKinds.includes("ranged"));
     if (!melee && !ranged) return null;
+    const light = list(sys.properties).includes("lgt");
+    const unarmed = /^unarmed strike/i.test(String(item.name ?? "").trim());
     return {
-      id: item.id, name: item.name, kind: "weapon", melee, ranged,
+      id: item.id, name: item.name, kind: "weapon", melee, ranged, light, unarmed,
+      // 2024 PHB Monk: Simple Melee weapons and Martial Melee weapons with the Light property.
+      monk: unarmed || type === "simpleM" || (type === "martialM" && light),
       reach: melee ? feet(r.reach, units) ?? 5 : null,
       normal: ranged ? normal : null, long: ranged ? long : null,
       crossbow: CROSSBOWS.includes(sys.type?.baseItem), attackRoll: true, area: false
@@ -59,7 +63,7 @@ export function useOf(item, { character = true } = {}) {
   if (item?.type === "spell") {
     const r = sys.range ?? {};
     const area = !!sys.target?.template?.type;
-    const attackRoll = attackKinds.length > 0;
+    const attackRoll = acts.some(a => a.type === "attack"); // 0.48.0: an attack activity, whatever its type field says
     const damage = acts.some(a => list(a.damage?.parts).length > 0); // goal-tree.mjs tagsOf "damage"
     const base = { id: item.id, name: item.name, kind: "spell", crossbow: false, attackRoll, area, damage, normal: null, long: null, reach: null };
     if (area) return { ...base, melee: false, ranged: false };
@@ -71,9 +75,15 @@ export function useOf(item, { character = true } = {}) {
   return null;
 }
 
-/** The uses a goal asks about: Attack takes melee and ranged weapons and damage spells (05 22.1); "next" only melee and touch, "range" only ranged. */
-export function usesForGoal(uses, goal) {
-  const pick = goal === "attack" ? u => u.melee || u.ranged : goal === "next" ? u => u.melee : goal === "range" ? u => u.ranged : () => false;
+/** The weapons a Bonus Action attack can use, by its level 2 pick: Martial Arts (Unarmed Strike, Monk weapons) or the Light property's extra attack. */
+const BONUS_USES = { "Martial Arts": u => u.monk, "Second Light weapon": u => u.light };
+/**
+ * The uses a goal asks about: Attack takes melee and ranged weapons and damage spells (05 22.1); "next" only melee and touch,
+ * "range" only ranged. Bonus Action attack (0.48.0) takes weapons only: those of its pick, or of either pick before one.
+ */
+export function usesForGoal(uses, goal, choice = null) {
+  const bonus = u => u.kind === "weapon" && (BONUS_USES[choice] ?? (x => x.monk || x.light))(u);
+  const pick = goal === "attack" ? u => u.melee || u.ranged : goal === "baAttack" ? bonus : goal === "next" ? u => u.melee : goal === "range" ? u => u.ranged : () => false;
   const kindOrder = u => (u.kind === "weapon" ? 0 : 1);
   return uses.filter(Boolean).filter(u => u.kind !== "spell" || u.damage).filter(pick).sort((a, b) => kindOrder(a) - kindOrder(b));
 }
@@ -116,7 +126,8 @@ export function shadeFor(goal, { use = null, feats = new Set(), feet: d = Infini
   if (goal === "range") {
     const r = rangeOf(use, goal, feats);
     if (!r || d > r.max + 1e-6 || !clear) return null;
-    if (unseen) return { shade: "amber", why: "can't see it: Disadvantage" };
+    // Unseen gives an attack roll Disadvantage; a spell with no attack roll that needs sight can't target it (0.48.0).
+    if (unseen) return { shade: "amber", why: use?.kind === "spell" && !use.attackRoll ? "can't see it: a spell that needs sight can't target it" : "can't see it: Disadvantage" };
     if (r.normal && d > r.normal + 1e-6) return { shade: "amber", why: "long range: Disadvantage" };
     if (enemyNear && nearHurts(use, feats)) return { shade: "amber", why: "an enemy within 5 ft: Disadvantage" };
     return { shade: "green", why: "in range" };
@@ -131,8 +142,8 @@ export function shadeFor(goal, { use = null, feats = new Set(), feet: d = Infini
   return null;
 }
 
-/** Goals of the tree (05b 18.1) that light squares, and what they ask for first. Attack, Retreat, Hide, Protect an ally reuse the 0.26 rules. */
-export const LIT_GOALS = { attack: { use: true, target: "enemy" }, retreat: {}, hide: {}, protect: { target: "ally" } };
+/** Goals of the tree (05b 18.1) that light squares, and what they ask for first. Attack, Bonus Action attack, Retreat, Hide, Protect an ally reuse the 0.26 rules. */
+export const LIT_GOALS = { attack: { use: true, target: "enemy" }, baAttack: { use: true, target: "enemy" }, retreat: {}, hide: {}, protect: { target: "ally" } };
 /** The 0.26 modes shadeFor and litSquares work in: the mode, not the goal, decides a square's shade. */
 const MODES = { next: { use: true, target: "enemy" }, range: { use: true, target: "enemy" }, away: {} };
 /** Goals that get the Dash toggle: the squares they light depend on how far you can move (17i). */
@@ -150,7 +161,7 @@ export function sideFilter(side, mine, others) {
 export const ruleNow = id => (id === "protect" ? null : litGoal(id));
 /** The mode a goal lights squares in. Attack: melee (reach) or ranged (range rings) by the picked weapon or spell; null until one is picked. */
 export function modeOf(goal, use = null) {
-  if (goal === "attack") return use ? (use.melee ? "next" : "range") : null;
+  if (goal === "attack" || goal === "baAttack") return use ? (use.melee ? "next" : "range") : null;
   return LIT_GOALS[goal] ? goal : null;
 }
 

@@ -324,7 +324,7 @@ await test("17i other goals and the goal in words", () => {
   assert.equal(GC.goalLine({ id: "next", label: "Get next to", use: "Longsword", target: "Test Goblin" }), "Goal: Get next to Test Goblin with Longsword", "a plan saved by 0.26 still reads");
   assert.equal(GC.goalLine(null), "");
   assert.equal(AV.routeLine({ how: "Walk", goal: "Goal: Break away" }), "Walk · Goal: Break away");
-  assert.deepEqual(Object.keys(GC.LIT_GOALS), ["attack", "retreat", "hide", "protect"]);
+  assert.deepEqual(Object.keys(GC.LIT_GOALS), ["attack", "baAttack", "retreat", "hide", "protect"]); // 0.48.0: Bonus Action attack lights squares
   assert.equal(GC.modeOf("attack", { melee: true, ranged: false }), "next");
   assert.equal(GC.modeOf("attack", { melee: false, ranged: true }), "range");
   assert.equal(GC.modeOf("attack", { melee: true, ranged: true }), "next", "thrown melee weapon: reach first");

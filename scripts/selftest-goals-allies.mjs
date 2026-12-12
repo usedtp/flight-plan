@@ -227,6 +227,31 @@ export async function allySteps(t, h, g) {
     } finally { for (const i of made) await i.delete(); }
   }, { proposals: false });
 
+  await h.layoutStep("Goals bar: Bonus Action attack with a second Light weapon lists only Light weapons and lights squares", async () => {
+    // asserts: scripts/goal-tree.mjs (bonusAttacks, STEPS.baAttack), scripts/goal-core.mjs (usesForGoal baAttack)
+    const made = await equip(fighter, ["Dagger", "Shortsword", "Longsword"]);
+    try {
+      await place(gt, 7, 5);
+      await h.selectToken(ft); // the bar does not redraw when an item is added
+      await until(() => hq('[data-fp="goal-baAttack"]'), () => `Bonus Action attack offered with two Light weapons (bar shows: ${shown()})`);
+      await press(t, "goal-baAttack");
+      const pick = '[data-fp="choice"][data-choice="Second Light weapon"]';
+      await until(() => hq(pick), () => `level 2 (bar shows: ${shown()})`);
+      await press(t, "choice", pick);
+      await until(() => document.querySelector(`${BAR} [data-fp="use"]`), () => `With row on the bar (bar shows: ${shown()})`);
+      const ours = usesFor(ft, "baAttack", "Second Light weapon").filter(u => made.some(i => i.id === u.id)).map(u => u.name).sort().join(",");
+      t.equal(ours, "Dagger,Shortsword", `Light weapons only, no Longsword: ${ours}`);
+      t.equal(rowText("use"), usesFor(ft, "baAttack", "Second Light weapon").map(u => u.name.split(" ")[0]).join(","), "With row, shown, the same as usesFor");
+      await press(t, "use", `[data-fp="use"][data-use="${useId("Shortsword").id}"]`);
+      await until(() => document.querySelector(`${BAR} [data-fp="aim"]`), () => `Target row (bar shows: ${shown()})`);
+      await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+      await until(() => /squares? lit|square serves this goal/.test(status()), () => `squares worked out for the Shortsword: "${status()}"`);
+    } finally {
+      await pressKey("Escape");
+      for (const i of made) await i.delete();
+    }
+  }, { proposals: false });
+
   await h.layoutStep("Familiar bar: Healing asks Your touch spell or It does it; the touch spell lists Cure Wounds", async () => {
     // asserts: scripts/goal-tree.mjs:151 (familiarChoices), :343 (level2); scripts/panel.mjs:148 (choice rows)
     const hp = h.ally.actor.system.attributes.hp.value;

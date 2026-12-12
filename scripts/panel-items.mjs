@@ -162,7 +162,7 @@ export function barItems(t) {
       else if (g.rule.use && !g.pick.use) ask = "Pick the weapon or spell (With). ";
       else if (g.rule.target && !g.pick.target && g.when !== "ready") ask = g.targets.length ? "Pick the creature (Target). " : "No creature you can see in the combat. ";
       status = `${ask || `${litText(g.lit)} `}${status}`;
-    }
+    } else if (g?.id === "healing" && g.lit) status = `${litText(g.lit)} ${status}`; // 0.48.0: squares in reach of the ally
     // 17g.2 the warning, and what removed it.
     const warn = oaWarning();
     if (warn.text) status = `${warn.text} ${status}`;

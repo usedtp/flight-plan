@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.48.0
+- **Bonus Action attack goal built:** the bar asks Martial Arts or Second Light weapon, then Who, With what and Where, and lights squares as Attack does. Martial Arts lists Unarmed Strike and Monk weapons (Simple Melee, and Martial Melee with the Light property); Second Light weapon lists only Light weapons (2024 PHB). Before, the goal went straight to Rest of turn.
+- **Healing lights squares:** after you pick the ally and the spell or item, the bar lights the squares you can heal from: within 5 ft for a touch spell such as Cure Wounds, within range for one such as Healing Word. An area heal keeps its own spot picker.
+- Fix: a spell with no attack roll (a heal or a save spell) aimed at a creature you can't see now says "a spell that needs sight can't target it" instead of "Disadvantage". A spell whose attack activity has no attack type set is now read as an attack roll.
+
 ## 0.47.0
 - **Plan-ready mark on the combat tracker:** a route icon shows beside each creature that has a saved path, with its goal in the tooltip, and turns green when the path is set to run on its turn. The GM sees every mark, a player only their own, so the GM can see before a turn who still has to plan. The mark comes and goes as paths are saved, run or deleted.
 - README: removed "Planned: mounts" (mounts ship since 0.18.0).
