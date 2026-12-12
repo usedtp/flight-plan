@@ -82,7 +82,8 @@ function push(entry) {
   else later();
 }
 
-const later = () => { if (!timer) timer = setTimeout(flush, FLUSH_MS); };
+// unref: in Node (tests) a pending flush must not keep the process open; browsers have no unref.
+const later = () => { if (!timer) { timer = setTimeout(flush, FLUSH_MS); timer.unref?.(); } };
 
 /** Keep at most MAX_BUFFER entries: drop the oldest and say so. The next file's header counts them. */
 function trim() {

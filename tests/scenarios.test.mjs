@@ -1,12 +1,11 @@
-// Test Bench scenarios (0.22.0, rebuilt B41): shape, driven steps, registration, test cards. Run: node tests/scenarios.mjs
+// Test Bench scenarios (0.22.0, rebuilt B41): shape, driven steps, registration, test cards. Run: node --test tests/scenarios.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import { escapeHTML } from "./support/foundry.mjs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
-// The same mocked Foundry as tests/movement.mjs.
-const src = fs.readFileSync(new URL("./movement.mjs", import.meta.url), "utf8");
+// The same mocked Foundry as tests/movement.test.mjs.
+const src = fs.readFileSync(new URL("./movement.test.mjs", import.meta.url), "utf8");
 const mock = src.slice(src.indexOf("const GRID = 100;"), src.indexOf('await test("Speed for each movement type"'));
 const body = mock.replaceAll('await import("../', `await import("${new URL("..", import.meta.url).href}`);
 const AsyncFunction = (async () => {}).constructor;
@@ -196,6 +195,3 @@ await test("the Protect scenario's check passes on the spot the module ranks fir
     assert.equal(run(spots[1]).ok, false, `the second spot must not pass: ${JSON.stringify(spots[1])}`);
   } finally { globalThis.document = was; }
 });
-
-console.log(`${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

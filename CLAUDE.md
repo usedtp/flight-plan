@@ -2,7 +2,7 @@
 
 Foundry VTT v14 module for dnd5e 6.x: plans token moves on the grid, prices them by the 2024 rules, and handles the reactions and actions movement touches. Entry point: scripts/main.mjs (the only `esmodules` file). Read docs/LEARNINGS.md before changing anything; add a line there for every bug you find or rule you learn.
 
-## Layers (imports only point down; tests/cycles.mjs fails on any static import cycle)
+## Layers (imports only point down; tests/cycles.test.mjs fails on any static import cycle)
 - **Leaves, no feature imports**: `*-core.mjs` (pure rules: no Foundry documents), `geometry.mjs`, `surface.mjs`, `plan-store.mjs` (getPlan/savePlan), `goal-tree.mjs`, `diag.mjs`, `compat.mjs` (every private Foundry and dnd5e call, with a version check; add new ones there).
 - **Messages**: `gm-messages.mjs` (player to GM through usedtp Logger GM requests; GM to player notices), `movement-log.mjs` (MODULE_ID, log entries).
 - **Feature modules**: one per rule area (grapple, hide, teleport, spells, mounts, walls...). They read and write token flags and post chat cards.
@@ -25,9 +25,9 @@ Foundry VTT v14 module for dnd5e 6.x: plans token moves on the grid, prices them
 4. CHANGELOG entry `## x.y.z` and module.json version in the same PR (CI checks both).
 
 ## Tests
-- `npm install` once, then `npm test`: every tests/*.mjs in its own process, failures only, one total.
-- One file in full: `node tests/<file>.mjs`. tests/features.json lists which files cover each feature.
-- Shared mocks: tests/support/foundry.mjs (real escapeHTML, owner-only permissions, `catchGMRequests`), tests/support/run-env.mjs (the mocked scene for tests/run-*.mjs), tests/support/logger.mjs.
+- `npm install` once, then `npm test`: `node --test` on every tests/*.test.mjs (one process each), failures only with file and line, one total.
+- One file in full: `node --test --test-reporter=spec tests/<file>.test.mjs`; one test: add `--test-name-pattern "<part of name>"`. tests/features.json lists which files cover each feature.
+- Shared mocks: tests/support/foundry.mjs (real escapeHTML, owner-only permissions, `catchGMRequests`), tests/support/run-env.mjs (the mocked scene for tests/run-*.test.mjs), tests/support/logger.mjs.
 - Live self-test in Foundry: selftest.mjs runs selftest-*.mjs in order; the goal steps are selftest-goal-steps.mjs and its four selftest-goals*.mjs parts.
 
 ## Rules for changes

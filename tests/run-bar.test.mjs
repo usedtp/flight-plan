@@ -1,6 +1,6 @@
-// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node tests/run-bar.mjs
+// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-bar.test.mjs
 import assert from "node:assert/strict";
-import { combat, makeToken, scene, add, T, store, settings, gmUser, asPlayer, L, GT, src, baseSummary, AV, GC, labels, ids, area, goblin, hinder, test, done } from "./support/run-env.mjs";
+import { combat, makeToken, scene, add, T, store, settings, gmUser, asPlayer, L, GT, src, baseSummary, AV, GC, labels, ids, area, goblin, hinder, test } from "./support/run-env.mjs";
 
 // ---------- dismissing the bar ----------
 const D = await import("../scripts/dismiss.mjs");
@@ -362,4 +362,3 @@ await test("17i bar names: With, Target and Dash each have one place", () => {
   assert.deepEqual(lay.rows.map(r => r.id), ["what", "target", "finish"]);
 });
 
-done();

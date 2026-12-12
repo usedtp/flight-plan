@@ -1,9 +1,8 @@
-// Hide, sight and Opportunity Attacks (0.12.0). Run: node tests/hide.mjs
+// Hide, sight and Opportunity Attacks (0.12.0). Run: node --test tests/hide.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { escapeHTML } from "./support/foundry.mjs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const errors = [], chat = [], sent = [], settings = new Map();
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {},
@@ -232,5 +231,3 @@ await test("reactionSees with Hide on: the sight test decides; when it can't run
   } finally { canvas.ready = true; }
 });
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

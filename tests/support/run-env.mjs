@@ -1,5 +1,5 @@
-// Shared Foundry mock and helpers for the tests/run-*.mjs files (split from tests/run.mjs, FP-6).
-// Each run-*.mjs imports what it needs; every file gets a fresh copy in its own process.
+// Shared Foundry mock and helpers for the tests/run-*.test.mjs files (split from tests/run.mjs, FP-6).
+// Each run-*.test.mjs imports what it needs; every file gets a fresh copy in its own process.
 import assert from "node:assert/strict";
 import { catchGMRequests, escapeHTML, ownedBy, usersOf } from "./foundry.mjs";
 import "./logger.mjs";
@@ -96,7 +96,7 @@ const E = await import("../../scripts/execute.mjs");
 const R = await import("../../scripts/requests.mjs");
 const PR = await import("../../scripts/proposals.mjs");
 
-// Shared helpers that more than one run-*.mjs file uses.
+// Shared helpers that more than one run-*.test.mjs file uses.
 const store = {};
 const settings = { get: game.settings.get, set: game.settings.set, register: game.settings.register };
 const gmUser = game.user;
@@ -135,9 +135,6 @@ const l2Labels = (goal, s) => GT.level2(goal, s).map(c => c.label);
 const FSC = await import("../../scripts/familiar-sight-core.mjs");
 const FSV = await import("../../scripts/familiar-sight.mjs");
 
-let pass = 0, failN = 0;
-export const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.message); } };
-/** Print the total and exit 1 on any failure. Call once at the end of a run-*.mjs file. */
-export const done = () => { console.log(`\n${pass} passed, ${failN} failed`); process.exit(failN ? 1 : 0); };
+export { test } from "node:test";
 
 export { GRID, flags, chat, sheetsOpened, notes, combat, docs, makeToken, scene, add, G, T, E, R, PR, store, settings, gmUser, asPlayer, L, GT, readFileSync, src, baseSummary, AV, GC, mk, groupOf, labels, ids, allGoals, spellOf, area, SPHERE10, spellItem, act, goblin, hinder, spellData, cureWounds, actorData, familiarOf, goalIds, l2Labels, FSC, FSV };

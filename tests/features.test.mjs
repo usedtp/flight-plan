@@ -1,10 +1,9 @@
-// Reactions, overrides, check cards and wiring (0.8.0). Run: node tests/features.mjs
+// Reactions, overrides, check cards and wiring (0.8.0). Run: node --test tests/features.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { catchGMRequests, escapeHTML } from "./support/foundry.mjs";
 import fs from "node:fs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const GRID = 100;
 const errors = [], notes = [], chat = new Map(), docs = new Map(), settings = new Map(), registered = [], records = [], hubCalls = [];
@@ -1328,5 +1327,3 @@ await test("FP-2: open requests counted per token in one pass; FP-4: combat-end 
   ]]]);
 });
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

@@ -1,6 +1,6 @@
-// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node tests/run-ready.mjs
+// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-ready.test.mjs
 import assert from "node:assert/strict";
-import { combat, R, GT, labels, ids, test, done } from "./support/run-env.mjs";
+import { combat, R, GT, labels, ids, test } from "./support/run-env.mjs";
 
 // ---- B69 Ready any action (05 section 23) ----
 const readyFighter = (o = {}) => ({ canReady: true, spells: [], items: [{ name: "Longsword", kind: "weapon" }], ...o });
@@ -81,4 +81,3 @@ await test("FP-2: bar redraws in one burst share one draw; FP-8: self-test code 
   assert.match(cards, /guard\("renderCard"[\s\S]*?\}, \{ notify: false \}\)\);/, "card render: no toast");
 });
 
-done();

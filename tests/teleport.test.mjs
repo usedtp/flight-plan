@@ -1,13 +1,12 @@
 // Teleporting (0.15.0): names, no movement used, range, sight-independent checks, passengers, dnd5e hook.
-// Run: node tests/teleport.mjs
+// Run: node --test tests/teleport.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import { escapeHTML } from "./support/foundry.mjs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
-// The same mocked Foundry as tests/movement.mjs.
-const src = fs.readFileSync(new URL("./movement.mjs", import.meta.url), "utf8");
+// The same mocked Foundry as tests/movement.test.mjs.
+const src = fs.readFileSync(new URL("./movement.test.mjs", import.meta.url), "utf8");
 const mock = src.slice(src.indexOf("const GRID = 100;"), src.indexOf('await test("Speed for each movement type"'));
 const body = mock.replaceAll('await import("../', `await import("${new URL("..", import.meta.url).href}`);
 const AsyncFunction = (async () => {}).constructor;
@@ -157,5 +156,3 @@ await test("B31 the teleport check passes the teleport flag to checkPath", () =>
   assert.match(src, /checkPath\([^)]*teleport: true/);
 });
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

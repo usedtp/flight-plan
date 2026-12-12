@@ -1,10 +1,8 @@
-// Movement core (0.10.0): types, speed switching, Prone, creature spaces, Frightened, compelled movement.
-// Run: node tests/movement.mjs
+// Spells, features and extra moves (0.16.0). Run: node --test tests/spells.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { escapeHTML } from "./support/foundry.mjs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const GRID = 100;
 const errors = [], notes = [], chat = new Map(), docs = new Map(), settings = new Map(), registered = [], records = [], hubCalls = [];
@@ -113,137 +111,162 @@ function mover(opts) {
 }
 const go = (t, points, extra = {}) => E.executePlan({ tokenUuid: t.uuid, waypoints: points, from: "gm", ...extra });
 
-await test("Speed for each movement type", () => {
-  const s = { walk: 30, fly: 60, climb: 0, burrow: 0 };
-  assert.deepEqual(["walk", "fly", "climb", "crawl", "jump", "burrow", "blink"].map(a => M.speedOfAction(s, a)), [30, 60, 30, 30, 30, 0, Infinity]);
+const X = await import("../scripts/extra.mjs");
+const S = await import("../scripts/spells.mjs");
+const SC = await import("../scripts/spell-core.mjs");
+const PL = await import("../scripts/plan.mjs");
+const item = (name, system = {}, type = "feat") => ({ id: name, name, type, system });
+const east = (x, y = 0) => [{ ...at(x, y), action: "walk" }];
+
+await test("which extra moves a use offers", () => {
+  assert.deepEqual(SC.extrasFor(["Withdraw", "Cunning Strike"], []).map(e => e.id), ["withdraw"]);
+  assert.deepEqual(SC.extrasFor(["Second Wind"], []), [], "Tactical Shift needs the feature");
+  assert.deepEqual(SC.extrasFor(["Second Wind"], ["Tactical Shift"]).map(e => e.id), ["tactical-shift"]);
+  assert.deepEqual(SC.extrasFor(["Rage"], ["Instinctive Pounce"]).map(e => e.id), ["instinctive-pounce"]);
+  assert.deepEqual([SC.extraFeet("half", 35), SC.extraFeet("full", 35)], [17, 35]);
 });
-await test("climb 10 ft without a Climb Speed costs 20", () => {
+await test("Levitate and Gust of Wind rules", () => {
+  const p = (action, elevation) => ({ action, elevation });
+  assert.equal(SC.levitateViolation([p("walk", 0), p("climb", 0), p("climb", 20)]), null);
+  assert.equal(SC.levitateViolation([p("walk", 0), p("walk", 0)]).index, 1);
+  assert.equal(SC.levitateViolation([p("climb", 0), p("climb", 25)]).index, 1);
+  assert.deepEqual(SC.gustCosts([0, 5, 10, 15], [0, 5, 10, 15], [false, true, true, false], [30, 25, 30, 25]), [0, 10, 15, 20]);
+  const line = SC.straightEnd([{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 }, { x: 200, y: 100 }]);
+  assert.deepEqual([line.index, line.from.y], [1, 100]);
+});
+await test("Withdraw: half Speed, no movement used, no pause, the saved plan comes back", async () => {
+  reset();
+  const pc = mover({ id: "pc", x: 10000 });
+  mover({ id: "orc", x: 9900, owner: false, disposition: -1 });
+  combat.combatant = combat.combatants[0];
+  pc.movementHistory.push({ cost: 30, movementId: "a" });
+  await PL.savePlan(pc, [{ waypoints: east(9) }]);
+  await X.offerExtra(pc, "withdraw");
+  assert.equal(PL.getPlan(pc), null, "set aside");
+  assert.equal(T.remainingFor(pc, ["walk"]), 15);
+  assert.equal(P.pricePlan(pc, east(110)).end, 3, "15 ft");
+  await go(pc, east(103));
+  assert.equal(pc._source.x, 10300);
+  assert.equal(oas().length, 0);
+  assert.equal(T.usedThisTurn(pc), 30, "nothing more used");
+  assert.equal(T.extraMoveOf(pc), null);
+  assert.equal(PL.getPlan(pc).legs[0].waypoints.at(-1).x, 900);
+  assert.equal(R.reactionUsed(pc), null);
+});
+await test("an extra move too long moves only its feet and uses it up", async () => {
   reset();
   const pc = mover({ id: "pc", x: 0 });
-  const p = P.pricePlan(pc, [{ ...at(2), action: "climb" }]);
-  assert.equal(p.cost, 20);
-  assert.equal(p.marks[0].text, "10 ft climb (+10)");
-});
-await test("region terrain is priced, even when it adds points to the path", () => {
-  reset();
-  const pc = mover({ id: "pc", x: 0 });
-  pc.createTerrainMovementPath = steps => steps.flatMap((s, i) => i === 1 ? [{ ...s, x: s.x - 50 }, { ...s, hard: true }] : [s]);
-  pc.measureMovementPath = path => {
-    let cost = 0;
-    return { waypoints: path.map((s, i) => { if (i) cost += s.hard ? 10 : s.x - path[i - 1].x === 50 ? 0 : 5; return { cost, distance: i * 5 }; }) };
-  };
-  assert.deepEqual(P.pricePlan(pc, [{ ...at(2), action: "walk" }]).costs, [0, 10, 15]);
-});
-await test("speed switching: walk 10 then Fly 30 leaves 20 to fly", () => {
-  reset();
-  const pc = mover({ id: "pc", x: 0 });
-  pc.actor.system.attributes.movement.speeds.fly = 30;
-  pc.movementHistory.push({ cost: 10, movementId: "a" });
-  const p = P.pricePlan(pc, [{ ...at(6), action: "fly" }]);
-  assert.equal(p.end, 4);
-});
-await test("a Speed the creature lacks is red from the start", () => {
-  reset();
-  const pc = mover({ id: "pc", x: 0 });
-  assert.equal(P.pricePlan(pc, [{ ...at(2), action: "burrow" }]).end, 0);
-});
-await test("Prone plan points: Drop prone then 10 ft crawl costs 20 and ends Prone", async () => {
-  reset();
-  const pc = mover({ id: "pc", x: 0 });
-  const points = [{ ...at(2), action: "walk", fpBefore: "drop" }];
-  assert.equal(P.pricePlan(pc, points).cost, 20);
-  await go(pc, points);
-  assert.ok(pc.actor.statuses.has("prone"));
-  assert.equal(pc._source.x, 200);
-});
-await test("Stand up: half Speed; a Prone token otherwise crawls; none at Speed 0", async () => {
-  reset();
-  const pc = mover({ id: "pc", x: 0 });
-  pc.actor.statuses.add("prone");
-  assert.equal(P.pricePlan(pc, [{ ...at(2), action: "walk" }]).cost, 20, "crawl");
-  const p = P.pricePlan(pc, [{ ...at(4), action: "walk", fpBefore: "stand" }]);
-  assert.deepEqual([p.cost, p.end, p.standCost], [20, 3, 15]);
-  await go(pc, [{ ...at(2), action: "walk", fpBefore: "stand" }]);
-  assert.ok(!pc.actor.statuses.has("prone"));
-  assert.equal(T.ledger(pc).extra, 15);
-  const still = mover({ id: "still", x: 0, y: 500, speed: 0 });
-  still.actor.statuses.add("prone");
-  await F.onStandUp({ tokenUuid: still.uuid, from: "gm" });
-  assert.ok(still.actor.statuses.has("prone"));
-});
-await test("a move can't end in a creature's space; passing through is fine", async () => {
-  reset();
-  const pc = mover({ id: "pc", x: 0 });
-  mover({ id: "ally", x: 200 });
-  await go(pc, [{ ...at(2), action: "walk" }]);
-  assert.equal(pc._source.x, 0);
-  await go(pc, [{ ...at(3), action: "walk" }]);
+  await X.offerExtra(pc, "withdraw");
+  await go(pc, east(6));
   assert.equal(pc._source.x, 300);
+  assert.equal(T.extraMoveOf(pc), null);
 });
-await test("ending a turn in a space: Prone unless larger", async () => {
+await test("an extra move lasts only until the turn changes", async () => {
   reset();
   const pc = mover({ id: "pc", x: 0 });
-  mover({ id: "other", x: 0 });
-  pc.actor.system.traits = { size: "lg" };
-  await SP.onTurnEndSpaces(pc);
-  assert.ok(!pc.actor.statuses.has("prone"));
-  pc.actor.system.traits = { size: "med" };
-  await SP.onTurnEndSpaces(pc);
-  assert.ok(pc.actor.statuses.has("prone"));
+  await PL.savePlan(pc, [{ waypoints: east(2) }]);
+  await X.offerExtra(pc, "withdraw");
+  combat.turn = 1;
+  assert.equal(T.extraMoveOf(pc), null);
+  await X.clearStale(combat);
+  assert.equal(PL.getPlan(pc).legs.length, 1);
+  combat.turn = 0;
 });
-await test("Frightened: checked per step; immunity lifts it; Allow this plan overrides", async () => {
+await test("an ally's move uses the Reaction, and a used Reaction blocks it until allowed", async () => {
   reset();
   const pc = mover({ id: "pc", x: 0 });
-  const orc = mover({ id: "orc", x: 400, y: 200, owner: false, disposition: -1 });
-  pc.actor.statuses.add("frightened");
-  pc.actor.effects = [{ name: "Frightened", statuses: new Set(["frightened"]), getSourceActor: () => orc.actor }];
-  const around = [{ ...at(6), action: "walk" }];
-  assert.equal(P.pricePlan(pc, around).end, 0, "a step closer is red even if the path ends farther");
-  assert.equal(P.pricePlan(pc, around, { override: { allow: true } }).end, 6);
-  pc.actor.system.traits = { ci: { value: new Set(["frightened"]) } };
-  assert.equal(P.pricePlan(pc, around).end, 6);
+  await X.offerExtra(pc, "mantle");
+  assert.equal(T.extraMoveOf(pc).feet, 30);
+  await go(pc, east(2));
+  assert.equal(R.reactionUsed(pc).what, "Mantle of Inspiration");
+  await X.offerExtra(pc, "mantle");
+  assert.equal(T.extraMoveOf(pc), null);
+  const card = [...chat.values()].at(-1);
+  assert.ok(card.content.includes("fp-x-allow"));
 });
-await test("Command: Halt forbids moving, Approach stops within 5 ft and ends the turn", async () => {
+await test("Instinctive Pounce still provokes", async () => {
+  reset();
+  const pc = mover({ id: "pc", x: 10000 });
+  mover({ id: "orc", x: 9900, owner: false, disposition: -1 });
+  await X.offerExtra(pc, "instinctive-pounce");
+  const done = go(pc, east(103));
+  await tick();
+  assert.equal(oas().length, 1);
+  E.resolvePause(oas()[0].flags["flight-plan"].planId, "stop");
+  await done;
+});
+await test("Ready: the held path runs as a Reaction and provokes", async () => {
   reset();
   const pc = mover({ id: "pc", x: 0 });
-  mover({ id: "caster", x: 400, owner: false, disposition: -1 });
-  await pc.setFlag("flight-plan", "compelled", { kind: "stay" });
-  assert.equal(P.pricePlan(pc, [{ ...at(2), action: "walk" }]).end, 0);
-  await pc.setFlag("flight-plan", "compelled", { kind: "toward", source: "caster", stop5: true });
-  const p = P.pricePlan(pc, [{ ...at(6), action: "walk" }]);
-  assert.deepEqual([p.end, p.turnEnds], [3, true]);
-  await go(pc, [{ ...at(6), action: "walk" }]);
-  assert.equal(pc._source.x, 300);
-  assert.equal(T.remainingFor(pc, ["walk"]), 0);
+  await PL.savePlan(pc, [{ waypoints: east(4) }]);
+  await X.onReadyMessage({ tokenUuid: pc.uuid, from: "gm", trigger: "the door opens", waypoints: east(4) });
+  assert.deepEqual(X.readyOf(pc).trigger, { type: "text", text: "the door opens" });
+  assert.equal(PL.getPlan(pc), null);
+  combat.turn = 1;
+  await X.onReadiedMessage({ tokenUuid: pc.uuid, from: "p1" });
+  assert.equal(pc._source.x, 400);
+  assert.equal(R.reactionUsed(pc).what, "Readied move");
+  assert.equal(X.readyOf(pc), null);
+  combat.turn = 0;
 });
-await test("Suggestion: against it is amber and still runs", async () => {
-  reset();
-  const pc = mover({ id: "pc", x: 400 });
-  await pc.setFlag("flight-plan", "compelled", { kind: "toward", amber: true, point: { x: 800, y: 0 } });
-  const p = P.pricePlan(pc, [{ ...at(2), action: "walk" }]);
-  assert.equal(p.end, 2);
-  assert.deepEqual(p.amber, ["Goes against the suggestion"]);
-});
-await test("compass directions and Confusion", () => {
-  const east = [{ x: 0, y: 0 }, { x: 100, y: 0 }];
-  assert.equal(M.compelViolation({ kind: "direction", dir: "e" }, { steps: east }), null);
-  assert.equal(M.compelViolation({ kind: "direction", dir: "n" }, { steps: east }), 1);
-  assert.deepEqual([1, 2, 8, 9].map(M.confusionBehavior), ["direction", "stay", "stay", "free"]);
-});
-await test("a listed effect compels automatically; the GM can switch it off", async () => {
+await test("Dash asks nothing with one Speed; Charger adds 10 ft", async () => {
   reset();
   const pc = mover({ id: "pc", x: 0 });
-  pc.actor.effects = [{ name: "Turned" }];
-  assert.equal(CN.compelledOf(pc).kind, "away");
-  await CP.setCompelled(pc, { kind: "off" });
-  assert.equal(CN.compelledOf(pc), null);
+  pc.actor.items.push(item("Charger"));
+  assert.equal(await S.pickDashSpeed(pc), "walk");
+  await S.dash(pc, "walk");
+  assert.equal(T.ledger(pc).bonus, 40);
 });
-await test("a failing compel handler reaches the logger", async () => {
+await test("Feather Fall casters: within 60 ft with the spell and a Reaction", async () => {
   reset();
+  const faller = mover({ id: "faller", x: 0 });
+  const near = mover({ id: "near", x: 500 });
+  const far = mover({ id: "far", x: 2000 });
+  for (const t of [near, far]) t.actor.items.push(item("Feather Fall", {}, "spell"));
+  assert.deepEqual(S.featherCasters(faller).map(t => t.id), ["near"]);
+  await R.markReaction(near, "Shield");
+  assert.deepEqual(S.featherCasters(faller), []);
+});
+await test("Acrobatic Movement only unarmored", () => {
+  reset();
+  const pc = mover({ id: "pc", x: 0 });
+  pc.actor.items.push(item("Acrobatic Movement"));
+  assert.equal(S.fallsFreely(pc.actor), true);
+  pc.actor.items.push(item("Shield", { equipped: true, type: { value: "shield" } }, "equipment"));
+  assert.equal(S.fallsFreely(pc.actor), false);
+});
+await test("the setting registers and turns offers off", async () => {
+  reset();
+  assert.ok(registered.some(r => r.key === "flight-plan.featureMoves" && r.data.default === true));
+  settings.set("featureMoves", false);
+  assert.equal(S.featureMovesOn(), false);
+  assert.deepEqual(S.featherCasters(mover({ id: "pc", x: 0 })), []);
+});
+await test("a failing extra move hook reaches the logger", async () => {
+  reset();
+  hooks.clear();
   F.registerFeatureHooks();
-  await hooks.get("deleteActiveEffect")[0]({ get statuses() { throw new Error("boom"); } });
-  assert.deepEqual(errors.at(-1), ["deleteActiveEffect", "boom"]);
+  const bad = { get actor() { throw new Error("boom"); } };
+  for (const fn of hooks.get("dnd5e.postUseActivity")) await fn(bad);
+  assert.ok(errors.some(([label, m]) => label === "dnd5e.postUseActivity" && m === "boom"));
 });
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);
+await test("B69 a goblin walking into a readied fighter's reach is stopped there with a card", async () => {
+  reset();
+  const pc = mover({ id: "pc", x: 0 });
+  const foe = mover({ id: "foe", x: 400 });
+  foe.disposition = -1; foe.hasPlayerOwner = false;
+  combat.turn = 1;
+  await X.onReadyMessage({ tokenUuid: pc.uuid, from: "gm", ready: { kind: "action", goal: "attack", label: "Longsword attack", use: null, trigger: { type: "reach" } } });
+  assert.equal(X.readyEntries(foe, [{ ...at(4), width: 1, height: 1 }, { ...at(1), width: 1, height: 1 }], 1).size, 1, "found on the path");
+  const run = go(foe, [...east(1), ...east(3)]);
+  await new Promise(r => setTimeout(r, 50));
+  const card = [...chat.values()].find(m => m.flags["flight-plan"].kind === "pam");
+  assert.ok(card, `pause card; cards ${[...chat.values()].map(m => m.flags["flight-plan"].kind)}; errors ${JSON.stringify(errors)}`);
+  assert.deepEqual([foe._source.x, foe._source.y], [100, 0], "held on the first square inside");
+  E.resolvePause(card.flags["flight-plan"].planId, "continue");
+  await run;
+  assert.equal(foe._source.x, 300, "the move went on");
+  combat.turn = 0;
+});
+

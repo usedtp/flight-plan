@@ -1,9 +1,8 @@
-// Sentinel and Polearm Master (0.13.0). Run: node tests/strikes.mjs
+// Sentinel and Polearm Master (0.13.0). Run: node --test tests/strikes.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { escapeHTML } from "./support/foundry.mjs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const GRID = 100;
 const errors = [], docs = new Map(), settings = new Map(), chat = [], notes = [];
@@ -194,5 +193,3 @@ await test("settings off: no cards, no Halt", async () => {
 
 await test("no errors reached the logger", () => assert.deepEqual(errors, []));
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

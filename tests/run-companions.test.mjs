@@ -1,6 +1,6 @@
-// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node tests/run-companions.mjs
+// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-companions.test.mjs
 import assert from "node:assert/strict";
-import { GRID, combat, makeToken, scene, add, T, E, store, GT, ids, allGoals, area, SPHERE10, act, goblin, hinder, spellData, cureWounds, actorData, familiarOf, goalIds, l2Labels, test, done } from "./support/run-env.mjs";
+import { GRID, combat, makeToken, scene, add, T, E, store, GT, ids, allGoals, area, SPHERE10, act, goblin, hinder, spellData, cureWounds, actorData, familiarOf, goalIds, l2Labels, test } from "./support/run-env.mjs";
 
 // ---------- 05b section 18.7: companions and mounts (0.35.0, B77) ----------
 const chillTouch = () => spellData("Chill Touch", 0, { activities: [act({ type: "attack", damage: { parts: [{}] } })] });
@@ -449,4 +449,3 @@ await test("B61 live wrappers measure squares with Foundry's grid", async () => 
   ]) assert.ok(read(f).includes(line), `${f}: ${line}`);
 });
 
-done();

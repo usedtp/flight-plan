@@ -1,6 +1,6 @@
-// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node tests/run-goals-more.mjs
+// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-goals-more.test.mjs
 import assert from "node:assert/strict";
-import { flags, chat, combat, makeToken, scene, E, settings, GT, mk, labels, ids, allGoals, area, spellItem, act, goblin, hinder, test, done } from "./support/run-env.mjs";
+import { flags, chat, combat, makeToken, scene, E, settings, GT, mk, labels, ids, allGoals, area, spellItem, act, goblin, hinder, test } from "./support/run-env.mjs";
 
 // ---------- 05b 18.4: Help allies rest (B93) ----------
 const featItem = name => ({ name, type: "feat", system: {} });
@@ -445,4 +445,3 @@ await test("18.6 a check card can be posted with the GM's mode already on it (on
   } finally { globalThis.game = had; }
 });
 
-done();

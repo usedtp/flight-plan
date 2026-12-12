@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.46.1
+- The movement log's one-minute write timer no longer keeps a Node process open. Nothing changes in Foundry.
+- Tests run on `node:test` (tests/*.test.mjs) with usedtp Logger's failures-only reporter, so one run shows every failure with its file and line.
+
 ## 0.46.0
 - **Opportunity Attacks need sight even with Hide checks off** (2024 PHB): an Invisible mover, or an attacker that is Blinded, gets no Opportunity Attack, unless the attacker has Blindsight (or, against Invisible, Truesight or See Invisibility). The same goes for a readied "an enemy enters my reach". With Hide checks on, walls, light and Darkvision count too, as before. If that full sight test can't run (the scene is not on the GM's screen), Blinded and Invisible still count. The setting's description says so.
 - The movement log keeps at most 2,000 entries while it can't write them; past that the oldest are dropped, and the next file says how many. After a refused write it waits a minute instead of trying again on every move. It writes what it holds when the GM's page is hidden or closed, so a reload loses less.
