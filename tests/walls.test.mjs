@@ -2,17 +2,7 @@
 // Run: node --test tests/walls.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import fs from "node:fs";
-import { escapeHTML } from "./support/foundry.mjs";
-import "./support/logger.mjs";
-// The same mocked Foundry as tests/movement.test.mjs.
-const src = fs.readFileSync(new URL("./movement.test.mjs", import.meta.url), "utf8");
-const mock = src.slice(src.indexOf("const GRID = 100;"), src.indexOf('await test("Speed for each movement type"'));
-const body = mock.replaceAll('await import("../', `await import("${new URL("..", import.meta.url).href}`);
-const AsyncFunction = (async () => {}).constructor;
-const env = await new AsyncFunction("escapeHTML", `${body}
-return { F, P, T, mover, at, reset, settings, chat, errors, go, tick, game, docs, scene };`)(escapeHTML);
-const { F, P, mover, at, reset, settings, chat, errors, go, game, docs, scene } = env;
+import { F, P, mover, at, reset, setSetting, chat, errors, go, game, scene } from "./support/move-env.mjs";
 const C = await import("../scripts/walls-core.mjs");
 const W = await import("../scripts/walls.mjs");
 
@@ -99,7 +89,7 @@ await test("unanswered: the plan stops at the wall, keeps the rest and says what
   await go(pc, saved(pc)[0].waypoints, { fromPlan: true });
   assert.equal(pc._source.x, 100);
   assert.equal(saved(pc)[0]?.waypoints.at(-1).x, 400);
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors(), []);
 });
 await test("the player's request posts a card for the GM", async () => {
   const pc = setup([wall("w", across(2))]);
@@ -142,7 +132,7 @@ await test("Water Walk: water costs nothing extra", () => {
 await test("setting off and Free move leave walls to Foundry", () => {
   const pc = setup([wall("w", across(2))]);
   assert.equal(P.pricePlan(pc, [walk(4)], { override: { free: true } }).steps.length, 5);
-  settings.set("wallCrossing", false);
+  setSetting("wallCrossing", false);
   assert.equal(P.pricePlan(pc, [walk(4)]).wallAsk, null);
 });
 await test("a wall freed from movement asks nothing", () => {
@@ -179,7 +169,6 @@ await test("drop: a fall card for N ft, the rest of the plan cleared, damage for
   assert.match(card.content, /Falls 20 ft/);
   const posted = [];
   globalThis.dnd5e = { rules: { postFallDamage: async (tokens, feet) => posted.push([tokens.length, feet]) } };
-  docs.set(pc.uuid, pc);
   const FA = await import("../scripts/falls.mjs");
   await FA.dropNow(card);
   assert.deepEqual(posted, [[1, 20]]);
@@ -192,9 +181,9 @@ await test("a flier does not fall at a drop", () => {
 });
 await test("errors reach the logger", async () => {
   const pc = setup([wall("w", across(2))]);
-  Object.defineProperty(scene, "walls", { configurable: true, get() { throw new Error("walls broke"); } });
+  scene.walls = new Proxy([], { get() { throw new Error("walls broke"); } });
   await go(pc, [walk(4)]);
-  Object.defineProperty(scene, "walls", { configurable: true, writable: true, value: [] });
-  assert.ok(errors.some(e => String(e).includes("walls broke")), JSON.stringify(errors));
+  scene.walls = [];
+  assert.ok(errors().some(e => String(e).includes("walls broke")), JSON.stringify(errors()));
 });
 

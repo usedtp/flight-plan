@@ -2,16 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fs from "node:fs";
-import { escapeHTML } from "./support/foundry.mjs";
-import "./support/logger.mjs";
-// The same mocked Foundry as tests/movement.test.mjs.
-const src = fs.readFileSync(new URL("./movement.test.mjs", import.meta.url), "utf8");
-const mock = src.slice(src.indexOf("const GRID = 100;"), src.indexOf('await test("Speed for each movement type"'));
-const body = mock.replaceAll('await import("../', `await import("${new URL("..", import.meta.url).href}`);
-const AsyncFunction = (async () => {}).constructor;
-const env = await new AsyncFunction("escapeHTML", `${body}
-return { game, errors };`)(escapeHTML);
-const { game, errors } = env;
+import { game, errors, env } from "./support/move-env.mjs";
 const S = await import("../scripts/scenarios.mjs");
 
 const registered = [];
@@ -120,9 +111,9 @@ await test("fillWindow waits for what the window saves, not only for it to close
 await test("nothing is registered without Test Bench, or for a player", () => {
   assert.equal(S.registerScenarios(), false);
   benchActive = true;
-  game.user.isGM = false;
+  env.setUser("p1");
   assert.equal(S.registerScenarios(), false);
-  game.user.isGM = true;
+  env.setUser("gm");
   assert.equal(registered.length, 0);
   assert.equal(hooked.length, 0);
 });
@@ -136,10 +127,8 @@ await test("registers once its scenarios and one card hook", () => {
 });
 
 await test("a card about a creature on a test scene is given that scene; others are left alone", () => {
-  game.scenes = new Map([
-    ["bench", { flags: { "usedtp-testbench": { module: "flight-plan" } } }],
-    ["real", { flags: {} }]
-  ]);
+  env.scene({ _id: "bench", view: false, flags: { "usedtp-testbench": { module: "flight-plan" } } });
+  env.scene({ _id: "real", view: false });
   const card = flags => {
     const m = { speaker: { alias: "Flight Plan" }, flags: { "flight-plan": flags }, updateSource: c => { m.speaker.scene = c["speaker.scene"]; } };
     return m;
@@ -156,9 +145,9 @@ await test("a card about a creature on a test scene is given that scene; others 
 });
 
 await test("an error while marking a card reaches the logger", () => {
-  errors.length = 0;
+  env.logged.length = 0;
   hooked[0]({ speaker: {}, flags: { "flight-plan": { tokenUuid: "Scene.bench.Token.a" } }, updateSource() { throw new Error("boom"); } });
-  assert.ok(errors.length, "logged");
+  assert.ok(errors().length, "logged");
 });
 
 // A dry run presses the installed bar, so a scenario that drives an old goal flow fails only after the release (B93, 0.31.0 228/1).

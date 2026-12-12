@@ -2,115 +2,7 @@
 // Run: node --test tests/movement.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { escapeHTML } from "./support/foundry.mjs";
-import "./support/logger.mjs";
-
-const GRID = 100;
-const errors = [], notes = [], chat = new Map(), docs = new Map(), settings = new Map(), registered = [], records = [], hubCalls = [];
-const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {}, report: async () => "logged",
-  guard: async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } } };
-const hooks = new Map();
-globalThis.foundry = { utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML, deepClone: o => structuredClone(o) },
-  applications: { apps: { FilePicker: { implementation: {} } }, api: {} } };
-globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0 } };
-globalThis.CONFIG = { DND5E: { movementTypes: { walk: {}, fly: {} }, abilities: { str: { label: "Strength" } }, skills: {} }, Token: { movement: { actions: { walk: {} } } } };
-globalThis.ui = { notifications: { info: m => notes.push(m), warn: m => notes.push("WARN " + m) } };
-globalThis.Hooks = { on: (n, f) => hooks.set(n, [...(hooks.get(n) ?? []), f]), once() {} };
-globalThis.canvas = { scene: { id: "s1" }, grid: { size: GRID, distance: 5, type: 1, getCenterPoint: o => ({ x: o.j * GRID, y: o.i * GRID }),
-  measurePath: ([a, b]) => ({ distance: Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / GRID * 5 }) } };
-let msgId = 0;
-const makeMessage = data => {
-  const m = { id: "m" + ++msgId, ...structuredClone(data),
-    getFlag: (mod, k) => m.flags[mod]?.[k],
-    update: async change => { if (change.whisper) m.whisper = change.whisper; if (change.content) m.content = change.content; const c = change["flags.flight-plan.check"]; if (c) m.flags["flight-plan"].check = structuredClone(c); } };
-  chat.set(m.id, m); return m;
-};
-globalThis.ChatMessage = { getWhisperRecipients: () => [{ id: "gm" }], create: async d => makeMessage(d), getSpeaker: () => ({}) };
-let nextDie = 15;
-globalThis.Roll = class { async evaluate() { this.total = nextDie; return this; } async toMessage() {} };
-const users = [{ id: "gm", name: "GM", isGM: true }, { id: "p1", name: "Player", isGM: false }];
-users.get = id => users.find(u => u.id === id);
-users.activeGM = users[0];
-const combat = { id: "c1", round: 1, turn: 0, started: true, scene: null, combatants: [], combatant: null };
-let hubActive = false;
-globalThis.game = {
-  combat, user: { id: "gm", name: "GM", isGM: true, isActiveGM: true }, users, messages: chat, socket: { emit() {}, on() {} }, system: {},
-  modules: { get: id => id === "usedtp-logger" ? { api: { register: () => logger } }
-    : id === "table-rules" ? { active: hubActive, api: { register: (...a) => hubCalls.push(a) } } : { version: "0.8.0" } },
-  settings: { settings: { has: k => registered.some(r => r.key === k) }, get: (m, k) => settings.get(k) ?? registered.find(r => r.key === `${m}.${k}`)?.data.default,
-    register: (m, k, data) => registered.push({ key: `${m}.${k}`, data }) }
-};
-globalThis.fromUuid = async u => docs.get(u);
-
-const withFlags = obj => {
-  const flags = {};
-  return Object.assign(obj, { getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = structuredClone(v); }, unsetFlag: async (m, k) => { delete flags[k]; } });
-};
-function makeToken({ id, x, y = 0, disposition = 1, speed = 30, owner = true }) {
-  const actor = { uuid: `Actor.${id}`, type: owner ? "character" : "npc", isOwner: true, statuses: new Set(), items: [],
-    system: { attributes: { inspiration: false, hp: { value: 10 }, movement: { speeds: { walk: speed } } } }, sheet: { render() {} },
-    update: async c => { if ("system.attributes.inspiration" in c) actor.system.attributes.inspiration = c["system.attributes.inspiration"]; } };
-  const t = withFlags({ id, uuid: `Token.${id}`, name: id, disposition, width: 1, height: 1, elevation: 0, hidden: false, hasPlayerOwner: owner, actor, movementHistory: [], moves: 0,
-    _source: { x, y, elevation: 0, width: 1, height: 1 },
-    testUserPermission: u => u.isGM || (owner && u.id === "p1"),
-    getOccupiedGridSpaceOffsets: d => [{ i: Math.round(d.y / GRID), j: Math.round(d.x / GRID) }],
-    getCompleteMovementPath(path) {
-      const out = [{ ...path[0] }];
-      for (let k = 1; k < path.length; k++) {
-        let a = out.at(-1); const b = path[k];
-        while (a.x !== b.x) { a = { ...b, x: a.x + Math.sign(b.x - a.x) * GRID }; out.push(a); }
-      }
-      return out;
-    },
-    // Every square is difficult terrain here: cost 10, distance 5.
-    measureMovementPath: steps => ({ waypoints: steps.map((s, i) => ({ cost: i * (t.perStep ?? 5), distance: i * 5 })), cost: (steps.length - 1) * (t.perStep ?? 5), distance: (steps.length - 1) * 5 }),
-    async move(piece) {
-      const moved = Math.abs(piece.at(-1).x - this._source.x) / GRID;
-      this._source.x = piece.at(-1).x; this.movement = { id: `${id}-${++this.moves}` };
-      for (let i = 0; i < moved; i++) this.movementHistory.push({ cost: t.perStep ?? 5, movementId: this.movement.id });
-      return true;
-    }
-  });
-  t.parent = scene; scene.tokens.push(t); docs.set(t.uuid, t);
-  const cb = withFlags({ id: `cb-${id}`, tokenId: id, token: t });
-  combat.combatants.push(cb);
-  return t;
-}
-const scene = { id: "s1", tokens: [] };
-const reset = () => { scene.tokens.length = 0; combat.combatants.length = 0; chat.clear(); errors.length = 0; notes.length = 0; settings.clear(); };
-
-const F = await import("../scripts/features.mjs");
-const R = await import("../scripts/reaction.mjs");
-const O = await import("../scripts/override.mjs");
-const C = await import("../scripts/checks.mjs");
-const E = await import("../scripts/execute.mjs");
-const T = await import("../scripts/tokens.mjs");
-const TR = await import("../scripts/movement-traits.mjs");
-F.registerFeatureSettings();
-const oas = () => [...chat.values()].filter(m => m.flags["flight-plan"].kind === "oa");
-const tick = () => new Promise(r => setTimeout(r, 20));
-
-const M = await import("../scripts/movement-core.mjs");
-const P = await import("../scripts/pricing.mjs");
-const CN = await import("../scripts/constraints.mjs");
-const CP = await import("../scripts/compel.mjs");
-const SP = await import("../scripts/spaces.mjs");
-const at = (x, y = 0) => ({ x: x * GRID, y: y * GRID });
-// 5 ft per step; crawl, and climb or swim without that speed, cost double.
-function mover(opts) {
-  const t = makeToken(opts);
-  t.measureMovementPath = steps => {
-    let cost = 0;
-    const speeds = t.actor.system.attributes.movement.speeds;
-    return { waypoints: steps.map((s, i) => {
-      if (i) cost += s.action === "crawl" || (["climb", "swim"].includes(s.action) && !speeds[s.action]) ? 10 : 5;
-      return { cost, distance: i * 5 };
-    }) };
-  };
-  t.actor.toggleStatusEffect = async (id, { active }) => { if (active) t.actor.statuses.add(id); else t.actor.statuses.delete(id); };
-  return t;
-}
-const go = (t, points, extra = {}) => E.executePlan({ tokenUuid: t.uuid, waypoints: points, from: "gm", ...extra });
+import { F, T, M, P, CN, CP, SP, at, reset, mover, go, errors, hooks } from "./support/move-env.mjs";
 
 await test("Speed for each movement type", () => {
   const s = { walk: 30, fly: 60, climb: 0, burrow: 0 };
@@ -241,6 +133,6 @@ await test("a failing compel handler reaches the logger", async () => {
   reset();
   F.registerFeatureHooks();
   await hooks.get("deleteActiveEffect")[0]({ get statuses() { throw new Error("boom"); } });
-  assert.deepEqual(errors.at(-1), ["deleteActiveEffect", "boom"]);
+  assert.deepEqual(errors().at(-1), ["deleteActiveEffect", "boom"]);
 });
 
