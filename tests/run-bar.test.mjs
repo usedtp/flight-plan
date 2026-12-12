@@ -1,5 +1,6 @@
 // Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-bar.test.mjs
 import assert from "node:assert/strict";
+import { settle } from "./support/settle.mjs";
 import { combat, makeToken, scene, add, T, store, settings, gmUser, asPlayer, L, GT, src, baseSummary, AV, GC, labels, ids, area, goblin, hinder, test } from "./support/run-env.mjs";
 
 // ---------- dismissing the bar ----------
@@ -57,7 +58,7 @@ await test("dismiss: a failing hide from the key reaches the logger", async () =
   store.barHidden = { combatId: "c1", seen: [] };
   game.settings.set = async () => { throw new Error("disk full"); };
   assert.equal(P.onToggleKey(), true, "key consumed");
-  await new Promise(r => setTimeout(r, 10));
+  await settle();
   assert.deepEqual(errors[0], ["bar show", "disk full"]);
   combat.started = false;
   assert.equal(P.onToggleKey(), false, "no combat: key left alone");

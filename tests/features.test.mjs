@@ -1242,4 +1242,22 @@ await test("FP-2: open requests counted per token in one pass; FP-4: combat-end 
     { _id: "c", "flags.flight-plan.-=wallOnce": null }
   ]]]);
 });
+await test("combat-end flags are really gone from the tokens after dropFlags, other flags stay (the -= removal on the kit's documents)", async () => {
+  reset();
+  const a = makeToken({ id: "fa", x: 0 });
+  const b = makeToken({ id: "fb", x: 100 });
+  await a.setFlag("flight-plan", "drag", { ids: ["fb"] });
+  await a.setFlag("flight-plan", "ready", { trigger: "x" });
+  await a.setFlag("flight-plan", "plan", { legs: [] });
+  await b.setFlag("flight-plan", "wallOnce", { w: 1 });
+  let updates = 0;
+  const update = scene.updateEmbeddedDocuments.bind(scene);
+  scene.updateEmbeddedDocuments = async (...args) => { updates++; return update(...args); };
+  try {
+    await F.dropFlags([a, b], ["drag", "ready", "wallOnce"]);
+  } finally { delete scene.updateEmbeddedDocuments; }
+  assert.equal(updates, 1, "one write for the scene");
+  assert.deepEqual([a.getFlag("flight-plan", "drag"), a.getFlag("flight-plan", "ready"), b.getFlag("flight-plan", "wallOnce")], [undefined, undefined, undefined]);
+  assert.deepEqual(a.getFlag("flight-plan", "plan"), { legs: [] }, "a flag not in the list stays");
+});
 

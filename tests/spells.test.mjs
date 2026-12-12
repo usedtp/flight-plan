@@ -1,6 +1,7 @@
 // Spells, features and extra moves (0.16.0). Run: node --test tests/spells.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { settle } from "./support/settle.mjs";
 import { escapeHTML } from "./support/foundry.mjs";
 import "./support/logger.mjs";
 
@@ -87,7 +88,7 @@ const T = await import("../scripts/tokens.mjs");
 const TR = await import("../scripts/movement-traits.mjs");
 F.registerFeatureSettings();
 const oas = () => [...chat.values()].filter(m => m.flags["flight-plan"].kind === "oa");
-const tick = () => new Promise(r => setTimeout(r, 20));
+const tick = settle;
 
 const M = await import("../scripts/movement-core.mjs");
 const P = await import("../scripts/pricing.mjs");
@@ -260,7 +261,7 @@ await test("B69 a goblin walking into a readied fighter's reach is stopped there
   await X.onReadyMessage({ tokenUuid: pc.uuid, from: "gm", ready: { kind: "action", goal: "attack", label: "Longsword attack", use: null, trigger: { type: "reach" } } });
   assert.equal(X.readyEntries(foe, [{ ...at(4), width: 1, height: 1 }, { ...at(1), width: 1, height: 1 }], 1).size, 1, "found on the path");
   const run = go(foe, [...east(1), ...east(3)]);
-  await new Promise(r => setTimeout(r, 50));
+  await settle();
   const card = [...chat.values()].find(m => m.flags["flight-plan"].kind === "pam");
   assert.ok(card, `pause card; cards ${[...chat.values()].map(m => m.flags["flight-plan"].kind)}; errors ${JSON.stringify(errors)}`);
   assert.deepEqual([foe._source.x, foe._source.y], [100, 0], "held on the first square inside");

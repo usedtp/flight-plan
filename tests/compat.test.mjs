@@ -1,5 +1,6 @@
 // FP-12: private Foundry and dnd5e calls in one place. Run: node --test tests/compat.test.mjs
 import assert from "node:assert/strict";
+import { settle } from "./support/settle.mjs";
 import { test } from "node:test";
 const notes = [];
 const logger = { error() {}, warn: (m) => notes.push(m), info() {}, debug() {}, unclear: (k, m) => notes.push(m), guard: async (l, fn) => fn() };
@@ -27,7 +28,7 @@ await test("present members are called through", async () => {
   assert.equal(C.hasFalling(doc), true);
   assert.equal(C.isFalling(doc, { position: { elevation: 5 } }), true);
   let settled = false;
-  await C.fallSettled({ _falling: new Promise(r => setTimeout(() => { settled = true; r(); }, 5)) });
+  await C.fallSettled({ _falling: settle(3).then(() => { settled = true; }) });
   assert.equal(settled, true, "waits for dnd5e's fall");
   assert.deepEqual(C.privateApis({ token, tokenDoc: doc }).map(([, ok]) => ok), [true, true, true, true, true]);
 });

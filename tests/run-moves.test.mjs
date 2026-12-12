@@ -1,5 +1,6 @@
 // Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-moves.test.mjs
 import assert from "node:assert/strict";
+import { settle } from "./support/settle.mjs";
 import { catchGMRequests } from "./support/foundry.mjs";
 import { flags, chat, sheetsOpened, combat, makeToken, scene, add, G, T, E, R, PR, src, goblin, test } from "./support/run-env.mjs";
 
@@ -62,7 +63,7 @@ await test("opportunity attack: pauses before leaving reach, opens attacker shee
   const pc = add(makeToken({ id: "pc4", x: 0, y: 0, speed: 30 }));
   add(makeToken({ id: "goblin", x: 100, y: 100, disposition: -1, owner: false }));
   const run = E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "player" });
-  await new Promise(r => setTimeout(r, 20));
+  await settle();
   // Goblin at (1,1) reaches cols 0..2 of row 0. Leaving reach = step from col 2 to col 3. Pause at col 2.
   assert.equal(pc._source.x, 200, "paused at the last square inside reach");
   assert.deepEqual(sheetsOpened, ["goblin"]);
@@ -77,7 +78,7 @@ await test("opportunity attack: Stop here ends the move and drops the rest", asy
   const pc = add(makeToken({ id: "pc5", x: 0, y: 0 }));
   add(makeToken({ id: "orc", x: 100, y: 100, disposition: -1, owner: false }));
   const run = E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "player" });
-  await new Promise(r => setTimeout(r, 20));
+  await settle();
   E.resolvePause(chat.find(c => c.flags["flight-plan"].kind === "oa").flags["flight-plan"].planId, "stop");
   await run;
   assert.equal(pc._source.x, 200);
@@ -165,7 +166,7 @@ await test("reach weapon (10 ft) extends where the pause happens", async () => {
   const pc = add(makeToken({ id: "pc7", x: 0, y: 0, speed: 40 }));
   add(makeToken({ id: "pike", x: 100, y: 100, disposition: -1, owner: false, weapons: [{ type: "weapon", system: { range: { reach: 10 } } }] }));
   const run = E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 700, y: 0 }], from: "player" });
-  await new Promise(r => setTimeout(r, 20));
+  await settle();
   assert.equal(pc._source.x, 300, "10 ft reach covers cols 0..3");
   E.resolvePause(chat.find(c => c.flags["flight-plan"].kind === "oa").flags["flight-plan"].planId, "continue");
   await run;
@@ -236,7 +237,7 @@ await test("Back after an Opportunity Attack needs the GM", async () => {
   const pc = add(makeToken({ id: "pc15", x: 0, y: 0 }));
   add(makeToken({ id: "gob2", x: 100, y: 100, disposition: -1, owner: false }));
   const run = E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], fromPlan: true, from: "player" });
-  await new Promise(r => setTimeout(r, 20));
+  await settle();
   E.resolvePause(chat.find(c => c.flags["flight-plan"].kind === "oa").flags["flight-plan"].planId, "continue");
   await run;
   await R.onBack({ tokenUuid: pc.uuid });

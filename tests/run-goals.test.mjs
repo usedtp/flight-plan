@@ -1,5 +1,6 @@
 // Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-goals.test.mjs
 import assert from "node:assert/strict";
+import { settle } from "./support/settle.mjs";
 import { flags, chat, combat, docs, makeToken, scene, GT, src, GC, mk, groupOf, labels, ids, allGoals, spellOf, area, SPHERE10, spellItem, act, goblin, hinder, test } from "./support/run-env.mjs";
 
 // ---------- 05b section 18.0 and 18.1: the goal tree (0.27.0, B74) ----------
@@ -420,13 +421,13 @@ await test("self-test 'Card: Ask to allow' waits for the card, not only for the 
   const steps = {};
   const t = { step: (name, fn) => { steps[name] = fn; }, ok: (v, m) => assert.ok(v, m), equal: (a, b, m) => assert.equal(a, b, m) };
   const until = async (fn, message) => {
-    for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 5)); }
+    for (let i = 0; i < 100; i++) { if (fn()) return; await settle(1); }
     throw new Error(typeof message === "function" ? message() : message);
   };
   const cardButton = async (_t, card, action) => {
     if (action === "fp-allow-no") { card.content += "GM: refused"; return; }
     await ft.setFlag("flight-plan", "override", { allow: true, combat: game.combat.id });
-    setTimeout(() => { card.content += "GM: allowed"; }, 30); // the card is saved later
+    settle(3).then(() => { card.content += "GM: allowed"; }); // the card is saved a few turns later
   };
   const create = ChatMessage.create;
   ChatMessage.create = async d => ({ id: "allow" + chat.push(d), content: d.content ?? "" });
