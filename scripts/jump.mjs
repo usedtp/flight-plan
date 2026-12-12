@@ -7,7 +7,7 @@
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { activeCombat, label, ledger, origin, speedFor, updateLedger } from "./tokens.mjs";
 import { findJumps, jumpKind, jumpLimit, ledgeReach, replaceStretch, runUp, runUpNeeded, SPRING } from "./jump-core.mjs";
-import { deadlyWhy, leapLimit, leapTraits, useLeap } from "./leap-core.mjs";
+import { deadlyWhy, leapLimit, leapTraits, resolveText, useLeap } from "./leap-core.mjs";
 
 const norm = s => String(s ?? "").trim().toLowerCase();
 const round = n => Math.round(n * 10) / 10;
@@ -45,7 +45,14 @@ export function creatureHeight(actor) {
 
 /** Monster leap traits (Monster Manual): Leap, Standing Leap, Running Leap, Deadly Leap. */
 export function traitsOf(actor) {
-  const list = items(actor).filter(i => /leap/i.test(i.name ?? "")).map(i => ({ name: i.name, text: i.system?.description?.value ?? "" }));
+  const list = items(actor).filter(i => /leap/i.test(i.name ?? "")).map(i => {
+    const acts = i.system?.activities;
+    const lookup = (path, id) => {
+      const from = id ? (acts?.get?.(id) ?? acts?.[id] ?? null) : i.system;
+      return path === "name" ? i.name : String(path).split(".").reduce((o, k) => o?.[k], from);
+    };
+    return { name: i.name, text: resolveText(i.system?.description?.value ?? "", lookup) };
+  });
   return list.length ? leapTraits(list, actor?.name) : { leap: null, standing: null, running: null, deadly: null };
 }
 

@@ -694,7 +694,7 @@ export async function layoutSteps(t, h) {
   }, { proposals: true });
   await layoutStep("Bar name: pressing it opens the creature's sheet and centres the canvas on its token (B94)", async () => {
     await ft.actor.sheet?.close?.();
-    await pickCreature(ft.id);
+    await pickCreature(t, ft);
     await until(() => name() !== "", "the bar names a creature");
     await t.press(`${BAR} .fp-name[data-fp="who"]`, { label: "the bar's name" });
     await until(() => ft.actor.sheet?.rendered, "the creature's sheet is open");

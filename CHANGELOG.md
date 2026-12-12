@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.50.2
+- **Fix (monster leaps):** dnd5e's own monsters keep their leap numbers in enrichers, not plain words. The 2024 Bulette's Leap reads "jumps up to [lookup of the activity's range] feet", and the 2014 Bulette's Standing Leap writes "long jump" as a rules reference. Leap numbers are now read through these, so a compendium creature gets its real numbers (the 2014 Bulette's Standing Leap is 30 and 15 ft, not the 20 and 10 fallback).
+- **Fix in the self-test:** the "Bar name" step called its helper the wrong way and stopped with "Cannot read properties of undefined (reading 'id')" before pressing the name. The module was not at fault.
+- **Fix in the self-test:** the Bulette step took the first Bulette found, which in a live world was the 2014 one. It now looks in dnd5e's 2024 monsters first and checks Leap reads 30 ft for 10.
+
 ## 0.50.1
 - **Live self-test covers the goals bar by itself.** New step: dnd5e's own Stunning Strike and a "Maneuver: Trip Attack" feature show as Control goals. Before, this was a check done by hand.
 - **Fix in the self-test:** the goal tree step still expected Fireball to be hidden, as it was before 0.48.2 listed spells of every level, so it would have failed on the next run. It now expects Fireball in the area spell list.

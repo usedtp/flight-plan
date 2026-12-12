@@ -82,6 +82,10 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - planner-edit howChoices has `if (jumping) for ... ; else out.push(jump)`: a line added between them takes the else. tests/planner.test.mjs caught it. (2026-12-12, during the 0.50.0 build, not released)
 - 0.48.2 raised the spell level limit but left the live self-test step "Goal tree: spells and a Potion of Healing..." asserting Fireball is hidden, so the next live run would fail. When a change flips a rule, grep scripts/selftest*.mjs for the old outcome too: Node tests do not run the live steps. Fixed in 0.50.1. (2026-12-12, found by reading the step)
 
+- dnd5e's monster items put numbers in enrichers: 2024 Leap is "[[lookup @range.value activity=ID]] feet by [[lookup @activation.condition activity=ID]]", 2014 Standing Leap writes "&amp;reference[long jump]". Text patterns must run on resolved text (leap-core resolveText). Live run 0.50.0 showed the 2014 Bulette read as the 20/10 fallback. (2026-12-12, dnd5e release-6.1.2 packs/_source/actors24 and monsters monstrosity/bulette.yml)
+- dnd5e has two Bulettes: actors24 (2024: Deadly Leap, Leap) and monsters (2014: "Deadly leap", Standing Leap). A self-test that searches dnd5e packs by name must prefer the 2024 pack. (2026-12-12, live run)
+- A self-test helper's call shape is easy to get wrong: pickCreature takes (t, token), and "Bar name" passed ft.id. Node tests never run that step; read the helper's signature before using it. (2026-12-12, live run 0.50.0)
+
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
 - scripts/selftest-movement.mjs and selftest-bar.mjs wrote table-rules `allowHouseRules` with `game.settings.set`, which skips every module's allow key, and passed `{ whisper: true }`. Fixed in 0.43.1 with `setMaster` (table-rules `api.setAllowed`) and `notice: "gm"`. Source: table-rules build, LEARNINGS. (2026-12-11)

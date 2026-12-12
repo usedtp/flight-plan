@@ -12,6 +12,22 @@ const norm = s => String(s ?? "").replace(/’/g, "'").replace(/\s*\(.*\)\s*$/, 
 const plain = html => String(html ?? "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
 const num = (text, re) => { const m = text.match(re); return m ? m.slice(1).map(Number) : null; };
 
+/**
+ * dnd5e's own monster text puts numbers in enrichers: "[[lookup @range.value activity=ID]]" (2024 Leap) and
+ * "&reference[long jump]" (2014 Standing Leap). Resolve them to plain words before the patterns read the text.
+ * lookup(path, activityId) gives the value from the item or the named activity; a label in {braces} wins.
+ */
+export function resolveText(html, lookup = () => null) {
+  return String(html ?? "")
+    .replace(/\[\[lookup\s+@([\w.]+)([^\]]*)\]\](?:\{([^}]*)\})?/gi, (m, path, opts, label) => {
+      if (label !== undefined) return label;
+      const id = opts.match(/activity=(\S+)/)?.[1] ?? null;
+      const v = lookup(path, id);
+      return v === null || v === undefined ? "" : String(v);
+    })
+    .replace(/&(?:amp;)?reference\[([^\]]+)\]/gi, (m, ref) => ref.replace(/\s+\w+=\S+/g, ""));
+}
+
 /** Monster Manual numbers by creature, for an item with no text. */
 const LEAP_BY_CREATURE = { barlgura: [40, 10], "thri-kreen marauder": [15, 5] };
 const STANDING_BY_CREATURE = { frog: [10, 5] };

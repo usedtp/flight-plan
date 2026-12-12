@@ -184,3 +184,29 @@ test("the How row offers Deadly Leap only to a creature that has it", async () =
   assert.ok(!PE.howChoices(goblin, { jumping: true }).some(([v]) => v === "deadlyjump"));
   assert.match(JM.limitText(bulette, "deadly"), /Deadly Leap \(Action\): 5 ft of movement to land on creatures up to 15 ft away/);
 });
+
+// dnd5e 6.1.2's own Bulettes (packs/_source/actors24 and monsters, monstrosity/bulette.yml): the numbers sit in enrichers.
+const DND5E = {
+  leap24: "<p>The [[lookup @name lowercase]]{monster} jumps up to [[lookup @range.value activity=C28C43DeD8iFtZMe]] feet by [[lookup @activation.condition activity=C28C43DeD8iFtZMe]].</p>",
+  standing14: "<p>The [[lookup @name lowercase]]{monster}'s &amp;reference[long jump] is up to 30 feet and its &amp;reference[high jump] is up to 15 feet, with or without a running start.</p>"
+};
+
+test("dnd5e's enriched text: lookups and references resolve to plain words", () => {
+  const acts = { C28C43DeD8iFtZMe: { range: { value: "30" }, activation: { condition: "spending 10 feet of movement" } } };
+  const lookup = (path, id) => path.split(".").reduce((o, k) => o?.[k], acts[id]);
+  assert.equal(L.resolveText(DND5E.leap24, lookup), "<p>The monster jumps up to 30 feet by spending 10 feet of movement.</p>");
+  assert.match(L.resolveText(DND5E.standing14), /long jump is up to 30 feet and its high jump is up to 15 feet/);
+});
+
+test("traitsOf reads dnd5e's 2024 Leap from its activity and the 2014 Standing Leap from its references", async () => {
+  const actor = env.actor({ id: "dnd5eBulette", name: "Bulette", type: "npc" });
+  await actor.createEmbeddedDocuments("Item", [
+    { name: "Leap", type: "feat", system: { description: { value: DND5E.leap24 },
+      // Not the default 30 and 10, so the numbers can only come from the activity.
+      activities: { C28C43DeD8iFtZMe: { range: { value: "40" }, activation: { condition: "spending 15 feet of movement" } } } } },
+    { name: "Standing Leap", type: "feat", system: { description: { value: DND5E.standing14 } } }
+  ]);
+  const traits = JM.traitsOf(actor);
+  assert.deepEqual(traits.leap, { feet: 40, cost: 15 });
+  assert.deepEqual(traits.standing, { long: 30, high: 15 });
+});

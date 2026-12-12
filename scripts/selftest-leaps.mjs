@@ -40,13 +40,16 @@ export async function leapSteps(t, h) {
   // What dnd5e's own monster data looks like: a Bulette from a dnd5e compendium, if there is one.
   await step("Monster leaps: a dnd5e compendium Bulette's items give Leap and Deadly Leap", async () => {
     let found = null;
-    for (const pack of game.packs.filter(p => p.documentName === "Actor" && p.metadata.packageName === "dnd5e")) {
+    // The 2024 pack (actors24) first: the 2014 Bulette has Standing Leap and an older Deadly Leap, not the 2024 Leap.
+    const packs = game.packs.filter(p => p.documentName === "Actor" && p.metadata.packageName === "dnd5e");
+    for (const pack of [...packs.filter(p => /24/.test(p.collection)), ...packs.filter(p => !/24/.test(p.collection))]) {
       const entry = (await pack.getIndex()).find(e => e.name === "Bulette");
       if (entry) { found = await pack.getDocument(entry._id); break; }
     }
     if (!found) return t.ok(true, "no Bulette in dnd5e's compendiums: nothing to read");
     const names = found.items.map(i => i.name).filter(n => /leap/i.test(n));
     const traits = traitsOf(found);
-    t.ok(!!traits.leap && !!traits.deadly, `Bulette items ${JSON.stringify(names)} read as ${JSON.stringify(traits)}`);
+    t.ok(!!traits.leap && !!traits.deadly, `Bulette (${found.pack}) items ${JSON.stringify(names)} read as ${JSON.stringify(traits)}`);
+    t.equal(`${traits.leap?.feet}/${traits.leap?.cost}`, "30/10", `Leap read from dnd5e's own text and activity (${found.pack})`);
   }, { on: jumpingOn() });
 }
