@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.50.0
+- **Monster leaps (2024 Monster Manual):** the planner prices them from the creature's own trait text, with the book's numbers when the text has none.
+  - **Leap (Bonus Action):** one jump a turn of up to the trait's distance for its cost, such as 30 ft for 10 ft (Bulette, Hezrou, Bullywugs, Lamia and others; Barlgura 40 for 10, Thri-kreen Marauder 15 for 5). Used only when a normal jump can't reach; it spends the Bonus Action.
+  - **Standing Leap:** the trait's Long and High Jump with or without a running start (Frog 10 and 5 ft; Giant Frog and Giant Toad 20 and 10 ft).
+  - **Running Leap:** a Long Jump of up to 25 ft after a 10 ft running start (Lion, Saber-Toothed Tiger). A standing jump stays half the Strength score.
+  - **Deadly Leap (Bulette):** a new How choice for a creature that has it. It costs 5 ft, reaches 15 ft and must land on a Large or smaller creature; it uses the Action, once a turn. The GM gets a card naming the creatures landed on, with a 5 ft push button for each one that makes its save. A creature that fails stays in the space, Prone.
+
 ## 0.49.0
 - **Class, species and weapon mastery abilities in the goals:** the goals bar lists them beside spells and items, under the goal they serve.
   - Control: Stunning Strike, Trip Attack, Pushing Attack, Menacing Attack, Cunning Strike (Trip), Hill's Tumble, Turn Undead (a Cleric's Channel Divinity), and a mastered weapon's Topple or Push.

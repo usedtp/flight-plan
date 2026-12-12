@@ -8,6 +8,7 @@ import { clearLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
 import { keepAloft, onDismountMessage, onInfluenceMessage, onMountDashMessage, onMountEffect, onMountCombatStart, onMountForced, onMountMessage, onMountMove, onTokenGone, onTokenHud, registerMountButtons } from "./mounts.mjs";
 import { onUrgeMessage, registerExploreButtons } from "./explore.mjs";
+import { registerLeapButtons } from "./leaps.mjs";
 import { afterForced } from "./forced.mjs";
 import { dropLinked } from "./spaces.mjs";
 import { isSkipped, skipEntry, turnGroup } from "./companions.mjs";
@@ -407,6 +408,7 @@ export function registerFeatureButtons() {
   registerHoldButtons(handlers, gmOnly);
   registerMountButtons(gmOnly);
   registerExploreButtons(gmOnly);
+  registerLeapButtons(gmOnly);
   // The Nimble Escape card.
   handlers["fp-hide"] = gmOnly(async m => {
     await onHideMessage({ tokenUuid: m.getFlag(MODULE_ID, "tokenUuid") });

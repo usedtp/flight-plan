@@ -1,11 +1,13 @@
 /**
  * Jumping (2024 PHB, 2024 DMG): limits, running or standing, High Jump landings, Long Jump into Difficult Terrain.
  * Ledger (per turn): jumpDouble (Step of the Wind), jumpMultiplier (GM), jumpSpring (the 10 ft jump is used).
- * Plan points carry fpJump: "long" or "high".
+ * Plan points carry fpJump: "long", "high" or "deadly" (Deadly Leap).
+ * Ledger (per turn), monster leaps: leapUsed (Leap, the Bonus Action), deadlyUsed (Deadly Leap, the Action).
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { activeCombat, label, ledger, origin, speedFor, updateLedger } from "./tokens.mjs";
 import { findJumps, jumpKind, jumpLimit, ledgeReach, replaceStretch, runUp, runUpNeeded, SPRING } from "./jump-core.mjs";
+import { deadlyWhy, leapLimit, leapTraits, useLeap } from "./leap-core.mjs";
 
 const norm = s => String(s ?? "").trim().toLowerCase();
 const round = n => Math.round(n * 10) / 10;
@@ -41,16 +43,23 @@ export function creatureHeight(actor) {
   return { tiny: 2.5, sm: 4, med: 5, lg: 10, huge: 15, grg: 20 }[actor?.system?.traits?.size] ?? 5;
 }
 
-/** The longest jump right now. */
-export function limitFor(tokenDoc, kind, running, { current = true } = {}) {
+/** Monster leap traits (Monster Manual): Leap, Standing Leap, Running Leap, Deadly Leap. */
+export function traitsOf(actor) {
+  const list = items(actor).filter(i => /leap/i.test(i.name ?? "")).map(i => ({ name: i.name, text: i.system?.description?.value ?? "" }));
+  return list.length ? leapTraits(list, actor?.name) : { leap: null, standing: null, running: null, deadly: null };
+}
+
+/** The longest jump right now. ran: feet of run-up, for Running Leap (default: a full running start when running). */
+export function limitFor(tokenDoc, kind, running, { current = true, ran = null } = {}) {
   const actor = tokenDoc.actor;
   const jumper = hasItem(actor, "Jumper");
   const ability = actor?.system?.abilities?.[jumper ? "dex" : "str"];
   const l = current ? ledger(tokenDoc) : {};
-  return jumpLimit({
+  const feet = jumpLimit({
     kind, score: Number(ability?.value) || 10, mod: Number(ability?.mod) || 0, running,
     double: !!l.jumpDouble, multiplier: l.jumpMultiplier ?? 1, plus: hasEffect(actor, "Peerless Athlete") ? 10 : 0
   });
+  return leapLimit(feet, { kind, ran: ran ?? (running ? Infinity : 0), traits: traitsOf(actor) });
 }
 
 /**
@@ -91,33 +100,44 @@ export function priceJumps(tokenDoc, { points, steps, segments, costs, distances
   const onFoot = highRunUp() === "walkOrCrawl" ? ["walk", "crawl"] : ["walk"];
   const spring = current && !ledger(tokenDoc).jumpSpring ? springSource(actor) : null;
   let springLeft = !!spring;
+  const traits = traitsOf(actor);
+  const l = current ? ledger(tokenDoc) : {};
+  let leapLeft = current && !l.leapUsed ? traits.leap : null;
   const jumps = [];
   for (const found of findJumps(points, segments)) {
     const { k, from, to } = found;
     const point = points[k];
     const a = steps[from], b = steps[to];
     const rise = (b.elevation ?? 0) - (a.elevation ?? 0);
-    const kind = rise > 0 ? jumpKind(point, a) : "long";
+    const kind = point.fpJump === "deadly" ? "deadly" : rise > 0 ? jumpKind(point, a) : "long";
     const flat = i => canvas.grid.measurePath([{ x: a.x, y: a.y }, { x: steps[i].x, y: steps[i].y }]).distance;
     const ran = runUp(steps, distances, from, { actions: kind === "high" ? onFoot : null, breaks });
     const running = ran >= need - 1e-6;
-    const limit = limitFor(tokenDoc, kind, running, { current });
+    const limit = kind === "deadly" ? (traits.deadly?.range ?? 0) : limitFor(tokenDoc, kind, running, { current, ran });
     const length = kind === "high" ? rise : flat(to);
     const along = [];
     for (let i = from; i <= to; i++) along.push(kind === "high" ? Math.max(0, Math.min((steps[i].elevation ?? 0) - (a.elevation ?? 0), rise)) : flat(i));
-    const caught = kind === "high" && !steps[to + 1]?.fpDown && length > limit;
+    const deadly = kind === "deadly";
     // The 10 ft jump is used only when it helps.
-    const useSpring = springLeft && Math.max(length, flat(to)) <= SPRING.feet + 1e-6 && (length > SPRING.cost || length > limit);
+    const useSpring = !deadly && springLeft && Math.max(length, flat(to)) <= SPRING.feet + 1e-6 && (length > SPRING.cost || length > limit);
+    // Leap (Bonus Action): only when a normal jump can't reach.
+    const leapNow = !deadly && !useSpring && useLeap(leapLeft, { length: Math.max(length, flat(to)), limit });
+    const caught = kind === "high" && !steps[to + 1]?.fpDown && length > limit && !leapNow;
     let values = along;
     // A ledge caught with the arms: only the height of the jump itself is movement.
     if (caught) values = along.map(v => Math.min(v, limit));
     if (useSpring) { springLeft = false; values = along.map(v => Math.min(v, SPRING.cost)); }
+    if (leapNow) { values = along.map(v => Math.min(v, leapLeft.cost)); }
+    const leap = leapNow ? leapLeft : null;
+    if (leapNow) leapLeft = null;
+    if (deadly) values = along.map(v => Math.min(v, traits.deadly?.cost ?? v));
 
     let why = null;
     if (point.fpProne ?? startProne) why = "Prone: stand up to jump";
     else if (!walk) why = "Speed 0: can't jump";
+    else if (deadly) why = deadlyWhy(traits.deadly, { length, used: !!l.deadlyUsed, occupants: null });
     else if (kind === "long" && rise > 1e-6) why = "A Long Jump can't gain height: use High Jump";
-    else if (!useSpring) {
+    else if (!useSpring && !leap) {
       const name = `${kind === "high" ? "High" : "Long"} Jump`;
       if (kind === "high" && flat(to) > canvas.grid.distance + 1e-6) why = "High Jump goes up: land no more than one square away";
       else {
@@ -136,7 +156,7 @@ export function priceJumps(tokenDoc, { points, steps, segments, costs, distances
       costs = replaceStretch(costs, to, end, none);
       distances = replaceStretch(distances, to, end, none);
     }
-    jumps.push({ k, from, to, kind, running, ran, length, limit, spring: useSpring ? spring : null, caught, why });
+    jumps.push({ k, from, to, kind, running, ran, length, limit, spring: useSpring ? spring : null, leap, deadly: deadly ? traits.deadly : null, caught, why });
   }
   return { costs, distances, jumps };
 }
@@ -145,16 +165,24 @@ export function priceJumps(tokenDoc, { points, steps, segments, costs, distances
 export function jumpText(j) {
   const kind = j.kind === "high" ? "high" : "long";
   if (j.spring) return `${round(j.length)} ft jump (${j.spring}) for ${SPRING.cost} ft`;
+  if (j.deadly) return `${round(j.length)} ft Deadly Leap (Action) for ${j.deadly.cost} ft`;
+  if (j.leap) return `${round(Math.max(j.length, 0))} ft Leap (Bonus Action) for ${j.leap.cost} ft`;
   return `${round(j.length)} ft ${kind} jump, ${j.running ? "running" : "standing"} (limit ${round(j.limit)})`;
 }
 
 /** What the picker shows for each kind. */
 export function limitText(tokenDoc, kind) {
+  const traits = traitsOf(tokenDoc.actor);
+  if (kind === "deadly") {
+    const d = traits.deadly;
+    return d ? `Deadly Leap (Action): ${d.cost} ft of movement to land on creatures up to ${d.range} ft away.` : "No Deadly Leap.";
+  }
+  const leapNote = traits.leap && !ledger(tokenDoc).leapUsed ? ` Leap (Bonus Action): up to ${traits.leap.feet} ft for ${traits.leap.cost} ft.` : "";
   const spring = springSource(tokenDoc.actor);
   const need = runUpNeeded(isAthlete(tokenDoc.actor));
   const name = kind === "high" ? "High Jump" : "Long Jump";
   const extra = spring && !ledger(tokenDoc).jumpSpring ? ` ${spring}: one jump up to ${SPRING.feet} ft for ${SPRING.cost} ft.` : "";
-  return `${name}: ${round(limitFor(tokenDoc, kind, true))} ft after ${need} ft of movement, ${round(limitFor(tokenDoc, kind, false))} ft standing.${extra}`;
+  return `${name}: ${round(limitFor(tokenDoc, kind, true))} ft after ${need} ft of movement, ${round(limitFor(tokenDoc, kind, false))} ft standing.${extra}${leapNote}`;
 }
 
 /** Why the creature can't jump at all, or null. */

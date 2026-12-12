@@ -34,8 +34,8 @@
     "rare": true
   },
   "jumps": {
-    "files": ["scripts/selftest-jumps.mjs", "scripts/jump.mjs", "scripts/jump-core.mjs"],
-    "node": ["tests/jump.test.mjs"],
+    "files": ["scripts/selftest-jumps.mjs", "scripts/selftest-leaps.mjs", "scripts/jump.mjs", "scripts/jump-core.mjs", "scripts/leap-core.mjs", "scripts/leaps.mjs"],
+    "node": ["tests/jump.test.mjs", "tests/leap.test.mjs"],
     "live": "jumps"
   },
   "teleports": {
