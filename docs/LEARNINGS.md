@@ -68,6 +68,12 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - goal-tree `MAX_SPELL_LEVEL` was 2 for a level 3 party; it is 9. Damage and healing goals come from activities, so only Control, Debuff, Buff, End a condition, Summon, Illusion and the familiar sight list name spells. Level 3 to 9 names come from dnd5e 6.1.2 `packs/_source/spells24` (sparse clone of tag release-6.1.2; the PHB text was not on this machine). Speeds, Proficiency Bonus and class features are read from dnd5e data or by feature name, so they follow level already. (2026-12-12, tests/levels.test.mjs fails 6 of 9 on 0.48.1)
 - dnd5e's spells24 pack uses SRD names without the wizard (Hideous Laughter, Black Tentacles, Irresistible Dance, Resilient Sphere, Faithful Hound); the PHB keeps them. Name lists need both. (2026-12-12, pack file names)
 
+## Abilities in the goals and the bar name (0.49.0)
+- Class, species and mastery abilities are rows in summarise's items (kind "gear", magic false), built by abilities-core.mjs from feature names, class names and equipped weapons. A new ability is one line there; the goal comes from its tag (control, debuff, buff, healing, damage). (2026-12-12, tests/abilities.test.mjs)
+- dnd5e weapon mastery: the weapon's own at system.mastery, its base weapon at system.type.baseItem, the actor's mastered bases at system.traits.weaponProf.mastery.value (as wm5e-auto-masteries reads them). Show a mastery only when the base is in that list. (2026-12-12, read from wm5e report.mjs and selftest.mjs; live: not yet)
+- A 2024 Cleric's Turn Undead and Divine Spark are uses of one feature named Channel Divinity, so check the class too; a Paladin's Channel Divinity is different. (2026-12-12, inferred from the 2024 class layout; live: not yet)
+- The kit's canvas has no animatePan or ping: tests/support/world.mjs gridScene adds recorders (KIT-GAP). A kit token's object is a getter: override it with defineProperty in a test. (2026-12-12, tests/show-creature.test.mjs)
+
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
 - scripts/selftest-movement.mjs and selftest-bar.mjs wrote table-rules `allowHouseRules` with `game.settings.set`, which skips every module's allow key, and passed `{ whisper: true }`. Fixed in 0.43.1 with `setMaster` (table-rules `api.setAllowed`) and `notice: "gm"`. Source: table-rules build, LEARNINGS. (2026-12-11)

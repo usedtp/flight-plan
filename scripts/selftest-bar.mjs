@@ -692,6 +692,16 @@ export async function layoutSteps(t, h) {
     t.equal(getPlan(ft)?.note, "over the table", `Accept made the note the plan's: ${JSON.stringify(getPlan(ft))}`);
     t.equal(getProposal(ft), null, "the suggestion is used up");
   }, { proposals: true });
+  await layoutStep("Bar name: pressing it opens the creature's sheet and centres the canvas on its token (B94)", async () => {
+    await ft.actor.sheet?.close?.();
+    await pickCreature(ft.id);
+    await until(() => name() !== "", "the bar names a creature");
+    await t.press(`${BAR} .fp-name[data-fp="who"]`, { label: "the bar's name" });
+    await until(() => ft.actor.sheet?.rendered, "the creature's sheet is open");
+    const c = ft.object?.center, p = canvas.stage?.pivot;
+    await until(() => c && p && Math.hypot(p.x - c.x, p.y - c.y) < canvas.grid.size, () => `canvas centred on the token: pivot ${p?.x},${p?.y}, token ${c?.x},${c?.y}`);
+    await ft.actor.sheet?.close?.();
+  });
 }
 
 /**

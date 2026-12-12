@@ -84,7 +84,7 @@ const drawPanel = () => log().guard("panel", () => {
     ${waitHtml}
     ${picker}
     <div class="fp-main">
-      <span class="fp-name">${esc(label(t))}</span>
+      <span class="fp-name" role="button" tabindex="0" data-fp="who" data-token="${esc(t.id)}" title="Open the sheet and show the token">${esc(label(t))}</span>
       <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${dashes.length ? ` · Dashed${dashes.length > 1 ? ` x${dashes.length}` : ""}` : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
       <span class="fp-right fp-head">${head("reaction")}</span>
     </div>

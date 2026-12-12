@@ -22,6 +22,7 @@
  */
 
 import { standUpCost } from "./geometry.mjs";
+import { featureAbilities, masteryAbilities } from "./abilities-core.mjs";
 
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
@@ -683,6 +684,13 @@ export function summarise(actor, ctx = {}) {
   }
   if (features.some(n => norm(n) === "second wind")) items.push({ name: "Second Wind", kind: "gear", magic: false, tags: ["healing"], scopes: ["single"], action: "Bonus Action", line2: "Bonus Action, self" });
   if (features.some(n => norm(n) === "lay on hands")) items.push({ name: "Lay on Hands", kind: "gear", magic: false, cures: ["poisoned"], action: "Bonus Action", line2: "Bonus Action, 5 points from the pool" });
+  // B68: class, species and weapon mastery abilities (abilities-core.mjs), after the healing above.
+  const classes = all.filter(i => i.type === "class").map(i => i.name);
+  const weapons = all.filter(i => i.type === "weapon" && i.system?.equipped)
+    .map(i => ({ name: i.name, mastery: i.system?.mastery ?? "", baseItem: i.system?.type?.baseItem ?? "" }));
+  const known = actor?.system?.traits?.weaponProf?.mastery?.value ?? [];
+  for (const r of [...featureAbilities(features, classes), ...masteryAbilities(weapons, known)])
+    if (!items.some(x => x.name === r.name)) items.push(r);
   // A stat block attack that grapples says so with an escape DC (18.3 Grapple, "its own grapple attack").
   const grappleAttacks = all.filter(i => ["weapon", "feat"].includes(i.type) && /escape\s+DC/i.test(i.system?.description?.value ?? "")
     && arr(i.system?.activities).some(a => a.type === "attack")).map(i => i.name);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.49.0
+- **Class, species and weapon mastery abilities in the goals:** the goals bar lists them beside spells and items, under the goal they serve.
+  - Control: Stunning Strike, Trip Attack, Pushing Attack, Menacing Attack, Cunning Strike (Trip), Hill's Tumble, Turn Undead (a Cleric's Channel Divinity), and a mastered weapon's Topple or Push.
+  - Debuff: Disarming Attack, Cunning Strike (Poison), Frost's Chill, and a mastered weapon's Sap or Slow.
+  - Buff: Rage, Bardic Inspiration, Rally, Stone's Endurance, Adrenaline Rush. Healing: Healing Hands, Divine Spark. Spell damage (AoE): Breath Weapon.
+  - A weapon mastery shows only for an equipped weapon whose mastery the character has. Vex, Graze, Cleave and Nick change only your own attack, so they are not goals. Features are found by name, with or without "Maneuver:" in front.
+- **Click the name on the bar** to open that creature's sheet and centre the canvas on its token, with a ping.
+
 ## 0.48.2
 - **Characters of level 1 to 20:** the goals bar lists spells of every level. Before, it hid spells of level 3 and up, so a character from level 5 on saw no Fireball, Haste or Hold Monster. Control, Debuff and Buff now know the level 3 to 9 spells, End a condition knows Greater Restoration, Heal and Power Word Heal, Summon knows Giant Insect, Conjure Elemental, Animate Objects, Summon Dragon, Conjure Fey and Faithful Hound, and Illusion knows Major Image, Seeming and Mislead.
 - A familiar's sight now helps the level 3 to 9 spells that target "a creature you can see"; Mass Healing Word counts as a Bonus Action spell.
