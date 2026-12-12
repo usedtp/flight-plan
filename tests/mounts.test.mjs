@@ -1,9 +1,8 @@
-// Mounts (0.18.0). Run: node tests/mounts.mjs
+// Mounts (0.18.0). Run: node --test tests/mounts.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { escapeHTML } from "./support/foundry.mjs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const GRID = 100;
 const errors = [], notes = [], settings = new Map(), cards = [];
@@ -187,5 +186,3 @@ await test("an error in a mount follow reaches the logger", async () => {
   assert.deepEqual(errors, [["mount follow", "boom"]]);
 });
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

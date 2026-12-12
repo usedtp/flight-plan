@@ -1,6 +1,6 @@
-// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node tests/run-familiar-sight.mjs
+// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-familiar-sight.test.mjs
 import assert from "node:assert/strict";
-import { flags, combat, makeToken, scene, add, store, L, GT, readFileSync, src, GC, mk, groupOf, ids, allGoals, spellOf, area, goblin, FSC, FSV, test, done } from "./support/run-env.mjs";
+import { flags, combat, makeToken, scene, add, store, L, GT, readFileSync, src, GC, mk, groupOf, ids, allGoals, spellOf, area, goblin, FSC, FSV, test } from "./support/run-env.mjs";
 
 // ---------- 05d section 20: see through a familiar's eyes (B72) ----------
 const base20 = { clear: true, inRange: true, needsSight: true, spell: "Mind Spike", youSee: false, mode: "both", looking: false,
@@ -322,4 +322,3 @@ await test("18.11 the row is a snapshot: taken when the bar opens outside combat
   assert.deepEqual(actor.f.mostUsed, ["retreat", "dodge"]);
 });
 
-done();

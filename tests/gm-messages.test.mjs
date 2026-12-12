@@ -1,9 +1,8 @@
-// FP-1: player-to-GM messages go through usedtp Logger GM requests, and the GM checks the real sender. Run: node tests/gm-messages.mjs
+// FP-1: player-to-GM messages go through usedtp Logger GM requests, and the GM checks the real sender. Run: node --test tests/gm-messages.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import { installFoundry, OWNERSHIP } from "usedtp-logger/test-kit";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const env = installFoundry({ users: [{ id: "gm1", name: "GM", isGM: true }, { id: "p1", name: "Ann" }, { id: "p2", name: "Bo" }] });
 const GR = await import("../node_modules/usedtp-logger/scripts/gm-request.mjs");
@@ -114,5 +113,3 @@ await test("no socket listener or socket send is left in shipped code", async ()
   assert.equal(m.socket, undefined, "module.json asks for no socket");
 });
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

@@ -1,9 +1,8 @@
-// Forced movement, grapples, restraints and dragging (0.11.0). Run: node tests/holds.mjs
+// Forced movement, grapples, restraints and dragging (0.11.0). Run: node --test tests/holds.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { escapeHTML } from "./support/foundry.mjs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const errors = [];
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {},
@@ -185,5 +184,3 @@ await test("B110 compelled path: the suggested end stays within the creature's f
   }
 });
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

@@ -1,12 +1,11 @@
-// FP-12: private Foundry and dnd5e calls in one place. Run: node tests/compat.mjs
+// FP-12: private Foundry and dnd5e calls in one place. Run: node --test tests/compat.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 const notes = [];
 const logger = { error() {}, warn: (m) => notes.push(m), info() {}, debug() {}, unclear: (k, m) => notes.push(m), guard: async (l, fn) => fn() };
 globalThis.UsedtpLogger = { forModule: () => logger };
 globalThis.game = { release: { generation: 14 }, system: { id: "dnd5e", version: "6.0.6" } };
 const C = await import("../scripts/compat.mjs");
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 await test("tested versions pass; another major logs once", () => {
   assert.equal(C.checkVersions(), true);
@@ -49,5 +48,3 @@ await test("missing members give the safe answer and are named once", async () =
   assert.deepEqual(C.privateApis({ token: {}, tokenDoc: {} }).filter(([, ok]) => !ok).length, 5);
 });
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

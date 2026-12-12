@@ -1,9 +1,8 @@
-// Companions (0.17.0). Run: node tests/companions.mjs
+// Companions (0.17.0). Run: node --test tests/companions.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { escapeHTML } from "./support/foundry.mjs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const errors = [], records = [], settings = new Map();
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {},
@@ -157,5 +156,3 @@ await test("21 GM warning on ready: the active GM gets one warning naming only t
 
 await test("no errors reached the logger", () => assert.deepEqual(errors, []));
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

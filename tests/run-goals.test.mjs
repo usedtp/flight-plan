@@ -1,6 +1,6 @@
-// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node tests/run-goals.mjs
+// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-goals.test.mjs
 import assert from "node:assert/strict";
-import { flags, chat, combat, docs, makeToken, scene, GT, src, GC, mk, groupOf, labels, ids, allGoals, spellOf, area, SPHERE10, spellItem, act, goblin, hinder, test, done } from "./support/run-env.mjs";
+import { flags, chat, combat, docs, makeToken, scene, GT, src, GC, mk, groupOf, labels, ids, allGoals, spellOf, area, SPHERE10, spellItem, act, goblin, hinder, test } from "./support/run-env.mjs";
 
 // ---------- 05b section 18.0 and 18.1: the goal tree (0.27.0, B74) ----------
 await test("18.0 frame shape: groups in order, every goal has id, label, group; nothing disabled or grey", () => {
@@ -574,4 +574,3 @@ await test("18.3 the Illusion goal is only for those spells: Blur or Invisibilit
   assert.equal(shows(mk({ spells: [spellOf("Minor Illusion", 0, { tags: ["illusion"] })] })), true);
 });
 
-done();

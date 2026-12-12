@@ -1,7 +1,7 @@
-// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node tests/run-moves.mjs
+// Node tests with a mocked Foundry (part of the old tests/run.mjs). Run: node --test tests/run-moves.test.mjs
 import assert from "node:assert/strict";
 import { catchGMRequests } from "./support/foundry.mjs";
-import { flags, chat, sheetsOpened, combat, makeToken, scene, add, G, T, E, R, PR, src, goblin, test, done } from "./support/run-env.mjs";
+import { flags, chat, sheetsOpened, combat, makeToken, scene, add, G, T, E, R, PR, src, goblin, test } from "./support/run-env.mjs";
 
 // ---------- geometry ----------
 await test("hostility: friendly vs hostile, neutral never", () => {
@@ -441,4 +441,3 @@ await test("FP-11: the GM's page going away writes the buffer", async () => {
   } finally { Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse }); }
 });
 
-done();

@@ -2,6 +2,7 @@
 // A call into a higher layer at event time (execute, planner, panel, checks) uses `await import()` instead.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { test } from "node:test";
 
 const dir = new URL("../scripts/", import.meta.url);
 const files = fs.readdirSync(dir).filter(f => f.endsWith(".mjs"));
@@ -29,10 +30,7 @@ const visit = v => {
 for (const f of files) if (!index.has(f)) visit(f);
 
 const lines = cycles.map(g => g.map(f => `${f} -> ${edges.get(f).filter(d => g.includes(d)).join(", ")}`).join("\n    "));
-try {
+await test("no import cycles in scripts/", () => {
+  assert.ok(files.length > 50, `found ${files.length} files`);
   assert.equal(cycles.length, 0, `import cycle in scripts/:\n    ${lines.join("\n\n    ")}`);
-  console.log(`ok   no import cycles (${files.length} files)\n1 passed, 0 failed`);
-} catch (err) {
-  console.log(`FAIL no import cycles\n    ${err.message}\n0 passed, 1 failed`);
-  process.exitCode = 1;
-}
+});

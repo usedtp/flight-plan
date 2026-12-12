@@ -1,9 +1,8 @@
-// B97: area spells on the map (05c section 19.6). Run: node tests/game-clock.mjs
+// B97: area spells on the map (05c section 19.6). Run: node --test tests/game-clock.test.mjs
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import "./support/logger.mjs";
-let pass = 0, failN = 0;
-const test = async (name, fn) => { try { await fn(); pass++; console.log("ok  ", name); } catch (e) { failN++; console.log("FAIL", name, "\n   ", e.stack); } };
 
 const errors = [];
 const logger = { error: (m, e) => errors.push([m, e?.message]), warn: (m, d) => errors.push([m, JSON.stringify(d)]), info() {}, debug() {},
@@ -203,5 +202,3 @@ await test("N12 Concentration ending removes the area in every scene, active GM 
   assert.deepEqual(errors, []);
 });
 
-console.log(`\n${pass} passed, ${failN} failed`);
-process.exit(failN ? 1 : 0);

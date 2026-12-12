@@ -4,9 +4,10 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 
 ## CI and tests (0.43.1)
 - CI is the shared usedtp workflow, pinned by SHA in .github/workflows/check.yml (`uses` SHA and `ci-ref` must match the `usedtp-logger` devDependency SHA). Required status check name: "check / check". `npm install` once before `npm test`. (2026-12-11)
-- Test files are plain scripts that print `ok`/`FAIL` lines, not `node --test`. `npm test` runs tests/all.mjs: every file in parallel, failures only, one total, exit 1 if any failed. Full output of one file: `node tests/<file>.mjs`. (2026-12-11, 16 files, about 6 s)
+- Tests are `node:test` files, tests/*.test.mjs (was plain scripts run by tests/all.mjs until 0.46.1). `npm test` runs them with usedtp-logger's failures-only reporter. Each file still awaits its top-level `test()` calls in order, so tests in a file run one after another and share module state. (2026-12-12)
+- A timer the code under test leaves running keeps a `node --test` file open (the old scripts hid it with process.exit). movement-log's 60 s flush timer did; it is `unref`'d since 0.46.1. `--test-force-exit` is no fix here: with top-level `await test()` it exits after the first test and the rest fail with "Promise resolution is still pending". (2026-12-12, 13 files hung until fixed)
 - Shared mock pieces are in tests/support/foundry.mjs (real escapeHTML from usedtp-logger/test-kit, `ownedBy`, `usersOf`). Do not write `escapeHTML: s => s` or `testUserPermission: () => true` in a new test. (2026-12-11)
-- jump, walls, scenarios and teleport tests build their mock by slicing tests/movement.mjs's source and running it with AsyncFunction; anything that block needs from an import must be passed in as a parameter (escapeHTML is). (2026-12-11, 4 files failed until fixed)
+- jump, walls, scenarios and teleport tests build their mock by slicing tests/movement.test.mjs's source and running it with AsyncFunction; anything that block needs from an import must be passed in as a parameter (escapeHTML is). (2026-12-11, 4 files failed until fixed)
 
 ## Messages to the GM (0.44.0)
 - All player-to-GM traffic is in scripts/gm-messages.mjs: `sendToGM` (GM request "message"), `sendLog` (GM request "log", 4 KB cap), `notifyOwners` (query "flight-plan.notify", GM only). No module socket; module.json has no `socket`. (2026-12-11)
