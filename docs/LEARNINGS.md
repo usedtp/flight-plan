@@ -13,6 +13,10 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - Shared mock pieces are in tests/support/foundry.mjs (real escapeHTML from usedtp-logger/test-kit, `ownedBy`, `usersOf`). Do not write `escapeHTML: s => s` or `testUserPermission: () => true` in a new test. (2026-12-11)
 - jump, walls, scenarios and teleport tests build their mock by slicing tests/movement.test.mjs's source and running it with AsyncFunction; anything that block needs from an import must be passed in as a parameter (escapeHTML is). (2026-12-11, 4 files failed until fixed)
 
+## Combat tracker marks (0.47.0)
+- Plan-ready mark: scripts/plan-mark.mjs. `renderCombatTracker` adds `.fp-plan-ready` into the row's `.token-name` (same selectors as the Reaction marker); `updateToken` with a `plan` or `-=plan` key under flags.flight-plan redraws `ui.combat` only when the token is in the shown combat. Core does not redraw the tracker for a flag change. savePlan unsets then sets, so one save redraws twice. (2026-12-12, Node tests; live step "the combat tracker marks a creature that has a saved path")
+- The kit has no `ui.combat` and no DOM: tests/support/world.mjs gives `ui.combat` (render count) and `env.trackerRoot(combat)`, rows whose inserted HTML reads back with `root.html(combatantId)` (KIT-GAP). (2026-12-12)
+
 ## Messages to the GM (0.44.0)
 - All player-to-GM traffic is in scripts/gm-messages.mjs: `sendToGM` (GM request "message"), `sendLog` (GM request "log", 4 KB cap), `notifyOwners` (query "flight-plan.notify", GM only). No module socket; module.json has no `socket`. (2026-12-11)
 - `mayAct(msg, sender)` runs before every handler and fails closed. Default subject is `msg.tokenUuid`; exceptions are in its `SUBJECT` table (check cards, Compel cards by caster, actor uuids for hit, compelSpell, strike). A new message type must be in main.mjs `GM_MESSAGES` or features.mjs `featureMessages`, or it is refused; give it a SUBJECT line if it acts on anything other than its own token. tests/gm-messages.mjs checks every listed type. (2026-12-11)

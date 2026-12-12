@@ -144,6 +144,28 @@ export function flightWorld(o = {}) {
     return combat;
   };
 
+  // KIT-GAP: ui.combat, the combat tracker app: the combat it shows and how often it redrew.
+  globalThis.ui.combat = { viewed: null, renders: 0, render() { this.renders++; } };
+  /**
+   * KIT-GAP: the combat tracker's rendered rows (no DOM in Node). One row per combatant with a .token-name part;
+   * what code inserts is kept as HTML: root.html(combatantId) reads it back.
+   */
+  env.trackerRoot = combat => {
+    const rows = new Map();
+    for (const cb of Array.from(combat.combatants)) {
+      const name = { html: "", insertAdjacentHTML(where, html) { this.html += html; } };
+      rows.set(cb.id, {
+        dataset: { combatantId: cb.id }, name,
+        querySelector: sel => (sel === ".token-name" ? name : sel.startsWith(".") && name.html.includes(sel.slice(1)) ? {} : null)
+      });
+    }
+    return {
+      querySelectorAll: () => [...rows.values()],
+      querySelector: sel => rows.get(/data-combatant-id="([^"]+)"/.exec(sel)?.[1]) ?? null,
+      html: id => rows.get(id)?.name.html ?? ""
+    };
+  };
+
   /** Errors the module logged, as [label, error message] (guard logs "<label> failed"). */
   env.errors = () => env.logged.filter(l => l.level === "error").map(l => [String(l.msg).replace(/ failed$/, ""), l.err?.message]);
   return env;

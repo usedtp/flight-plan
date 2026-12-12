@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.47.0
+- **Plan-ready mark on the combat tracker:** a route icon shows beside each creature that has a saved path, with its goal in the tooltip, and turns green when the path is set to run on its turn. The GM sees every mark, a player only their own, so the GM can see before a turn who still has to plan. The mark comes and goes as paths are saved, run or deleted.
+- README: removed "Planned: mounts" (mounts ship since 0.18.0).
+
 ## 0.46.2
 - Self-test: a scenario step that selects a creature now shows the scenario's combat again and selects once more when another started combat in the world takes the bar away (it timed out on "Familiar sight: what a player sees", owl-on, in the 0.46.1 live run). The step's check already did this (B111).
 

@@ -72,3 +72,5 @@
 /* 17b.2 Waiting for you (GM) */
 #flight-plan-panel .fp-wait { background: rgba(255, 170, 0, 0.15); border-left: 3px solid #fa0; padding: 2px 4px; }
 #flight-plan-panel .fp-wait-text { margin-right: 4px; }
+.fp-plan-ready { margin-left: 4px; opacity: 0.8; }
+.fp-plan-ready.fp-plan-armed { color: var(--color-level-success, #3a9d23); opacity: 1; }

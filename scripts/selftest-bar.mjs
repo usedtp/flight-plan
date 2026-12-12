@@ -141,6 +141,32 @@ export async function barDrawStep(t, h) {
   });
 }
 
+/** 0.47.0: the combat tracker shows a route mark beside a creature with a saved path, and drops it with the path. */
+export async function trackerMarkStep(t, h) {
+  const { clear, combat, east, ft, view } = h;
+  await t.step("the combat tracker marks a creature that has a saved path", async () => {
+    // asserts: scripts/plan-mark.mjs markPlans (renderCombatTracker), onPlanChange (updateToken redraws the tracker)
+    const entry = Array.from(combat.combatants).find(c => c.tokenId === ft.id);
+    t.ok(entry, "the fighter is in the sandbox combat");
+    if (!entry) return;
+    const mark = () => ui.combat?.element?.querySelector?.(`[data-combatant-id="${entry.id}"] .fp-plan-ready`) ?? null;
+    await clear();
+    try {
+      view();
+      await ui.combat?.render?.(true);
+      await t.until(() => ui.combat?.element?.querySelector?.(`[data-combatant-id="${entry.id}"]`), "the fighter's row on the tracker");
+      t.equal(mark(), null, "no mark before a path is saved");
+      await savePlan(ft, [{ waypoints: [east(2)] }]);
+      await t.until(() => mark(), "route mark after the path is saved");
+      t.equal(ui.combat.element.querySelectorAll(`[data-combatant-id="${entry.id}"] .fp-plan-ready`).length, 1, "one mark, even with two copies listening");
+      await savePlan(ft, []);
+      await t.until(() => !mark(), "the mark goes when the path is deleted");
+    } finally {
+      await savePlan(ft, []);
+    }
+  });
+}
+
 /** Bar buttons and their windows. */
 export async function buttonSteps(t, h) {
   const { SQ, cardButton, cardWith, dialog, east, fighter, fresh, ft, goblin, gt, lastWith, left, press, selectToken: select, state, until, square: where } = h;

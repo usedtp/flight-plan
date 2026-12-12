@@ -21,6 +21,7 @@ The bar is laid out by what each user does most.
   - **Undo** (right-click, two-finger tap, Ctrl+click on a Mac, Backspace, Delete or Ctrl+Z) removes the end square, then the last waypoint. **Start over** clears it.
   - **New leg:** start the next move, for move, act, move again. Legs after the first are shown fainter.
   - **Apply**, Enter or Esc locks the end square and saves the path. Only you and the GM see it.
+  - **Plan-ready mark:** a route icon beside your creature on the combat tracker while it has a saved path (green when set to run on its turn). The GM sees every creature's mark, so it is clear who still has to plan before their turn.
 - **Next** (your turn): moves along the next leg only. Click Next again for the following leg, after your action.
 - **Send to GM** (route approval on, the default): replaces Next. The GM approves, changes or refuses the leg; the bar says Waiting for the GM, with **Take it back**. A drag on your turn is sent the same way.
 - **Dash:** adds your Speed at once. Using Dash on your sheet too does not add it twice. The bar shows Dashed, with **Remove Dash**.
@@ -265,7 +266,6 @@ https://github.com/usedtp/flight-plan/releases/latest/download/module.json
 - The character sheet still shows magically reduced Speed under Freedom of Movement; Flight Plan's moves ignore the reduction.
 - Recommends Table Rules.
 - Cloak of the Bat bright light ignores walls.
-- Planned: mounts.
 
 ## Releases
 
