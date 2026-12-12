@@ -7,6 +7,6 @@
     "test": "node tests/all.mjs"
   },
   "devDependencies": {
-    "usedtp-logger": "github:usedtp/usedtp-logger#69d9ec2bfbfa5b58ce7908d64f58f669558da2af"
+    "usedtp-logger": "github:usedtp/usedtp-logger#bd31fd3cf69bd6814710fae4e8a224c7ddfada7c"
   }
 }
