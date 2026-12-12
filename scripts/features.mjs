@@ -2,6 +2,7 @@
  * Wiring for Reaction tracking, check cards, GM overrides and house rules.
  * Kept in one place so main.mjs and a pre-release dry run connect the same things.
  */
+import { deleted } from "./compat.mjs";
 import { FAMILIAR_SIGHT_CHOICES } from "./familiar-sight-core.mjs";
 import { clearLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
@@ -282,7 +283,7 @@ export async function dropFlags(tokens, keys) {
     const gone = keys.filter(k => t.getFlag(MODULE_ID, k));
     if (!gone.length) continue;
     const change = { _id: t.id };
-    for (const k of gone) change[`flags.${MODULE_ID}.-=${k}`] = null;
+    for (const k of gone) change[`flags.${MODULE_ID}.${k}`] = deleted();
     if (!byScene.has(t.parent)) byScene.set(t.parent, []);
     byScene.get(t.parent).push([t, change, gone]);
   }

@@ -19,6 +19,12 @@ const note = (key, msg, data) => {
   if (l.unclear) l.unclear(key, msg, data); else l.warn(msg, data);
 };
 
+/**
+ * The value that deletes a field in an update: `{ "flags.x.y": deleted() }`. Foundry v14's global `_del`
+ * (foundry.data.operators.ForcedDeletion); the old "-=key" keys are deprecated in v14 and gone in v16.
+ */
+export const deleted = () => globalThis._del ?? globalThis.foundry?.data?.operators?.ForcedDeletion?.create?.();
+
 /** Logs once when Foundry or dnd5e is a major version these calls were not tested on. Unknown versions pass. */
 export function checkVersions(world = globalThis.game) {
   const core = major(world?.release?.generation ?? world?.version);
@@ -85,6 +91,7 @@ export function privateApis({ token, tokenDoc } = {}) {
     ["Token._getVisionSourceData", typeof token?._getVisionSourceData === "function"],
     ["CanvasVisibility._createVisibilityTestConfig", typeof globalThis.canvas?.visibility?._createVisibilityTestConfig === "function"],
     ["TokenDocument._findSupportingSurface", typeof tokenDoc?._findSupportingSurface === "function"],
-    ["TokenDocument._isFalling", typeof tokenDoc?._isFalling === "function"]
+    ["TokenDocument._isFalling", typeof tokenDoc?._isFalling === "function"],
+    ["_del (ForcedDeletion, deletes flags)", !!globalThis.foundry?.data?.operators?.ForcedDeletion && globalThis._del instanceof globalThis.foundry.data.operators.ForcedDeletion]
   ];
 }

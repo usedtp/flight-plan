@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.48.1
+- Flags that end with the combat are now removed with Foundry v14's deletion value instead of "-=" keys, which Foundry has deprecated and removes in v16. Nothing changes at the table today; Flight Plan keeps working on v16.
+- The combat tracker's plan mark reads a dropped plan the way Foundry v14 reports it. The self-test lists Foundry's deletion value with the other calls it checks.
+- Tests use usedtp Logger 1.12.1's test kit, which reports deletions as Foundry v14 does.
+
 ## 0.48.0
 - **Bonus Action attack goal built:** the bar asks Martial Arts or Second Light weapon, then Who, With what and Where, and lights squares as Attack does. Martial Arts lists Unarmed Strike and Monk weapons (Simple Melee, and Martial Melee with the Light property); Second Light weapon lists only Light weapons (2024 PHB). Before, the goal went straight to Rest of turn.
 - **Healing lights squares:** after you pick the ally and the spell or item, the bar lights the squares you can heal from: within 5 ft for a touch spell such as Cure Wounds, within range for one such as Healing Word. An area heal keeps its own spot picker.

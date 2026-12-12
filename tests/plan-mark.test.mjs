@@ -64,7 +64,7 @@ test("a second render pass does not add a second mark", async () => {
 test("the tracker redraws when a creature in the combat saves or drops its plan, not for other flags", async () => {
   const { pc, combat } = fight();
   assert.equal(onPlanChange(pc, { flags: { "flight-plan": { plan: { legs: leg } } } }), true, "plan saved");
-  assert.equal(onPlanChange(pc, { flags: { "flight-plan": { "-=plan": null } } }), true, "plan dropped");
+  assert.equal(onPlanChange(pc, { flags: { "flight-plan": { plan: _del } } }), true, "plan dropped (v14 shows it as plan: ForcedDeletion)");
   assert.equal(onPlanChange(pc, { flags: { "flight-plan": { reaction: {} } } }), false, "another flag");
   assert.equal(ui.combat.renders, 2, "two redraws");
   const outsider = env.mover(combat.scene, { id: "out", x: 500 });
