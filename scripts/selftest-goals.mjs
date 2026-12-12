@@ -177,14 +177,8 @@ export async function goalPickSteps(t, h, g) {
 
   await cleanStep("Goal tree: class abilities reach the goals: dnd5e's own Stunning Strike, and a Trip Attack maneuver, under Control", async () => {
     const carriedBefore = carried();
-    const fromPack = async name => {
-      for (const pack of game.packs.filter(p => p.documentName === "Item" && p.metadata.packageName === "dnd5e")) {
-        const entry = (await pack.getIndex()).find(e => e.name === name);
-        if (entry) return (await pack.getDocument(entry._id)).toObject();
-      }
-      return null;
-    };
-    const stun = await fromPack("Stunning Strike");
+    // dnd5e's 2024 compendiums only (0.50.3): searching every compendium took the 2014 Stunning Strike first.
+    const stun = (await t.find2024("Item", "Stunning Strike"))?.toObject() ?? null;
     const data = [stun ?? { name: "Stunning Strike", type: "feat" }, { name: "Maneuver: Trip Attack", type: "feat" }];
     const made = await fighter.createEmbeddedDocuments("Item", data);
     try {
