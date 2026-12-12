@@ -2,17 +2,7 @@
 // Run: node --test tests/jump.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import fs from "node:fs";
-import { escapeHTML } from "./support/foundry.mjs";
-import "./support/logger.mjs";
-// The same mocked Foundry as tests/movement.test.mjs.
-const src = fs.readFileSync(new URL("./movement.test.mjs", import.meta.url), "utf8");
-const mock = src.slice(src.indexOf("const GRID = 100;"), src.indexOf('await test("Speed for each movement type"'));
-const body = mock.replaceAll('await import("../', `await import("${new URL("..", import.meta.url).href}`);
-const AsyncFunction = (async () => {}).constructor;
-const env = await new AsyncFunction("escapeHTML", `${body}
-return { P, E, T, C, F, mover, makeToken, at, reset, settings, chat, errors, docs, go, tick, game };`)(escapeHTML);
-const { P, E, T, C, mover, at, reset, settings, chat, errors, go, tick } = env;
+import { setItems, P, E, T, C, mover, at, reset, setSetting, chat, errors, go, tick } from "./support/move-env.mjs";
 const J = await import("../scripts/jump-core.mjs");
 const JM = await import("../scripts/jump.mjs");
 const FA = await import("../scripts/falls.mjs");
@@ -73,14 +63,14 @@ await test("standing Long Jump is half, and 5 ft of walking is not a running sta
   const pc = jumper();
   assert.match(P.pricePlan(pc, [jump(2)]).why, /limit 8 ft/);
   assert.match(P.pricePlan(pc, [walk(1), jump(4)]).why, /limit 8 ft/);
-  pc.actor.items = [{ name: "Athlete" }];
+  setItems(pc.actor, [{ name: "Athlete" }]);
   assert.equal(P.pricePlan(pc, [walk(1), jump(4)]).why, null);
 });
 await test("Athlete stands up for 5 ft", () => {
   reset();
   const pc = jumper();
   pc.actor.statuses.add("prone");
-  pc.actor.items = [{ name: "Athlete" }];
+  setItems(pc.actor, [{ name: "Athlete" }]);
   const p = P.pricePlan(pc, [{ ...walk(2), fpBefore: "stand" }]);
   assert.equal(p.standCost, 5);
 });
@@ -116,14 +106,14 @@ await test("High Jump: a ledge within arm's reach is caught", () => {
 });
 await test("house rule: coming down is a fall", () => {
   reset();
-  settings.set("homebrew", true); settings.set("highJumpDescent", "fall");
+  setSetting("homebrew", true); setSetting("highJumpDescent", "fall");
   const pc = jumper();
   const p = P.pricePlan(pc, [walk(2), jump(2, "high", 6)]);
   assert.equal(p.steps.at(-1).elevation, 6);
 });
 await test("jumping setting off: no limits", () => {
   reset();
-  settings.set("jumping", false);
+  setSetting("jumping", false);
   assert.equal(P.pricePlan(jumper(), [jump(6)]).why, null);
 });
 await test("Step of the Wind and the Jump spell", () => {
@@ -147,7 +137,7 @@ await test("a run too far executes only up to the take-off, and the jump is save
   const plan = pc.getFlag("flight-plan", "plan");
   const left = (plan?.legs ?? plan)?.[0]?.waypoints.at(-1);
   assert.equal(left?.fpJump, "long");
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors(), []);
 });
 await test("a Long Jump into Difficult Terrain asks for DC 10 Acrobatics; a failure is Prone", async () => {
   reset();
@@ -165,7 +155,7 @@ await test("no fall card in the middle of a jump", async () => {
   reset();
   const pc = jumper();
   JM.midJump.add(pc.actor.uuid);
-  await FA.onFallingEffect({ parent: Object.assign(pc.actor, { documentName: "Actor" }), statuses: ["falling"] });
+  await FA.onFallingEffect({ parent: pc.actor, statuses: ["falling"] });
   assert.equal(chat.size, 0);
   JM.midJump.clear();
 });
@@ -181,15 +171,13 @@ await test("Boots of Striding and Springing: the Over capacity cap does not appl
   await pc.setFlag("flight-plan", "drag", { ids: [], carry: ["dragged"], over: true });
   assert.equal(T.speedFor(pc.actor, ["walk"]), 30);
   assert.equal(T.tokenSpeed(pc, ["walk"]), 5);
-  pc.actor.items = [{ name: "Boots of Striding and Springing", system: { equipped: true } }];
+  setItems(pc.actor, [{ name: "Boots of Striding and Springing", system: { equipped: true } }]);
   assert.equal(T.tokenSpeed(pc, ["walk"]), 30);
 });
 await test("a new turn's ledger drops the earlier turn's Jump x, though setFlag merges", async () => {
   reset();
   const pc = jumper();
-  const set = pc.setFlag;
-  // Foundry merges an object flag into the stored one.
-  pc.setFlag = (m, k, v) => set(m, k, { ...pc.getFlag(m, k), ...v });
+  // The kit merges an object flag into the stored one, as Foundry does.
   await pc.setFlag("flight-plan", "ledger", { key: "earlier", bonus: 0, extra: 0, notes: [], jumpMultiplier: 2 });
   await T.updateLedger(pc, { set: { jumpDouble: true } });
   assert.equal(pc.getFlag("flight-plan", "ledger").jumpDouble, true);
@@ -200,7 +188,7 @@ await test("an error while jumping reaches the logger", async () => {
   const pc = jumper();
   pc.move = async () => { throw new Error("boom"); };
   await go(pc, [jump(1)]);
-  assert.deepEqual(errors, [["executePlan", "boom"]]);
+  assert.deepEqual(errors(), [["executePlan", "boom"]]);
   assert.equal(JM.midJump.size, 0);
 });
 

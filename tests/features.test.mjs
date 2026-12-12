@@ -1,94 +1,11 @@
 // Reactions, overrides, check cards and wiring (0.8.0). Run: node --test tests/features.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { catchGMRequests, escapeHTML } from "./support/foundry.mjs";
 import fs from "node:fs";
-import "./support/logger.mjs";
-
-const GRID = 100;
-const errors = [], notes = [], chat = new Map(), docs = new Map(), settings = new Map(), registered = [], records = [], hubCalls = [];
-const logger = { error: (m, e) => errors.push([m, e?.message]), warn() {}, info() {}, debug() {}, report: async () => "logged",
-  guard: async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } } };
-const hooks = new Map();
-globalThis.foundry = { utils: { randomID: () => Math.random().toString(36).slice(2, 10), escapeHTML, deepClone: o => structuredClone(o) },
-  applications: { apps: { FilePicker: { implementation: {} } }, api: {} } };
-globalThis.CONST = { GRID_TYPES: { GRIDLESS: 0 } };
-globalThis.CONFIG = { DND5E: { movementTypes: { walk: {}, fly: {} }, abilities: { str: { label: "Strength" } }, skills: {} }, Token: { movement: { actions: { walk: {} } } } };
-globalThis.ui = { notifications: { info: m => notes.push(m), warn: m => notes.push("WARN " + m) } };
-globalThis.Hooks = { on: (n, f) => hooks.set(n, [...(hooks.get(n) ?? []), f]), once() {} };
-globalThis.canvas = { scene: { id: "s1" }, grid: { size: GRID, distance: 5, type: 1, getCenterPoint: o => ({ x: o.j * GRID, y: o.i * GRID }),
-  measurePath: ([a, b]) => ({ distance: Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / GRID * 5 }) } };
-let msgId = 0;
-const makeMessage = data => {
-  const m = { id: "m" + ++msgId, ...structuredClone(data),
-    getFlag: (mod, k) => m.flags[mod]?.[k],
-    update: async change => { if (change.whisper) m.whisper = change.whisper; if (change.content) m.content = change.content; const c = change["flags.flight-plan.check"]; if (c) m.flags["flight-plan"].check = structuredClone(c); } };
-  chat.set(m.id, m); return m;
-};
-globalThis.ChatMessage = { getWhisperRecipients: () => [{ id: "gm" }], create: async d => makeMessage(d), getSpeaker: () => ({}) };
-let nextDie = 15;
-globalThis.Roll = class { async evaluate() { this.total = nextDie; return this; } async toMessage() {} };
-const users = [{ id: "gm", name: "GM", isGM: true }, { id: "p1", name: "Player", isGM: false }];
-users.get = id => users.find(u => u.id === id);
-users.activeGM = users[0];
-const combat = { id: "c1", round: 1, turn: 0, started: true, scene: null, combatants: [], combatant: null };
-let hubActive = false;
-globalThis.game = {
-  combat, user: { id: "gm", name: "GM", isGM: true, isActiveGM: true }, users, messages: chat, socket: { emit() {}, on() {} }, system: {},
-  modules: { get: id => id === "usedtp-logger" ? { api: { register: () => logger } }
-    : id === "table-rules" ? { active: hubActive, api: { register: (...a) => hubCalls.push(a) } } : { version: "0.8.0" } },
-  settings: { settings: { has: k => registered.some(r => r.key === k) }, get: (m, k) => settings.get(k) ?? registered.find(r => r.key === `${m}.${k}`)?.data.default,
-    register: (m, k, data) => registered.push({ key: `${m}.${k}`, data }) }
-};
-globalThis.fromUuid = async u => docs.get(u);
-
-const withFlags = obj => {
-  const flags = {};
-  return Object.assign(obj, { getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = structuredClone(v); }, unsetFlag: async (m, k) => { delete flags[k]; } });
-};
-function makeToken({ id, x, y = 0, disposition = 1, speed = 30, owner = true }) {
-  const actor = { uuid: `Actor.${id}`, type: owner ? "character" : "npc", isOwner: true, statuses: new Set(), items: [],
-    system: { attributes: { inspiration: false, hp: { value: 10 }, movement: { speeds: { walk: speed } } } }, sheet: { render() {} },
-    update: async c => { if ("system.attributes.inspiration" in c) actor.system.attributes.inspiration = c["system.attributes.inspiration"]; } };
-  const t = withFlags({ id, uuid: `Token.${id}`, name: id, disposition, width: 1, height: 1, elevation: 0, hidden: false, hasPlayerOwner: owner, actor, movementHistory: [], moves: 0,
-    _source: { x, y, elevation: 0, width: 1, height: 1 },
-    testUserPermission: u => u.isGM || (owner && u.id === "p1"),
-    getOccupiedGridSpaceOffsets: d => [{ i: Math.round(d.y / GRID), j: Math.round(d.x / GRID) }],
-    getCompleteMovementPath(path) {
-      const out = [{ ...path[0] }];
-      for (let k = 1; k < path.length; k++) {
-        let a = out.at(-1); const b = path[k];
-        while (a.x !== b.x) { a = { ...b, x: a.x + Math.sign(b.x - a.x) * GRID }; out.push(a); }
-      }
-      return out;
-    },
-    // Every square is difficult terrain here: cost 10, distance 5.
-    measureMovementPath: steps => ({ waypoints: steps.map((s, i) => ({ cost: i * (t.perStep ?? 5), distance: i * 5 })), cost: (steps.length - 1) * (t.perStep ?? 5), distance: (steps.length - 1) * 5 }),
-    async move(piece) {
-      const moved = Math.abs(piece.at(-1).x - this._source.x) / GRID;
-      this._source.x = piece.at(-1).x; this.movement = { id: `${id}-${++this.moves}` };
-      for (let i = 0; i < moved; i++) this.movementHistory.push({ cost: t.perStep ?? 5, movementId: this.movement.id });
-      return true;
-    }
-  });
-  t.parent = scene; scene.tokens.push(t); docs.set(t.uuid, t);
-  const cb = withFlags({ id: `cb-${id}`, tokenId: id, token: t });
-  combat.combatants.push(cb);
-  return t;
-}
-const scene = { id: "s1", tokens: [] };
-const reset = () => { scene.tokens.length = 0; combat.combatants.length = 0; chat.clear(); errors.length = 0; notes.length = 0; settings.clear(); };
-
-const F = await import("../scripts/features.mjs");
-const R = await import("../scripts/reaction.mjs");
-const O = await import("../scripts/override.mjs");
-const C = await import("../scripts/checks.mjs");
-const E = await import("../scripts/execute.mjs");
-const T = await import("../scripts/tokens.mjs");
-const TR = await import("../scripts/movement-traits.mjs");
-F.registerFeatureSettings();
-const oas = () => [...chat.values()].filter(m => m.flags["flight-plan"].kind === "oa");
-const tick = () => new Promise(r => setTimeout(r, 20));
+import { catchGMRequests } from "./support/foundry.mjs";
+import { env, hub, hubCalls, game, scene, combat, chat, F, R, O, C, E, T, TR, makeToken, reset, errors, settingDef, setSetting,
+  hooks, oas, tick } from "./support/move-env.mjs";
+const notes = env.notes;
 
 await test("settings: Track Reactions on, house rules off", () => {
   assert.equal(game.settings.get("flight-plan", "trackReactions"), true);
@@ -97,7 +14,7 @@ await test("settings: Track Reactions on, house rules off", () => {
 await test("Table Rules: registered with allow key homebrew, its house rules, only when it is on", () => {
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
-  hubActive = true; F.registerHouseRules(); hubActive = false;
+  hub.active = true; F.registerHouseRules(); hub.active = false;
   assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking", "familiarSight", "frightenedTeleport", "hasteLethargy"]]);
   assert.deepEqual([game.settings.get("flight-plan", "flanking"), game.settings.get("flight-plan", "frightenedTeleport"), game.settings.get("flight-plan", "hasteLethargy"), game.settings.get("flight-plan", "familiarSight")], [false, "block", "manual", "both"], "defaults: Flanking off, Frightened block, Haste manual, familiar sight both");
 });
@@ -121,7 +38,7 @@ await test("a used Reaction: no pause; tracking off: pause again", async () => {
   await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
   assert.equal(pc._source.x, 500);
   assert.equal(oas().length, 0);
-  settings.set("trackReactions", false);
+  setSetting("trackReactions", false);
   pc._source.x = 0; pc.movementHistory = [];
   const run = E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 500, y: 0 }], from: "gm" });
   await tick();
@@ -218,7 +135,7 @@ function hasted(origin = HASTE_ORIGIN) {
   return { made, actor, effect: { name: "Hasted", origin, parent: actor } };
 }
 await test("B32 hasteLethargy auto: Hasted from the Haste spell ending applies Lethargy", async () => {
-  reset(); settings.set("homebrew", true); settings.set("hasteLethargy", "auto");
+  reset(); setSetting("homebrew", true); setSetting("hasteLethargy", "auto");
   const { made, effect } = hasted();
   await SP.onHasteEnd(effect);
   assert.equal(made.length, 1);
@@ -228,16 +145,16 @@ await test("B32 hasteLethargy auto: Hasted from the Haste spell ending applies L
 });
 await test("B32 hasteLethargy manual, house rules off, Potion of Speed origin and a deleted actor apply nothing", async () => {
   reset();
-  settings.set("homebrew", true); settings.set("hasteLethargy", "manual");
+  setSetting("homebrew", true); setSetting("hasteLethargy", "manual");
   let h = hasted(); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "manual");
-  settings.set("hasteLethargy", "auto"); settings.set("homebrew", false);
+  setSetting("hasteLethargy", "auto"); setSetting("homebrew", false);
   h = hasted(); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "house rules off");
-  settings.set("homebrew", true);
+  setSetting("homebrew", true);
   h = hasted("Compendium.dnd5e.equipment24.Item.dmgPotionOfSpeed"); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "Potion of Speed");
   h = hasted(); h.actor.collection = { has: () => false }; await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 0, "actor deleted");
 });
 await test("B32 the Haste item's own Lethargy effect is copied, without its _id", async () => {
-  reset(); settings.set("homebrew", true); settings.set("hasteLethargy", "auto");
+  reset(); setSetting("homebrew", true); setSetting("hasteLethargy", "auto");
   const { made, actor, effect } = hasted();
   actor.items = [{ name: "Haste", type: "spell", effects: [{ name: "Lethargy", toObject: () => ({ _id: "x1", name: "Lethargy", flags: { own: true } }) }] }];
   await SP.onHasteEnd(effect);
@@ -245,14 +162,14 @@ await test("B32 the Haste item's own Lethargy effect is copied, without its _id"
   assert.deepEqual([made[0].flags?.own, "_id" in made[0]], [true, false]);
 });
 await test("B32 no second Lethargy while one is on the creature", async () => {
-  reset(); settings.set("homebrew", true); settings.set("hasteLethargy", "auto");
+  reset(); setSetting("homebrew", true); setSetting("hasteLethargy", "auto");
   const { made, actor, effect } = hasted();
   actor.effects = [{ name: "Lethargy" }];
   await SP.onHasteEnd(effect);
   assert.equal(made.length, 0);
 });
 await test("B32 a Haste spell cast from a sheet (world item origin) also counts; another item does not", async () => {
-  reset(); settings.set("homebrew", true); settings.set("hasteLethargy", "auto");
+  reset(); setSetting("homebrew", true); setSetting("hasteLethargy", "auto");
   globalThis.fromUuidSync = u => ({ "Actor.c.Item.h1": { name: "Haste", type: "spell" }, "Actor.c.Item.p1": { name: "Potion of Speed", type: "consumable" } })[u];
   try {
     let h = hasted("Actor.c.Item.h1"); await SP.onHasteEnd(h.effect); assert.equal(h.made.length, 1, "Haste on a sheet");
@@ -318,8 +235,8 @@ await test("check card: GM Advantage only is passed; fail, reroll, success, Insp
   assert.equal(config.advantage, true);
   assert.ok(!("disadvantage" in config));
   assert.equal(msg.getFlag("flight-plan", "check").result.success, false);
-  assert.match(msg.content, /data-value="inspiration\|Token\.pc"/);
-  nextDie = 15;
+  assert.match(msg.content, /data-value="inspiration\|Scene\.s1\.Token\.pc"/);
+  env.queueRolls(15);
   await C.useInspiration(msg);
   const r = msg.getFlag("flight-plan", "check").result;
   assert.deepEqual([r.total, r.success, r.by], [18, true, "inspiration"]);
@@ -344,7 +261,7 @@ await test("a stranger's roll result is ignored; Give says when it is already he
   await C.giveInspiration(msg, pc.uuid);
   assert.equal(pc.actor.system.attributes.inspiration, true);
   await C.giveInspiration(msg, pc.uuid);
-  assert.match(notes.at(-1), /already has Heroic Inspiration/);
+  assert.match(notes.at(-1).message, /already has Heroic Inspiration/);
 });
 await test("movement traits: empty list, lookup by whole name", () => {
   assert.equal(TR.TRAITS.length, 0);
@@ -357,11 +274,11 @@ await test("hooks: the turn start gives the Reaction back, and a failing handler
   const gob = makeToken({ id: "gob", x: 0, owner: false });
   F.registerFeatureHooks();
   await R.markReaction(gob, "Parry");
-  combat.combatant = combat.combatants[0];
+  combat.current = { combatantId: [...combat.combatants.keys()][0], round: combat.round };
   await hooks.get("combatTurnChange")[0](combat, { round: 1, combatantId: "z" }, { round: 1, combatantId: "cb-gob" });
   assert.equal(R.reactionUsed(gob), null);
   await hooks.get("dnd5e.postUseActivity")[0]({ get activation() { throw new Error("boom"); } });
-  assert.deepEqual(errors.at(-1), ["dnd5e.postUseActivity", "boom"]);
+  assert.deepEqual(errors().at(-1), ["dnd5e.postUseActivity", "boom"]);
 });
 
 const B = await import("../scripts/blocks.mjs");
@@ -419,7 +336,7 @@ await test("a card with another creature's option stays open on Accept until the
   pc.actor.rollAbilityCheck = async () => [{ total: 18, dice: [{ results: [{ result: 15, active: true }] }] }];
   const msg = await C.postCheckCard(pc, { roll: { type: "ability", key: "str" }, dc: 15, title: "Test" });
   await C.rollCheck(msg);
-  assert.match(msg.content, /cutting-words\|Token\.bard/);
+  assert.match(msg.content, /cutting-words\|Scene\.s1\.Token\.bard/);
   await C.accept(msg);
   assert.equal(msg.getFlag("flight-plan", "check").resolved, false);
   await C.resolveNow(msg);
@@ -437,7 +354,7 @@ await test("Shocked: no Opportunity Attack pause, listed on the card; Slow block
   assert.equal(B.cantReact(gob), null, "Stunning Strike's Slowed");
   gob.actor.effects[0].system.changes.push({ key: "system.attributes.ac.bonus" });
   assert.equal(B.cantReact(gob), "Slow");
-  settings.set("movementEffects", false);
+  setSetting("movementEffects", false);
   assert.equal(B.cantReact(gob), null);
 });
 await test("a flag block ends at the start of the target's next turn", async () => {
@@ -531,21 +448,20 @@ A.registerApprovalButtons();
 F.registerFeatureButtons();
 (await import("../scripts/requests.mjs")).registerRequestButtons();
 const asPlayer = async fn => {
-  const saved = { user: game.user };
   const sent = [];
-  game.user = { id: "p1", name: "Player", isGM: false, isActiveGM: false };
+  env.setUser("p1");
   // Module messages only; the movement log goes to the GM as its own request.
   const undo = catchGMRequests(sent);
-  try { await fn(sent); } finally { Object.assign(game, saved); undo(); }
+  try { await fn(sent); } finally { env.setUser("gm"); undo(); }
 };
-const turnOf = t => { t.isOwner = true; combat.combatant = combat.combatants.find(c => c.tokenId === t.id); settings.set("enabled", true); settings.set("gmProposals", true); };
+const turnOf = t => { combat.turnOf(t); setSetting("enabled", true); setSetting("gmProposals", true); };
 const routeCards = () => [...chat.values()].filter(m => m.flags["flight-plan"]?.kind === "route");
 
 await test("17b.1 approval on: a player's drag on their turn is saved and sent to the GM, not run", async () => {
   reset();
   const pc = makeToken({ id: "ap1", x: 0 });
   turnOf(pc);
-  assert.equal(registered.find(r => r.key === "flight-plan.routeApproval")?.data.default, true, "routeApproval defaults to on (every move)");
+  assert.equal(settingDef("routeApproval").default, true, "routeApproval defaults to on (every move)");
   await asPlayer(async sent => {
     const out = P2.onPreMoveToken(pc, { method: "dragging", pending: { waypoints: [{ x: 300, y: 0 }] } });
     for (let i = 0; i < 3; i++) await tick();
@@ -562,7 +478,7 @@ await test("17b.1 approval off: the same drag runs at once (submit), no request"
   reset();
   const pc = makeToken({ id: "ap2", x: 0 });
   turnOf(pc);
-  settings.set("routeApproval", false);
+  setSetting("routeApproval", false);
   await asPlayer(async sent => {
     P2.onPreMoveToken(pc, { method: "dragging", pending: { waypoints: [{ x: 300, y: 0 }] } });
     await tick();
@@ -598,7 +514,7 @@ await test("17b.1 GM: route card; Approve runs the leg and closes it; Refuse kee
   assert.equal(A.getRequest(pc)?.id, "r1", "request flag set by the GM too");
   await H["fp-route-yes"](yes);
   for (let i = 0; i < 5; i++) await tick();
-  assert.equal(pc._source.x, 200, `moved after Approve, errors: ${JSON.stringify(errors)}`);
+  assert.equal(pc._source.x, 200, `moved after Approve, errors: ${JSON.stringify(errors())}`);
   assert.ok(yes.content.includes("Approved") && !yes.content.includes('data-action="fp-route-yes"'), `card closed: ${yes.content}`);
   assert.equal(A.getRequest(pc), undefined, "request flag cleared");
   await P2.savePlan(pc, [{ waypoints: [{ x: 500, y: 0 }] }]);
@@ -643,11 +559,11 @@ await test("17b.1 armed plan at turn start: with approval it becomes a request; 
   for (let i = 0; i < 3; i++) await tick();
   assert.equal(routeCards().length, 1, "route card posted");
   assert.equal(pc._source.x, 0, "not moved yet");
-  settings.set("routeApproval", false);
+  setSetting("routeApproval", false);
   await A.runArmed(pc, P2.getPlan(pc));
   for (let i = 0; i < 5; i++) await tick();
   assert.equal(pc._source.x, 200, "runs at once when approval is off");
-  settings.delete("routeApproval");
+  setSetting("routeApproval", settingDef("routeApproval").default);
   await pc.setFlag("flight-plan", "plan", { legs: [{ waypoints: [{ x: 300, y: 0 }] }], armed: true, by: "gm" });
   await A.runArmed(pc, P2.getPlan(pc));
   for (let i = 0; i < 5; i++) await tick();
@@ -1143,7 +1059,7 @@ await test("B104: waitIs refuses a Set or a Map, which compare equal whatever th
 await test("dry run: the branch copy hears dnd5e.postUseActivity and records Disengage from Patient Defense (B47)", async () => {
   reset();
   const ft = makeToken({ id: "dfit", x: 0 });
-  combat.combatant = combat.combatants[0];
+  combat.current = { combatantId: [...combat.combatants.keys()][0], round: combat.round };
   const before = (hooks.get("dnd5e.postUseActivity") ?? []).length;
   const counts = new Map([...hooks].map(([n, fns]) => [n, fns.length]));
   const { dryRunSetup } = await import("../scripts/selftest.mjs");
@@ -1191,7 +1107,7 @@ await test("dry run: the branch copy hears dnd5e.postUseActivity and records Dis
     const activity = { name: "Patient Defense", item: { name: "Monk's Focus" }, actor: ft.actor, consumption: { targets: [] } };
     for (const fn of added) await fn(activity);
     for (let i = 0; i < 5; i++) await tick();
-    assert.equal(T.ledger(ft).disengaged, true, `Patient Defense sets disengaged, ledger: ${JSON.stringify(T.ledger(ft))}, errors: ${JSON.stringify(errors)}`);
+    assert.equal(T.ledger(ft).disengaged, true, `Patient Defense sets disengaged, ledger: ${JSON.stringify(T.ledger(ft))}, errors: ${JSON.stringify(errors())}`);
   } finally { delete globalThis.flightPlanDryRunHooks; delete globalThis.flightPlanDryRun; }
 });
 
@@ -1220,16 +1136,16 @@ await test("B76: a bar step starts clean after an earlier one left a Speed effec
 const settingsWrites = async (world, act) => {
   const writes = [], had = { set: game.settings.set, user: game.user, scenes: game.scenes };
   const resets = [];
-  settings.clear();
+  env.resetSettings();
   F.registerFeatureSettings();
-  for (const [k, v] of Object.entries(world.settings)) settings.set(k, v);
-  game.user = { ...had.user, isActiveGM: world.activeGM ?? true };
+  for (const [k, v] of Object.entries(world.settings)) env.store.set(k === "gridDiagonals" ? "core.gridDiagonals" : `flight-plan.${k}`, v);
+  game.user = Object.create(had.user, { isActiveGM: { value: world.activeGM ?? true } });
   game.scenes = ["a", "b"].map(id => ({ reset: () => resets.push(id) }));
-  game.settings.set = async (m, k, v) => { writes.push(`${m}.${k}=${v}`); settings.set(k, v); };
+  game.settings.set = async (m, k, v) => { writes.push(`${m}.${k}=${v}`); env.store.set(`${m}.${k}`, v); };
   try { await act(); } finally { game.settings.set = had.set; game.user = had.user; game.scenes = had.scenes; }
   return { writes, resets };
 };
-const changed = key => registered.find(r => r.key === `flight-plan.${key}`).data.onChange;
+const changed = key => settingDef(key).onChange;
 
 await test("B62 diagonals: what the row writes to Foundry's rule, with the house rule switch on and off", async () => {
   const D = await import("../scripts/diagonals.mjs");
@@ -1243,12 +1159,12 @@ await test("B62 diagonals: a change in Foundry's own settings moves the row; As 
   for (const [row, homebrew, value, next] of want) assert.equal(D.rowAfterCore(row, homebrew, value), next, `row ${row}, switch ${homebrew}, Foundry ${value}`);
 });
 await test("B62 diagonals: the row is registered As set in Foundry and listed in Table Rules with three choices", async () => {
-  settings.clear();
+  env.resetSettings();
   F.registerFeatureSettings();
-  const data = registered.find(r => r.key === "flight-plan.diagonals").data;
+  const data = settingDef("diagonals");
   assert.deepEqual([data.default, data.scope, Object.keys(data.choices)], ["foundry", "world", ["foundry", "phb", "dmg"]]);
-  hubCalls.length = 0; hubActive = true;
-  try { F.registerHouseRules(); } finally { hubActive = false; }
+  hubCalls.length = 0; hub.active = true;
+  try { F.registerHouseRules(); } finally { hub.active = false; }
   const rule = hubCalls[0][1].rules.find(r => r.key === "diagonals");
   assert.deepEqual([rule.type, rule.label, rule.choices], ["choice", "Diagonal movement", { foundry: "As set in Foundry (default)", phb: "5 ft each", dmg: "Alternate 5 and 10" }]);
 });
@@ -1271,7 +1187,7 @@ await test("B62 diagonals: the switch going off returns to 5 ft only when the ro
   assert.deepEqual(await run({ settings: { homebrew: false, diagonals: "dmg", gridDiagonals: 4 }, activeGM: false }), [], "another browser");
 });
 await test("B62 diagonals: a new Foundry rule rebuilds every scene in every browser; only the active GM moves the row", async () => {
-  hooks.delete("createSetting"); hooks.delete("updateSetting");
+  hooks.drop("createSetting"); hooks.drop("updateSetting");
   F.registerFeatureHooks();
   const fire = (name, key) => Promise.all((hooks.get(name) ?? []).map(f => f({ key })));
   for (const name of ["createSetting", "updateSetting"]) {
@@ -1285,7 +1201,7 @@ await test("B62 diagonals: a new Foundry rule rebuilds every scene in every brow
 });
 
 await test("B83: the bar redraws when an item is added to, changed on or removed from a creature, not for a world item", async () => {
-  for (const n of ["createItem", "updateItem", "deleteItem"]) hooks.delete(n);
+  for (const n of ["createItem", "updateItem", "deleteItem"]) hooks.drop(n);
   let draws = 0;
   F.registerFeatureHooks(() => { draws++; });
   const onActor = { documentName: "Item", parent: { documentName: "Actor" } };

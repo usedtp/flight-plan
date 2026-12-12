@@ -2,17 +2,7 @@
 // Run: node --test tests/teleport.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import fs from "node:fs";
-import { escapeHTML } from "./support/foundry.mjs";
-import "./support/logger.mjs";
-// The same mocked Foundry as tests/movement.test.mjs.
-const src = fs.readFileSync(new URL("./movement.test.mjs", import.meta.url), "utf8");
-const mock = src.slice(src.indexOf("const GRID = 100;"), src.indexOf('await test("Speed for each movement type"'));
-const body = mock.replaceAll('await import("../', `await import("${new URL("..", import.meta.url).href}`);
-const AsyncFunction = (async () => {}).constructor;
-const env = await new AsyncFunction("escapeHTML", `${body}
-return { P, E, T, mover, at, reset, settings, chat, errors, go, tick, game, docs };`)(escapeHTML);
-const { P, T, mover, at, reset, settings, chat, errors, go, tick, game } = env;
+import { P, T, mover, at, reset, setSetting, chat, errors, go, tick, game } from "./support/move-env.mjs";
 globalThis.CONFIG.Token.movement.actions.blink = { teleport: true };
 const C = await import("../scripts/teleport-core.mjs");
 const TP = await import("../scripts/teleport.mjs");
@@ -72,7 +62,7 @@ await test("range, shackles and the setting", () => {
   assert.match(P.pricePlan(pc, [tp(7)]).why, /range 30 ft/);
   pc.actor.appliedEffects = [{ name: "Dimensional Shackles" }];
   assert.match(P.pricePlan(pc, [tp(2)]).why, /can't teleport/);
-  settings.set("teleport", false);
+  setSetting("teleport", false);
   assert.equal(P.pricePlan(pc, [tp(7)]).why, null);
 });
 await test("occupied: refused; Dimension Door fails", () => {
@@ -89,7 +79,7 @@ await test("run: teleport, passenger from beside the start, nothing counted", as
   friend.actor.appliedEffects = [];
   await go(pc, [tp(20, "dimension-door", { passengers: [{ id: "friend" }] })]);
   await tick();
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors(), []);
   assert.equal(pc._source.x, 2000);
   assert.ok(Math.abs(friend._source.x - 2000) <= 100, `friend at ${friend._source.x}`);
   assert.equal(T.usedThisTurn(pc), 0);
@@ -106,20 +96,19 @@ await test("a teleport card asks about passengers; Bring respects the limit", as
 await test("dnd5e's Teleport button: out of range is cancelled", () => {
   reset();
   const pc = caster();
-  pc.object = { document: pc };
   const activity = { actor: pc.actor, name: "Cloud's Jaunt", item: pc.actor.items[0], teleport: { value: "30" } };
   const plan = x => [{ token: { document: pc }, plan: { origin: { x: 0, y: 0, elevation: 0 }, destination: { x: x * 100, y: 0, elevation: 0 } } }];
   assert.equal(TP.onDnd5eTeleport(activity, plan(6)), true);
   assert.equal(TP.dnd5eTeleporting(pc), true);
   assert.equal(TP.onDnd5eTeleport(activity, plan(7)), false);
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors(), []);
 });
 await test("a failing teleport check reaches the logger and lets dnd5e carry on", () => {
   reset();
   const pc = caster();
   const bad = [{ token: { get document() { throw new Error("boom"); } }, plan: {} }];
   assert.equal(TP.onDnd5eTeleport({ actor: pc.actor }, bad), true);
-  assert.ok(errors.some(e => e[0] === "teleport check"));
+  assert.ok(errors().some(e => e[0] === "teleport check"));
 });
 
 // B31: Frightened teleport house rule (05d section 20.1)
@@ -135,24 +124,29 @@ function afraid() {
 const toward = [{ ...at(0), action: "blink" }, { ...at(3), action: "blink" }];
 await test("B31 frightenedTeleport: block refuses a teleport toward the source, allow passes it (walking stays blocked), house rules off acts as block", () => {
   const pc = afraid();
-  settings.set("homebrew", true); settings.set("frightenedTeleport", "block");
+  setSetting("homebrew", true); setSetting("frightenedTeleport", "block");
   const c = CT.checkPath(pc, toward, { teleport: true });
   assert.deepEqual([c.stopBefore, c.why], [1, "Frightened: can't move closer"], "block");
-  settings.set("frightenedTeleport", "allow");
+  setSetting("frightenedTeleport", "allow");
   assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, null, "allow: the teleport passes");
   assert.equal(CT.checkPath(pc, toward).stopBefore, 1, "allow: walking is still blocked");
-  settings.set("homebrew", false);
+  setSetting("homebrew", false);
   assert.equal(CT.checkPath(pc, toward, { teleport: true }).stopBefore, 1, "house rules off: block");
 });
 await test("B31 allow: a compelled limit still refuses a teleport", async () => {
   const pc = afraid();
-  settings.set("homebrew", true); settings.set("frightenedTeleport", "allow");
+  setSetting("homebrew", true); setSetting("frightenedTeleport", "allow");
   await pc.setFlag("flight-plan", "compelled", { kind: "stay" });
   const c = CT.checkPath(pc, toward, { teleport: true });
   assert.deepEqual([c.stopBefore, c.why], [1, "Can't move"], "the reason is the compelled limit, not fear");
 });
-await test("B31 the teleport check passes the teleport flag to checkPath", () => {
-  const src = fs.readFileSync(new URL("../scripts/teleport.mjs", import.meta.url), "utf8");
-  assert.match(src, /checkPath\([^)]*teleport: true/);
+await test("B31 dnd5e's Teleport button follows frightenedTeleport: allow lets it toward the source, block cancels it", () => {
+  const pc = afraid();
+  const activity = { actor: pc.actor, name: "Misty Step", teleport: { value: "30" } };
+  const plan = [{ token: { document: pc }, plan: { origin: { x: 0, y: 0, elevation: 0 }, destination: { ...at(3), elevation: 0 } } }];
+  setSetting("homebrew", true); setSetting("frightenedTeleport", "allow");
+  assert.equal(TP.onDnd5eTeleport(activity, plan), true, "allow");
+  setSetting("frightenedTeleport", "block");
+  assert.equal(TP.onDnd5eTeleport(activity, plan), false, "block");
 });
 
