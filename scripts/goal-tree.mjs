@@ -478,6 +478,7 @@ export function allyChoices(summary = {}, spell = null) {
 }
 const STEPS = {
   attack: (c, sp, s) => [step("who", "Who"), step("with", "With what"), step("where", s?.flank ? "Where · Flank: Flanking (house rule)" : "Where"), step("how", "How"), step("after", "And after")],
+  baAttack: () => [step("who", "Who"), step("with", "With what"), step("where", "Where"), step("rest", "Rest of turn")],
   spellDamage: spellSteps, control: spellSteps, debuff: spellSteps, buff: spellSteps, healing: spellSteps,
   retreat: () => [step("way", "Way out"), step("go", "Squares far from enemies or out of sight"), ...PATH],
   sneakAway: () => [step("spot", "Hiding spot, best first"), step("path", "The path"), step("roll", "DC 15 Dexterity (Stealth)")],
@@ -514,7 +515,7 @@ function halfSpeed(what, summary) {
   const cost = standUpCost(summary?.speeds?.walk ?? 30, what === "Stand up" && !!summary?.athlete) ?? 0;
   return { id: "cost", label: `${what}: costs ${cost} ft`, cost };
 }
-/** The steps a goal asks, in order. Goals not built yet in this release return only their end: Rest of turn. */
+/** The steps a goal asks, in order. A goal with no steps of its own returns only its end: Rest of turn. */
 export function stepsFor(goal, choice = null, spell = null, summary = null) {
   if (!goalById(goal)) return [];
   let steps = (STEPS[goal] ?? (() => [step("rest", "Rest of turn")]))(choice, spell, summary);

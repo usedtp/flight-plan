@@ -70,6 +70,11 @@ function chooseGoal(id) {
   if (id === null) session.pick.target = null;
   if (session.goal === "protect") session.pick.target = session.choice; // the ally is the level 2 choice
   if (SPELL_GOALS.includes(session.goal)) session.pick.target = null;
+  // 0.48.0: a Bonus Action attack's weapons follow its pick (Martial Arts or a second Light weapon); one weapon is picked for you.
+  if (session.goal === "baAttack") {
+    const uses = usesFor(session.tokenDoc, "baAttack", id);
+    session.pick.use = uses.length === 1 ? uses[0].id : uses.some(u => u.id === session.pick.use) ? session.pick.use : null;
+  }
   session.assist = freshAssist();
   session.aoe = freshAoe();
   session.hinder = freshHinder();

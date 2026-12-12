@@ -56,6 +56,11 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - `flush()` returns the write in progress instead of starting a second one; tests that record many entries then `await flush()` see one upload. (2026-12-11)
 - scripts/compat.mjs holds every underscore call into Foundry or dnd5e (vision source data and blinded states, the visibility test config, the supporting surface, `_isFalling`, `_falling`). New private calls go there with a `privateApis` entry, which the self-test checks on every run (outside any feature). `TESTED` lists the major versions; update it after a live run on a new major. (2026-12-11)
 
+## Bonus Action attack and Healing lit squares (0.48.0)
+- A goal lights squares when it is in goal-core `LIT_GOALS` and `modeOf` gives a mode; Healing is not in LIT_GOALS (most spell goals have no single target), so planner-view `relight` handles it through `healUse` (touch = reach 5, else the spell's range) only for the healing goal with an ally picked. (2026-12-12, tests/heal-bonus.test.mjs)
+- baAttack's weapon list depends on its level 2 pick (`usesForGoal(uses, "baAttack", choice)`); when the pick changes, planner-goals `chooseGoal` re-picks the weapon so a Longsword never stays chosen for Second Light weapon. (2026-12-12, heal-bonus test)
+- Test mocks of spells often give `activities: [{ type: "attack" }]` with no `attack.type.value`; read a spell's attack roll from the activity type, not the attack type. (2026-12-12, run-familiar-sight test failed until fixed)
+
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
 - scripts/selftest-movement.mjs and selftest-bar.mjs wrote table-rules `allowHouseRules` with `game.settings.set`, which skips every module's allow key, and passed `{ whisper: true }`. Fixed in 0.43.1 with `setMaster` (table-rules `api.setAllowed`) and `notice: "gm"`. Source: table-rules build, LEARNINGS. (2026-12-11)
@@ -74,3 +79,4 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - FP-11: a refused movement-log upload kept every entry with no limit and retried on every new entry; nothing was written when the GM reloaded. Fixed in 0.46.0. Source: Foundry modules review. (2026-12-11)
 - FP-12: sight and falling called private Foundry and dnd5e members from four files with no check; a removed member made canSee return null, read as "seen". Fixed in 0.46.0 (compat.mjs, self-test steps). Source: Foundry modules review. (2026-12-11)
 - execute.mjs imported `extraMoveOf` and pricing.mjs imported `MODULE_ID` without using them. Removed in 0.46.0. Source: strict lint while changing those files. (2026-12-11)
+- goal-core `shadeFor`: an unseen target was always "Disadvantage", also for a heal or save spell, which can't target what it can't see (2024 PHB, Targets). Spell `attackRoll` also needed `attack.type.value`, so an attack spell without it read as no attack roll. Fixed in 0.48.0. Source: building the Healing lit squares. (2026-12-12)
