@@ -64,9 +64,9 @@ await test("18.0 magic item rows: potion and wand sit in the goal they serve, li
   assert.equal(heal.find(r => r.name === "Cure Wounds").item, false);
   assert.deepEqual(heal.map(r => r.when), ["Action", "Bonus Action"], "Action rows before Bonus Action rows");
 });
-await test("18.0 spell scope: cantrips and spell levels 1 and 2 only", () => {
+await test("18.0 spell scope: every spell level, 0 to 9 (0.48.2; levels 3 and up were hidden for a level 3 party)", () => {
   const wiz = mk({ spells: [spellOf("Burning Hands", 1, { scopes: ["aoe"] }), spellOf("Fireball", 3, { scopes: ["aoe"] }), spellOf("Shatter", 2, { scopes: ["aoe"] }), spellOf("Fire Bolt", 0)] });
-  assert.deepEqual(GT.level3("spellDamage", "aoe", wiz).map(r => r.name), ["Burning Hands", "Shatter"]);
+  assert.deepEqual(GT.level3("spellDamage", "aoe", wiz).map(r => r.name), ["Burning Hands", "Fireball", "Shatter"]);
   assert.deepEqual(GT.level3("spellDamage", "single", wiz).map(r => r.name), ["Fire Bolt"]);
   assert.deepEqual(GT.level2("spellDamage", wiz).map(c => c.id), ["single", "aoe"], "Multiple target is not shown: no spell for it");
   assert.deepEqual(GT.level2("spellDamage", wiz).map(c => c.label), ["Single target", "AoE"]);

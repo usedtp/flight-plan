@@ -14,18 +14,23 @@ export const FAMILIAR_SIGHT_CHOICES = {
 export const SIGHT_REACH = 100;
 
 /**
- * Spells (level 0 to 2) whose target sentence says "a creature ... you can see" (05d 20.3, PHB 2024 text grep).
+ * Spells whose target sentence says "a creature ... you can see": levels 0 to 2 from the PHB 2024 text (05d 20.3), levels 3
+ * to 9 from dnd5e 6.1.2's spells24 pack text (0.48.2).
  * Lower case. Vicious Mockery says "see or hear": the rule only adds sight.
  */
 export const SIGHT_SPELLS = new Set([
   "animal friendship", "bane", "blindness/deafness", "charm person", "command", "compelled duel", "crown of madness",
   "dissonant whispers", "enlarge/reduce", "friends", "healing word", "hex", "hold person", "hunter's mark", "levitate",
-  "magic missile", "mind sliver", "mind spike", "phantasmal force", "sacred flame", "suggestion", "tasha's hideous laughter",
-  "toll the dead", "vicious mockery", "feather fall"
+  "magic missile", "mind sliver", "mind spike", "phantasmal force", "sacred flame", "suggestion", "tasha's hideous laughter", "hideous laughter",
+  "toll the dead", "vicious mockery", "feather fall",
+  "haste", "mass healing word", "banishment", "blight", "charm monster", "compulsion", "dominate beast", "phantasmal killer", "polymorph",
+  "dominate person", "hold monster", "modify memory", "telekinesis", "chain lightning", "disintegrate", "eyebite", "flesh to stone", "harm",
+  "heal", "irresistible dance", "otto's irresistible dance", "mass suggestion", "finger of death", "befuddlement", "dominate monster", "maze", "power word stun",
+  "mass heal", "power word heal", "power word kill", "true polymorph"
 ]);
 
 /** Bonus Action spells: they use the Bonus Action, so on your own turn they never get the familiar's sight (20.0). */
-export const BONUS_SPELLS = new Set(["healing word", "hex", "hunter's mark", "misty step"]);
+export const BONUS_SPELLS = new Set(["healing word", "hex", "hunter's mark", "misty step", "mass healing word"]);
 
 const norm = s => String(s ?? "").toLowerCase().replace(/’/g, "'").trim();
 export const needsSightFor = spell => SIGHT_SPELLS.has(norm(spell));

@@ -64,6 +64,10 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 ## Field deletion (0.48.1)
 - Delete a field in an update with compat.mjs `deleted()` (Foundry v14 global `_del`, a foundry.data.operators.ForcedDeletion): `{ "flags.flight-plan.drag": deleted() }`. "-=key" keys are deprecated in v14 and removed in v16. Update hooks on v14 see a removal as `key: ForcedDeletion`, so check `"key" in changes` (or `instanceof ForcedDeletion`), never `"-=key" in changes`. Kit 1.12.1 reports deletions the same way. (2026-12-12, tests/deletion.test.mjs; v14 shape from the logger's 1.12.0 live run)
 
+## Levels 1 to 20 (0.48.2)
+- goal-tree `MAX_SPELL_LEVEL` was 2 for a level 3 party; it is 9. Damage and healing goals come from activities, so only Control, Debuff, Buff, End a condition, Summon, Illusion and the familiar sight list name spells. Level 3 to 9 names come from dnd5e 6.1.2 `packs/_source/spells24` (sparse clone of tag release-6.1.2; the PHB text was not on this machine). Speeds, Proficiency Bonus and class features are read from dnd5e data or by feature name, so they follow level already. (2026-12-12, tests/levels.test.mjs fails 6 of 9 on 0.48.1)
+- dnd5e's spells24 pack uses SRD names without the wizard (Hideous Laughter, Black Tentacles, Irresistible Dance, Resilient Sphere, Faithful Hound); the PHB keeps them. Name lists need both. (2026-12-12, pack file names)
+
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
 - scripts/selftest-movement.mjs and selftest-bar.mjs wrote table-rules `allowHouseRules` with `game.settings.set`, which skips every module's allow key, and passed `{ whisper: true }`. Fixed in 0.43.1 with `setMaster` (table-rules `api.setAllowed`) and `notice: "gm"`. Source: table-rules build, LEARNINGS. (2026-12-11)
@@ -84,3 +88,5 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - execute.mjs imported `extraMoveOf` and pricing.mjs imported `MODULE_ID` without using them. Removed in 0.46.0. Source: strict lint while changing those files. (2026-12-11)
 - goal-core `shadeFor`: an unseen target was always "Disadvantage", also for a heal or save spell, which can't target what it can't see (2024 PHB, Targets). Spell `attackRoll` also needed `attack.type.value`, so an attack spell without it read as no attack roll. Fixed in 0.48.0. Source: building the Healing lit squares. (2026-12-12)
 - features.mjs `dropFlags` removed combat-end flags with "-=key" keys (removed in Foundry v16), and plan-mark.mjs looked for a "-=plan" key that v14 hooks never send. Fixed in 0.48.1. Source: usedtp-logger 1.12.1 build (kit now matches v14 deletions). (2026-12-12)
+- goal-tree.mjs hid every spell of level 3 and up from the goals bar (MAX_SPELL_LEVEL = 2), and the Control, Debuff, Buff, cure, summon, illusion and familiar sight lists stopped at level 2. Fixed in 0.48.2. Source: levels 1 to 20 audit. (2026-12-12)
+- Name lists matched "Tasha's Hideous Laughter" but not dnd5e's own pack name "Hideous Laughter", so that spell from the system pack opened no Control goal. Fixed in 0.48.2. Source: checking the lists against dnd5e 6.1.2 spells24. (2026-12-12)

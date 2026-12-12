@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.48.2
+- **Characters of level 1 to 20:** the goals bar lists spells of every level. Before, it hid spells of level 3 and up, so a character from level 5 on saw no Fireball, Haste or Hold Monster. Control, Debuff and Buff now know the level 3 to 9 spells, End a condition knows Greater Restoration, Heal and Power Word Heal, Summon knows Giant Insect, Conjure Elemental, Animate Objects, Summon Dragon, Conjure Fey and Faithful Hound, and Illusion knows Major Image, Seeming and Mislead.
+- A familiar's sight now helps the level 3 to 9 spells that target "a creature you can see"; Mass Healing Word counts as a Bonus Action spell.
+- Spells from dnd5e's own spell pack, which drops the wizards' names (Hideous Laughter, Black Tentacles, Irresistible Dance, Resilient Sphere, Faithful Hound), count as the PHB names do.
+- Checked: speeds, Proficiency Bonus, Martial Arts and Aura of Protection already read the character's real level from dnd5e.
+
 ## 0.48.1
 - Flags that end with the combat are now removed with Foundry v14's deletion value instead of "-=" keys, which Foundry has deprecated and removes in v16. Nothing changes at the table today; Flight Plan keeps working on v16.
 - The combat tracker's plan mark reads a dropped plan the way Foundry v14 reports it. The self-test lists Foundry's deletion value with the other calls it checks.
