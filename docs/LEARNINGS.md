@@ -80,6 +80,7 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - Movement traits flight-plan doesn't handle yet (later items): Incorporeal Movement 8, Earth Glide 4, Ice Walk 4, Web Walker 6, Shadow Stealth 7, Amorphous 5, Tunneler 3, Ethereal Jaunt 1 stat blocks. (2026-12-12, mm-2024.txt)
 - The kit mover's getOccupiedGridSpaceOffsets gives one square whatever the token's width, so in Node tests a Large token only covers its top-left square: put the creature it lands on there. (2026-12-12, tests/leap.test.mjs)
 - planner-edit howChoices has `if (jumping) for ... ; else out.push(jump)`: a line added between them takes the else. tests/planner.test.mjs caught it. (2026-12-12, during the 0.50.0 build, not released)
+- 0.48.2 raised the spell level limit but left the live self-test step "Goal tree: spells and a Potion of Healing..." asserting Fireball is hidden, so the next live run would fail. When a change flips a rule, grep scripts/selftest*.mjs for the old outcome too: Node tests do not run the live steps. Fixed in 0.50.1. (2026-12-12, found by reading the step)
 
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)

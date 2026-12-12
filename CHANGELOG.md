@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.50.1
+- **Live self-test covers the goals bar by itself.** New step: dnd5e's own Stunning Strike and a "Maneuver: Trip Attack" feature show as Control goals. Before, this was a check done by hand.
+- **Fix in the self-test:** the goal tree step still expected Fireball to be hidden, as it was before 0.48.2 listed spells of every level, so it would have failed on the next run. It now expects Fireball in the area spell list.
+
 ## 0.50.0
 - **Monster leaps (2024 Monster Manual):** the planner prices them from the creature's own trait text, with the book's numbers when the text has none.
   - **Leap (Bonus Action):** one jump a turn of up to the trait's distance for its cost, such as 30 ft for 10 ft (Bulette, Hezrou, Bullywugs, Lamia and others; Barlgura 40 for 10, Thri-kreen Marauder 15 for 5). Used only when a normal jump can't reach; it spends the Bonus Action.
