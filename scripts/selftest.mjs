@@ -21,7 +21,7 @@ import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep, diagonalSteps, diagonalRowStep } from "./selftest-movement.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep, avoidSteps } from "./selftest-reactions.mjs";
-import { hideBarStep, barDrawStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps } from "./selftest-bar.mjs";
+import { hideBarStep, barDrawStep, trackerMarkStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps } from "./selftest-bar.mjs";
 import { goalSteps } from "./selftest-goal-steps.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
@@ -667,6 +667,7 @@ export async function suite(t) {
     await h.resetStep("bar");
     await hideBarStep(t, h);
     await barDrawStep(t, h);
+    await trackerMarkStep(t, h);
     // The same features through their buttons and windows (0.20.0), then the 0.14.0 to 0.19.0 ones through the map (0.21.0).
     await buttonSteps(t, h);
     await cardSteps(t, h);

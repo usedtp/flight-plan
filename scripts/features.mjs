@@ -22,6 +22,7 @@ import { descend, descendButton, dropNow, intoWater, onFallingEffect } from "./f
 import { askFearSource, pickFearSource } from "./fear.mjs";
 import { onTurnEndSpaces, undoProne } from "./spaces.mjs";
 import { clearReaction, markTracker, onAttackRoll, onReactionActivity, onReactionMessage } from "./reaction.mjs";
+import { markPlans, onPlanChange } from "./plan-mark.mjs";
 import { answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride, getOverride } from "./override.mjs";
 import { accept, applyAccept, applyCheckOption, applyResult, decide, resolveNow, rollCheck, setMode, useOption } from "./checks.mjs";
 import { applyAlacrity, chooseDesignated, confirmHit, expireEffects, onAuraActivity, onAuraMessage, onHitMessage, onHitRoll, clearEffects } from "./blocks.mjs";
@@ -492,6 +493,9 @@ export function registerFeatureHooks(rerender = () => {}) {
   Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); await onHasteEnd(effect); await onReadyConcentrationEnd(effect); } });
   hook("renderCombatTracker", markTracker, QUIET);
+  // 0.47.0: a route icon beside each creature with a saved path; redrawn when a plan is saved or dropped.
+  hook("renderCombatTracker", markPlans, QUIET);
+  hook("updateToken", onPlanChange, QUIET);
   // Foundry's diagonal rule: the first change creates the setting, later ones update it.
   const diagonals = async setting => { if (await onCoreDiagonals(setting)) { refreshPlanner(); rerender(); } };
   hook("createSetting", diagonals);
