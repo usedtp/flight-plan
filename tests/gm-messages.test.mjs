@@ -1,6 +1,7 @@
 // FP-1: player-to-GM messages go through usedtp Logger GM requests, and the GM checks the real sender. Run: node --test tests/gm-messages.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { settle } from "./support/settle.mjs";
 import fs from "node:fs";
 import { installFoundry, OWNERSHIP } from "usedtp-logger/test-kit";
 
@@ -74,9 +75,9 @@ await test("through the GM request: a spoofed from is replaced by the real sende
   env.setUser("p1");
   // One at a time: the kit's query switches game.user while a handler runs.
   assert.equal(M.sendToGM({ type: "back", tokenUuid: "Token.mine", from: "gm1" }), "sent");
-  await new Promise(r => setTimeout(r, 20));
+  await settle();
   assert.equal(M.sendToGM({ type: "back", tokenUuid: "Token.theirs", from: "gm1" }), "sent");
-  await new Promise(r => setTimeout(r, 20));
+  await settle();
   assert.deepEqual(handled, [{ type: "back", tokenUuid: "Token.mine", from: "p1" }]);
   assert.ok(env.notes.some(n => /refused/.test(n.message)), `the player is told: ${JSON.stringify(env.notes)}`);
 });
@@ -85,7 +86,7 @@ await test("movement-log entries: user comes from the sender; bad shape and over
   env.setUser("p1");
   for (const e of [{ event: "plan.submit", user: "GM", userId: "gm1", data: { a: 1 } }, { nope: true }, { event: "big", data: "x".repeat(5000) }]) {
     M.sendLog(e);
-    await new Promise(r => setTimeout(r, 20));
+    await settle();
   }
   assert.deepEqual(logged, [{ event: "plan.submit", user: "Ann", userId: "p1", data: { a: 1 } }]);
 });

@@ -1,5 +1,6 @@
 // Test Bench scenarios (0.22.0, rebuilt B41): shape, driven steps, registration, test cards. Run: node --test tests/scenarios.test.mjs
 import assert from "node:assert/strict";
+import { settle } from "./support/settle.mjs";
 import { test } from "node:test";
 import fs from "node:fs";
 import { game, errors, env } from "./support/move-env.mjs";
@@ -84,7 +85,7 @@ await test("fillWindow waits for what the window saves, not only for it to close
   const field = { type: "select-one", tagName: "SELECT", value: "" };
   const app = {
     rendered: true, title: "What is beyond the wall?",
-    element: { querySelector: sel => (sel === '[name="type"]' ? field : sel.startsWith("button") ? { click: () => { app.rendered = false; setTimeout(() => { saved = field.value; }, 50); } } : null) },
+    element: { querySelector: sel => (sel === '[name="type"]' ? field : sel.startsWith("button") ? { click: () => { app.rendered = false; settle(3).then(() => { saved = field.value; }); } } : null) },
     close: async () => { app.rendered = false; }
   };
   globalThis.foundry ??= {};
@@ -94,8 +95,9 @@ await test("fillWindow waits for what the window saves, not only for it to close
   const t = {
     ok: (v, m) => assert.ok(v, m), equal: (a, b, m) => assert.equal(a, b, m),
     press: async (sel, { root }) => root.querySelector(sel).click(),
-    until: async (fn, message, { timeout = 1000 } = {}) => {
-      for (const end = Date.now() + timeout; Date.now() < end; await new Promise(r => setTimeout(r, 5))) { const v = fn(); if (v) return v; }
+    // Turns instead of time, like usedtp Logger's t.until.
+    until: async (fn, message) => {
+      for (let i = 0; i < 100; i++) { const v = fn(); if (v) return v; await settle(1); }
       throw new Error(`timed out waiting for ${typeof message === "function" ? message() : message}`);
     }
   };

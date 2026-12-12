@@ -25,9 +25,13 @@ Foundry VTT v14 module for dnd5e 6.x: plans token moves on the grid, prices them
 4. CHANGELOG entry `## x.y.z` and module.json version in the same PR (CI checks both).
 
 ## Tests
+- How to write and run tests: the usedtp testing guide, foundry-testing/TESTING-GUIDE.md in the project's shared folder (/mnt/project-files). Follow it.
+- Before each commit: `npm run check` runs what CI runs (syntax, lint, tests, module.json and CHANGELOG, coverage floor from coverage-baseline.json; raise the floor with `node node_modules/usedtp-logger/ci/coverage.mjs --write` when coverage goes up).
+- Setup: tests/support/world.mjs (`flightWorld`, on the kit v2 `installWorld` from `usedtp-logger/test-kit`) and tests/support/move-env.mjs (the movement world). Never mock `game`, `ui`, `Hooks`, `foundry` or `CONFIG` in a new test file; add what the kit lacks to world.mjs with a `KIT-GAP:` comment. Older files with their own mocks (run-env.mjs and the per-feature ones) move over when next touched.
+- No real waits: `settle()` from tests/support/settle.mjs lets async work finish in event-loop turns; time that must pass uses `t.mock.timers`.
 - `npm install` once, then `npm test`: `node --test` on every tests/*.test.mjs (one process each), failures only with file and line, one total.
 - One file in full: `node --test --test-reporter=spec tests/<file>.test.mjs`; one test: add `--test-name-pattern "<part of name>"`. tests/features.json lists which files cover each feature.
-- Shared mocks: tests/support/foundry.mjs (real escapeHTML, owner-only permissions, `catchGMRequests`), tests/support/run-env.mjs (the mocked scene for tests/run-*.test.mjs), tests/support/logger.mjs.
+- Older shared mocks: tests/support/foundry.mjs (real escapeHTML, owner-only permissions, `catchGMRequests`), tests/support/run-env.mjs (the mocked scene for tests/run-*.test.mjs), tests/support/logger.mjs.
 - Live self-test in Foundry: selftest.mjs runs selftest-*.mjs in order; the goal steps are selftest-goal-steps.mjs and its four selftest-goals*.mjs parts.
 
 ## Rules for changes
