@@ -193,8 +193,19 @@ async function focus(d, h, token) {
     h.control(token);
     if (token.object) canvas.animatePan({ x: token.object.center.x, y: token.object.center.y, duration: 0 });
   }
-  await h.t.until(() => barName().startsWith(token.name) && token.object?.controlled,
-    () => `bar about ${token.name}: "${barName()}", selected ${!!token.object?.controlled} (bar shows: ${barShows()})`);
+  // Another started combat in the world can be shown just after the select, and the bar goes with it (B111). Show ours
+  // again and select once more, up to 3 more times, as barAbout does for the check (live self-test 0.46.1).
+  const about = () => barName().startsWith(token.name) && token.object?.controlled;
+  const why = () => `bar about ${token.name}: "${barName()}", selected ${!!token.object?.controlled} (bar shows: ${barShows()})`;
+  for (let i = 0; ; i++) {
+    try { await h.t.until(about, why, i < 3 ? { timeout: 1500 } : {}); break; } catch (err) {
+      if (i >= 3) throw err;
+      keep(d);
+      token.object?.release();
+      await sleep(150);
+      h.control(token);
+    }
+  }
   await sleep(150);
 }
 
