@@ -23,43 +23,30 @@ export function flightWorld(o = {}) {
   });
   const g = globalThis.game;
 
-  // KIT-GAP: User#isActiveGM (Foundry v14 getter).
-  for (const u of g.users.contents) Object.defineProperty(u, "isActiveGM", { get() { return g.users.activeGM === this; }, configurable: true });
 
-  // KIT-GAP: game.settings.settings (the registry) and the registration data (config, onChange, choices).
-  env.settingDefs = new Map();
-  const register = g.settings.register;
-  g.settings.register = (m, k, data = {}) => { env.settingDefs.set(`${m}.${k}`, data); register(m, k, data); };
-  g.settings.settings = { has: key => env.settingDefs.has(key), get: key => env.settingDefs.get(key) };
+  // User#isActiveGM, the settings registry (game.settings.settings), getWhisperRecipients, DialogV2, ui.combat,
+  // grid constants and Combat#scene as the Scene document are the kit's.
+  env.settingDefs = g.settings.settings;
   /** Sets this module's setting at once (game.settings.set's store write is synchronous in the kit). */
   env.setSetting = (key, value) => { g.settings.set(MODULE, key, value); };
   /** Puts every registered setting back to its default. */
   env.resetSettings = () => { for (const [key, data] of env.settingDefs) env.store.set(key, structuredClone(data.default)); };
 
   // KIT-GAP: dnd5e and token movement config the code reads.
-  globalThis.CONST.GRID_TYPES = { GRIDLESS: 0, SQUARE: 1 };
   globalThis.CONFIG.DND5E = {
     movementTypes: { walk: {}, climb: { walkFallback: true }, swim: { walkFallback: true }, fly: {}, burrow: {} },
     abilities: { str: { label: "Strength" }, dex: { label: "Dexterity" } }, skills: {}
   };
   globalThis.CONFIG.Token = { movement: { actions: { walk: {}, crawl: {}, climb: {}, swim: {}, fly: {}, burrow: {}, jump: {}, blink: { teleport: true } } } };
 
-  // KIT-GAP: ChatMessage.getWhisperRecipients("GM").
-  globalThis.ChatMessage.getWhisperRecipients = () => g.users.filter(u => u.isGM);
   // KIT-GAP: browser globals the UI files touch at load.
   globalThis.window ??= { addEventListener() {} };
-  globalThis.foundry.applications.api ??= { ApplicationV2: class {}, DialogV2: {} };
 
   /** A scene on the canvas whose grid measures 5 ft squares (5e equidistant diagonals). */
   env.gridScene = (data = {}) => {
     const scene = env.scene({ name: "Grid", ...data });
     env.view(scene);
-    // KIT-GAP: canvas.grid measuring.
-    Object.assign(globalThis.canvas.grid, {
-      getCenterPoint: c => ({ x: c.j * GRID + GRID / 2, y: c.i * GRID + GRID / 2 }),
-      getOffset: p => ({ i: Math.floor(p.y / GRID), j: Math.floor(p.x / GRID) }),
-      measurePath: ([a, b]) => ({ distance: Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / GRID * 5 })
-    });
+    // canvas.grid measuring (getCenterPoint, getOffset, measurePath) is the kit's.
     return scene;
   };
 
@@ -133,8 +120,6 @@ export function flightWorld(o = {}) {
   env.combatOn = scene => {
     const combat = new globalThis.Combat({ _id: "c1", active: true, started: true, round: 1, turn: 0, scene: scene.id });
     g.combats.set(combat.id, combat);
-    // KIT-GAP: Combat#scene is the Scene document in Foundry (the kit keeps the id).
-    Object.defineProperty(combat, "scene", { get: () => scene, set() {}, configurable: true });
     combat.join = t => {
       const c = new globalThis.Combatant({ _id: `cb-${t.id}`, tokenId: t.id, sceneId: scene.id, actorId: t.actorId }, { parent: combat });
       combat.combatants.set(c.id, c);
@@ -144,8 +129,6 @@ export function flightWorld(o = {}) {
     return combat;
   };
 
-  // KIT-GAP: ui.combat, the combat tracker app: the combat it shows and how often it redrew.
-  globalThis.ui.combat = { viewed: null, renders: 0, render() { this.renders++; } };
   /**
    * KIT-GAP: the combat tracker's rendered rows (no DOM in Node). One row per combatant with a .token-name part;
    * what code inserts is kept as HTML: root.html(combatantId) reads it back.
