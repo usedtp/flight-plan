@@ -38,7 +38,7 @@ export const GROUPS = [
 
 /** Every goal, in 18.1 order within its group. `when(summary)` says when it is shown. */
 const has = (s, tag) => [...(s.spells ?? []), ...(s.items ?? [])].some(x => (x.tags ?? []).includes(tag) && (x.level ?? 0) <= MAX_SPELL_LEVEL);
-const MAX_SPELL_LEVEL = 2; // players are level 2; level 3 and up is B66
+const MAX_SPELL_LEVEL = 9; // every spell level, for characters of level 1 to 20 (0.48.2; was 2)
 const conditionOf = (s, c) => (s.conditions ?? []).includes(c);
 const GOAL_LIST = [
   { id: "attack", label: "Attack", group: "hurt", when: () => true },
@@ -251,10 +251,10 @@ const sources = (goal, scope, s) => {
 
 /** 18.3 Illusion: what the illusion is for, and what each spell makes for it (PHB lines in knowledge/rules-2024.md). */
 const ILLUSIONS = [
-  { id: "block", label: "Block their sight", spells: { "minor illusion": "an object, 5-foot Cube", "silent image": "an image up to a 15-foot Cube" } },
-  { id: "lure", label: "Lure or distract", spells: { "minor illusion": "a sound or an object", "silent image": "an image you can move" } },
-  { id: "deceive", label: "Deceive", spells: { "disguise self": "change how you look" } },
-  { id: "frighten", label: "Frighten or entrance", spells: { "minor illusion": "a sound, such as a roar, the DM decides", "silent image": "an image of a creature, the DM decides", "phantasmal force": "an illusion only the target perceives, the DM decides" } },
+  { id: "block", label: "Block their sight", spells: { "minor illusion": "an object, 5-foot Cube", "silent image": "an image up to a 15-foot Cube", "major image": "an image up to a 20-foot Cube" } },
+  { id: "lure", label: "Lure or distract", spells: { "minor illusion": "a sound or an object", "silent image": "an image you can move", "major image": "an image with sound and smell you can move" } },
+  { id: "deceive", label: "Deceive", spells: { "disguise self": "change how you look", seeming: "change how chosen creatures look", mislead: "you turn Invisible and a double of you appears" } },
+  { id: "frighten", label: "Frighten or entrance", spells: { "minor illusion": "a sound, such as a roar, the DM decides", "silent image": "an image of a creature, the DM decides", "phantasmal force": "an illusion only the target perceives, the DM decides", "major image": "an image of a creature with sound, the DM decides" } },
   { id: "intimidate", label: "Intimidate", spells: { "minor illusion": "a sound, such as a roar, then Influence, the DM decides", "silent image": "an image of a creature, then Influence, the DM decides" } }
 ];
 const illusionSpells = (row, s) => (s.spells ?? []).filter(x => (x.level ?? 0) <= MAX_SPELL_LEVEL && row.spells[String(x.name).toLowerCase()])
@@ -262,9 +262,12 @@ const illusionSpells = (row, s) => (s.spells ?? []).filter(x => (x.level ?? 0) <
 const illusionRows = s => ILLUSIONS.filter(row => illusionSpells(row, s).length);
 
 /** 18.4 Summon: the rows come from spell names (the summon activity type is also on Mage Hand and Spiritual Weapon). */
-const SUMMONS = [["beside", "Fight beside you", "summon beast"], ["steed", "A steed", "find steed"], ["helper", "A helper", "unseen servant"]];
+const SUMMONS = [["beside", "Fight beside you", "summon beast"], ["steed", "A steed", "find steed"], ["helper", "A helper", "unseen servant"],
+  // Levels 3 to 9 in dnd5e 6.1.2's spells24 pack (0.48.2). The pack drops the wizards' names the PHB keeps, so both are listed.
+  ...["giant insect", "conjure elemental", "animate objects", "summon dragon", "conjure fey"].map(n => ["beside", "Fight beside you", n]),
+  ["helper", "A helper", "faithful hound"], ["helper", "A helper", "mordenkainen's faithful hound"]];
 const summonSpells = (id, s) => (s.spells ?? []).filter(x => (x.level ?? 0) <= MAX_SPELL_LEVEL && SUMMONS.some(k => k[0] === id && k[2] === String(x.name).toLowerCase()));
-function summonKinds(s) { return SUMMONS.filter(([id]) => summonSpells(id, s).length).map(([id, label]) => ({ id, label })); }
+function summonKinds(s) { return SUMMONS.filter(([id], i) => SUMMONS.findIndex(k => k[0] === id) === i && summonSpells(id, s).length).map(([id, label]) => ({ id, label })); }
 
 /* ---- 18.5 Get away, Stay safe, Get somewhere: level 2 is the how ---- */
 
@@ -588,18 +591,33 @@ function tagsOf(item, depth = 0) {
 }
 const MAGIC_EQUIPMENT = ["wand", "rod", "staff"];
 
-/** Combat spells of level 0 to 2 by goal (knowledge/rules-2024.md, "Combat spells by goal"; PHB lines there). */
+/**
+ * Combat spells by goal. Levels 0 to 2: knowledge/rules-2024.md, "Combat spells by goal" (PHB lines there).
+ * Levels 3 to 9 (0.48.2): the spells in dnd5e 6.1.2's spells24 pack, sorted by what each does to its target; damage
+ * and healing come from the activities, so only control, debuff and buff are named. Casting of a minute or more is
+ * left out by isLong.
+ */
 const names = list => new Set(list.split(",").map(n => n.trim().toLowerCase()));
 const BY_NAME = {
-  control: names("Animal Friendship, Arms of Hadar, Calm Emotions, Charm Person, Command, Compelled Duel, Crown of Madness, Darkness, Dissonant Whispers, Ensnaring Strike, Entangle, Fog Cloud, Friends, Grease, Gust of Wind, Hold Person, Levitate, Silence, Sleep, Spike Growth, Suggestion, Tasha's Hideous Laughter, Thunderous Smite, Web, Wrathful Smite"),
-  debuff: names("Bane, Blindness/Deafness, Color Spray, Compelled Duel, Enlarge/Reduce, Faerie Fire, Guiding Bolt, Heat Metal, Mind Sliver, Mind Spike, Ray of Enfeeblement, Ray of Sickness, Shining Smite, Starry Wisp, Vicious Mockery, Zone of Truth"),
-  buff: names("Aid, Alter Self, Armor of Agathys, Barkskin, Blade Ward, Bless, Blur, Calm Emotions, Enlarge/Reduce, Expeditious Retreat, False Life, Heroism, Invisibility, Jump, Longstrider, Mage Armor, Magic Weapon, Mirror Image, Pass without Trace, Protection from Evil and Good, Protection from Poison, Resistance, Sanctuary, Shield, Shield of Faith, Shillelagh, Spider Climb, Warding Bond")
+  control: names("Animal Friendship, Arms of Hadar, Calm Emotions, Charm Person, Command, Compelled Duel, Crown of Madness, Darkness, Dissonant Whispers, Ensnaring Strike, Entangle, Fog Cloud, Friends, Grease, Gust of Wind, Hold Person, Levitate, Silence, Sleep, Spike Growth, Suggestion, Tasha's Hideous Laughter, Hideous Laughter, Thunderous Smite, Web, Wrathful Smite, "
+    + "Hypnotic Pattern, Sleet Storm, Stinking Cloud, Fear, Wind Wall, Banishment, Black Tentacles, Evard's Black Tentacles, Charm Monster, Compulsion, Confusion, Dominate Beast, "
+    + "Polymorph, Resilient Sphere, Otiluke's Resilient Sphere, Hold Monster, Dominate Person, Telekinesis, Wall of Force, Wall of Stone, Eyebite, Flesh to Stone, "
+    + "Irresistible Dance, Otto's Irresistible Dance, Mass Suggestion, Forcecage, Reverse Gravity, Divine Word, Dominate Monster, Maze, Power Word Stun, True Polymorph"),
+  debuff: names("Bane, Blindness/Deafness, Color Spray, Compelled Duel, Enlarge/Reduce, Faerie Fire, Guiding Bolt, Heat Metal, Mind Sliver, Mind Spike, Ray of Enfeeblement, Ray of Sickness, Shining Smite, Starry Wisp, Vicious Mockery, Zone of Truth, "
+    + "Bestow Curse, Dispel Magic, Slow, Phantasmal Killer, Contagion, Modify Memory, Befuddlement"),
+  buff: names("Aid, Alter Self, Armor of Agathys, Barkskin, Blade Ward, Bless, Blur, Calm Emotions, Enlarge/Reduce, Expeditious Retreat, False Life, Heroism, Invisibility, Jump, Longstrider, Mage Armor, Magic Weapon, Mirror Image, Pass without Trace, Protection from Evil and Good, Protection from Poison, Resistance, Sanctuary, Shield, Shield of Faith, Shillelagh, Spider Climb, Warding Bond, "
+    + "Beacon of Hope, Blink, Fly, Haste, Protection from Energy, Death Ward, Fire Shield, Freedom of Movement, Greater Invisibility, Polymorph, "
+    + "Stoneskin, Antilife Shell, Dispel Evil and Good, Globe of Invulnerability, True Seeing, Holy Aura, Mind Blank, Foresight, Time Stop")
 };
 /** 18.4: what ends which condition (dnd5e has no field for it). PHB lines: knowledge/rules-2024.md "Ending conditions". */
 const CURES = {
   "lesser restoration": ["poisoned", "blinded", "deafened", "paralyzed"], "protection from poison": ["poisoned"], "calm emotions": ["charmed"],
   // Incapacitating the grappler ends the grapple.
-  "hold person": ["grappled"], sleep: ["grappled"], "tasha's hideous laughter": ["grappled"]
+  "hold person": ["grappled"], sleep: ["grappled"], "tasha's hideous laughter": ["grappled"], "hideous laughter": ["grappled"],
+  // Levels 3 to 9 (0.48.2, dnd5e 6.1.2 spells24 text). Freedom of Movement: spend 5 ft to escape a grapple.
+  "greater restoration": ["charmed", "petrified"], heal: ["blinded", "deafened", "poisoned"],
+  "power word heal": ["charmed", "frightened", "paralyzed", "poisoned", "stunned"], "freedom of movement": ["grappled"],
+  "hypnotic pattern": ["grappled"], banishment: ["grappled"], "hold monster": ["grappled"], eyebite: ["grappled"], "power word stun": ["grappled"]
 };
 const curesOf = name => CURES[norm(name).replace(/\u2019/g, "'")] ?? null;
 const LONG = ["minute", "hour", "day", "week", "month", "year"];
