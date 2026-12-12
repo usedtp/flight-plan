@@ -74,6 +74,13 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - A 2024 Cleric's Turn Undead and Divine Spark are uses of one feature named Channel Divinity, so check the class too; a Paladin's Channel Divinity is different. (2026-12-12, inferred from the 2024 class layout; live: not yet)
 - The kit's canvas has no animatePan or ping: tests/support/world.mjs gridScene adds recorders (KIT-GAP). A kit token's object is a getter: override it with defineProperty in a test. (2026-12-12, tests/show-creature.test.mjs)
 
+## Monster leaps (0.50.0)
+- 2024 Monster Manual leap traits, by grep of the book's text: Leap (Bonus Action, "jumps up to X feet by spending Y feet of movement", 10 stat blocks), Standing Leap (frogs, toad), Running Leap (lion, saber-toothed tiger), Deadly Leap (Bulette action). Read the numbers from the item description; the book's table is the fallback. (2026-12-12, mm-2024.txt; live: self-test step "a dnd5e compendium Bulette")
+- The book is silent on three points; the defaults Mick approved: Leap covers a long or a high jump; Running Leap leaves the standing jump at half Strength; creatures that fail Deadly Leap stay in the space. (2026-12-12, his "do it" to the spec)
+- Movement traits flight-plan doesn't handle yet (later items): Incorporeal Movement 8, Earth Glide 4, Ice Walk 4, Web Walker 6, Shadow Stealth 7, Amorphous 5, Tunneler 3, Ethereal Jaunt 1 stat blocks. (2026-12-12, mm-2024.txt)
+- The kit mover's getOccupiedGridSpaceOffsets gives one square whatever the token's width, so in Node tests a Large token only covers its top-left square: put the creature it lands on there. (2026-12-12, tests/leap.test.mjs)
+- planner-edit howChoices has `if (jumping) for ... ; else out.push(jump)`: a line added between them takes the else. tests/planner.test.mjs caught it. (2026-12-12, during the 0.50.0 build, not released)
+
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
 - scripts/selftest-movement.mjs and selftest-bar.mjs wrote table-rules `allowHouseRules` with `game.settings.set`, which skips every module's allow key, and passed `{ whisper: true }`. Fixed in 0.43.1 with `setMaster` (table-rules `api.setAllowed`) and `notice: "gm"`. Source: table-rules build, LEARNINGS. (2026-12-11)

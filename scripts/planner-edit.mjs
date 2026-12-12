@@ -4,7 +4,7 @@ import { record } from "./movement-log.mjs";
 import { keep, speeds } from "./tokens.mjs";
 import { floorAt, pricePlan } from "./pricing.mjs";
 import { legStart } from "./plan.mjs";
-import { jumpingOn, limitFor } from "./jump.mjs";
+import { jumpingOn, limitFor, traitsOf } from "./jump.mjs";
 import { accepts, askMount, mountOf, ridersOf, rideable } from "./mounts.mjs";
 import { eligible, teleportOn, teleportsOf } from "./teleport.mjs";
 import { avoidFor } from "./avoid.mjs";
@@ -77,7 +77,7 @@ export function changeElevation(feet) {
 
 export function setAction(action) {
   if (!session) return;
-  const jump = { longjump: "long", highjump: "high" }[action] ?? null;
+  const jump = { longjump: "long", highjump: "high", deadlyjump: "deadly" }[action] ?? null;
   session.jump = jump;
   const trait = String(action).startsWith("tp:") ? teleportsOf(session.tokenDoc).find(t => t.id === action.slice(3)) : null;
   session.teleport = trait ? { id: trait.id, name: trait.name, range: trait.range } : null;
@@ -106,6 +106,8 @@ export function howChoices(t, { jumping = false, noJump = null } = {}) {
   for (const a of ["fly", "burrow"]) if (Number(sp[a]) > 0) out.push([a, MOVE_ACTIONS[a], null]);
   if (jumping) for (const [j, name] of Object.entries(JUMPS)) out.push([`${j}jump`, name, noJump || null]);
   else out.push(["jump", MOVE_ACTIONS.jump, null]);
+  // Deadly Leap (Bulette): only for a creature that has it.
+  if (jumping && traitsOf(t.actor).deadly) out.push(["deadlyjump", "Deadly Leap", noJump || null]);
   for (const [value, text] of teleportChoices(t)) out.push([value, text.replace(/^Teleport: /, ""), null]);
   out.push(["other", "Something else...", null]);
   return out;

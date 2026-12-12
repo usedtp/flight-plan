@@ -56,6 +56,7 @@ The bar is laid out by what each user does most.
 - A Long Jump that lands in Difficult Terrain posts a DC 10 Acrobatics card. On a failure: Prone.
 - Step of the Wind (Focus Point) doubles the distance; Peerless Athlete adds 10 ft. The Jump spell and Boots of Striding and Springing give one 30 ft jump a turn for 10 ft. Boots also ignore the 5 ft Over capacity cap.
 - GM bar (Fix): **Jump multiplier** multiplies the distance until the turn ends. **Obstacle check** asks DC 10 Athletics.
+- Monster leaps (0.50.0, 2024 Monster Manual), read from the trait's text: **Leap** (Bonus Action: one jump up to, say, 30 ft for 10 ft, used only when a normal jump can't reach), **Standing Leap** (fixed Long and High Jump, running or not), **Running Leap** (Long Jump 25 ft after 10 ft), and **Deadly Leap** (a How choice: 5 ft to land on Large or smaller creatures up to 15 ft away; the GM card pushes each one that saves 5 ft).
 - A red jump: **Ask GM to allow**, or the GM's **Override > Allow this plan**.
 - Not covered: monster Leap and Standing Leap traits (use **Jump multiplier** or Allow). A path saved mid-way loses its running start.
 

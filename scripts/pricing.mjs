@@ -10,7 +10,8 @@ import { applyProne, eventSteps, FREE_ACTIONS, standCosts, stepSegments } from "
 import { areaReach } from "./effects.mjs";
 import { areaNames, areaSlowMode, insideAreas, slowingAreas, unhalved } from "./blocks.mjs";
 import { checkPath, underUseNote } from "./constraints.mjs";
-import { creatureSpacesOn, occupantAt } from "./spaces.mjs";
+import { creatureSpacesOn, occupantAt, occupantsAt } from "./spaces.mjs";
+import { deadlyWhy } from "./leap-core.mjs";
 import { dragSurcharge, draggedBy } from "./grapple.mjs";
 import { dragCosts } from "./hold-core.mjs";
 import { addDescents, isAthlete, jumpText, priceJumps } from "./jump.mjs";
@@ -260,6 +261,13 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const left = speedAt.map((s, i) => ((l.ended && !x) || halted) && current ? 0 : s + bonus - used - extra - extraAt[i]);
 
   const unlimited = !current || !!(override?.allow || override?.free);
+  // Deadly Leap lands on creatures: it needs at least one of the right size in the landing space.
+  const lastJump = jumps.find(j => j.deadly && j.to === steps.length - 1 && !j.why);
+  if (current && lastJump) {
+    const sizes = occupantsAt(tokenDoc, steps[lastJump.to]).map(t => t.actor?.system?.traits?.size ?? "med");
+    lastJump.why = deadlyWhy(lastJump.deadly, { length: lastJump.length, occupants: sizes });
+  }
+  const deadlyEnd = jumps.find(j => j.kind === "deadly" && j.to === steps.length - 1);
   const jumpBad = current ? jumps.find(j => j.why) : null;
   let end = steps.length - 1;
   let why = null;
@@ -316,7 +324,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
 
   // A move can't willingly end in another creature's space.
   let occupied = null;
-  if (willing && current && creatureSpacesOn() && steps.length > 1) {
+  if (willing && current && creatureSpacesOn() && steps.length > 1 && !(deadlyEnd && !deadlyEnd.why)) {
     // "Mount here" may be clicked on the mount itself.
     const along = [...draggedBy(tokenDoc).map(d => d.token.id), waypoints.at(-1)?.fpMount?.id];
     const other = occupantAt(tokenDoc, steps.at(-1), along);

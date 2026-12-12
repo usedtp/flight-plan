@@ -19,15 +19,20 @@ export const linked = (a, b) => a?.getFlag?.(MODULE_ID, "mountedOn") === b?.id |
 
 /** The creature whose space this position overlaps, or null. */
 export function occupantAt(mover, pos, ignore = []) {
+  return occupantsAt(mover, pos, ignore)[0] ?? null;
+}
+
+/** Every creature whose space overlaps the mover's space at pos (Deadly Leap lands on all of them). */
+export function occupantsAt(mover, pos, ignore = []) {
   const size = canvas.grid.size;
   const mine = spaceCenters(mover, pos);
   const elevation = pos.elevation ?? mover._source?.elevation ?? 0;
-  return Array.from(mover.parent?.tokens ?? []).find(t => {
+  return Array.from(mover.parent?.tokens ?? []).filter(t => {
     if (t.id === mover.id || ignore.includes(t.id) || linked(mover, t) || !t.actor || t.hidden || t.actor.statuses?.has("dead")) return false;
     const at = origin(t);
     if (Math.abs((at.elevation ?? 0) - elevation) >= canvas.grid.distance) return false;
     return spaceCenters(t, at).some(c => mine.some(m => Math.abs(m.x - c.x) < size / 2 && Math.abs(m.y - c.y) < size / 2));
-  }) ?? null;
+  });
 }
 
 /** GM side, as a creature's turn ends. */

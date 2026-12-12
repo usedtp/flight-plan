@@ -20,6 +20,7 @@ import { pricePlan } from "./pricing.mjs";
 import { draggedBy } from "./grapple.mjs";
 import { midJump } from "./jump.mjs";
 import { SPRING } from "./jump-core.mjs";
+import { afterLeaps } from "./leaps.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { fallHeight, postFallCard } from "./falls.mjs";
 import { provokeExempt } from "./hide-core.mjs";
@@ -275,6 +276,8 @@ export async function executePlan(msg) {
 
     // The 10 ft jump (Boots, Jump spell) is once a turn.
     if (plan.jumps.some(j => j.spring && j.to <= reached)) await updateLedger(tokenDoc, { set: { jumpSpring: true }, note: `Jump of up to ${SPRING.feet} ft used` });
+    // Monster leaps: Leap uses the Bonus Action, Deadly Leap the Action and posts its card.
+    if (record.movementIds.length) await afterLeaps(tokenDoc, plan.jumps, reached, steps);
     if (record.movementIds.length) await applyAlacrity(tokenDoc, steps.slice(0, end + 1));
 
     // Save what is left: the unreached part of this leg (if any), then the later legs.

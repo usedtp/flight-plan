@@ -70,7 +70,7 @@ export function activationCost(type, spellLevel = 0) {
 export const warningText = names => (names.length ? `This path provokes an Opportunity Attack: ${names.join(", ")}.` : "");
 
 const ACTION_NAMES = { walk: "Walk", fly: "Fly", climb: "Climb", swim: "Swim", burrow: "Burrow", crawl: "Crawl", jump: "Jump" };
-const JUMP_NAMES = { long: "Long Jump", high: "High Jump" };
+const JUMP_NAMES = { long: "Long Jump", high: "High Jump", deadly: "Deadly Leap" };
 
 /**
  * How a route is travelled, in words, each way once and in order: "Walk, Teleport: Misty Step".
