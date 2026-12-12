@@ -79,7 +79,14 @@ export function flightWorld(o = {}) {
     const t = env.token(scene, actor, { _id: id, name: id, x, y, disposition, ...tokenData });
     Object.defineProperties(t, {
       hasPlayerOwner: { get() { return owner; }, configurable: true }, // KIT-GAP: TokenDocument#hasPlayerOwner
-      _source: { get() { return { x: t.x, y: t.y, elevation: t.elevation, width: t.width, height: t.height, shape: t.shape ?? 0 }; }, configurable: true }
+      // A live view: tests and stubs that write _source.x move the token, as an update would.
+      _source: { get() {
+        const view = {};
+        for (const k of ["x", "y", "elevation", "width", "height", "shape"]) {
+          Object.defineProperty(view, k, { get: () => t[k] ?? 0, set: v => { t[k] = v; }, enumerable: true });
+        }
+        return view;
+      }, configurable: true }
     });
     Object.assign(t, {
       movementHistory: [], moves: 0,

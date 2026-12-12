@@ -35,7 +35,13 @@ export const setSetting = env.setSetting;
 /** Hook handlers registered by name, in order; drop(name) removes them all. */
 export const hooks = {
   get: name => [...env.hooks.values()].filter(h => h.name === name).map(h => h.fn),
-  drop: name => { for (const [id, h] of env.hooks) if (h.name === name) env.hooks.delete(id); }
+  drop: name => { for (const [id, h] of env.hooks) if (h.name === name) env.hooks.delete(id); },
+  /** [name, handlers] for every hooked name. */
+  *[Symbol.iterator]() {
+    const by = new Map();
+    for (const h of env.hooks.values()) by.set(h.name, [...(by.get(h.name) ?? []), h.fn]);
+    yield* by;
+  }
 };
 
 /** A combatant token (in the combat, not its turn). */
