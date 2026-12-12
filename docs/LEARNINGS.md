@@ -61,6 +61,9 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - baAttack's weapon list depends on its level 2 pick (`usesForGoal(uses, "baAttack", choice)`); when the pick changes, planner-goals `chooseGoal` re-picks the weapon so a Longsword never stays chosen for Second Light weapon. (2026-12-12, heal-bonus test)
 - Test mocks of spells often give `activities: [{ type: "attack" }]` with no `attack.type.value`; read a spell's attack roll from the activity type, not the attack type. (2026-12-12, run-familiar-sight test failed until fixed)
 
+## Field deletion (0.48.1)
+- Delete a field in an update with compat.mjs `deleted()` (Foundry v14 global `_del`, a foundry.data.operators.ForcedDeletion): `{ "flags.flight-plan.drag": deleted() }`. "-=key" keys are deprecated in v14 and removed in v16. Update hooks on v14 see a removal as `key: ForcedDeletion`, so check `"key" in changes` (or `instanceof ForcedDeletion`), never `"-=key" in changes`. Kit 1.12.1 reports deletions the same way. (2026-12-12, tests/deletion.test.mjs; v14 shape from the logger's 1.12.0 live run)
+
 ## Bugs found
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
 - scripts/selftest-movement.mjs and selftest-bar.mjs wrote table-rules `allowHouseRules` with `game.settings.set`, which skips every module's allow key, and passed `{ whisper: true }`. Fixed in 0.43.1 with `setMaster` (table-rules `api.setAllowed`) and `notice: "gm"`. Source: table-rules build, LEARNINGS. (2026-12-11)
@@ -80,3 +83,4 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - FP-12: sight and falling called private Foundry and dnd5e members from four files with no check; a removed member made canSee return null, read as "seen". Fixed in 0.46.0 (compat.mjs, self-test steps). Source: Foundry modules review. (2026-12-11)
 - execute.mjs imported `extraMoveOf` and pricing.mjs imported `MODULE_ID` without using them. Removed in 0.46.0. Source: strict lint while changing those files. (2026-12-11)
 - goal-core `shadeFor`: an unseen target was always "Disadvantage", also for a heal or save spell, which can't target what it can't see (2024 PHB, Targets). Spell `attackRoll` also needed `attack.type.value`, so an attack spell without it read as no attack roll. Fixed in 0.48.0. Source: building the Healing lit squares. (2026-12-12)
+- features.mjs `dropFlags` removed combat-end flags with "-=key" keys (removed in Foundry v16), and plan-mark.mjs looked for a "-=plan" key that v14 hooks never send. Fixed in 0.48.1. Source: usedtp-logger 1.12.1 build (kit now matches v14 deletions). (2026-12-12)

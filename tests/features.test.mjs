@@ -1237,12 +1237,13 @@ await test("FP-2: open requests counted per token in one pass; FP-4: combat-end 
   const scene = { updateEmbeddedDocuments: async (type, rows) => writes.push([type, rows]) };
   const tok = (id, f) => ({ id, parent: scene, getFlag: (mod, k) => f[k], unsetFlag: async () => { throw new Error("not one at a time"); } });
   await F.dropFlags([tok("a", { drag: { x: 1 }, ready: 1 }), tok("b", {}), tok("c", { wallOnce: { w: 1 } })], ["drag", "ready", "wallOnce"]);
+  // Foundry v14's deletion value (_del), not "-=key" keys, which v16 removes.
   assert.deepEqual(writes, [["Token", [
-    { _id: "a", "flags.flight-plan.-=drag": null, "flags.flight-plan.-=ready": null },
-    { _id: "c", "flags.flight-plan.-=wallOnce": null }
+    { _id: "a", "flags.flight-plan.drag": _del, "flags.flight-plan.ready": _del },
+    { _id: "c", "flags.flight-plan.wallOnce": _del }
   ]]]);
 });
-await test("combat-end flags are really gone from the tokens after dropFlags, other flags stay (the -= removal on the kit's documents)", async () => {
+await test("combat-end flags are really gone from the tokens after dropFlags, other flags stay (the _del removal on the kit's documents)", async () => {
   reset();
   const a = makeToken({ id: "fa", x: 0 });
   const b = makeToken({ id: "fb", x: 100 });

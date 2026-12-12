@@ -38,10 +38,10 @@ export function markPlans(app, element) {
   }
 }
 
-/** Did this token update add, change or remove its saved plan? */
+/** Did this token update add, change or remove its saved plan? Foundry v14 shows a removal as plan: ForcedDeletion. */
 export function planChanged(change) {
   const f = change?.flags?.[MODULE_ID];
-  return !!f && typeof f === "object" && ("plan" in f || "-=plan" in f);
+  return !!f && typeof f === "object" && "plan" in f;
 }
 
 /** updateToken: redraw the tracker when a creature in the shown combat gets or loses a plan. */

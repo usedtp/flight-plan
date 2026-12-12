@@ -30,7 +30,8 @@ await test("present members are called through", async () => {
   let settled = false;
   await C.fallSettled({ _falling: settle(3).then(() => { settled = true; }) });
   assert.equal(settled, true, "waits for dnd5e's fall");
-  assert.deepEqual(C.privateApis({ token, tokenDoc: doc }).map(([, ok]) => ok), [true, true, true, true, true]);
+  // The underscore members only; the _del row is checked on kit v2 in tests/deletion.test.mjs (this file has no kit).
+  assert.deepEqual(C.privateApis({ token, tokenDoc: doc }).filter(([n]) => !n.startsWith("_del")).map(([, ok]) => ok), [true, true, true, true, true]);
 });
 
 await test("missing members give the safe answer and are named once", async () => {
@@ -46,6 +47,6 @@ await test("missing members give the safe answer and are named once", async () =
   assert.equal(notes.filter(m => m.includes("_getVisionSourceData")).length, 1, "once");
   assert.equal(notes.filter(m => m.includes("missing")).length, 5);
   await C.fallSettled(undefined);
-  assert.deepEqual(C.privateApis({ token: {}, tokenDoc: {} }).filter(([, ok]) => !ok).length, 5);
+  assert.deepEqual(C.privateApis({ token: {}, tokenDoc: {} }).filter(([n, ok]) => !ok && !n.startsWith("_del")).length, 5);
 });
 
