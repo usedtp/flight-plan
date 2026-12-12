@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.50.3
+- **Fix in the self-test (2024 rules only):** the monster-leap step and the Stunning Strike goal step searched every dnd5e compendium, which includes dnd5e's 2014 content. The leap step could still fall back to the 2014 Bulette, and the Stunning Strike step could take the 2014 feature. Both now take dnd5e's 2024 entries only; with no 2024 entry the step is reported as not run instead of using a 2014 one. Nothing changes at the table.
+- Needs usedtp Logger 1.16.0 (its self-test kit finds 2024 content only).
+
 ## 0.50.2
 - **Fix (monster leaps):** dnd5e's own monsters keep their leap numbers in enrichers, not plain words. The 2024 Bulette's Leap reads "jumps up to [lookup of the activity's range] feet", and the 2014 Bulette's Standing Leap writes "long jump" as a rules reference. Leap numbers are now read through these, so a compendium creature gets its real numbers (the 2014 Bulette's Standing Leap is 30 and 15 ft, not the 20 and 10 fallback).
 - **Fix in the self-test:** the "Bar name" step called its helper the wrong way and stopped with "Cannot read properties of undefined (reading 'id')" before pressing the name. The module was not at fault.
