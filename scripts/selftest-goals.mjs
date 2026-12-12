@@ -153,7 +153,7 @@ export async function goalPickSteps(t, h, g) {
     t.ok(!idsIn("away").includes("escape"), `after: ${idsIn("away")}`);
   });
 
-  await cleanStep("Goal tree: spells and a Potion of Healing from the pack read into their goals, level 3 only to spell level 2", async () => {
+  await cleanStep("Goal tree: spells and a Potion of Healing from the pack read into their goals, Fireball (level 3) included", async () => {
     const carriedBefore = carried();
     const made = [...await t.items(fighter, "dnd5e.spells24", ["Fire Bolt", "Cure Wounds", "Burning Hands", "Fireball"]), ...await t.items(fighter, "dnd5e.equipment24", ["Potion of Healing"])];
     for (const i of made.filter(x => x.type === "spell")) await i.update({ "system.prepared": 1 });
@@ -167,10 +167,32 @@ export async function goalPickSteps(t, h, g) {
       t.ok(potion && potion.tags.includes("healing") && potion.action === "Bonus Action" && potion.quantity >= 1, `Potion of Healing: ${JSON.stringify(potion)}`);
       t.ok(idsIn("hurt").includes("spellDamage") && idsIn("help").includes("healing"), `Spell damage and Healing shown: ${idsIn("hurt")} / ${idsIn("help")}`);
       const aoe = level3("spellDamage", "aoe", sum).map(r => r.name);
-      t.ok(aoe.includes("Burning Hands") && !aoe.includes("Fireball"), `AoE rows (Fireball is level 3): ${aoe}`);
+      t.ok(aoe.includes("Burning Hands") && aoe.includes("Fireball"), `AoE rows (spells of every level since 0.48.2): ${aoe}`);
       const heal = level3("healing", "single", sum);
       t.ok(heal.some(r => r.name === "Cure Wounds" && r.when === "Action") && heal.some(r => r.name === "Potion of Healing" && r.item && /^Bonus Action, \d+ left$/.test(r.line2)), `Healing rows: ${JSON.stringify(heal)}`);
       t.equal(level2("spellDamage", sum).map(c => c.id).join(","), "single,aoe", `Spell damage level 2: ${level2("spellDamage", sum).map(c => c.id)}`);
+    } finally { for (const i of made) await i.delete(); }
+    t.equal(carried(), carriedBefore, "the fighter carries what it did before the step");
+  });
+
+  await cleanStep("Goal tree: class abilities reach the goals: dnd5e's own Stunning Strike, and a Trip Attack maneuver, under Control", async () => {
+    const carriedBefore = carried();
+    const fromPack = async name => {
+      for (const pack of game.packs.filter(p => p.documentName === "Item" && p.metadata.packageName === "dnd5e")) {
+        const entry = (await pack.getIndex()).find(e => e.name === name);
+        if (entry) return (await pack.getDocument(entry._id)).toObject();
+      }
+      return null;
+    };
+    const stun = await fromPack("Stunning Strike");
+    const data = [stun ?? { name: "Stunning Strike", type: "feat" }, { name: "Maneuver: Trip Attack", type: "feat" }];
+    const made = await fighter.createEmbeddedDocuments("Item", data);
+    try {
+      const sum = summaryFor(ft);
+      const rows = level2("control", sum).flatMap(c => level3("control", c.id, sum)).map(r => r.name);
+      t.ok(idsIn("hinder").includes("control"), `Control is offered: ${idsIn("hinder")}`);
+      t.ok(rows.includes("Stunning Strike"), `Stunning Strike (${stun ? "dnd5e's own item" : "no dnd5e item found, a plain feature"}) is a Control row: ${rows}`);
+      t.ok(rows.includes("Trip Attack"), `"Maneuver: Trip Attack" is a Control row: ${rows}`);
     } finally { for (const i of made) await i.delete(); }
     t.equal(carried(), carriedBefore, "the fighter carries what it did before the step");
   });
