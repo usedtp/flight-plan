@@ -125,8 +125,11 @@ export async function showSteps(t, h) {
     await watched("name", async pings => {
       await t.until(() => !ui.combat.element.querySelector("button.fp-show"), "no Show button");
       await lookAway();
+      canvas.tokens.activate();
+      canvas.tokens.releaseAll();
       press(row(gt.id).querySelector(".token-name"), "the goblin's name");
       await shown();
+      t.equal(gt.object.controlled, true, "and the goblin is controlled");
       await t.until(() => pings.length === 1, () => `one ping, got ${pings.length}`);
     });
   });
