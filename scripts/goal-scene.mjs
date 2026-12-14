@@ -17,7 +17,7 @@ import { teleportOn, teleportsOf } from "./teleport.mjs";
 import { answerOf } from "./walls-core.mjs";
 
 /** Conditions of allies the goal End a condition can ask about (05b 18.4). */
-const ENDABLE = ["poisoned", "blinded", "deafened", "paralyzed", "grappled", "charmed"];
+const ENDABLE = ["poisoned", "blinded", "deafened", "paralyzed", "grappled", "charmed", "frightened", "stunned", "petrified", "exhaustion"];
 /** Spells that put a creature out until someone shakes it awake (05b 18.4), and their effect names in the packs. */
 const SLEEP_SPELLS = ["sleep", "hypnotic pattern", "eyebite", "symbol"];
 const SLEEP_EFFECTS = ["sleeping", "asleep", "hypnotized"];

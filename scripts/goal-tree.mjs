@@ -82,7 +82,8 @@ export const goalLabel = id => goalById(id)?.label ?? null;
 
 /** 18.4 End a condition: the conditions it can ask about, in order. "spellbound": Unconscious or Incapacitated by a spell. */
 const CONDITIONS = [["poisoned", "Poisoned"], ["blinded", "Blinded"], ["deafened", "Deafened"], ["paralyzed", "Paralyzed"], ["grappled", "Grappled"],
-  ["spellbound", "Unconscious or Incapacitated"], ["charmed", "Charmed"]];
+  ["spellbound", "Unconscious or Incapacitated"], ["charmed", "Charmed"],
+  ["frightened", "Frightened"], ["stunned", "Stunned"], ["petrified", "Petrified"], ["exhaustion", "Exhaustion (one level)"]];
 const own = (name, line2, when = "Action") => ({ name, line2, when, item: false, concentration: false, warning: null });
 
 /** Level 3 of End a condition for one condition: what this creature has for it, and what anyone can do. */
@@ -254,8 +255,10 @@ const sources = (goal, scope, s) => {
 const ILLUSIONS = [
   { id: "block", label: "Block their sight", spells: { "minor illusion": "an object, 5-foot Cube", "silent image": "an image up to a 15-foot Cube", "major image": "an image up to a 20-foot Cube" } },
   { id: "lure", label: "Lure or distract", spells: { "minor illusion": "a sound or an object", "silent image": "an image you can move", "major image": "an image with sound and smell you can move" } },
-  { id: "deceive", label: "Deceive", spells: { "disguise self": "change how you look", seeming: "change how chosen creatures look", mislead: "you turn Invisible and a double of you appears" } },
-  { id: "frighten", label: "Frighten or entrance", spells: { "minor illusion": "a sound, such as a roar, the DM decides", "silent image": "an image of a creature, the DM decides", "phantasmal force": "an illusion only the target perceives, the DM decides", "major image": "an image of a creature with sound, the DM decides" } },
+  { id: "deceive", label: "Deceive", spells: { "disguise self": "change how you look", seeming: "change how chosen creatures look", mislead: "you turn Invisible and a double of you appears", "project image": "a copy of you up to 500 miles away" } },
+  { id: "frighten", label: "Frighten or entrance", spells: { "minor illusion": "a sound, such as a roar, the DM decides", "silent image": "an image of a creature, the DM decides", "phantasmal force": "an illusion only the target perceives, the DM decides", "major image": "an image of a creature with sound, the DM decides",
+    fear: "a 30-ft Cone: Frightened, drop what they hold, Dash away", "hypnotic pattern": "a 30-ft Cube: Charmed, Incapacitated, Speed 0",
+    "phantasmal killer": "one creature: 4d10 Psychic, Disadvantage on checks and attacks", weird: "creatures you choose in a 30-ft Sphere: 10d10 Psychic, Frightened" } },
   { id: "intimidate", label: "Intimidate", spells: { "minor illusion": "a sound, such as a roar, then Influence, the DM decides", "silent image": "an image of a creature, then Influence, the DM decides" } }
 ];
 const illusionSpells = (row, s) => (s.spells ?? []).filter(x => (x.level ?? 0) <= MAX_SPELL_LEVEL && row.spells[String(x.name).toLowerCase()])
@@ -266,7 +269,8 @@ const illusionRows = s => ILLUSIONS.filter(row => illusionSpells(row, s).length)
 const SUMMONS = [["beside", "Fight beside you", "summon beast"], ["steed", "A steed", "find steed"], ["helper", "A helper", "unseen servant"],
   // Levels 3 to 9 in dnd5e 6.1.2's spells24 pack (0.48.2). The pack drops the wizards' names the PHB keeps, so both are listed.
   ...["giant insect", "conjure elemental", "animate objects", "summon dragon", "conjure fey"].map(n => ["beside", "Fight beside you", n]),
-  ["helper", "A helper", "faithful hound"], ["helper", "A helper", "mordenkainen's faithful hound"]];
+  ["helper", "A helper", "faithful hound"], ["helper", "A helper", "mordenkainen's faithful hound"],
+  ["guard", "Guard a spot", "guardian of faith"]];
 const summonSpells = (id, s) => (s.spells ?? []).filter(x => (x.level ?? 0) <= MAX_SPELL_LEVEL && SUMMONS.some(k => k[0] === id && k[2] === String(x.name).toLowerCase()));
 function summonKinds(s) { return SUMMONS.filter(([id], i) => SUMMONS.findIndex(k => k[0] === id) === i && summonSpells(id, s).length).map(([id, label]) => ({ id, label })); }
 
@@ -415,7 +419,9 @@ function usualLevel2(goal, summary) {
   if (goal === "protect") return allies(summary).map(a => ({ id: a.id, label: a.name }));
   if (goal === "help") return [{ id: "attack", label: "Help action", line2: "assist an attack roll: an enemy within 5 ft of you" },
     ...((summary.features ?? []).includes("Distracting Strike") ? [{ id: "distract", label: "Distracting Strike" }] : []),
-    { id: "check", label: "Assist an ability check" }];
+    { id: "check", label: "Assist an ability check" },
+    ...((summary.features ?? []).includes("Improved Duplicity") ? [{ id: "sharedDistraction", label: "Shared Distraction",
+      line2: "while your Invoke Duplicity illusion is up: you and allies have Advantage on attacks against a creature within 5 ft of it; Bonus Action to move it up to 30 ft" }] : [])];
   if (goal === "summon") return summonKinds(summary);
   if (!TAG_OF[goal]) return [];
   const out = SCOPES.filter(c => { const r = sources(goal, c.id, summary); return r.spells.length + r.items.length > 0; });
@@ -423,11 +429,19 @@ function usualLevel2(goal, summary) {
   return out;
 }
 
+/** What a spell does, where its name does not say (05 26.1). */
+const ROW_NOTES = {
+  "guardian of faith": "a Large guardian in a space within 30 ft for 8 hours; an enemy that comes within 10 ft or starts its turn there: Dexterity save, 20 Radiant, half on a success; ends after 60 damage",
+  "spirit guardians": "a 15-ft Emanation that moves with you, you choose who it spares"
+};
+
 /** One spell as a card row. warning: what ends when this is cast (PHB line 523: casting a Concentration spell ends the last). */
 export function spellRow(spell, summary = {}) {
   const when = spell.action ?? "Action";
   const warn = spell.concentration && summary.concentratingOn ? `${summary.concentratingOn} will end` : null;
-  const line2 = [when, spell.effect, spell.concentration ? "Concentration" : null, spell.chooses ? "You choose who is affected" : null].filter(Boolean).join(", ");
+  const effect = spell.effect || ROW_NOTES[String(spell.name).toLowerCase()];
+  const choose = spell.chooses && !/you choose who/i.test(effect ?? "") ? "You choose who is affected" : null;
+  const line2 = [when, effect, spell.concentration ? "Concentration" : null, choose].filter(Boolean).join(", ");
   return { name: spell.name, line2, when, item: false, concentration: !!spell.concentration, warning: warn };
 }
 
@@ -498,8 +512,9 @@ const STEPS = {
   shove: choice => [step("who", "Who"), ...(choice === "push" ? [step("spots", "Spots, best first")] : []), step("path", "The path"), step("after", "And after")],
   illusion: () => [step("where", "Where it goes"), step("rest", "Rest of turn")],
   protect: () => [step("stand", "Spot within 5 ft or in the way"), step("path", "The path"), step("who", "Who"), step("with", "With what"), step("after", "And after")],
-  help: choice => [step("ally", "Which ally"), ...(choice === "check" ? [] : [step("enemy", "Which enemy")]),
-    ...(choice === "distract" ? [step("rest", "Rest of turn")] : [step("spot", "Spot within 5 ft"), ...PATH])],
+  // Shared Distraction is advice only (05 26.1): nothing to pick.
+  help: choice => (choice === "sharedDistraction" ? [step("rest", "Rest of turn")] : [step("ally", "Which ally"), ...(choice === "check" ? [] : [step("enemy", "Which enemy")]),
+    ...(choice === "distract" ? [step("rest", "Rest of turn")] : [step("spot", "Spot within 5 ft"), ...PATH])]),
   endCondition: () => [...PATH],
   summon: () => [step("spell", "The spell"), step("where", "Where it appears"), step("rest", "Rest of turn")],
   movement: () => [step("how", "How"), ...PATH],
@@ -523,7 +538,7 @@ function halfSpeed(what, summary) {
 export function stepsFor(goal, choice = null, spell = null, summary = null) {
   if (!goalById(goal)) return [];
   let steps = (STEPS[goal] ?? (() => [step("rest", "Rest of turn")]))(choice, spell, summary);
-  if (summary?.canReady && readyAllowed(goal, spell)) steps = withWhen(goal, steps);
+  if (summary?.canReady && readyAllowed(goal, spell) && choice !== "sharedDistraction") steps = withWhen(goal, steps);
   return commanded(goal, summary) ? [step("order", COMMAND), ...steps] : steps;
 }
 
@@ -616,7 +631,7 @@ const CURES = {
   // Incapacitating the grappler ends the grapple.
   "hold person": ["grappled"], sleep: ["grappled"], "tasha's hideous laughter": ["grappled"], "hideous laughter": ["grappled"],
   // Levels 3 to 9 (0.48.2, dnd5e 6.1.2 spells24 text). Freedom of Movement: spend 5 ft to escape a grapple.
-  "greater restoration": ["charmed", "petrified"], heal: ["blinded", "deafened", "poisoned"],
+  "greater restoration": ["charmed", "petrified", "exhaustion"], heal: ["blinded", "deafened", "poisoned"],
   "power word heal": ["charmed", "frightened", "paralyzed", "poisoned", "stunned"], "freedom of movement": ["grappled"],
   "hypnotic pattern": ["grappled"], banishment: ["grappled"], "hold monster": ["grappled"], eyebite: ["grappled"], "power word stun": ["grappled"]
 };

@@ -100,7 +100,7 @@ function tracker(combatants) {
   const fire = async (type, id, sel) => {
     const row = rows.find(r => r.dataset.combatantId === id);
     const node = { closest: s => (s === "[data-combatant-id]" ? row : s.split(",").map(x => x.trim()).includes(sel) ? node : null) };
-    const event = { target: node, stopped: false, stopPropagation() { this.stopped = true; }, preventDefault() {} };
+    const event = { type, target: node, stopped: false, stopPropagation() { this.stopped = true; }, preventDefault() {} };
     for (const fn of listeners[type] ?? []) await fn(event);
     return event;
   };

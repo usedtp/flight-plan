@@ -42,7 +42,7 @@ const waitLine = (w, label) => `<div class="fp-row fp-wait" data-row="wait" data
   + w.buttons.map(b => `<button type="button" data-fp="wait" data-action="${b.action}" data-msg="${w.id}">${esc(b.label)}</button>`).join("") + `</div>`;
 const GM_BUTTONS = [["readied-show", "Show", "Select the token and go to it."], ["readied-now", "Now", "The trigger happened: use it, with the Reaction."],
   ["readied-letgo", "Let go", "Drop it without using the Reaction."]];
-const readiedLine = l => `<div class="fp-row fp-readied-gm" data-row="readied-gm" data-token="${esc(l.id)}"><span class="fp-readied-text">${esc(l.text)}</span>`
+const readiedLine = l => `<div class="fp-row fp-readied-gm" data-row="readied-gm" data-token="${esc(l.id)}"><span class="fp-readied-text"><span class="fp-showname" role="button" tabindex="0" data-fp="showname" data-token="${esc(l.id)}" title="Open the sheet and show the token">${esc(l.name)}</span>${esc(l.text.slice(l.name.length))}</span>`
   + GM_BUTTONS.map(([fp, text, title]) => `<button type="button" data-fp="${fp}" data-token="${esc(l.id)}" title="${title}">${text}</button>`).join("") + `</div>`;
 const subhead = text => `<div class="fp-subhead">${text}</div>`;
 const group = (title, lines) => (lines.length ? subhead(title) + lines.map(readiedLine).join("") : "");

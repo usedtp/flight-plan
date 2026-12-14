@@ -62,7 +62,7 @@ export async function showSteps(t, h) {
   };
 
   await t.step("Show: the tracker has one Show button on each row and leaves the name to Foundry", async () => {
-    // asserts: scripts/show.mjs addShowControls (icon)
+    // asserts: scripts/show.mjs:60 addShowControls (icon), scripts/show.mjs:43 the name is left alone
     await watched("icon", async pings => {
       await t.until(() => ui.combat.element.querySelectorAll("button.fp-show").length === combat.combatants.size,
         () => `${ui.combat.element.querySelectorAll("button.fp-show").length} buttons for ${combat.combatants.size} rows`);
@@ -74,7 +74,7 @@ export async function showSteps(t, h) {
   });
 
   await t.step("Show: the button opens the sheet, moves the map and pings the goblin", async () => {
-    // asserts: scripts/show.mjs showToken (visible token)
+    // asserts: scripts/show.mjs:17 sheet, scripts/show.mjs:21 map, scripts/show.mjs:24 ping
     await watched("icon", async pings => {
       await lookAway();
       press(row(gt.id).querySelector("button.fp-show"), "the goblin's Show button");
@@ -99,7 +99,7 @@ export async function showSteps(t, h) {
   };
 
   await t.step("Show: a hidden goblin is pinged on the GM's screen only, from the tracker", async () => {
-    // asserts: scripts/show.mjs showToken (hidden token, local ping)
+    // asserts: scripts/show.mjs:23 the local ping of a hidden token
     await unseen(() => watched("icon", async (pings, local) => {
       await lookAway();
       press(row(gt.id).querySelector("button.fp-show"), "the hidden goblin's Show button");
@@ -109,7 +109,7 @@ export async function showSteps(t, h) {
   });
 
   await t.step("Show: a hidden goblin is pinged on the GM's screen only, from the bar name", async () => {
-    // asserts: scripts/panel-wire.mjs panel.who
+    // asserts: scripts/panel-wire.mjs:126 the bar name calls showCreature, scripts/show.mjs:23 local ping
     if (globalThis.flightPlanDryRun) t.notRun("dry run: the installed bar is on screen");
     await unseen(() => watched("icon", async (pings, local) => {
       await selectToken(gt);
@@ -123,7 +123,7 @@ export async function showSteps(t, h) {
   });
 
   await t.step("Show: with 'a click on the name' there is no button and the name shows the goblin", async () => {
-    // asserts: scripts/show.mjs addShowControls (name)
+    // asserts: scripts/show.mjs:42 the name click, scripts/show.mjs:50 control
     await watched("name", async pings => {
       await t.until(() => !ui.combat.element.querySelector("button.fp-show"), "no Show button");
       await lookAway();
@@ -134,7 +134,7 @@ export async function showSteps(t, h) {
   });
 
   await t.step("Show: two goblins of one name get numbers on the map and the tracker", async () => {
-    // asserts: scripts/show.mjs onCombatantCreated
+    // asserts: scripts/show.mjs:81 token name, scripts/show.mjs:84 combatant name
     const was = game.settings.get(MODULE_ID, "numberSameNames");
     const kept = globalThis.flightPlanKeepNames;
     const tokens = [], entries = [];
