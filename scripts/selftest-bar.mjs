@@ -370,12 +370,11 @@ export async function cardSteps(t, h) {
       await cardButton(t, first, "fp-notfound");
       await until(() => !first.content.includes('data-action="fp-found"'), "first card closed");
       t.ok(isHidden(ft), "still hidden");
-      before = first.id;
+      // Only a card posted after this roll: an earlier step can leave an open Search card far up in the chat.
+      const seen = new Set(game.messages.map(m => m.id));
       await goblin.rollSkill({ skill: "prc" }, { configure: false });
-      const second = await t.until(() => {
-        const m = newest(x => x.content.includes('data-action="fp-found"'));
-        return m && m.id !== before ? m : null;
-      }, "second Search card", { timeout: 10000 });
+      const second = await t.until(() => newest(x => !seen.has(x.id) && x.content.includes('data-action="fp-found"')) ?? null,
+        "second Search card", { timeout: 10000 });
       await cardButton(t, second, "fp-found");
       await until(() => !isHidden(ft), "found");
     } finally { await endHiding(ft, "self-test"); }
