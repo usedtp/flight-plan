@@ -757,6 +757,15 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
   } finally { delete globalThis.flightPlanDryRun; delete globalThis.location; }
 });
 
+await test("B124: every panel function a bar step calls is one the panel helper hands out", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../scripts/selftest-bar.mjs", import.meta.url), "utf8");
+  const given = src.match(/const panelInUse = async [\s\S]*?: \{ ([\w, ]+) \}\);/)[1].split(",").map(n => n.trim());
+  const called = [...new Set([...src.matchAll(/\bpanel\.(\w+)\(/g)].map(m => m[1]))];
+  assert.ok(called.includes("showBar"), `control: the steps call showBar: ${called}`);
+  assert.deepEqual(called.filter(n => !given.includes(n)), [], `handed out: ${given}`);
+});
+
 await test("B85: leftBehind lists what differs from setup, and nothing when nothing does", async () => {
   const { leftBehind } = await import("../scripts/selftest.mjs");
   const doc = (name, source, effects = [], items = []) => ({ name, _source: source, actor: { effects: effects.map(n => ({ name: n })), items: items.map(n => ({ name: n })) } });
