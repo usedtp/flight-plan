@@ -1016,7 +1016,7 @@ const waitRow = () => [...document.querySelectorAll(`${BAR} .fp-wait`)].map(r =>
 
 const waiting = {
   id: "waiting", title: "Waiting for you: route approval", summary: "A player's route request on the GM's bar: Show and Approve.",
-  settings: [...on("routeApproval"), { key: "gmProposals", value: false }],
+  settings: [...on("routeApproval"), { key: "gmProposals", value: false }, { key: "gmReadiedLayout", value: "rows" }, { key: "barFolds", value: { wait: true, readied: false } }],
   setup: t => base(t, { goblinAt: [8, 8] }),
   steps: [
     {

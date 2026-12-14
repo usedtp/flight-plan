@@ -68,11 +68,12 @@ function gmLists(waiting, readied, layout, folds) {
  * (row) or a mark on the name line (suffix). A player only ever gets their own creature's.
  */
 export function readiedBar(t, { gm = game.user.isGM, waiting = [], entries = sceneReadied, layout = game.settings.get(MODULE_ID, "gmReadiedLayout"),
-  view = readiedView(), folds = barFolds() } = {}) {
+  view = readiedView(), folds = barFolds(), planning = false } = {}) {
   const top = gm ? gmLists(waiting, readiedList(entries()), layout, { ...FOLDS, ...folds }) : "";
   const ready = t.isOwner ? readyOf(t) : null;
   if (!ready) return { top, row: "", suffix: "" };
   if (view === "mark") return { top, row: "", suffix: ` · <span data-fp-mark title="When ${esc(playerTriggerWords(ready.trigger))}">Readied: ${esc(ready.label)}</span>` };
+  if (planning) return { top, row: "", suffix: "" }; // as the old button: not while a path is being drawn
   const row = `<div class="fp-row" data-row="readied"><span class="fp-k">Readied</span> <span class="fp-readied-text">${esc(playerReadiedText(ready))}</span>`
     + ` <button type="button" class="fp-primary" data-fp="readied" title="The trigger happened. Uses the Reaction.">Now</button></div>`;
   return { top, row, suffix: "" };

@@ -71,7 +71,7 @@ const drawPanel = () => log().guard("panel", () => {
     + `</span></div>`).join("");
   // 17b.2 and 05 25: on the GM's bar, the open requests and what creatures have readied, above everything else;
   // under the name, this creature's own readied action.
-  const readied = readiedBar(t, { gm, waiting: gm ? waitingList(allMessages()) : [] });
+  const readied = readiedBar(t, { gm, planning, waiting: gm ? waitingList(allMessages()) : [] });
   const goalBox = goal ? goalCards(goal, mine, goalState()) : "";
   const concentration = !planning && tree.concentration ? `<div class="fp-conc" data-fp-conc>${esc(tree.concentration)}</div>` : "";
 

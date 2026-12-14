@@ -130,6 +130,7 @@ await test("B124 a player sees only their own: no GM list, its own line with Now
   assert.deepEqual(rowsOf(out.row), ["readied"]);
   assert.deepEqual(words(out.row), ["Readied", "Longsword attack. When an enemy enters your reach", "Now"]);
   assert.equal(out.row.split('data-fp="readied"').length - 1, 1);
+  assert.equal(P.readiedBar(readiedToken("Test Fighter", reachSword), { ...opts, planning: true }).row, "", "no Now button while a path is being drawn");
   assert.equal(P.readiedBar(readiedToken("Test Fighter", null), opts).row, "", "nothing readied");
   assert.equal(P.readiedBar(readiedToken("Goblin 2", doorBow, { isOwner: false }), opts).row, "", "another creature's");
 });
