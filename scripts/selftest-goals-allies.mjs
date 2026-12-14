@@ -335,10 +335,7 @@ export async function allySteps(t, h, g) {
         await fullMove();
         await h.selectToken(ft);
         await press(t, "goal-attack");
-        const use = `[data-fp="use"][data-use="${useId("Longsword")?.id}"]`;
-        await until(() => hq(use), () => `With row (bar shows: ${shown()})`);
-        if (hq(use).getAttribute("aria-pressed") !== "true") await press(t, "use", use);
-        await until(() => hq(use)?.getAttribute("aria-pressed") === "true", "Longsword picked");
+        await h.pickUse(useId("Longsword"));
         await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
         await h.waitIs(t, "flank marks on the map", marks, ["6,5"]);
         await h.waitHas(t, "the Where step", () => hq(".fp-goal")?.textContent, ["Flank: Flanking (house rule)"]);
