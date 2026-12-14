@@ -21,7 +21,7 @@ export function registerReadySettings(rerender = () => {}) {
     config: true, type: String, default: "rows", choices: LAYOUTS });
   add("playerReadiedView", { name: "Your readied action on the bar", hint: "How the bar shows what this creature has readied.",
     config: true, type: String, default: "line", choices: VIEWS });
-  add("barFolds", { config: false, type: Object, default: { ...FOLDS } });
+  add("barFolds", { config: false, type: Object, default: { wait: true, readied: false } });
 }
 
 export const readiedView = () => (game.settings.get(MODULE_ID, "playerReadiedView") === "mark" ? "mark" : "line");
