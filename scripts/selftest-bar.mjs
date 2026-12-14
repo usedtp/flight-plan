@@ -14,7 +14,7 @@ import { endHiding, hideOn, isHidden, setHidden } from "./hide.mjs";
 import { jumpingOn } from "./jump.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { getOverride, onAllowRequest } from "./override.mjs";
-import { hideBar, renderPanel } from "./panel.mjs";
+import { hideBar, renderPanel, showBar } from "./panel.mjs";
 import { endSquare, session, setNote, startPlanning, stopPlanning } from "./planner.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { reactionUsed } from "./reaction.mjs";
@@ -35,7 +35,7 @@ const skipsLayout = t => !!globalThis.flightPlanDryRun && !t.layout;
 /** A dry run must never draw the branch bar (it makes a second one): drive the installed panel instead. */
 const panelInUse = async () => (globalThis.flightPlanDryRun
   ? import(`${globalThis.location.origin}/modules/flight-plan/scripts/panel.mjs`)
-  : { renderPanel, hideBar });
+  : { renderPanel, hideBar, showBar });
 /** A second copy of the panel module would append a second bar, and these steps would not notice. */
 const assertOneBar = t => t.equal(document.querySelectorAll("#flight-plan-panel").length, 1, "one bar on the page");
 
