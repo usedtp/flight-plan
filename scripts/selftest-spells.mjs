@@ -913,6 +913,74 @@ export async function spellUiSteps(t, h) {
     await until(() => cb.getFlag(MODULE_ID, "reaction")?.what === "Readied move", () => JSON.stringify(cb.getFlag(MODULE_ID, "reaction")));
   });
 
+  /* ---- Readied actions list (B124, 05 section 25) ---- */
+
+  /** The GM's Readied row open, as this browser keeps it; put back afterwards. */
+  const listOpen = async fn => {
+    const keys = ["gmReadiedLayout", "barFolds"];
+    const was = keys.map(k => game.settings.get(MODULE_ID, k));
+    try {
+      await game.settings.set(MODULE_ID, "gmReadiedLayout", "rows");
+      await game.settings.set(MODULE_ID, "barFolds", { wait: true, readied: true });
+      await fn();
+    } finally {
+      for (const [i, k] of keys.entries()) await game.settings.set(MODULE_ID, k, was[i]);
+    }
+  };
+  const readiedLine = token => q(`[data-row="readied-gm"][data-token="${token.id}"]`);
+
+  await readyStep("Bar: Now on the GM's Readied list uses the goblin's readied attack, with a public card", async () => {
+    // asserts: scripts/extra.mjs onReadiedMessage, scripts/panel-wire.mjs readied-now
+    const made = await t.items(goblin, "dnd5e.equipment24", ["Shortbow"]);
+    const gc = Array.from(combat.combatants).find(c => c.tokenId === gt.id);
+    const clear = async () => {
+      if (gt.getFlag(MODULE_ID, "ready")) await gt.unsetFlag(MODULE_ID, "ready");
+      if (gc.getFlag(MODULE_ID, "reaction")) await gc.unsetFlag(MODULE_ID, "reaction");
+    };
+    try {
+      await clear();
+      const bow = made.find(i => i.name === "Shortbow");
+      await gt.setFlag(MODULE_ID, "ready", { kind: "action", goal: "attack", label: "Shortbow attack", use: bow.uuid, trigger: { type: "text", text: "the door opens" } });
+      await listOpen(async () => {
+        await select(ft);
+        await until(() => readiedLine(gt), () => `the goblin's line on the bar: ${q(".fp-rows")?.textContent}`);
+        const before = ids();
+        await press(t, "readied-now", `[data-row="readied-gm"][data-token="${gt.id}"] [data-fp="readied-now"]`);
+        await until(() => gc.getFlag(MODULE_ID, "reaction")?.what === "Readied Shortbow attack", () => JSON.stringify(gc.getFlag(MODULE_ID, "reaction")));
+        t.ok(!gt.getFlag(MODULE_ID, "ready"), `ready flag gone: ${JSON.stringify(gt.getFlag(MODULE_ID, "ready"))}`);
+        const card = await newCard(before, "ready");
+        t.ok(card.content.includes(`${gt.name} uses the readied Shortbow attack.`), card.content);
+        t.equal(card.whisper.length, 0, `for everyone: whisper ${JSON.stringify(card.whisper)}`);
+        await until(() => usageOf(before, "Shortbow"), "a usage card from the Shortbow");
+        await until(() => !readiedLine(gt), "the goblin's line gone");
+      });
+    } finally {
+      await clear();
+      for (const item of made) await item.delete();
+    }
+  });
+
+  await readyStep("Bar: Let go on the GM's Readied list drops a readied spell; the slot stays spent", async cb => {
+    // asserts: scripts/extra.mjs onLetGoReadied, scripts/panel-wire.mjs readied-letgo
+    await withHeldSpell(async held => {
+      await listOpen(async () => {
+        await select(ft);
+        await until(() => readiedLine(ft), () => `the fighter's line on the bar: ${q(".fp-rows")?.textContent}`);
+        const before = ids();
+        await press(t, "readied-letgo", `[data-row="readied-gm"][data-token="${ft.id}"] [data-fp="readied-letgo"]`);
+        await until(() => !readyFlag(), () => `flag gone: ${JSON.stringify(readyFlag())}`);
+        const card = await newCard(before, "ready");
+        t.ok(card.content.includes(`${ft.name} lets the readied Hold Person go.`), card.content);
+        t.ok(card.content.includes("The spell slot stays spent."), card.content);
+        t.ok(card.whisper.length > 0, `whispered: ${JSON.stringify(card.whisper)}`);
+        await until(() => !held().some(e => e.name.includes("Hold Person")), () => `Concentration ended: ${held().map(e => e.name).join(", ")}`);
+        t.equal(cb.getFlag(MODULE_ID, "reaction"), undefined, "no Reaction used");
+        t.equal(fighter.system.spells.spell2.value, 1, "slot value unchanged");
+        t.ok(!messages().some(m => !before.has(m.id) && m.content.includes("is lost")), "no lost-Concentration card on top");
+      });
+    });
+  });
+
   /* ---- Companions (0.17.0) ---- */
 
   await barStep("Bar: Companion of... marks and clears a familiar; a familiar is no Guardian", async () => {
