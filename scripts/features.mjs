@@ -433,7 +433,9 @@ export function registerFeatureButtons() {
   handlers["fp-readied"] = async (m, button) => {
     const readier = button?.dataset?.value; // a pause card names who readied; its movement goes on afterwards
     const t = await fromUuid(readier || m.getFlag(MODULE_ID, "tokenUuid"));
-    if (t) requestReadied(t, readier && m.getFlag(MODULE_ID, "solo") ? m.getFlag(MODULE_ID, "planId") : null);
+    // Such a card's token is the creature that set the trigger off: what was readied aims at it.
+    const target = readier ? m.getFlag(MODULE_ID, "tokenUuid") : undefined;
+    if (t) requestReadied(t, readier && m.getFlag(MODULE_ID, "solo") ? m.getFlag(MODULE_ID, "planId") : null, target);
   };
   handlers["fp-feather"] = (m, button) => featherButton(m, button);
   handlers["fp-carry"] = (m, button) => carryButton(m, button);

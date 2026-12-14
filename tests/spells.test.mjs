@@ -271,3 +271,67 @@ await test("B69 a goblin walking into a readied fighter's reach is stopped there
   combat.turn = 0;
 });
 
+
+await test("B119 fp-readied on a pause card aims at the mover; a Readied card has no target", async () => {
+  reset();
+  const G = await import("../scripts/gm-messages.mjs");
+  const { handlers } = await import("../scripts/cards.mjs");
+  F.registerFeatureButtons();
+  const pc = mover({ id: "pc", x: 0 });
+  const foe = mover({ id: "foe", x: 100 });
+  const sent = [];
+  G.setLocalHandler(m => sent.push(m));
+  try {
+    const stop = makeMessage({ flags: { "flight-plan": { kind: "pam", tokenUuid: foe.uuid, planId: "p1", solo: true } } });
+    await handlers["fp-readied"](stop, { dataset: { value: pc.uuid } });
+    const mine = makeMessage({ flags: { "flight-plan": { kind: "ready", tokenUuid: pc.uuid } } });
+    await handlers["fp-readied"](mine, { dataset: {} });
+  } finally { G.setLocalHandler(null); }
+  assert.equal(sent.length, 2, `sent ${JSON.stringify(sent)}`);
+  assert.deepEqual([sent[0].type, sent[0].tokenUuid, sent[0].targetUuid, sent[0].planId], ["readied", pc.uuid, foe.uuid, "p1"]);
+  assert.deepEqual([sent[1].tokenUuid, sent[1].targetUuid], [pc.uuid, undefined]);
+});
+
+await test("B119 the browser that rolls targets only that creature, then uses the item", async () => {
+  reset();
+  const foe = mover({ id: "foe", x: 100 });
+  const calls = [];
+  foe.object = { setTarget: (on, o) => calls.push(["target", on, o?.releaseOthers]) };
+  docs.set("Item.sword", { type: "weapon", system: { activities: new Map([["a", { use: async () => calls.push(["use"]) }]]) } });
+  canvas.scene = { id: "s1" };
+  await X.useReadied({ use: "Item.sword", targetUuid: foe.uuid });
+  assert.deepEqual(calls, [["target", true, true], ["use"]]);
+  calls.length = 0;
+  await X.useReadied({ use: "Item.sword" });
+  assert.deepEqual(calls, [["use"]], "no creature named: nothing targeted");
+  calls.length = 0;
+  canvas.scene = { id: "s2" };
+  try { await X.useReadied({ use: "Item.sword", targetUuid: foe.uuid }); } finally { canvas.scene = { id: "s1" }; }
+  assert.deepEqual(calls, [["use"]], "another scene on screen: not targeted");
+  assert.ok(notes.includes("WARN Flight Plan: target foe by hand."), JSON.stringify(notes));
+});
+
+await test("B119 the GM passes the target to the owner's browser, or targets itself", async () => {
+  reset();
+  const pc = mover({ id: "pc", x: 0 });
+  const foe = mover({ id: "foe", x: 100 });
+  const calls = [];
+  foe.object = { setTarget: () => calls.push("target") };
+  pc.actor.testUserPermission = u => u.id === "p1";
+  docs.set("Item.sword", { type: "weapon", system: { activities: new Map([["a", { use: async () => calls.push("use") }]]) } });
+  canvas.scene = { id: "s1" };
+  const ready = { kind: "action", goal: "attack", label: "Longsword attack", use: "Item.sword", trigger: { type: "reach" } };
+  const asked = [];
+  Object.assign(users[1], { active: true, query: async (name, data) => { asked.push(data); return true; } });
+  try {
+    await X.onReadyMessage({ tokenUuid: pc.uuid, from: "gm", ready });
+    await X.onReadiedMessage({ tokenUuid: pc.uuid, from: "gm", targetUuid: foe.uuid });
+  } finally { delete users[1].active; delete users[1].query; }
+  assert.deepEqual(asked, [{ use: "Item.sword", conc: null, targetUuid: foe.uuid }]);
+  assert.deepEqual(calls, [], "the GM's browser neither targets nor rolls");
+  reset();
+  const pc2 = mover({ id: "pc", x: 0 });
+  await X.onReadyMessage({ tokenUuid: pc2.uuid, from: "gm", ready });
+  await X.onReadiedMessage({ tokenUuid: pc2.uuid, from: "gm", targetUuid: foe.uuid });
+  assert.deepEqual(calls, ["target", "use"]);
+});
