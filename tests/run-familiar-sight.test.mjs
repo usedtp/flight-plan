@@ -342,4 +342,6 @@ await test("24 its eyes only", () => {
   assert.deepEqual(want24({ mode: "itsEyes", targetsOpen: false, lookFresh: true }), { familiar: true, own: false });
   assert.deepEqual(want24({ mode: "itsEyes", lookFresh: true }), { familiar: true, own: true });
   assert.deepEqual(want24({ mode: "itsEyes" }), { familiar: true, own: true });
+  for (const off of [{ famUsable: false }, { famHasSight: false }, { selected: false }])
+    assert.deepEqual(want24({ mode: "itsEyes", targetsOpen: false, lookFresh: true, ...off }), { familiar: false, own: true }, `no familiar view: your own sight stays (${JSON.stringify(off)})`);
 });

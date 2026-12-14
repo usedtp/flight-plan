@@ -207,6 +207,10 @@ export async function viewSteps(t, h, g) {
       await h.waitIs(t, "the bar's step closed: the owl's vision stays", () => sees(owl), true);
       await h.waitIs(t, "the goblin still shows", gobShown, true);
       await h.turnOf(gt);
+      await h.selectToken(ft);
+      t.equal(fighter.getFlag(MODULE_ID, "seeingThrough")?.familiar, owl.id, "goblin's turn: the look flag is still set");
+      await h.waitIs(t, "goblin's turn: the owl's vision stays", () => sees(owl), true);
+      await h.waitIs(t, "goblin's turn: the goblin still shows", gobShown, true);
       await h.turnOf(ft);
       await h.selectToken(ft);
       await h.waitIs(t, "next turn: the flag is cleared", () => !!fighter.getFlag(MODULE_ID, "seeingThrough"), false);

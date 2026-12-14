@@ -553,19 +553,20 @@ await test("17b.1 GM: Change turns the request into a suggestion; Taken back clo
 await test("24 Change keeps Avoid and note", async () => {
   for (const suggestions of [true, false]) {
     reset();
-    setSetting("gmProposals", suggestions);
     try {
       const pc = makeToken({ id: `ap24${suggestions}`, x: 0 });
       turnOf(pc);
+      setSetting("gmProposals", suggestions); // after turnOf, which turns suggestions on
       const avoid = { id: "cunning", label: "Disengage (Cunning Action)", cost: "Bonus Action", kind: "disengage" };
       const waypoints = [{ x: 300, y: 0 }];
-      await P2.savePlan(pc, [{ waypoints }], { avoid, note: "over the table" });
+      await P2.savePlan(pc, [{ waypoints: [{ x: 200, y: 0 }] }], { avoid, note: "over the table" });
       const m = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints, fromPlan: true, requestId: "r24", from: "p1" });
       await A.changeRoute(m, { open: false });
       const saved = pc.getFlag("flight-plan", suggestions ? "proposal" : "plan");
       assert.deepEqual(saved?.legs?.[0]?.waypoints, waypoints, `suggestions ${suggestions}: the route is saved`);
       assert.deepEqual(saved.avoid, avoid, `suggestions ${suggestions}: Avoid kept`);
       assert.equal(saved.note, "over the table", `suggestions ${suggestions}: note kept`);
+      if (!suggestions) assert.equal(pc.getFlag("flight-plan", "proposal"), undefined, "suggestions off: no proposal");
     } finally { setSetting("gmProposals", settingDef("gmProposals").default); }
   }
 });
