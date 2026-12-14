@@ -567,7 +567,7 @@ await test("24 Change keeps Avoid and note", async () => {
       assert.deepEqual(saved.avoid, avoid, `suggestions ${suggestions}: Avoid kept`);
       assert.equal(saved.note, "over the table", `suggestions ${suggestions}: note kept`);
       if (!suggestions) assert.equal(pc.getFlag("flight-plan", "proposal"), undefined, "suggestions off: no proposal");
-    } finally { setSetting("gmProposals", settingDef("gmProposals").default); }
+    } finally { setSetting("gmProposals", true); } // as turnOf leaves it
   }
 });
 
@@ -1092,6 +1092,7 @@ await test("dry run: the branch copy hears dnd5e.postUseActivity and records Dis
       init: "startup", setup: "startup", ready: "startup",
       canvasReady: "redraws the bar and plan drawings: branch drawing changes are untested in a dry run",
       updateToken: "redraws the bar, plan drawings and the planner: branch drawing changes are untested in a dry run",
+      drawToken: "puts the screen-view override on a drawn token (B122): needs the branch install",
       controlToken: "redraws the bar", deleteCombat: "redraws the bar", updateActor: "redraws the bar",
       createChatMessage: "redraws the GM bar's Waiting for you rows (17b.2)", updateChatMessage: "redraws the GM bar's Waiting for you rows (17b.2)",
       deleteChatMessage: "redraws the GM bar's Waiting for you rows (17b.2)",

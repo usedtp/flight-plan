@@ -187,7 +187,7 @@ export async function viewSteps(t, h, g) {
   };
 
   await h.layoutStep("Familiar view: Targets step: the owl's sight is on the screen and the goblin shows", async () => {
-    // asserts: scripts/familiar-view.mjs (refreshView), scripts/familiar-sight-core.mjs (viewWanted)
+    // asserts: scripts/familiar-view.mjs:72 (refreshView), scripts/familiar-sight-core.mjs:104 (viewWanted)
     await viewWith(async ({ owl, setRule }) => {
       await setRule("both");
       await h.waitIs(t, "before: the owl's vision is off", () => sees(owl), false);
@@ -200,7 +200,7 @@ export async function viewSteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Familiar view: the look lasts after Apply and ends at the wizard's next turn", async () => {
-    // asserts: scripts/familiar-view.mjs (refreshView), scripts/familiar-sight.mjs (clearLook)
+    // asserts: scripts/familiar-view.mjs:72 (refreshView), scripts/familiar-sight.mjs:147 (clearLook)
     await viewWith(async ({ owl, setRule }) => {
       await setRule("both");
       await look(owl);
@@ -221,7 +221,7 @@ export async function viewSteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Familiar view: release: with the wizard released the owl's vision goes off", async () => {
-    // asserts: scripts/familiar-view.mjs (refreshView on controlToken)
+    // asserts: scripts/familiar-view.mjs:72 (refreshView on controlToken)
     await viewWith(async ({ owl, setRule }) => {
       await setRule("both");
       await look(owl);
@@ -234,7 +234,7 @@ export async function viewSteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Familiar view: its eyes only: the wizard's own sight is dark during the look", async () => {
-    // asserts: scripts/familiar-view.mjs (refreshView, own off)
+    // asserts: scripts/familiar-view.mjs:25 (own off)
     const hub = game.modules.get("table-rules")?.active ? game.modules.get("table-rules").api : null;
     if (typeof hub?.applyChanges !== "function") t.notRun("Table Rules 0.2.0 is not active in this world");
     const set = value => hub.applyChanges([{ moduleId: MODULE_ID, key: "familiarSight", value }], { notice: "gm" });
@@ -251,7 +251,7 @@ export async function viewSteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Familiar view: owl vision off: nothing extra on the screen and no error", async () => {
-    // asserts: scripts/familiar-view.mjs (famHasSight)
+    // asserts: scripts/familiar-view.mjs:50 (famHasSight)
     await viewWith(async ({ owl, setRule, errors }) => {
       await setRule("both");
       await openTargets("Mind Spike");
