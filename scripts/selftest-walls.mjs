@@ -102,6 +102,7 @@ export async function wallSteps(t, h) {
       t.equal(getPlan(ft)?.legs[0]?.waypoints.at(-1).x, 5 * SQ, `rest saved: ${where()}`);
       await onWallAsk({ type: "wallAsk", tokenUuid: ft.uuid, wallId: wall.id, side: plan.wallAsk.side, from: game.user.id });
       const msg = await t.until(() => card("wallask"), "request card", { timeout: 10000 });
+      t.track(msg); // M13 ok: msg is the card the wait returned; no sandbox speaker, so the run is told
       t.ok(msg.content.includes("fp-wall-answer"), "card has Answer");
     });
 
@@ -112,7 +113,7 @@ export async function wallSteps(t, h) {
       await run([east(5)]);
       await sits(ft, 3, 5);
       const msg = await t.until(() => (card("fall")?.id !== before ? card("fall") : null), "fall card", { timeout: 10000 });
-      t.ok(msg.content.includes("Falls 20 ft"), msg.content);
+      t.ok(msg.content.includes("Falls 20 ft"), msg.content); // M13 ok: msg is the new fall card the wait returned
       t.ok(!getPlan(ft)?.legs.length, `plan cleared: ${where()}`);
       const count = game.messages.size;
       await dropNow(msg);
@@ -197,6 +198,7 @@ export async function wallUiSteps(t, h) {
       const before = ids();
       await onWallAsk({ tokenUuid: ft.uuid, wallId: wall.id, side: west(wall), from: game.user.id });
       const card = await newCard(before, "wallask");
+      t.track(card); // M13 ok: card is what the wait returned; no sandbox speaker
       await cardButton(t, card, "fp-wall-answer");
       await dialog(t, { title: "What is beyond the wall?", fields: { type: "normal" } });
       await until(() => card.content.includes("GM:"), () => card.content);

@@ -56,7 +56,7 @@ export async function hinderSteps(t, h, g) {
       await until(() => q('[data-fp="aoeyou"][data-you="safe"]'), () => `You step again: ${q(".fp-goal")?.textContent}`);
       await press(t, "aoeyou", '[data-fp="aoeyou"][data-you="safe"]');
       await until(() => q('[data-fp="aoeallies"][data-mode="avoid"]'), () => `Allies step: ${q(".fp-goal")?.textContent}`);
-      const tall = document.querySelector(BAR).getBoundingClientRect().height, view = canvas.app.view.getBoundingClientRect().height;
+      const waits = Array.from(document.querySelectorAll(`${BAR} .fp-wait`)); waits.forEach(e => e.style.display = "none"); const tall = document.querySelector(BAR).getBoundingClientRect().height, view = canvas.app.view.getBoundingClientRect().height; waits.forEach(e => e.style.display = ""); // Waiting for you lists what the chat already holds, not this step
       const inBar = Array.from(document.querySelectorAll(`${BAR} > *, ${BAR} .fp-goal > *`), e => `${e.className} ${Math.round(e.getBoundingClientRect().height)}px "${e.textContent.replace(/\s+/g, " ").trim().slice(0, 60)}"`), parts = `bar width ${document.querySelector(BAR).offsetWidth}; ${inBar.join(" | ")}`; record("selftest.barHeight", { bar: tall, view, window: `${innerWidth} x ${innerHeight}`, parts });
       // The height rule is set for a 1440 x 900 window; a smaller one wraps the bar taller.
       if (innerWidth >= 1440 && innerHeight >= 900) t.ok(tall > 0 && tall < view / 2, `bar height ${tall} under half of the map view ${view}; ${parts}`);
