@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.50.5
+- **Fix in the self-test:** the "Search, Not found keeps hiding, Found ends it" step could press an open Search card left by an earlier step. It now waits for the card posted by its own roll. Nothing changes at the table.
+- The self-test needs the computer's screen on: the map does not scroll while it is off, so a step that waits for the scroll fails.
+
 ## 0.50.4
 - **Fix (Ready):** a readied attack or spell taken from the "An enemy enters my reach" card now targets the creature that came in, so Hit or Miss and damage apply. Before, it had no target. With a typed trigger, or the bar button, you still pick the target yourself.
 - **Fix in the self-test:** a turn change waits for the creature's movement to come back, the bar height is checked only in a window of 1440 x 900 or larger, and the steps share one weapon picker.
