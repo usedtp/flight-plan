@@ -550,6 +550,26 @@ await test("17b.1 GM: Change turns the request into a suggestion; Taken back clo
   assert.equal(pc._source.x, 0, "never moved");
 });
 
+await test("24 Change keeps Avoid and note", async () => {
+  for (const suggestions of [true, false]) {
+    reset();
+    setSetting("gmProposals", suggestions);
+    try {
+      const pc = makeToken({ id: `ap24${suggestions}`, x: 0 });
+      turnOf(pc);
+      const avoid = { id: "cunning", label: "Disengage (Cunning Action)", cost: "Bonus Action", kind: "disengage" };
+      const waypoints = [{ x: 300, y: 0 }];
+      await P2.savePlan(pc, [{ waypoints }], { avoid, note: "over the table" });
+      const m = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints, fromPlan: true, requestId: "r24", from: "p1" });
+      await A.changeRoute(m, { open: false });
+      const saved = pc.getFlag("flight-plan", suggestions ? "proposal" : "plan");
+      assert.deepEqual(saved?.legs?.[0]?.waypoints, waypoints, `suggestions ${suggestions}: the route is saved`);
+      assert.deepEqual(saved.avoid, avoid, `suggestions ${suggestions}: Avoid kept`);
+      assert.equal(saved.note, "over the table", `suggestions ${suggestions}: note kept`);
+    } finally { setSetting("gmProposals", settingDef("gmProposals").default); }
+  }
+});
+
 await test("17b.1 armed plan at turn start: with approval it becomes a request; without, it runs", async () => {
   reset();
   const pc = makeToken({ id: "ap7", x: 0 });
@@ -730,7 +750,7 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
     // The nine goal bar steps use the same wrapper (not callable here without a world).
     // FP-6: the goal steps moved to selftest-goals*.mjs; the count is over every bar self-test file.
     const barFiles = ["selftest-bar.mjs", "selftest-goals.mjs", "selftest-goals-hinder.mjs", "selftest-goals-allies.mjs", "selftest-goals-views.mjs"];
-    assert.equal(barFiles.map(read).join("\n").split("await h.layoutStep(").length - 1, 28, "the 28 goal bar steps are layout steps (0.48.0 adds Bonus Action attack)");
+    assert.equal(barFiles.map(read).join("\n").split("await h.layoutStep(").length - 1, 33, "the 33 goal bar steps are layout steps (B122 adds five familiar view steps)");
     assert.equal(read("selftest-bar.mjs").split("assertOneBar(t);").length - 1, 2, "both installed-panel steps check there is one bar");
     assert.ok(read("selftest.mjs").includes("if (dry() && !t.layout && !document.querySelector"), "asked for layout, the picker is pressed: no select fallback");
   } finally { delete globalThis.flightPlanDryRun; delete globalThis.location; }

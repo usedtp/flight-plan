@@ -322,3 +322,24 @@ await test("18.11 the row is a snapshot: taken when the bar opens outside combat
   assert.deepEqual(actor.f.mostUsed, ["retreat", "dodge"]);
 });
 
+
+// ---------- 05d section 24: the player's screen shows what the familiar sees (B122) ----------
+const base24 = { selected: true, mode: "both", targetsOpen: true, sightSpell: true, famUsable: true, famHasSight: true, bonusOk: true, lookFresh: false };
+const want24 = f => FSC.viewWanted({ ...base24, ...f });
+await test("24 Targets step shows the familiar", () => assert.deepEqual(want24({}), { familiar: true, own: true }));
+await test("24 the look lasts", () => assert.deepEqual(want24({ targetsOpen: false, lookFresh: true, bonusOk: false }), { familiar: true, own: true }));
+await test("24 no look, no view", () => {
+  assert.deepEqual(want24({ targetsOpen: false }), { familiar: false, own: true });
+  assert.deepEqual(want24({ sightSpell: false }), { familiar: false, own: true });
+});
+await test("24 never when", () => {
+  for (const off of [{ mode: "off" }, { famUsable: false }, { famHasSight: false }, { selected: false }])
+    for (const way of [{}, { targetsOpen: false, lookFresh: true }])
+      assert.deepEqual(want24({ ...off, ...way }), { familiar: false, own: true }, JSON.stringify({ ...off, ...way }));
+  assert.equal(want24({ bonusOk: false }).familiar, false, "no Bonus Action and no look");
+});
+await test("24 its eyes only", () => {
+  assert.deepEqual(want24({ mode: "itsEyes", targetsOpen: false, lookFresh: true }), { familiar: true, own: false });
+  assert.deepEqual(want24({ mode: "itsEyes", lookFresh: true }), { familiar: true, own: true });
+  assert.deepEqual(want24({ mode: "itsEyes" }), { familiar: true, own: true });
+});
