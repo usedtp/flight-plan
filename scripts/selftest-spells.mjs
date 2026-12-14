@@ -790,7 +790,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Bar: Ready Help with a typed trigger; it uses the Reaction and no item", async cb => {
-    // asserts: scripts/extra.mjs:277, scripts/extra.mjs:339
+    // asserts: scripts/extra.mjs:277, scripts/extra.mjs:332
     let before = ids();
     await select(ft);
     await press(t, "goal-help");
