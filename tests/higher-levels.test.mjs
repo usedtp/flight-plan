@@ -25,6 +25,7 @@ test("N1 Guardian of Faith is Summon, Guard a spot", () => {
   assert.match(r.line2, /within 30 ft/);
   assert.match(r.line2, /20 Radiant/);
   assert.doesNotMatch(r.line2, /Concentration/);
+  assert.deepEqual(GT.stepsFor("summon", "guard"), GT.stepsFor("summon", "beside"), "placed as a Fight beside you spell is");
 });
 
 test("N2 Spirit Guardians is Spell damage, AoE, and moves with you", () => {
@@ -43,6 +44,8 @@ test("N2 Spirit Guardians is Spell damage, AoE, and moves with you", () => {
   const r = row("spellDamage", "aoe", s, "Spirit Guardians");
   assert.match(r.line2, /15-ft Emanation that moves with you, you choose who it spares/);
   assert.equal(r.line2.match(/you choose who/gi).length, 1, r.line2);
+  // A self area moves with the caster: the steps pick where to stand, none places the area.
+  assert.deepEqual(GT.stepsFor("spellDamage", "aoe", g, s).map(x => x.id), ["mustHit", "you", "spots", "path", "rest"]);
 });
 
 test("N3 End a condition: exhaustion and petrified with Greater Restoration, frightened and stunned with Power Word Heal", () => {

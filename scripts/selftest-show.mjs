@@ -13,17 +13,22 @@ export async function showSteps(t, h) {
   };
   const drawn = async () => {
     view();
+    ui.sidebar?.expand?.();
+    ui.combat?.activate?.();
     await ui.combat?.render?.(true);
     await t.until(() => row(gt.id), "the goblin's row on the tracker");
   };
   const press = (node, what) => {
-    t.ok(node, what);
+    t.ok(node?.offsetParent, `${what} is on screen`);
     node?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   };
   /** Runs fn with the tracker setting set, the sheet closed and every ping this GM sends counted. */
   const watched = async (mode, fn) => {
     const was = game.settings.get(MODULE_ID, "trackerShow");
-    const pings = [];
+    const pings = [], local = [];
+    const tab = ui.sidebar?.tabGroups?.primary, open = ui.sidebar?.expanded;
+    const draw = canvas.controls.drawPing;
+    canvas.controls.drawPing = function (...args) { local.push(args[0]); return draw.apply(this, args); };
     const send = game.user.broadcastActivity;
     game.user.broadcastActivity = function (activity, ...rest) {
       if (activity?.ping) pings.push(activity.ping);
@@ -33,9 +38,12 @@ export async function showSteps(t, h) {
       await game.settings.set(MODULE_ID, "trackerShow", mode);
       await gt.actor.sheet.close();
       await drawn();
-      await fn(pings);
+      await fn(pings, local);
     } finally {
       delete game.user.broadcastActivity;
+      delete canvas.controls.drawPing;
+      if (tab) ui.sidebar.changeTab(tab, "primary");
+      if (open === false) ui.sidebar.collapse();
       await gt.actor.sheet.close();
       await game.settings.set(MODULE_ID, "trackerShow", was);
       await ui.combat?.render?.(true);
@@ -75,28 +83,43 @@ export async function showSteps(t, h) {
     });
   });
 
-  await t.step("Show: a hidden goblin is pinged on the GM's screen only, from the tracker and from the bar name", async () => {
-    // asserts: scripts/show.mjs showToken (hidden token, local ping), scripts/panel-wire.mjs panel.who
+  /** The goblin hidden for one step, shown again after it. */
+  const unseen = async fn => {
     try {
       await gt.update({ hidden: true });
-      await watched("icon", async pings => {
-        await lookAway();
-        press(row(gt.id).querySelector("button.fp-show"), "the hidden goblin's Show button");
-        await shown();
-        t.equal(pings.length, 0, `no ping sent to players: ${JSON.stringify(pings)}`);
-        if (globalThis.flightPlanDryRun) return;
-        await gt.actor.sheet.close();
-        await selectToken(gt);
-        const name = () => document.querySelector(`${BAR} [data-fp="who"][data-token="${gt.id}"]`);
-        await t.until(() => name(), "the bar is about the goblin");
-        await lookAway();
-        press(name(), "the goblin's name on the bar");
-        await shown();
-        t.equal(pings.length, 0, `the bar name sends no ping for a hidden token: ${JSON.stringify(pings)}`);
-      });
+      await fn();
     } finally {
       await gt.update({ hidden: false });
     }
+  };
+  /** A hidden token: the ping is drawn here (it did happen) and none is sent to the players. */
+  const localOnly = async (pings, local) => {
+    await t.until(() => local.length === 1, () => `one ping drawn on this screen, got ${local.length}`);
+    t.equal(pings.length, 0, `no ping sent to players: ${JSON.stringify(pings)}`);
+  };
+
+  await t.step("Show: a hidden goblin is pinged on the GM's screen only, from the tracker", async () => {
+    // asserts: scripts/show.mjs showToken (hidden token, local ping)
+    await unseen(() => watched("icon", async (pings, local) => {
+      await lookAway();
+      press(row(gt.id).querySelector("button.fp-show"), "the hidden goblin's Show button");
+      await shown();
+      await localOnly(pings, local);
+    }));
+  });
+
+  await t.step("Show: a hidden goblin is pinged on the GM's screen only, from the bar name", async () => {
+    // asserts: scripts/panel-wire.mjs panel.who
+    if (globalThis.flightPlanDryRun) t.notRun("dry run: the installed bar is on screen");
+    await unseen(() => watched("icon", async (pings, local) => {
+      await selectToken(gt);
+      const name = () => document.querySelector(`${BAR} [data-fp="who"][data-token="${gt.id}"]`);
+      await t.until(() => name(), "the bar is about the goblin");
+      await lookAway();
+      press(name(), "the goblin's name on the bar");
+      await shown();
+      await localOnly(pings, local);
+    }));
   });
 
   await t.step("Show: with 'a click on the name' there is no button and the name shows the goblin", async () => {

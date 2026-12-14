@@ -75,11 +75,13 @@ test("a token on another scene: the sheet only, with a note", async () => {
 });
 
 test("a token this user cannot see: no map move and no ping", async () => {
-  const { t } = stage();
+  const { t, seen } = stage();
   Object.defineProperty(t.object, "isVisible", { get: () => false, configurable: true });
   await S.showCreature("goblin");
+  assert.equal(seen.sheets, 1, "the sheet still opens");
   assert.deepEqual(canvas.pans, []);
   assert.deepEqual(canvas.pings, []);
+  assert.deepEqual(seen.local, []);
 });
 
 /* ---- the combat tracker ---- */
@@ -192,4 +194,14 @@ test("the feature hooks draw the tracker buttons and number new combatants", asy
   const src = await (await import("node:fs/promises")).readFile(new URL("../scripts/features.mjs", import.meta.url), "utf8");
   assert.match(src, /hook\("renderCombatTracker", addShowControls/);
   assert.match(src, /hook\("createCombatant", onCombatantCreated/);
+});
+
+test("the names in the GM's readied list call the same Show (05 26.2)", async () => {
+  const { readiedBar } = await import("../scripts/ready-panel.mjs");
+  const entries = () => [{ tokenUuid: "u", id: "gob", name: "Goblin <1>", playerOwned: false, turnIndex: 0,
+    ready: { label: "Scimitar", trigger: { type: "reach" } } }];
+  const { top } = readiedBar({ isOwner: false }, { gm: true, entries, layout: "box", view: "line", folds: {} });
+  assert.match(top, /<span class="fp-showname" role="button" tabindex="0" data-fp="showname" data-token="gob"[^>]*>Goblin &lt;1&gt;<\/span>: Scimitar\. When /);
+  const wire = await (await import("node:fs/promises")).readFile(new URL("../scripts/panel-wire.mjs", import.meta.url), "utf8");
+  assert.match(wire, /querySelectorAll\("\[data-fp=who\], \[data-fp=showname\]"\)/);
 });
