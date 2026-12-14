@@ -141,7 +141,12 @@ export async function showSteps(t, h) {
     const tokens = [], entries = [];
     const add = async (...cells) => {
       const made = [];
-      for (const [x, y] of cells) made.push(await t.token(goblin, { name: "Test Twin", x: x * SQ, y: y * SQ }));
+      // t.token takes no name: rename before the combatant exists, so only these twins are ever numbered.
+      for (const [x, y] of cells) {
+        const doc = await t.token(goblin, { x: x * SQ, y: y * SQ });
+        await doc.update({ name: "Test Twin" });
+        made.push(doc);
+      }
       tokens.push(...made);
       entries.push(...await combat.createEmbeddedDocuments("Combatant", made.map(d => ({ tokenId: d.id, sceneId: d.parent.id, actorId: d.actor.id, initiative: 1 }))));
       return made;
