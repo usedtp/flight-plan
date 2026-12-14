@@ -205,3 +205,9 @@ test("the names in the GM's readied list call the same Show (05 26.2)", async ()
   const wire = await (await import("node:fs/promises")).readFile(new URL("../scripts/panel-wire.mjs", import.meta.url), "utf8");
   assert.match(wire, /querySelectorAll\("\[data-fp=who\], \[data-fp=showname\]"\)/);
 });
+
+test("the live numbering step renames its creatures before they join the combat (t.token takes no name)", async () => {
+  const src = await (await import("node:fs/promises")).readFile(new URL("../scripts/selftest-show.mjs", import.meta.url), "utf8");
+  const renamed = src.indexOf('await doc.update({ name: "Test Twin" });'), joined = src.indexOf('combat.createEmbeddedDocuments("Combatant"');
+  assert.ok(renamed > 0 && joined > renamed, `renamed ${renamed}, joined ${joined}`);
+});
