@@ -17,6 +17,7 @@ export async function hinderSteps(t, h, g) {
     const made = await t.items(fighter, "dnd5e.spells24", ["Burning Hands", "Fire Bolt"]); // Fire Bolt: so Single target is offered too
     for (const i of made) await i.update({ "system.prepared": 1 });
     const extra = [], entries = [];
+    let small = null;
     const find = (node, name) => (node?.name === name ? node : (node?.children ?? []).reduce((hit, c) => hit ?? find(c, name), null));
     const preview = () => find(canvas.interface ?? canvas.stage, "flight-plan-area");
     const q = sel => document.querySelector(`${BAR} ${sel}`);
@@ -57,7 +58,9 @@ export async function hinderSteps(t, h, g) {
       await until(() => q('[data-fp="aoeallies"][data-mode="avoid"]'), () => `Allies step: ${q(".fp-goal")?.textContent}`);
       const tall = document.querySelector(BAR).getBoundingClientRect().height, view = canvas.app.view.getBoundingClientRect().height;
       record("selftest.barHeight", { bar: tall, view, window: `${innerWidth} x ${innerHeight}` });
-      t.ok(tall > 0 && tall < view / 2, `bar height ${tall} under half of the map view ${view}`);
+      // The height rule is set for a 1440 x 900 window; a smaller one wraps the bar taller.
+      if (innerWidth >= 1440 && innerHeight >= 900) t.ok(tall > 0 && tall < view / 2, `bar height ${tall} under half of the map view ${view}`);
+      else small = `bar height not checked: window ${innerWidth} x ${innerHeight} is under 1440 x 900 (the rest of the step passed)`;
       await press(t, "aoeallies", '[data-fp="aoeallies"][data-mode="avoid"]');
       await until(() => q('[data-fp="aoespot"][data-spot="0"]') && preview()?.fpArea, () => `spots and preview: ${q(".fp-goal")?.textContent}`);
       t.ok(q('[data-fp="aoespot"][data-spot="0"]').offsetParent, "the first spot row is visible");
@@ -88,6 +91,7 @@ export async function hinderSteps(t, h, g) {
       for (const i of made) await i.delete();
     }
     t.equal(h.combat.combatants.filter(c => extra.some(d => d.id === c.tokenId) || c.tokenId === h.ally.id).length, 0, "extra combatants gone");
+    if (small) return t.notRun(small);
   }, { proposals: false });
 
   await cleanStep("Hinder: live Grapple targets hold the goblin beside the fighter, and the best drag spot pulls it through a cast Spike Growth", async () => {

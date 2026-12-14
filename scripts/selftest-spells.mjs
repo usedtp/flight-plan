@@ -496,7 +496,7 @@ export async function areaSteps(t, h) {
 
 /** Spells, features and companions through the bar, cards and windows. */
 export async function spellUiSteps(t, h) {
-  const { BAR, SQ, ally: at, barStep, cardButton, clickMap, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, pickCreature, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, useActivity, view, whereLeft: where } = h;
+  const { BAR, SQ, ally: at, barStep, cardButton, clickMap, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, pickCreature, pickUse, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, untarget, useActivity, view, whereLeft: where } = h;
   /* ---- Spells and features (0.16.0) ---- */
 
   await barStep("Bar: Extra move menu, then the card's Skip", async () => {
@@ -687,6 +687,12 @@ export async function spellUiSteps(t, h) {
   const readyFlag = () => ft.getFlag(MODULE_ID, "ready");
   const fighterAttacks = before => messages().filter(m => !before.has(m.id) && (m.speaker?.token === ft.id || m.speaker?.actor === fighter.id) && m.rolls?.length);
   const usageOf = (before, name) => messages().find(m => !before.has(m.id) && m.getAssociatedItem?.()?.name === name);
+  /** The usage card of what was readied, which must aim at `target` (a token, or null for nothing targeted). */
+  const used = async (before, name, target) => {
+    await until(() => usageOf(before, name), `a usage card for ${name}`);
+    const aimed = Array.from(usageOf(before, name).system.targets ?? [], x => x.token);
+    t.equal(JSON.stringify(aimed), JSON.stringify(target ? [target.uuid] : []), `${name} aims at ${target?.name ?? "nothing"}`);
+  };
   const closeRolls = async () => {
     for (const app of [...foundry.applications.instances.values()]) if (app.constructor.name.includes("Roll")) await app.close();
   };
@@ -716,13 +722,6 @@ export async function spellUiSteps(t, h) {
   const pick = async (fp, sel, what) => {
     await until(() => q(sel), () => `${what} on the bar`);
     await press(t, fp, sel);
-  };
-  /** The only weapon is already picked, and a second press would drop it. */
-  const pickUse = async item => {
-    const sel = `[data-fp="use"][data-use="${item.id}"]`;
-    await until(() => q(sel), () => `${item.name} on the bar`);
-    if (q(sel).getAttribute("aria-pressed") !== "true") await press(t, "use", sel);
-    await until(() => q(sel)?.getAttribute("aria-pressed") === "true", () => `${item.name} marked`);
   };
   const readyWith = async trigger => {
     await pick("when", `[data-fp="when"][data-when="ready"]`, "the When card");
@@ -758,8 +757,6 @@ export async function spellUiSteps(t, h) {
 
       await turnOf(gt);
       view();
-      // The turn start gives the goblin its Speed back a moment later; a move sent before that runs out of movement.
-      await until(() => h.left(gt) >= 25, () => `the goblin has 25 ft for its path, got ${h.left(gt)}`);
       before = ids();
       const why = () => JSON.stringify({ flag: readyFlag(), reaction: reactionUsed(ft)?.what ?? null, cant: cantReact(ft), react: canReact(ft),
         sees: canSee(ft, gt, { to: { x: 2 * SQ, y: 5 * SQ, elevation: 0, width: 1, height: 1 } }), turn: isTurnOf(gt), override: getOverride(gt),
@@ -771,13 +768,22 @@ export async function spellUiSteps(t, h) {
       await until(() => gt._source.x === 2 * SQ && gt._source.y === 5 * SQ, () => `stopped on the first square within 5 ft: ${where(gt)}`);
       const labels = [...new DOMParser().parseFromString(stop.content, "text/html").querySelectorAll("button")].map(b => b.textContent.trim()).join(" | ");
       t.equal(labels, "Readied Longsword attack now | Continue", stop.content);
+      untarget();
       await cardButton(t, stop, "fp-readied");
       await until(() => cb.getFlag(MODULE_ID, "reaction")?.what === "Readied Longsword attack", () => JSON.stringify(cb.getFlag(MODULE_ID, "reaction")));
       t.ok(!readyFlag(), `flag gone: ${JSON.stringify(readyFlag())}`);
-      await until(() => usageOf(before, "Longsword"), "a usage card for the Longsword");
+      await used(before, "Longsword", gt);
+      // The creature that came in is the only target, and the attack roll names it.
+      const targets = () => JSON.stringify(Array.from(game.user.targets, o => o.document.uuid));
+      await until(() => targets() === JSON.stringify([gt.uuid]), () => `the goblin is the only target: ${targets()}`);
+      await sword.system.activities.find(a => a.type === "attack").rollAttack({}, { configure: false });
+      await until(() => fighterAttacks(before).length === 1, () => `one attack roll: ${fighterAttacks(before).length}`);
+      const aimed = fighterAttacks(before)[0].system.targets ?? [];
+      t.equal(JSON.stringify(Array.from(aimed, x => [x.token, x.name])), JSON.stringify([[gt.uuid, gt.name]]), "the attack message names the goblin");
       await done;
       await until(() => gt._source.y === 3 * SQ, () => `the move went on: ${where(gt)}`);
     } finally {
+      untarget();
       await place(gt, 12, 8);
       for (const item of made) await item.delete();
     }
@@ -863,8 +869,12 @@ export async function spellUiSteps(t, h) {
     await withHeldSpell(async () => {
       await turnOf(gt);
       const before = ids();
-      await onReadiedMessage({ tokenUuid: ft.uuid, from: game.user.id });
-      await until(() => usageOf(before, "Hold Person"), "a usage card for Hold Person");
+      // As the reach card sends it: with the creature that came in.
+      untarget();
+      try {
+        await onReadiedMessage({ tokenUuid: ft.uuid, from: game.user.id, targetUuid: gt.uuid });
+        await used(before, "Hold Person", gt);
+      } finally { untarget(); }
       t.equal(fighter.system.spells.spell2.value, 1, "still one slot spent");
     });
   });
