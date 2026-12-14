@@ -279,9 +279,9 @@ export async function onReadyMessage(msg) {
   });
 }
 
-/** planId: a movement waiting on this press, which goes on afterwards. */
-export function requestReadied(tokenDoc, planId = null) {
-  if (sendToGM({ type: "readied", tokenUuid: tokenDoc.uuid, planId }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
+/** planId: a movement waiting on this press, which goes on afterwards. targetUuid: the creature that set it off. */
+export function requestReadied(tokenDoc, planId = null, targetUuid = undefined) {
+  if (sendToGM({ type: "readied", tokenUuid: tokenDoc.uuid, planId, targetUuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
 }
 
 /** GM side: the trigger happened. Use what was readied, as a Reaction. */
@@ -302,7 +302,7 @@ export async function onReadiedMessage(msg) {
   } else {
     await markReaction(t, `Readied ${ready.label}`);
     if (ready.use) {
-      const data = { use: ready.use, conc: ready.conc ?? null };
+      const data = { use: ready.use, conc: ready.conc ?? null, targetUuid: msg.targetUuid };
       // The owner's browser uses it; the GM's when no owner is online.
       const owner = game.users.find(u => u.active && !u.isGM && t.actor.testUserPermission(u, "OWNER"));
       if (owner) await owner.query(QUERY, data);
@@ -319,16 +319,25 @@ export async function onReadiedMessage(msg) {
 }
 
 /** Use the readied weapon, spell or item. A readied spell was paid for and its Concentration started at Apply. */
-export async function useReadied({ use, conc = null }) {
+export async function useReadied({ use, conc = null, targetUuid = null }) {
   const item = await fromUuid(use);
   const activity = firstActivity(item);
   if (!activity) return ui.notifications.warn("Flight Plan: the readied item is gone.");
+  if (targetUuid) await aimAt(targetUuid);
   const spell = item.type === "spell";
   await activity.use(spell ? { consume: false, concentration: { begin: false } } : {}, { configure: false });
   // A spell that needs no Concentration of its own: the holding ends with the cast.
   const effect = spell && !activity.requiresConcentration && conc ? item.actor.effects.get(conc) : null;
   if (effect) await item.actor.endConcentration(effect);
   return true;
+}
+
+/** Make this creature the only target of the browser that rolls. Only a token on screen can be targeted. */
+async function aimAt(uuid) {
+  const doc = await fromUuid(uuid);
+  if (!doc) return;
+  if (doc.object && doc.parent?.id === canvas.scene?.id) doc.object.setTarget(true, { releaseOthers: true });
+  else ui.notifications.warn(`Flight Plan: target ${label(doc)} by hand.`);
 }
 
 export function registerReadyQuery() {

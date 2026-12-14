@@ -734,7 +734,7 @@ export async function spellUiSteps(t, h) {
   };
 
   await readyStep("Bar: Ready an attack; a goblin entering reach is stopped there, and the readied attack is the Reaction", async cb => {
-    // asserts: scripts/extra.mjs:279, scripts/strikes.mjs:275, scripts/extra.mjs:304, scripts/panel.mjs:436
+    // asserts: scripts/features.mjs:437, scripts/extra.mjs:339, scripts/strikes.mjs:275, scripts/extra.mjs:303
     const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
     try {
       const sword = made.find(i => i.name === "Longsword");
@@ -831,7 +831,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Ready: what was readied is gone at the start of the next turn", async () => {
-    // asserts: scripts/extra.mjs:353
+    // asserts: scripts/extra.mjs:362
     await onReadyMessage({ tokenUuid: ft.uuid, from: game.user.id, ready: { kind: "action", goal: "help", label: "Help", use: null, trigger: { type: "reach" } } });
     t.equal(readyFlag()?.label, "Help", "readied");
     await turnOf(gt);
@@ -880,7 +880,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Bar: a readied spell is lost when Concentration ends", async () => {
-    // asserts: scripts/extra.mjs:348
+    // asserts: scripts/extra.mjs:356
     await withHeldSpell(async held => {
       const before = ids();
       await held()[0].delete();

@@ -237,15 +237,15 @@ export async function goalPickSteps(t, h, g) {
     const place0 = Placement.place;
     let created = [];
     try {
-      const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
-      t.ok(activity, `Spike Growth has an area activity: ${JSON.stringify(made[0].system.target?.template)}`);
+      const activity = Array.from(made.find(i => i.name === "Spike Growth").system.activities).find(a => a.target?.template?.type);
+      t.ok(activity, `Spike Growth has an area activity: ${JSON.stringify(made.find(i => i.name === "Spike Growth").system.target?.template)}`);
       // Only the player's map clicks are replaced: dnd5e builds the Region from the activity as a cast does (M12).
       Placement.place = async () => [{ type: "circle", x: at.x + SQ / 2, y: at.y + SQ / 2, radius: 4 * SQ, rotation: 0 }];
       t.ok(!idsIn("away").includes("hazard"), `before: ${idsIn("away")}`);
       created = await Placement.fromActivity(activity) ?? [];
       Placement.place = place0;
       t.equal(created[0]?.documentName, "Region", `a cast makes a Region: ${created.map(c => c.documentName)}`);
-      t.equal(created[0].flags?.dnd5e?.item, made[0].uuid, `flags: ${JSON.stringify(created[0].flags?.dnd5e)}`);
+      t.equal(created[0].flags?.dnd5e?.item, made.find(i => i.name === "Spike Growth").uuid, `flags: ${JSON.stringify(created[0].flags?.dnd5e)}`);
       await until(() => idsIn("away").includes("hazard"), () => `inside: ${idsIn("away")}, region ${JSON.stringify(created[0].shapes?.map(x => x.toObject?.() ?? x))}`);
       await created[0].delete(); // the spell is still on the fighter: only the area is gone
       await until(() => !idsIn("away").includes("hazard"), () => `area removed: ${idsIn("away")}`);
@@ -271,7 +271,7 @@ export async function goalPickSteps(t, h, g) {
       await place(h.ally, 12, 1);
       view();
       await turnOf(h.ally);
-      const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
+      const activity = Array.from(made.find(i => i.name === "Spike Growth").system.activities).find(a => a.target?.template?.type);
       // Only the player's map clicks are replaced: a whole use, so dnd5e starts the Concentration and makes the Region (M12).
       Placement.place = async () => [{ type: "circle", x: 5.5 * SQ, y: 5.5 * SQ, radius: 4 * SQ, rotation: 0 }];
       const results = await activity.use({ subsequentActions: false, consume: false }, { configure: false });
@@ -327,7 +327,7 @@ export async function goalPickSteps(t, h, g) {
     try {
       await place(ft, 5, 5);
       await ft.clearMovementHistory?.();
-      const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
+      const activity = Array.from(made.find(i => i.name === "Spike Growth").system.activities).find(a => a.target?.template?.type);
       Placement.place = async () => [{ type: "circle", x: 5.5 * SQ, y: 5.5 * SQ, radius: 3 * SQ, rotation: 0 }];
       created = await Placement.fromActivity(activity) ?? [];
       Placement.place = place0;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.50.4
+- **Fix (Ready):** a readied attack or spell taken from the "An enemy enters my reach" card now targets the creature that came in, so Hit or Miss and damage apply. Before, it had no target. With a typed trigger, or the bar button, you still pick the target yourself.
+- **Fix in the self-test:** a turn change waits for the creature's movement to come back, the bar height is checked only in a window of 1440 x 900 or larger, and the steps share one weapon picker.
+
 ## 0.50.3
 - **Fix in the self-test (2024 rules only):** the monster-leap step and the Stunning Strike goal step searched every dnd5e compendium, which includes dnd5e's 2014 content. The leap step could still fall back to the 2014 Bulette, and the Stunning Strike step could take the 2014 feature. Both now take dnd5e's 2024 entries only; with no 2024 entry the step is reported as not run instead of using a 2014 one. Nothing changes at the table.
 - Needs usedtp Logger 1.16.0 (its self-test kit finds 2024 content only).
