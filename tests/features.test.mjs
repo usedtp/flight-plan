@@ -550,6 +550,27 @@ await test("17b.1 GM: Change turns the request into a suggestion; Taken back clo
   assert.equal(pc._source.x, 0, "never moved");
 });
 
+await test("24 Change keeps Avoid and note", async () => {
+  for (const suggestions of [true, false]) {
+    reset();
+    try {
+      const pc = makeToken({ id: `ap24${suggestions}`, x: 0 });
+      turnOf(pc);
+      setSetting("gmProposals", suggestions); // after turnOf, which turns suggestions on
+      const avoid = { id: "cunning", label: "Disengage (Cunning Action)", cost: "Bonus Action", kind: "disengage" };
+      const waypoints = [{ x: 300, y: 0 }];
+      await P2.savePlan(pc, [{ waypoints: [{ x: 200, y: 0 }] }], { avoid, note: "over the table" });
+      const m = await A.onRouteRequest({ type: "routeRequest", tokenUuid: pc.uuid, waypoints, fromPlan: true, requestId: "r24", from: "p1" });
+      await A.changeRoute(m, { open: false });
+      const saved = pc.getFlag("flight-plan", suggestions ? "proposal" : "plan");
+      assert.deepEqual(saved?.legs?.[0]?.waypoints, waypoints, `suggestions ${suggestions}: the route is saved`);
+      assert.deepEqual(saved.avoid, avoid, `suggestions ${suggestions}: Avoid kept`);
+      assert.equal(saved.note, "over the table", `suggestions ${suggestions}: note kept`);
+      if (!suggestions) assert.equal(pc.getFlag("flight-plan", "proposal"), undefined, "suggestions off: no proposal");
+    } finally { setSetting("gmProposals", true); } // as turnOf leaves it
+  }
+});
+
 await test("17b.1 armed plan at turn start: with approval it becomes a request; without, it runs", async () => {
   reset();
   const pc = makeToken({ id: "ap7", x: 0 });
@@ -729,8 +750,8 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
     const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
     // The nine goal bar steps use the same wrapper (not callable here without a world).
     // FP-6: the goal steps moved to selftest-goals*.mjs; the count is over every bar self-test file.
-    const barFiles = ["selftest-bar.mjs", "selftest-goals.mjs", "selftest-goals-hinder.mjs", "selftest-goals-allies.mjs", "selftest-goals-views.mjs"];
-    assert.equal(barFiles.map(read).join("\n").split("await h.layoutStep(").length - 1, 28, "the 28 goal bar steps are layout steps (0.48.0 adds Bonus Action attack)");
+    const barFiles = ["selftest-bar.mjs", "selftest-goals.mjs", "selftest-goals-hinder.mjs", "selftest-goals-allies.mjs", "selftest-goals-views.mjs", "selftest-familiar-view.mjs"];
+    assert.equal(barFiles.map(read).join("\n").split("await h.layoutStep(").length - 1, 33, "the 33 goal bar steps are layout steps (B122 adds five familiar view steps)");
     assert.equal(read("selftest-bar.mjs").split("assertOneBar(t);").length - 1, 2, "both installed-panel steps check there is one bar");
     assert.ok(read("selftest.mjs").includes("if (dry() && !t.layout && !document.querySelector"), "asked for layout, the picker is pressed: no select fallback");
   } finally { delete globalThis.flightPlanDryRun; delete globalThis.location; }
@@ -1071,6 +1092,7 @@ await test("dry run: the branch copy hears dnd5e.postUseActivity and records Dis
       init: "startup", setup: "startup", ready: "startup",
       canvasReady: "redraws the bar and plan drawings: branch drawing changes are untested in a dry run",
       updateToken: "redraws the bar, plan drawings and the planner: branch drawing changes are untested in a dry run",
+      drawToken: "puts the screen-view override on a drawn token (B122): needs the branch install",
       controlToken: "redraws the bar", deleteCombat: "redraws the bar", updateActor: "redraws the bar",
       createChatMessage: "redraws the GM bar's Waiting for you rows (17b.2)", updateChatMessage: "redraws the GM bar's Waiting for you rows (17b.2)",
       deleteChatMessage: "redraws the GM bar's Waiting for you rows (17b.2)",

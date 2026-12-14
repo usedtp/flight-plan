@@ -8,6 +8,7 @@ import { getPlan } from "./plan.mjs";
 import { isTurnOf } from "./tokens.mjs";
 import { litSquares, plannerConstrain, usesFor } from "./goals.mjs";
 import { canSee } from "./sight.mjs";
+import { familiarViewSteps } from "./selftest-familiar-view.mjs";
 
 export async function viewSteps(t, h, g) {
   const { BAR, SQ, clickMap, fighter, ft, gt, place, press, shown, until, pressKey, key, shadeAt, useId, fullMove, hq } = g;
@@ -151,6 +152,8 @@ export async function viewSteps(t, h, g) {
       t.ok(!hq(".fp-goal")?.textContent.includes(FAM), "rule off: no familiar line");
     });
   }, { proposals: false });
+
+  await familiarViewSteps(t, h, g, { darkWith, openTargets, row });
 
   await h.layoutStep("Walk fixes bar: heading, goals without a press, Hide and Drop prone once, More shows Hide", async () => {
     // asserts: scripts/layout.mjs:86 (GM rows), scripts/panel.mjs:582 (heading)

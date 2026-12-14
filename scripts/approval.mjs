@@ -156,8 +156,10 @@ export async function changeRoute(message, { open = true } = {}) {
   if (!isOpen(message) || !tokenDoc) return;
   await markDone(message, "Changing it");
   await clearRequest(tokenDoc, f.requestId);
-  if (plansAsProposal(tokenDoc)) await saveProposal(tokenDoc, [{ waypoints: f.waypoints }]);
-  else await savePlan(tokenDoc, [{ waypoints: f.waypoints }]);
+  // The player's Avoid pick and note stay with the route (B122).
+  const { avoid = null, note = "" } = getPlan(tokenDoc) ?? {};
+  if (plansAsProposal(tokenDoc)) await saveProposal(tokenDoc, [{ waypoints: f.waypoints }], "draft", { avoid, note });
+  else await savePlan(tokenDoc, [{ waypoints: f.waypoints }], { avoid, note });
   notify(tokenDoc, "The GM is changing your route.");
   record("route.change", { token: tokenDoc.uuid, requestId: f.requestId });
   if (!open) return;

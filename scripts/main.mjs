@@ -29,6 +29,7 @@ import { forcedMove } from "./forced.mjs";
 import { ensureHaltStatus, openStrike } from "./strikes.mjs";
 import { checkFamiliarVision, registerCompanionHooks, turnGroup } from "./companions.mjs";
 import { registerAreaHooks } from "./areas.mjs";
+import { patchToken, resetView } from "./familiar-view.mjs";
 import { featureMessageTypes, onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 
 Hooks.once("init", () => {
@@ -103,7 +104,8 @@ registerFeatureHooks(() => renderPanel());
 registerCompanionHooks();
 registerAreaHooks();
 hook("dnd5e.postUseActivity", onActivityUsed);
-hook("canvasReady", () => { drawPlans(); renderPanel(); });
+hook("canvasReady", () => { resetView(); drawPlans(); renderPanel(); });
+hook("drawToken", token => patchToken(token), QUIET);
 hook("updateToken", (doc, change) => {
   if (doc.parent?.id !== canvas?.scene?.id) return;
   if (change.flags?.[MODULE_ID] !== undefined || "x" in change || "y" in change || "_movementHistory" in change) drawPlans();

@@ -19,6 +19,7 @@ import { enabled, esc, menus, pickerEntries, setDrawer, subject, TOGGLES } from 
 import { goalCards } from "./panel-cards.mjs";
 import { barItems } from "./panel-items.mjs";
 import { wireBar } from "./panel-wire.mjs";
+import { refreshView } from "./familiar-view.mjs";
 
 let el = null;
 
@@ -26,6 +27,7 @@ let barFor = null; // the token the bar is about
 
 // A bar bug must not toast on every world update mid-combat (FP-9): logged, no notice.
 const drawPanel = () => log().guard("panel", () => {
+  refreshView(); // 05d 24: what the screen shows follows the selection, the look and the Targets step
   const t = enabled() ? subject() : null;
   if (!t || isDismissed(activeCombat())) {
     if (isPlanning()) stopPlanning(true);

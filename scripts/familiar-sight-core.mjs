@@ -88,3 +88,22 @@ export function sightVerdict(f) {
 export const FAMILIAR_LINE = "Through your familiar's eyes (house rule)";
 export const FAMILIAR_LINE_BONUS = `${FAMILIAR_LINE}: your Bonus Action`;
 export const SEE_THROUGH_STEP = "See through its eyes";
+
+/**
+ * Whose sight this screen shows (05d 24.1): `familiar` adds the familiar's vision, `own: false` switches the caster's off.
+ * @param {object} f
+ * @param {boolean} f.selected     the caster's token is controlled on this client
+ * @param {string} f.mode          "off", "both" or "itsEyes"
+ * @param {boolean} f.targetsOpen  the bar's Targets step is open for this caster
+ * @param {boolean} f.sightSpell   the open spell is in SIGHT_SPELLS
+ * @param {boolean} f.famUsable    the familiar is on this scene, awake and within SIGHT_REACH
+ * @param {boolean} f.famHasSight  the familiar's token has vision on
+ * @param {boolean} f.bonusOk      the Bonus Action is free for the look (on your turn), or a fresh look (off it)
+ * @param {boolean} f.lookFresh    the caster looked through it this turn
+ */
+export function viewWanted(f) {
+  const preview = f.targetsOpen && f.sightSpell && f.bonusOk;
+  const familiar = !!(f.selected && cleanMode(f.mode) !== "off" && f.famUsable && f.famHasSight && (preview || f.lookFresh));
+  // 2014 text: your own senses are off while you look. Not while you are still choosing targets.
+  return { familiar, own: !(familiar && f.mode === "itsEyes" && f.lookFresh && !f.targetsOpen) };
+}
