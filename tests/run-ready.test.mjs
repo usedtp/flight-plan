@@ -183,3 +183,9 @@ await test("FP-2: bar redraws in one burst share one draw; FP-8: self-test code 
   assert.match(cards, /guard\("renderCard"[\s\S]*?\}, \{ notify: false \}\)\);/, "card render: no toast");
 });
 
+
+await test("the one box live step waits for the request's line, not only the readied lines", async () => {
+  const src = await (await import("node:fs/promises")).readFile(new URL("../scripts/selftest-bar.mjs", import.meta.url), "utf8");
+  const step = src.slice(src.indexOf("Bar layout: the one box lists the requests"), src.indexOf("Bar layout: six open requests scroll"));
+  assert.match(step, /await until\(\(\) => gmLines\(\)\.length === 2 && q\(`\.fp-wait\[data-msg="\$\{msg\.id\}"\]`\),/);
+});
