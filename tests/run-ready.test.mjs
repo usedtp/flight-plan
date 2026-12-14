@@ -114,7 +114,9 @@ await test("B124 GM box: one list, waiting then players then NPCs, no fold rows"
   const waiting = [{ id: "m1", text: "Route: Test Fighter", buttons: [] }];
   const { top } = P.readiedBar(readiedToken("Test Cleric", null), { gm: true, waiting, entries: () => sample().slice(0, 2), layout: "box", view: "line", folds: {} });
   assert.equal(top.split("data-fp-list=").length - 1, 1, "one list");
-  const order = [top.indexOf("Route: Test Fighter"), top.indexOf(">Readied: players<"), top.indexOf("Test Fighter: Longsword"), top.indexOf(">Readied: NPCs<"), top.indexOf("Goblin 2: Shortbow")];
+  // 05 26.2: the name is its own click part; the line reads the same.
+  const read = top.replace(/<span class="fp-showname"[^>]*>([^<]*)<\/span>/g, "$1");
+  const order = [read.indexOf("Route: Test Fighter"), read.indexOf(">Readied: players<"), read.indexOf("Test Fighter: Longsword"), read.indexOf(">Readied: NPCs<"), read.indexOf("Goblin 2: Shortbow")];
   assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), order.join(","));
   assert.ok(!top.includes("fold-"), "no fold buttons");
   assert.equal(P.readiedBar(readiedToken("Test Cleric", null), { gm: true, waiting: [], entries: () => [], layout: "box", view: "line", folds: {} }).top, "");
@@ -181,3 +183,9 @@ await test("FP-2: bar redraws in one burst share one draw; FP-8: self-test code 
   assert.match(cards, /guard\("renderCard"[\s\S]*?\}, \{ notify: false \}\)\);/, "card render: no toast");
 });
 
+
+await test("the one box live step waits for the request's line, not only the readied lines", async () => {
+  const src = await (await import("node:fs/promises")).readFile(new URL("../scripts/selftest-bar.mjs", import.meta.url), "utf8");
+  const step = src.slice(src.indexOf("Bar layout: the one box lists the requests"), src.indexOf("Bar layout: six open requests scroll"));
+  assert.match(step, /await until\(\(\) => gmLines\(\)\.length === 2 && q\(`\.fp-wait\[data-msg="\$\{msg\.id\}"\]`\),/);
+});

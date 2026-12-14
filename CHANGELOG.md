@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.53.0
+- **Higher level spells in the goals:** Guardian of Faith is Summon, Guard a spot. Spirit Guardians says it moves with you. End a condition covers Frightened, Stunned, Petrified and Exhaustion. Shared Distraction is under Help for a Trickery Cleric. Fear, Hypnotic Pattern, Phantasmal Killer, Weird and Project Image are in Illusion.
+- **Show a creature from the combat tracker:** a button on each row opens the sheet (with Observer), moves the map and pings the token. A setting, "Combat tracker: show a creature", makes a click on the name do it instead. The names in the GM's readied list do the same.
+- **Same names get numbers:** two Goblins added to a combat become Goblin 1 and Goblin 2, on the map and in the tracker. A setting turns this off.
+- **Fix:** clicking the name on the bar pinged a hidden creature for every player. A hidden token is now pinged on your screen only.
+
 ## 0.52.0
 - **Readied actions on the GM's bar:** a Readied row lists what every creature on the scene has readied, players and NPCs, with its trigger. Show goes to the token, Now uses it with the Reaction, Let go drops it (a readied spell's slot stays spent). Waiting for you and Readied fold open and closed, and an open list shows four lines, then scrolls. A setting gives one box instead.
 - **Your readied action:** it has its own line under your name, with Now. A setting shows a short mark on the name line instead.

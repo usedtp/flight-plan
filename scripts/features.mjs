@@ -3,6 +3,7 @@
  * Kept in one place so main.mjs and a pre-release dry run connect the same things.
  */
 import { deleted } from "./compat.mjs";
+import { addShowControls, onCombatantCreated } from "./show.mjs";
 import { FAMILIAR_SIGHT_CHOICES } from "./familiar-sight-core.mjs";
 import { clearLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
@@ -68,6 +69,17 @@ export function registerFeatureSettings(rerender = () => {}) {
     hint: "One Reaction per round (2024 PHB). A creature that used its Reaction is not offered an Opportunity Attack until its next turn.",
     scope: "world", config: true, type: Boolean, default: true,
     onChange: () => { rerender(); ui.combat?.render?.(); }
+  });
+  add("trackerShow", {
+    name: "Combat tracker: show a creature",
+    hint: "How you open a creature's sheet and find it on the map from the combat tracker.",
+    scope: "client", config: true, type: String, default: "icon", choices: { icon: "A Show icon on each row", name: "A click on the name" },
+    onChange: () => ui.combat?.render?.()
+  });
+  add("numberSameNames", {
+    name: "Number creatures with the same name",
+    hint: "Creatures added to a combat with the same name get numbers (Goblin 1, Goblin 2) on the map and in the tracker.",
+    scope: "world", config: true, type: Boolean, default: true
   });
   add("rollOptions", {
     name: "Check card roll options",
@@ -501,6 +513,9 @@ export function registerFeatureHooks(rerender = () => {}) {
   // 0.47.0: a route icon beside each creature with a saved path; redrawn when a plan is saved or dropped.
   hook("renderCombatTracker", markPlans, QUIET);
   hook("updateToken", onPlanChange, QUIET);
+  // 05 26.2 and 26.5: Show on the tracker, and numbers for creatures of one name.
+  hook("renderCombatTracker", addShowControls, QUIET);
+  hook("createCombatant", onCombatantCreated);
   // Foundry's diagonal rule: the first change creates the setting, later ones update it.
   const diagonals = async setting => { if (await onCoreDiagonals(setting)) { refreshPlanner(); rerender(); } };
   hook("createSetting", diagonals);

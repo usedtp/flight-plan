@@ -653,7 +653,8 @@ export async function layoutSteps(t, h) {
   await layoutStep("Bar layout: the one box lists the requests, then the players' and NPCs' readied actions", async () => {
     // asserts: scripts/ready-panel.mjs:57, scripts/ready-panel.mjs:58
     await withReadied({ gmReadiedLayout: "box" }, async ([msg]) => {
-      await until(() => gmLines().length === 2, () => `two readied lines: ${shown()}`);
+      // The card's line draws a moment after the readied ones: wait for the very line this step reads.
+      await until(() => gmLines().length === 2 && q(`.fp-wait[data-msg="${msg.id}"]`), () => `the request and two readied lines: ${shown()}`);
       t.equal(document.querySelectorAll(`${BAR} [data-fp-list]`).length, 1, "one box");
       // Requests left by other work may be listed too; ours is the one checked.
       const lines = Array.from(q("[data-fp-list]").children).filter(c => !c.matches(".fp-wait") || c.dataset.msg === msg.id)

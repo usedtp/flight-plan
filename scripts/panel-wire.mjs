@@ -30,6 +30,9 @@ import { barFolds } from "./ready-panel.mjs";
 import { endHiding, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 import { enabled, menus, renderPanel, setShowRider, subject } from "./panel-state.mjs";
+import { showCreature } from "./show.mjs";
+
+export { showCreature };
 
 
 /** Picker: the bar becomes about this creature. A path being drawn is saved first; then select and centre on it. */
@@ -42,17 +45,6 @@ export async function pickCreature(tokenId) {
   switchTo(o);
   if (o.object) canvas.animatePan({ x: o.object.center.x, y: o.object.center.y });
   return renderPanel();
-}
-
-/** B94: the bar's name opens the creature's sheet, centres the canvas on its token and pings it. */
-export async function showCreature(tokenId) {
-  const o = canvas.scene?.tokens.get(tokenId);
-  if (!o) return;
-  o.actor?.sheet?.render(true);
-  const c = o.object?.center;
-  if (!c) return;
-  await canvas.animatePan({ x: c.x, y: c.y });
-  canvas.ping?.(c);
 }
 
 /** A goal button: plan with that goal's cards and steps on the bar (05b 18), and its With, Target and Dash rows and lit squares (17i). */
@@ -130,7 +122,7 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   for (const [fp, kind] of [["sally", "ally"], ["senemy", "enemy"], ["sspot", "spot"]]) {
     for (const b of el.querySelectorAll(`[data-fp=${fp}]`)) b.addEventListener("click", () => log().guard(`panel.${fp}`, () => setAssist(kind, b.dataset.token ?? b.dataset.spot)));
   }
-  for (const b of el.querySelectorAll("[data-fp=who]")) {
+  for (const b of el.querySelectorAll("[data-fp=who], [data-fp=showname]")) {
     const go = () => log().guard("panel.who", () => showCreature(b.dataset.token));
     b.addEventListener("click", go);
     b.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } });

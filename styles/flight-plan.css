@@ -80,3 +80,6 @@
 #flight-plan-panel .fp-readied-text { margin-right: 4px; }
 .fp-plan-ready { margin-left: 4px; opacity: 0.8; }
 .fp-plan-ready.fp-plan-armed { color: var(--color-level-success, #3a9d23); opacity: 1; }
+#flight-plan-panel .fp-showname { cursor: pointer; font-weight: bold; }
+#flight-plan-panel .fp-showname:hover, #flight-plan-panel .fp-showname:focus-visible { text-decoration: underline; }
+.combat-tracker .combatant .fp-show { flex: 0 0 auto; align-self: center; margin-left: 4px; }

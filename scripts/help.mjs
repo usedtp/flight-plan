@@ -36,7 +36,7 @@ function sceneFor(tokenDoc) {
  * @param {{ally: string|null, card: string|null}} pick  the planner's picks; Protect's ally is the level 2 choice
  */
 export function assistInfo(tokenDoc, goal, choice, pick, picks, summary) {
-  if (!isAssist(goal) || !choice || (goal === "summon" && !pick.card)) return null;
+  if (!isAssist(goal) || !choice || choice === "sharedDistraction" || (goal === "summon" && !pick.card)) return null;
   const s = sceneFor(tokenDoc);
   const you = bodyOf(tokenDoc);
   const speed = remainingFor(tokenDoc, ["walk"]);

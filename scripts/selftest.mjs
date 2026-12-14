@@ -26,6 +26,7 @@ import { hideBarStep, barDrawStep, trackerMarkStep, buttonSteps, cardSteps, plan
 import { goalSteps } from "./selftest-goal-steps.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
+import { showSteps } from "./selftest-show.mjs";
 import { jumpSteps, jumpUiSteps } from "./selftest-jumps.mjs";
 import { leapSteps } from "./selftest-leaps.mjs";
 import { teleportSteps, teleportUiSteps } from "./selftest-teleports.mjs";
@@ -222,6 +223,12 @@ function leaveRareOut(t) {
 }
 
 export async function suite(t) {
+  // 26.5: older steps place several creatures of one name and assert it, so this run keeps names (L6 turns it back on).
+  globalThis.flightPlanKeepNames = true;
+  try { await suiteSteps(t); } finally { delete globalThis.flightPlanKeepNames; }
+}
+
+async function suiteSteps(t) {
   leaveRareOut(t);
   // Lit everywhere, so sight depends only on walls and conditions.
   await t.scene({ width: 1400, height: 1000, grid: { size: SQ }, environment: { globalLight: { enabled: true } } });
@@ -680,6 +687,7 @@ export async function suite(t) {
     await hideBarStep(t, h);
     await barDrawStep(t, h);
     await trackerMarkStep(t, h);
+    await showSteps(t, h);
     // The same features through their buttons and windows (0.20.0), then the 0.14.0 to 0.19.0 ones through the map (0.21.0).
     await buttonSteps(t, h);
     await cardSteps(t, h);

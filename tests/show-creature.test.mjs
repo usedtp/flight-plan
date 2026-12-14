@@ -35,3 +35,14 @@ test("an id that is not on the scene does nothing", async () => {
   assert.deepEqual(canvas.pans, []);
   assert.deepEqual(canvas.pings, []);
 });
+
+test("the bar name click on a hidden token pings this screen only (05 26.3)", async () => {
+  const scene = env.gridScene();
+  const t = env.mover(scene, { id: "ghost", x: 100, y: 100, hidden: true, owner: false });
+  t.actor.sheet = { render() {} };
+  const local = [];
+  canvas.controls = { drawPing: p => { local.push(p); } };
+  await showCreature("ghost");
+  assert.deepEqual(canvas.pings, []);
+  assert.deepEqual(local, [t.object.center]);
+});
