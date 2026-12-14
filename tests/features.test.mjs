@@ -750,7 +750,7 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
     const read = f => readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
     // The nine goal bar steps use the same wrapper (not callable here without a world).
     // FP-6: the goal steps moved to selftest-goals*.mjs; the count is over every bar self-test file.
-    const barFiles = ["selftest-bar.mjs", "selftest-goals.mjs", "selftest-goals-hinder.mjs", "selftest-goals-allies.mjs", "selftest-goals-views.mjs"];
+    const barFiles = ["selftest-bar.mjs", "selftest-goals.mjs", "selftest-goals-hinder.mjs", "selftest-goals-allies.mjs", "selftest-goals-views.mjs", "selftest-familiar-view.mjs"];
     assert.equal(barFiles.map(read).join("\n").split("await h.layoutStep(").length - 1, 33, "the 33 goal bar steps are layout steps (B122 adds five familiar view steps)");
     assert.equal(read("selftest-bar.mjs").split("assertOneBar(t);").length - 1, 2, "both installed-panel steps check there is one bar");
     assert.ok(read("selftest.mjs").includes("if (dry() && !t.layout && !document.querySelector"), "asked for layout, the picker is pressed: no select fallback");
