@@ -35,3 +35,16 @@ export function readyStops(steps, readiers, { inReach, hostile, sees, end = step
   }
   return out;
 }
+
+/** The GM's list (05 25.1): every readied action on the scene, players and NPCs, by turn (no combatant last), then name. */
+export function readiedList(entries) {
+  const turn = e => (Number.isInteger(e.turnIndex) ? e.turnIndex : Number.MAX_SAFE_INTEGER);
+  const lines = players => entries.filter(e => !!e.playerOwned === players)
+    .sort((a, b) => turn(a) - turn(b) || a.name.localeCompare(b.name))
+    .map(e => ({ tokenUuid: e.tokenUuid, id: e.id, name: e.name, label: e.ready.label, text: `${e.name}: ${e.ready.label}. When ${triggerWords(e.ready.trigger)}` }));
+  return { players: lines(true), npcs: lines(false) };
+}
+
+/** The same in the player's words. */
+export const playerTriggerWords = trigger => (trigger?.type === "reach" ? "an enemy enters your reach" : triggerWords(trigger));
+export const playerReadiedText = ready => `${ready.label}. When ${playerTriggerWords(ready.trigger)}`;

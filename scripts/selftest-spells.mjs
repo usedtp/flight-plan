@@ -734,7 +734,7 @@ export async function spellUiSteps(t, h) {
   };
 
   await readyStep("Bar: Ready an attack; a goblin entering reach is stopped there, and the readied attack is the Reaction", async cb => {
-    // asserts: scripts/features.mjs:437, scripts/extra.mjs:339, scripts/strikes.mjs:275, scripts/extra.mjs:303
+    // asserts: scripts/features.mjs:437, scripts/extra.mjs:366, scripts/strikes.mjs:275, scripts/extra.mjs:331
     const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
     try {
       const sword = made.find(i => i.name === "Longsword");
@@ -790,7 +790,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Bar: Ready Help with a typed trigger; it uses the Reaction and no item", async cb => {
-    // asserts: scripts/extra.mjs:277, scripts/extra.mjs:312
+    // asserts: scripts/extra.mjs:277, scripts/extra.mjs:332
     let before = ids();
     await select(ft);
     await press(t, "goal-help");
@@ -831,7 +831,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Ready: what was readied is gone at the start of the next turn", async () => {
-    // asserts: scripts/extra.mjs:362
+    // asserts: scripts/extra.mjs:389
     await onReadyMessage({ tokenUuid: ft.uuid, from: game.user.id, ready: { kind: "action", goal: "help", label: "Help", use: null, trigger: { type: "reach" } } });
     t.equal(readyFlag()?.label, "Help", "readied");
     await turnOf(gt);
@@ -865,7 +865,7 @@ export async function spellUiSteps(t, h) {
   };
 
   await readyStep("Bar: a readied spell spends its slot at Apply, not again when it goes off", async () => {
-    // asserts: scripts/extra.mjs:258, scripts/extra.mjs:328
+    // asserts: scripts/extra.mjs:258, scripts/extra.mjs:355
     await withHeldSpell(async () => {
       await turnOf(gt);
       const before = ids();
@@ -880,7 +880,7 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Bar: a readied spell is lost when Concentration ends", async () => {
-    // asserts: scripts/extra.mjs:356
+    // asserts: scripts/extra.mjs:383
     await withHeldSpell(async held => {
       const before = ids();
       await held()[0].delete();
@@ -891,7 +891,9 @@ export async function spellUiSteps(t, h) {
   });
 
   await readyStep("Bar: a readied move holds still at Apply and runs when it goes off", async cb => {
-    // asserts: scripts/extra.mjs:273, scripts/extra.mjs:298
+    // asserts: scripts/extra.mjs:273, scripts/extra.mjs:325, scripts/extra.mjs:329, scripts/ready-panel.mjs:77
+    const before = ids();
+    // asserts: scripts/extra.mjs:273, scripts/extra.mjs:325
     await savePlan(ft, [{ waypoints: [east(2)] }]);
     await select(ft);
     await until(() => q(`[data-fp="plan"]`), "the bar with a saved plan on the fighter's turn");
@@ -906,11 +908,88 @@ export async function spellUiSteps(t, h) {
     await until(() => readyFlag()?.kind === "move", () => `held: ${JSON.stringify(readyFlag())}`);
     await pause(500);
     t.equal(ft._source.x, SQ, `not moved at Apply: ${where(ft)}`);
-    await turnOf(gt);
-    await select(ft);
-    await press(t, "readied");
-    await until(() => ft._source.x === 3 * SQ, () => where(ft));
-    await until(() => cb.getFlag(MODULE_ID, "reaction")?.what === "Readied move", () => JSON.stringify(cb.getFlag(MODULE_ID, "reaction")));
+    const usedCards = () => messages().filter(m => !before.has(m.id) && m.content.includes(`${ft.name} uses the readied move.`));
+    t.equal(usedCards().length, 0, "no used card at Apply");
+    const view = game.settings.get(MODULE_ID, "playerReadiedView");
+    try {
+      await game.settings.set(MODULE_ID, "playerReadiedView", "line");
+      await turnOf(gt);
+      await select(ft);
+      // The own line's Now button.
+      await press(t, "readied", `[data-row="readied"] [data-fp="readied"]`);
+      await until(() => ft._source.x === 3 * SQ, () => where(ft));
+      await until(() => cb.getFlag(MODULE_ID, "reaction")?.what === "Readied move", () => JSON.stringify(cb.getFlag(MODULE_ID, "reaction")));
+      await until(() => usedCards().length === 1, () => `one used card: ${usedCards().length}`);
+      t.equal(usedCards()[0].whisper.length, 0, `for everyone: whisper ${JSON.stringify(usedCards()[0].whisper)}`);
+    } finally { await game.settings.set(MODULE_ID, "playerReadiedView", view); }
+  });
+
+  /* ---- Readied actions list (B124, 05 section 25) ---- */
+
+  /** The GM's Readied row open, as this browser keeps it; put back afterwards. */
+  const listOpen = async fn => {
+    const keys = ["gmReadiedLayout", "barFolds"];
+    const was = keys.map(k => game.settings.get(MODULE_ID, k));
+    try {
+      await game.settings.set(MODULE_ID, "gmReadiedLayout", "rows");
+      await game.settings.set(MODULE_ID, "barFolds", { wait: true, readied: true });
+      await fn();
+    } finally {
+      for (const [i, k] of keys.entries()) await game.settings.set(MODULE_ID, k, was[i]);
+    }
+  };
+  const readiedLine = token => q(`[data-row="readied-gm"][data-token="${token.id}"]`);
+
+  await readyStep("Bar: Now on the GM's Readied list uses the goblin's readied attack, with a public card", async () => {
+    // asserts: scripts/panel-wire.mjs:158, scripts/extra.mjs:315, scripts/extra.mjs:332, scripts/extra.mjs:311, scripts/ready-panel.mjs:45
+    const made = await t.items(goblin, "dnd5e.equipment24", ["Shortbow"]);
+    const gc = Array.from(combat.combatants).find(c => c.tokenId === gt.id);
+    const clear = async () => {
+      if (gt.getFlag(MODULE_ID, "ready")) await gt.unsetFlag(MODULE_ID, "ready");
+      if (gc.getFlag(MODULE_ID, "reaction")) await gc.unsetFlag(MODULE_ID, "reaction");
+    };
+    try {
+      await clear();
+      const bow = made.find(i => i.name === "Shortbow");
+      await gt.setFlag(MODULE_ID, "ready", { kind: "action", goal: "attack", label: "Shortbow attack", use: bow.uuid, trigger: { type: "text", text: "the door opens" } });
+      await listOpen(async () => {
+        await select(ft);
+        await until(() => readiedLine(gt), () => `the goblin's line on the bar: ${q(".fp-rows")?.textContent}`);
+        const before = ids();
+        await press(t, "readied-now", `[data-row="readied-gm"][data-token="${gt.id}"] [data-fp="readied-now"]`);
+        await until(() => gc.getFlag(MODULE_ID, "reaction")?.what === "Readied Shortbow attack", () => JSON.stringify(gc.getFlag(MODULE_ID, "reaction")));
+        t.ok(!gt.getFlag(MODULE_ID, "ready"), `ready flag gone: ${JSON.stringify(gt.getFlag(MODULE_ID, "ready"))}`);
+        const card = await newCard(before, "ready");
+        t.ok(card.content.includes(`${gt.name} uses the readied Shortbow attack.`), card.content);
+        t.equal(card.whisper.length, 0, `for everyone: whisper ${JSON.stringify(card.whisper)}`);
+        await until(() => usageOf(before, "Shortbow"), "a usage card from the Shortbow");
+        await until(() => !readiedLine(gt), "the goblin's line gone");
+      });
+    } finally {
+      await clear();
+      for (const item of made) await item.delete();
+    }
+  });
+
+  await readyStep("Bar: Let go on the GM's Readied list drops a readied spell; the slot stays spent", async cb => {
+    // asserts: scripts/panel-wire.mjs:159, scripts/extra.mjs:292, scripts/extra.mjs:297, scripts/extra.mjs:298, scripts/extra.mjs:299, scripts/extra.mjs:304
+    await withHeldSpell(async held => {
+      await listOpen(async () => {
+        await select(ft);
+        await until(() => readiedLine(ft), () => `the fighter's line on the bar: ${q(".fp-rows")?.textContent}`);
+        const before = ids();
+        await press(t, "readied-letgo", `[data-row="readied-gm"][data-token="${ft.id}"] [data-fp="readied-letgo"]`);
+        await until(() => !readyFlag(), () => `flag gone: ${JSON.stringify(readyFlag())}`);
+        const card = await newCard(before, "ready");
+        t.ok(card.content.includes(`${ft.name} lets the readied Hold Person go.`), card.content);
+        t.ok(card.content.includes("The spell slot stays spent."), card.content);
+        t.ok(card.whisper.length > 0, `whispered: ${JSON.stringify(card.whisper)}`);
+        await until(() => !held().some(e => e.name.includes("Hold Person")), () => `Concentration ended: ${held().map(e => e.name).join(", ")}`);
+        t.equal(cb.getFlag(MODULE_ID, "reaction"), undefined, "no Reaction used");
+        t.equal(fighter.system.spells.spell2.value, 1, "slot value unchanged");
+        t.ok(!messages().some(m => !before.has(m.id) && m.content.includes("is lost")), "no lost-Concentration card on top");
+      });
+    });
   });
 
   /* ---- Companions (0.17.0) ---- */

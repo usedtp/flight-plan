@@ -284,6 +284,33 @@ export function requestReadied(tokenDoc, planId = null, targetUuid = undefined) 
   if (sendToGM({ type: "readied", tokenUuid: tokenDoc.uuid, planId, targetUuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
 }
 
+/** Let go (05 25.4): the GM drops what was readied, without the Reaction. */
+export function requestLetGo(tokenDoc) {
+  if (sendToGM({ type: "letGoReadied", tokenUuid: tokenDoc.uuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
+}
+
+export async function onLetGoReadied(msg) {
+  const t = await fromUuid(msg.tokenUuid);
+  if (!game.users.get(msg.from)?.isGM || !t) return;
+  const ready = readyOf(t);
+  if (!ready) return ui.notifications.warn(`Flight Plan: ${label(t)} has nothing readied.`);
+  await dropReady(t, ready);
+  const lines = [`${label(t)} lets the readied ${ready.label} go.`, ...(ready.conc ? ["The spell slot stays spent."] : [])];
+  await postCard({ kind: "ready", whisper: whisperFor(t), title: `Readied ${ready.label}`, lines, flags: { tokenUuid: t.uuid } });
+  record("ready.letGo", { token: t.uuid, label: ready.label });
+}
+
+/** Clear the flag first: ending the Concentration on a held spell must not also call it lost. */
+async function dropReady(t, ready) {
+  await t.unsetFlag(MODULE_ID, "ready");
+  const effect = ready.conc ? t.actor?.effects.get(ready.conc) : null;
+  if (effect) await t.actor.endConcentration(effect);
+}
+
+/** For everyone (05 25.4): the outcome is played out from the usage card. */
+const usedCard = (t, ready, more = []) => postCard({ kind: "ready", title: `Readied ${ready.label}`,
+  lines: [`${label(t)} uses the readied ${ready.label}.`, ...more], flags: { tokenUuid: t.uuid } });
+
 /** GM side: the trigger happened. Use what was readied, as a Reaction. */
 export async function onReadiedMessage(msg) {
   const t = await fromUuid(msg.tokenUuid);
@@ -299,16 +326,16 @@ export async function onReadiedMessage(msg) {
     await executePlan({ type: "submit", tokenUuid: t.uuid, waypoints: ready.waypoints, planId: foundry.utils.randomID(), from: msg.from ?? game.user.id });
     // Nothing moved: give the plan back and keep the Reaction.
     if (extraMoveOf(t)?.id === "ready") await finishExtra(t);
+    else await usedCard(t, ready);
   } else {
     await markReaction(t, `Readied ${ready.label}`);
+    await usedCard(t, ready, ready.use ? [] : [`Take the ${goalLabel(ready.goal) ?? ready.label} action now.`]);
     if (ready.use) {
       const data = { use: ready.use, conc: ready.conc ?? null, targetUuid: msg.targetUuid };
       // The owner's browser uses it; the GM's when no owner is online.
       const owner = game.users.find(u => u.active && !u.isGM && t.actor.testUserPermission(u, "OWNER"));
       if (owner) await owner.query(QUERY, data);
       else await useReadied(data);
-    } else {
-      await postCard({ kind: "ready", whisper: whisperFor(t), title: `Readied ${ready.label}`, lines: [`Take the ${goalLabel(ready.goal) ?? ready.label} action now.`], flags: { tokenUuid: t.uuid } });
     }
   }
   record("ready.used", { token: t.uuid, label: ready.label });
@@ -360,10 +387,7 @@ export async function onReadyConcentrationEnd(effect) {
 /** At the start of its own turn what was readied is gone, and a held spell with it. */
 export async function onTurnStartReady(tokenDoc) {
   const ready = normalizeReady(tokenDoc.getFlag(MODULE_ID, "ready"));
-  if (!ready) return;
-  await tokenDoc.unsetFlag(MODULE_ID, "ready");
-  const effect = ready.conc ? tokenDoc.actor?.effects.get(ready.conc) : null;
-  if (effect) await tokenDoc.actor.endConcentration(effect);
+  if (ready) await dropReady(tokenDoc, ready);
 }
 
 /** Where a path enters the reach of a creature holding "An enemy enters my reach": Map step index to them. */

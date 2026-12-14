@@ -25,7 +25,8 @@ import { controlOf, dismountNow, influenceNow, mountDashNow, mountNow, mountOf, 
 import { dismountHere, mountHere, setAway, setExplore, setGoalCard, setGoalChoice } from "./planner.mjs";
 import { requestEscape as askEscape } from "./grapple.mjs";
 import { requestUrge } from "./explore.mjs";
-import { openExtraMenu, requestReadied, skipExtra } from "./extra.mjs";
+import { openExtraMenu, requestLetGo, requestReadied, skipExtra } from "./extra.mjs";
+import { barFolds } from "./ready-panel.mjs";
 import { endHiding, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 import { enabled, menus, renderPanel, setShowRider, subject } from "./panel-state.mjs";
@@ -147,6 +148,17 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   for (const g of layout.rows.flatMap(r => r.items).filter(i => i.goal)) on(g.fp, () => startGoal(t, g.goal));
   for (const b of el.querySelectorAll("[data-fp=wait]")) {
     b.addEventListener("click", () => log().guard("panel.wait", () => answerWaiting(b.dataset.msg, b.dataset.action)));
+  }
+  // 05 25.2: the GM's Readied list and its folding rows.
+  const tokenOf = b => canvas.scene?.tokens.get(b.dataset.token);
+  const onEach = (fp, fn) => {
+    for (const b of el.querySelectorAll(`[data-fp=${fp}]`)) b.addEventListener("click", () => log().guard(`panel.${fp}`, () => fn(b)));
+  };
+  onEach("readied-show", b => pickCreature(b.dataset.token));
+  onEach("readied-now", b => { const d = tokenOf(b); if (d) requestReadied(d); });
+  onEach("readied-letgo", b => { const d = tokenOf(b); if (d) requestLetGo(d); });
+  for (const key of ["wait", "readied"]) {
+    onEach(`fold-${key}`, () => game.settings.set(MODULE_ID, "barFolds", { ...barFolds(), [key]: !barFolds()[key] }));
   }
   for (const b of el.querySelectorAll("[data-fp=pick]")) {
     b.addEventListener("click", () => log().guard("panel.pick", () => pickCreature(b.dataset.token)));

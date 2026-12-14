@@ -14,11 +14,12 @@ import { endHiding, hideOn, isHidden, setHidden } from "./hide.mjs";
 import { jumpingOn } from "./jump.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { getOverride, onAllowRequest } from "./override.mjs";
-import { hideBar, renderPanel } from "./panel.mjs";
+import { hideBar, renderPanel, showBar } from "./panel.mjs";
 import { endSquare, session, setNote, startPlanning, stopPlanning } from "./planner.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { teleportOn } from "./teleport.mjs";
+import { postCard } from "./cards.mjs";
 import { allMessages, answerWaiting, changeRoute, getRequest, isOpen, onRouteRequest, onRouteWithdraw, waitingCount, waitingList } from "./approval.mjs";
 import { acceptProposal, getProposal, withdrawProposal } from "./proposals.mjs";
 import { onExtraRequest } from "./requests.mjs";
@@ -34,7 +35,7 @@ const skipsLayout = t => !!globalThis.flightPlanDryRun && !t.layout;
 /** A dry run must never draw the branch bar (it makes a second one): drive the installed panel instead. */
 const panelInUse = async () => (globalThis.flightPlanDryRun
   ? import(`${globalThis.location.origin}/modules/flight-plan/scripts/panel.mjs`)
-  : { renderPanel, hideBar });
+  : { renderPanel, hideBar, showBar });
 /** A second copy of the panel module would append a second bar, and these steps would not notice. */
 const assertOneBar = t => t.equal(document.querySelectorAll("#flight-plan-panel").length, 1, "one bar on the page");
 
@@ -529,6 +530,16 @@ export async function layoutSteps(t, h) {
     }
   }));
 
+  /** Settings of this browser for one step, put back afterwards. */
+  const withSettings = async (settings, fn) => {
+    const was = Object.keys(settings).map(k => [k, game.settings.get(MODULE_ID, k)]);
+    try {
+      for (const [k, v] of Object.entries(settings)) await game.settings.set(MODULE_ID, k, v);
+      await fn();
+    } finally {
+      for (const [k, v] of was) await game.settings.set(MODULE_ID, k, v);
+    }
+  };
   h.layoutStep = layoutStep; // goalSteps' bar step uses the same menus and gmProposals handling
   await layoutStep("Bar layout: 5 ft is hidden until Fix opens, and Fix stays open after a redraw", async () => {
     t.ok(get("plus"), `5 ft button in the page, bar shows: ${shown()}`);
@@ -568,20 +579,130 @@ export async function layoutSteps(t, h) {
   });
 
   await layoutStep("Bar layout: Waiting for you shows a route request, and Approve on the bar runs it", async () => {
-    await savePlan(ft, [{ waypoints: [h.east(3)] }]);
-    const before = waitingCount(allMessages(), ft.uuid);
-    const msg = await onRouteRequest({ type: "routeRequest", tokenUuid: ft.uuid, waypoints: [h.east(3)], fromPlan: true, requestId: "fpselftestw1", from: game.user.id });
-    const line = () => document.querySelector(`${BAR} .fp-wait[data-msg="${msg.id}"]`);
-    await until(() => line(), () => `Waiting for you line on the bar, bar shows: ${shown()}`);
-    t.ok(line().textContent.includes(ft.name), `line names the fighter: "${line().textContent}"`);
-    const n = before + 1;
-    const pickText = () => document.querySelector(`${BAR} [data-fp="pick"][data-token="${ft.id}"]`)?.textContent ?? "";
-    await until(() => pickText().includes(`(${n})`), () => `picker shows ${n} open for the fighter: "${pickText()}"`);
-    await press(t, "wait", `[data-fp="wait"][data-action="fp-route-yes"][data-msg="${msg.id}"]`);
-    await until(() => ft._source.x === 3 * h.SQ, () => `fighter moved after Approve on the bar, at ${ft._source.x / h.SQ}`);
-    await until(() => !line(), "Waiting for you line gone");
-    await until(() => msg.content.includes("Approved"), () => `card text: ${msg.content}`);
-    t.ok(msg.content.includes("Approved"), `card closed too: ${msg.content}`); // M13 ok: waited on this text just above
+    await withSettings({ gmReadiedLayout: "rows", barFolds: { wait: true, readied: false } }, async () => {
+      await savePlan(ft, [{ waypoints: [h.east(3)] }]);
+      const before = waitingCount(allMessages(), ft.uuid);
+      const msg = await onRouteRequest({ type: "routeRequest", tokenUuid: ft.uuid, waypoints: [h.east(3)], fromPlan: true, requestId: "fpselftestw1", from: game.user.id });
+      const line = () => document.querySelector(`${BAR} .fp-wait[data-msg="${msg.id}"]`);
+      await until(() => line(), () => `Waiting for you line on the bar, bar shows: ${shown()}`);
+      t.ok(line().textContent.includes(ft.name), `line names the fighter: "${line().textContent}"`);
+      const n = before + 1;
+      const pickText = () => document.querySelector(`${BAR} [data-fp="pick"][data-token="${ft.id}"]`)?.textContent ?? "";
+      await until(() => pickText().includes(`(${n})`), () => `picker shows ${n} open for the fighter: "${pickText()}"`);
+      await press(t, "wait", `[data-fp="wait"][data-action="fp-route-yes"][data-msg="${msg.id}"]`);
+      await until(() => ft._source.x === 3 * h.SQ, () => `fighter moved after Approve on the bar, at ${ft._source.x / h.SQ}`);
+      await until(() => !line(), "Waiting for you line gone");
+      await until(() => msg.content.includes("Approved"), () => `card text: ${msg.content}`);
+      t.ok(msg.content.includes("Approved"), `card closed too: ${msg.content}`); // M13 ok: waited on this text just above
+      });
+  });
+
+  // 05 section 25: the readied actions list. Flags are set directly; the Ready flow itself is tested with the spells.
+  const reachSword = { kind: "action", goal: "attack", label: "Longsword attack", trigger: { type: "reach" } };
+  const doorBow = { kind: "action", goal: "attack", label: "Shortbow attack", trigger: { type: "text", text: "the door opens" } };
+  const q = sel => document.querySelector(`${BAR} ${sel}`);
+  const gmLines = () => Array.from(document.querySelectorAll(`${BAR} [data-row="readied-gm"]`));
+  /** Both creatures ready, the given settings of this browser, one open route request; all put back afterwards. */
+  const withReadied = (settings, fn, { cards = 1 } = {}) => withSettings(settings, async () => {
+    const made = [];
+    try {
+      await ft.setFlag(MODULE_ID, "ready", reachSword);
+      await gt.setFlag(MODULE_ID, "ready", doorBow);
+      for (let i = 0; i < cards; i++) {
+        const msg = await postCard({ kind: "route", title: "Route", lines: [`self-test request ${i + 1}`], flags: { tokenUuid: ft.uuid }, buttons: [{ action: "fp-route-yes", label: "Approve" }] });
+        t.track(msg);
+        made.push(msg);
+      }
+      await pickCreature(t, ft);
+      await fn(made);
+    } finally {
+      for (const d of [ft, gt]) await d.unsetFlag(MODULE_ID, "ready");
+      for (const msg of made) await msg.delete();
+    }
+  });
+  const gmText = token => `${token.name}: ${token === ft ? "Longsword attack. When an enemy enters their reach" : "Shortbow attack. When the door opens"}`;
+  const listLines = key => Array.from(q(`[data-fp-list="${key}"]`)?.children ?? [], c => c.querySelector(".fp-readied-text")?.textContent ?? c.textContent.trim());
+
+  await layoutStep("Bar layout: Waiting for you and Readied are two folding rows, kept open or closed", async () => {
+    // asserts: scripts/ready-panel.mjs:61, scripts/ready-panel.mjs:62, scripts/panel-wire.mjs:157, scripts/panel-wire.mjs:161
+    await withReadied({ gmReadiedLayout: "rows", barFolds: { wait: true, readied: false } }, async ([msg]) => {
+      const waits = () => waitingList(allMessages()).length;
+      await until(() => q(`[data-fp="fold-wait"]`)?.textContent.trim() === `Waiting for you (${waits()})` && q(`[data-fp="fold-readied"]`)?.textContent.trim() === "Readied (2)",
+        () => `the two rows: ${shown()}`);
+      t.equal(q(`[data-fp="fold-wait"]`).getAttribute("aria-expanded"), "true", "Waiting for you open, as set");
+      t.ok(q(`[data-fp-list="wait"] .fp-wait[data-msg="${msg.id}"]`)?.offsetParent, `the request is listed: ${shown()}`);
+      t.equal(q(`[data-fp="fold-readied"]`).getAttribute("aria-expanded"), "false", "Readied starts closed");
+      t.equal(gmLines().length, 0, "no readied lines while closed");
+      await press(t, "fold-readied");
+      await until(() => gmLines().length === 2, () => `two readied lines: ${shown()}`);
+      t.equal(JSON.stringify(listLines("readied")), JSON.stringify(["Players", gmText(ft), "NPCs", gmText(gt)]), "players then NPCs");
+      t.equal(Array.from(gmLines()[0].querySelectorAll("button"), b => b.textContent.trim()).join(","), "Show,Now,Let go", "the three buttons");
+      t.ok(gmLines()[0].querySelector("button").offsetParent, "shown");
+      await press(t, "readied-show", `[data-row="readied-gm"][data-token="${gt.id}"] [data-fp="readied-show"]`);
+      await until(() => gt.object?.controlled, "Show selects the goblin");
+      await pickCreature(t, ft);
+      const panel = await panelInUse();
+      await panel.hideBar();
+      await until(() => !document.querySelector(BAR), "bar gone");
+      await panel.showBar();
+      await until(() => gmLines().length === 2, () => `Readied still open after the bar is drawn anew: ${shown()}`);
+      t.equal(q(`[data-fp="fold-readied"]`).getAttribute("aria-expanded"), "true", "still marked open");
+    });
+  });
+
+  await layoutStep("Bar layout: the one box lists the requests, then the players' and NPCs' readied actions", async () => {
+    // asserts: scripts/ready-panel.mjs:57, scripts/ready-panel.mjs:58
+    await withReadied({ gmReadiedLayout: "box" }, async ([msg]) => {
+      await until(() => gmLines().length === 2, () => `two readied lines: ${shown()}`);
+      t.equal(document.querySelectorAll(`${BAR} [data-fp-list]`).length, 1, "one box");
+      // Requests left by other work may be listed too; ours is the one checked.
+      const lines = Array.from(q("[data-fp-list]").children).filter(c => !c.matches(".fp-wait") || c.dataset.msg === msg.id)
+        .map(c => (c.matches(".fp-wait") ? "our request" : c.querySelector(".fp-readied-text")?.textContent ?? c.textContent.trim()));
+      t.equal(JSON.stringify(lines), JSON.stringify(["our request", "Readied: players", gmText(ft), "Readied: NPCs", gmText(gt)]), "order in the box");
+      t.equal(document.querySelectorAll(`${BAR} [data-fp^="fold-"]`).length, 0, "no fold buttons");
+    });
+  });
+
+  let smallWindow = null;
+  await layoutStep("Bar layout: six open requests scroll inside four lines", async () => {
+    // asserts: scripts/ready-panel.mjs:61, styles/flight-plan.css:77
+    await withReadied({ gmReadiedLayout: "rows", barFolds: { wait: true, readied: false } }, async made => {
+      const list = () => q(`[data-fp-list="wait"]`);
+      await until(() => made.every(m => list()?.querySelector(`.fp-wait[data-msg="${m.id}"]`)), () => `six requests listed: ${shown()}`);
+      const line = list().firstElementChild.offsetHeight;
+      t.ok(line > 0 && list().clientHeight <= 4 * line + 2, `list ${list().clientHeight} px, a line ${line} px`);
+      t.ok(list().scrollHeight > list().clientHeight, `the rest scrolls: ${list().scrollHeight} over ${list().clientHeight}`);
+      const tall = document.querySelector(BAR).getBoundingClientRect().height;
+      // The height rule is set for a 1440 x 900 window; a smaller one wraps the bar taller.
+      if (innerWidth >= 1440 && innerHeight >= 900) t.ok(tall > 0 && tall < 900, `bar height ${tall}`);
+      else smallWindow = `${innerWidth} x ${innerHeight}`;
+    }, { cards: 6 });
+  });
+  if (smallWindow) await t.step("Bar layout: bar height under 900 px", async () => t.notRun(`window ${smallWindow} is under 1440 x 900`));
+
+  await layoutStep("Bar layout: the creature's own readied action is a line under its name, with Now", async () => {
+    // asserts: scripts/ready-panel.mjs:77, scripts/panel.mjs:93
+    await withReadied({ playerReadiedView: "line" }, async () => {
+      await until(() => q(`[data-row="readied"]`), () => `the line: ${shown()}`);
+      t.equal(q(`[data-row="readied"] .fp-k`).textContent, "Readied", "label");
+      t.equal(q(`[data-row="readied"] .fp-readied-text`).textContent, "Longsword attack. When an enemy enters your reach", "its own words");
+      const now = document.querySelectorAll(`${BAR} [data-fp="readied"]`);
+      t.equal(Array.from(now, b => b.textContent.trim()).join(" | "), "Now", "one button, named Now");
+      t.ok(now[0].offsetParent, "shown");
+    });
+  });
+
+  await layoutStep("Bar layout: the short mark puts the readied action on the name line", async () => {
+    // asserts: scripts/ready-panel.mjs:75, scripts/panel-items.mjs:254
+    await withReadied({ playerReadiedView: "mark" }, async () => {
+      await until(() => q("[data-fp-mark]"), () => `the mark: ${shown()}`);
+      t.ok(q(".fp-left").textContent.includes(" · Readied: Longsword attack"), q(".fp-left").textContent);
+      t.equal(q("[data-fp-mark]").title, "When an enemy enters your reach", "trigger on hover");
+      t.equal(q(`[data-row="readied"]`), null, "no own line");
+      const now = q(`[data-fp="readied"]`);
+      t.equal(now?.textContent.trim(), "Readied Longsword attack now", "the button stays");
+      t.ok(now.offsetParent, "shown");
+    });
   });
 
   // 05b 18.10: the planning bar.

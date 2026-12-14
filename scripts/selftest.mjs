@@ -21,6 +21,7 @@ import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor, usedThisTurn } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep, diagonalSteps, diagonalRowStep } from "./selftest-movement.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep, avoidSteps } from "./selftest-reactions.mjs";
+import { registerReadySettings } from "./ready-panel.mjs";
 import { hideBarStep, barDrawStep, trackerMarkStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps } from "./selftest-bar.mjs";
 import { goalSteps } from "./selftest-goal-steps.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
@@ -847,6 +848,7 @@ export async function dryRunSetup() {
   registerAreaHooks();
   // 0.24.0 (17b): the route approval setting, route cards, and the request cards Waiting for you answers through.
   registerApprovalSetting();
+  registerReadySettings();
   registerApprovalButtons();
   registerRequestButtons();
   // main.mjs registers these itself; without them the branch never sees an activity used (B47 Patient Defense).

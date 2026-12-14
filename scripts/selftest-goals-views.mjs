@@ -305,7 +305,7 @@ export async function viewSteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Most used bar: the row holds still mid-turn and changes at the next turn start", async () => {
-    // asserts: scripts/main.mjs:117 (snapshot), scripts/most-used.mjs:9 (row)
+    // asserts: scripts/main.mjs:127 (snapshot), scripts/most-used.mjs:9 (row)
     await walkFixes([], async () => {
       await owned(async () => {
         await ft.actor.setFlag(MODULE_ID, "goalUses", { dodge: 4, retreat: 4 });

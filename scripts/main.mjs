@@ -23,6 +23,7 @@ const registerScenarios = async () => { if (game.user.isGM && game.modules.get("
 import { onActivityUsed, onDisengage, setDisengaged } from "./disengage.mjs";
 import { onExtraRequest, onBack, markDone, registerRequestButtons } from "./requests.mjs";
 import { registerDragSetting } from "./drag.mjs";
+import { registerReadySettings } from "./ready-panel.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantOpportunityAttack } from "./blocks.mjs";
 import { forcedMove } from "./forced.mjs";
@@ -49,6 +50,7 @@ Hooks.once("init", () => {
   ensureHaltStatus();
   registerDragSetting();
   registerDismissSetting();
+  registerReadySettings(() => renderPanel());
   registerFeatureSettings(() => renderPanel());
   game.keybindings.register(MODULE_ID, "toggleBar", {
     name: "Show or hide the Flight Plan bar",
