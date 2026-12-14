@@ -20,6 +20,7 @@ import { goalCards } from "./panel-cards.mjs";
 import { barItems } from "./panel-items.mjs";
 import { wireBar } from "./panel-wire.mjs";
 import { refreshView } from "./familiar-view.mjs";
+import { readiedBar } from "./ready-panel.mjs";
 
 let el = null;
 
@@ -68,10 +69,9 @@ const drawPanel = () => log().guard("panel", () => {
   const picker = pickerRows(pickerEntries(), { gm }).map(r => `<div class="fp-row fp-picker" data-row="${r.id}"><span class="fp-k">${esc(r.label)}</span><span class="fp-scroll">`
     + r.items.map(e => `<button type="button" class="${e.id === t.id ? "fp-on" : ""}" data-fp="pick" data-token="${e.id}" aria-pressed="${e.id === t.id}" title="Make the bar about ${esc(e.text)}">${esc(e.text)}${e.turn ? " (turn)" : ""}${e.pending ? ` (${e.pending})` : ""}</button>`).join("")
     + `</span></div>`).join("");
-  // 17b.2: one line per open request, from any token, above everything else on the GM's bar.
-  const waiting = gm ? waitingList(allMessages()) : [];
-  const waitHtml = waiting.map(w => `<div class="fp-row fp-wait" data-row="wait" data-msg="${w.id}"><span class="fp-k">Waiting for you</span><span class="fp-wait-text">${esc(w.text)}</span>`
-    + w.buttons.map(b => `<button type="button" data-fp="wait" data-action="${b.action}" data-msg="${w.id}">${esc(b.label)}</button>`).join("") + `</div>`).join("");
+  // 17b.2 and 05 25: on the GM's bar, the open requests and what creatures have readied, above everything else;
+  // under the name, this creature's own readied action.
+  const readied = readiedBar(t, { gm, waiting: gm ? waitingList(allMessages()) : [] });
   const goalBox = goal ? goalCards(goal, mine, goalState()) : "";
   const concentration = !planning && tree.concentration ? `<div class="fp-conc" data-fp-conc>${esc(tree.concentration)}</div>` : "";
 
@@ -83,14 +83,14 @@ const drawPanel = () => log().guard("panel", () => {
     + `<button type="button" data-fp="reset-pos" title="Put the bar back in its default spot.">Reset bar position</button></div></div>`;
   el.innerHTML = `
     ${strip}
-    ${waitHtml}
+    ${readied.top}
     ${picker}
     <div class="fp-main">
       <span class="fp-name" role="button" tabindex="0" data-fp="who" data-token="${esc(t.id)}" title="Open the sheet and show the token">${esc(label(t))}</span>
-      <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${dashes.length ? ` · Dashed${dashes.length > 1 ? ` x${dashes.length}` : ""}` : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}</span>
+      <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${dashes.length ? ` · Dashed${dashes.length > 1 ? ` x${dashes.length}` : ""}` : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}${readied.suffix}</span>
       <span class="fp-right fp-head">${head("reaction")}</span>
     </div>
-    ${concentration}${goalBox}
+    ${readied.row}${concentration}${goalBox}
     <div class="fp-rows">${rows}</div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
   wireBar(el, { t, plan, allWaypoints, holds, rider, layout, status, left });

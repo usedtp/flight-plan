@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.52.0
+- **Readied actions on the GM's bar:** a Readied row lists what every creature on the scene has readied, players and NPCs, with its trigger. Show goes to the token, Now uses it with the Reaction, Let go drops it (a readied spell's slot stays spent). Waiting for you and Readied fold open and closed, and an open list shows four lines, then scrolls. A setting gives one box instead.
+- **Your readied action:** it has its own line under your name, with Now. A setting shows a short mark on the name line instead.
+- **Now** posts a card for everyone: "uses the readied ...". Attack and damage are rolled from the usage card as before.
+
 ## 0.51.0
 - **See through a familiar's eyes on your screen:** with your character selected, the map now shows what your familiar sees while you pick a target on the Targets step, and after you look through it until the start of your next turn. With "Its eyes only" your own sight is dark during the look. Only your screen changes; nothing is written. Your familiar's token needs vision turned on.
 - **Fix:** when the GM presses Change on a route, your Avoid pick and your note now stay with it.

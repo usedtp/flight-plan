@@ -37,7 +37,7 @@ import { allowSkipped } from "./oa-skip.mjs";
 import { markDone } from "./requests.mjs";
 import { ensureHaltStatus, guardButton, guardSkipButton, haltBackButton, haltButton, liftHalt, onStrikeMessage, onStrikeMove, onStrikeRoll, strikeButton } from "./strikes.mjs";
 import { allowTeleport, bringButton, bringDoneButton, onBringMessage, onDnd5ePostTeleport, onDnd5eTeleport, onRefused, onTeleportCost, onTeleported } from "./teleport.mjs";
-import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMessage, onReadiedMessage, onSkipMessage, planExtra, requestReadied, skipButton, allowExtraButton, allyButton, onTurnStartReady, onReadyConcentrationEnd, registerReadyQuery } from "./extra.mjs";
+import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMessage, onReadiedMessage, onLetGoReadied, onSkipMessage, planExtra, requestReadied, skipButton, allowExtraButton, allyButton, onTurnStartReady, onReadyConcentrationEnd, registerReadyQuery } from "./extra.mjs";
 import { answerCard, onWallAsk } from "./walls.mjs";
 import { refreshPlanner } from "./planner.mjs";
 import { DIAGONAL_CHOICES, onCoreDiagonals, onDiagonalRow, onDiagonalSwitch } from "./diagonals.mjs";
@@ -303,7 +303,7 @@ const featureMessages = () => ({
     drag: onDragMessage, escapeArtist: onEscapeArtist,
     strike: onStrikeMessage, jumpBoost: onJumpBoost, wallAsk: onWallAsk,
     teleported: onTeleported, teleportBring: onBringMessage, teleportRefused: onRefused, teleportCost: onTeleportCost,
-    extraOffer: onExtraMessage, extraSkip: onSkipMessage, ready: onReadyMessage, readied: onReadiedMessage,
+    extraOffer: onExtraMessage, extraSkip: onSkipMessage, ready: onReadyMessage, readied: onReadiedMessage, letGoReadied: onLetGoReadied,
     routeRequest: onRouteRequest, routeWithdraw: onRouteWithdraw, undash: onUndashMessage,
     dash: onDashMessage, feather: onFeatherMessage, charge: onChargeMessage, stepWind: onStepMessage,
     mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, urge: onUrgeMessage, mountDash: onMountDashMessage,

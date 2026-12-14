@@ -27,6 +27,7 @@ import { mountCost } from "./mounts-core.mjs";
 import { lastPoint, mountable } from "./planner.mjs";
 import { readyOf } from "./extra.mjs";
 import { triggerWords } from "./ready-core.mjs";
+import { readiedView } from "./ready-panel.mjs";
 import { costOfHide, hiddenState, hideOn, isHidden } from "./hide.mjs";
 import { getProposal, plansAsProposal } from "./proposals.mjs";
 import { esc, speedsLeft } from "./panel-state.mjs";
@@ -249,7 +250,8 @@ export function barItems(t) {
     addButton("undash", "fa-solid fa-rotate-left", "Remove Dash", `Take back the last Dash (${dashes.at(-1).feet} ft).`);
   }
   if (!planning) {
-    if (ready) addButton("readied", "fa-solid fa-bolt", `Readied ${ready.label} now`, `Trigger: ${triggerWords(ready.trigger)}. Uses the Reaction.`, "fp-primary");
+    // With its own line (05 25.3) the line holds the Now button.
+    if (ready && readiedView() === "mark") addButton("readied", "fa-solid fa-bolt", `Readied ${ready.label} now`, `Trigger: ${triggerWords(ready.trigger)}. Uses the Reaction.`, "fp-primary");
     if (x) addButton("skipextra", "fa-solid fa-ban", "Skip extra move");
   }
 
@@ -297,7 +299,7 @@ export function barItems(t) {
   for (const h of holds) items.push({ fp: h.fp, place: h.place, html: btn(h.fp, h.icon, h.text, h.title, h.on ? "fp-on" : "") });
 
   if (!planning) {
-    const notes = [mate?.note ?? "", mountsOn() ? mountText(t) : "", x ? `${x.label}: ${x.feet} ft extra move` : "", ready ? `Readied ${ready.label}: ${triggerWords(ready.trigger)}` : "",
+    const notes = [mate?.note ?? "", mountsOn() ? mountText(t) : "", x ? `${x.label}: ${x.feet} ft extra move` : "",
       featureMovesOn() && hasted(t.actor) ? "Hasted: one extra action (Attack once, Dash, Disengage, Hide, Utilize)" : "", holdText(t), isHalted(t) ? "Halted: Speed 0 until the turn ends" : "", constraint, noSpeed && prone ? "Speed 0: can't stand up" : noSpeed ? "Speed 0" : "",
       next?.falls ? `Falls ${next.falls} ft` : "", next?.occupied ? `Can't end in ${next.occupied.name}'s space` : "",
       next?.why && next.why !== "movement" ? next.why : "", ...(next?.amber ?? [])].filter(Boolean);
