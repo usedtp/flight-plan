@@ -1293,3 +1293,112 @@ await test("combat-end flags are really gone from the tokens after dropFlags, ot
   assert.deepEqual(a.getFlag("flight-plan", "plan"), { legs: [] }, "a flag not in the list stays");
 });
 
+
+/* B127: class features missing after the B43 classes read (05 section 27). */
+const CF = await import("../scripts/class-features-core.mjs");
+const save = (key = "str", extra = {}) => ({ roll: { type: "save", key }, ability: key, used: [], ...extra });
+await test("B127 N1 Indomitable Might: a Strength total below the score is raised to it; other rolls are not", () => {
+  const h = who({ items: [item("Indomitable Might")], str: 20 });
+  assert.deepEqual(RO.raiseTotal(save(), h, 14), { total: 20, line: "Indomitable Might: total raised to 20" });
+  assert.deepEqual(RO.raiseTotal(save(), h, 22), { total: 22, line: null });
+  assert.deepEqual(RO.raiseTotal(save("dex"), h, 14), { total: 14, line: null });
+  assert.deepEqual(RO.raiseTotal({ roll: { type: "skill", key: "ath" }, ability: "str", used: [] }, h, 14), { total: 20, line: "Indomitable Might: total raised to 20" });
+});
+await test("B127 N2 Living Legend: a reroll on a failed save only", () => {
+  const h = who({ effects: ["Living Legend"] });
+  assert.ok(ids(RO.optionsFor(rolled("save", false), h, SELF)).includes("living-legend"));
+  assert.ok(!ids(RO.optionsFor(rolled("save", true), h, SELF)).includes("living-legend"));
+  assert.ok(!ids(RO.optionsFor(rolled("ability", false), h, SELF)).includes("living-legend"));
+});
+await test("B127 N3 Tides of Chaos: offered before the roll while it has a use", () => {
+  const before = { roll: { type: "save", key: "str" }, used: [] };
+  assert.deepEqual(ids(RO.optionsFor(before, who({ items: [item("Tides of Chaos", 1)] }), SELF)), ["tides-of-chaos"]);
+  assert.deepEqual(ids(RO.optionsFor(before, who({ items: [item("Tides of Chaos", 1, 0)] }), SELF)), []);
+});
+await test("B127 N4 Psychic Defenses and Beguiling Twist: Advantage on a Charmed or Frightened save only", () => {
+  for (const name of ["Psychic Defenses", "Beguiling Twist"]) {
+    const h = who({ items: [item(name)] });
+    assert.equal(RO.autoAdvantage(save("wis", { purpose: "fearSave" }), h), true, name);
+    assert.equal(RO.autoAdvantage(save("wis", { purpose: "escape" }), h), false, name);
+  }
+});
+await test("B127 N5 Staggered: Disadvantage on the next save only", () => {
+  const actor = used => ({ items: [], flags: {}, effects: [{ name: "Staggered", flags: used ? { "flight-plan": { saveUsed: true } } : {} }] });
+  assert.equal(RO.autoDisadvantage(save(), C.holderOf(actor(false))), true);
+  assert.equal(RO.autoDisadvantage(save(), C.holderOf(actor(true))), false);
+  assert.equal(RO.autoDisadvantage({ roll: { type: "ability", key: "str" }, used: [] }, C.holderOf(actor(false))), false);
+});
+await test("B127 Fleet Step: a Bonus Action that is not Step of the Wind offers Step of the Wind", () => {
+  const items = ["Fleet Step", "Step of the Wind"];
+  assert.equal(CF.fleetStepFits(items, { type: "bonus", names: ["Patient Defense"] }), true);
+  assert.equal(CF.fleetStepFits(items, { type: "bonus", names: ["Step of the Wind"] }), false);
+  assert.equal(CF.fleetStepFits(items, { type: "action", names: ["Attack"] }), false);
+  assert.equal(CF.fleetStepFits(["Step of the Wind"], { type: "bonus", names: ["Patient Defense"] }), false);
+});
+await test("B127 Trickster's Transposition: only Invoke Duplicity of a creature that has it", () => {
+  assert.equal(CF.transpositionFits(["Trickster's Transposition"], ["Invoke Duplicity"]), true);
+  assert.equal(CF.transpositionFits(["Trickster's Transposition"], ["Turn Undead"]), false);
+  assert.equal(CF.transpositionFits([], ["Invoke Duplicity"]), false);
+});
+await test("B127 Slow Fall: a line on the fall card while the Reaction is unused", () => {
+  const h = { items: ["Slow Fall"], monkLevel: 6, reactionUsed: false };
+  assert.equal(CF.slowFallLine(h), "Slow Fall: Reaction, use it on the sheet to cut the damage by 30");
+  assert.equal(CF.slowFallLine({ ...h, reactionUsed: true }), null);
+  assert.equal(CF.slowFallLine({ ...h, items: [] }), null);
+});
+await test("B127 Dread Ambusher: +10 ft on the first turn only", () => {
+  assert.deepEqual(CF.ambushBonus(["Dread Ambusher"], false), { feet: 10, note: "Ambusher's Leap +10 ft" });
+  assert.deepEqual(CF.ambushBonus(["Ambusher's Leap"], false), { feet: 10, note: "Ambusher's Leap +10 ft" });
+  assert.equal(CF.ambushBonus(["Dread Ambusher"], true), null);
+  assert.equal(CF.ambushBonus(["Lucky"], false), null);
+});
+await test("B127 Steady Aim: a moved rogue is warned; Roving Aim keeps its Speed", () => {
+  assert.deepEqual(CF.steadyAim({ moved: 0, roving: false }), { warn: false, slow: true });
+  assert.deepEqual(CF.steadyAim({ moved: 5, roving: false }), { warn: true, slow: true });
+  assert.deepEqual(CF.steadyAim({ moved: 5, roving: true }), { warn: true, slow: false });
+});
+await test("B127 Branches of the Tree: raging, can react, within 30 ft, seen, not refused", () => {
+  const ok = { has: true, raging: true, incapacitated: false, reactionUsed: false, feet: 25, visible: true, refused: false };
+  assert.equal(CF.branchesFit(ok), true);
+  for (const bad of [{ has: false }, { raging: false }, { incapacitated: true }, { reactionUsed: true }, { feet: 35 }, { visible: false }, { refused: true }]) {
+    assert.equal(CF.branchesFit({ ...ok, ...bad }), false, JSON.stringify(bad));
+  }
+});
+await test("B127 Cloak of Shadows: a turn that ends in a creature's space goes back to the last free one", () => {
+  const at = x => ({ x: x * 100, y: 0, elevation: 0 });
+  const taken = p => p.x === 100 || p.x === 200;
+  assert.deepEqual(CF.cloakReturn([at(0), at(1), at(2)], taken), at(0));
+  assert.equal(CF.cloakReturn([at(0), at(1), at(3)], taken), null, "it ends in a free space");
+});
+const CL = await import("../scripts/class-features.mjs");
+await test("B127 N10 Cloak of Shadows: a creature's square does not block and is Difficult Terrain; without it nothing changes", () => {
+  reset();
+  const monk = makeToken({ id: "cm", x: 0 });
+  const gob = makeToken({ id: "cg", x: 100 });
+  const space = { i: 0, j: 1, k: 0 };
+  const run = () => {
+    const block = new Set([{ document: gob }]), rough = new Set();
+    CL.cloakBlocking(space, { document: monk }, {}, block);
+    CL.cloakDifficult(space, { document: monk }, {}, rough);
+    return [block.size, rough.size];
+  };
+  monk.actor.appliedEffects = [];
+  assert.deepEqual(run(), [1, 0], "without the effect");
+  monk.actor.appliedEffects = [{ name: "Cloak of Shadows" }];
+  assert.deepEqual(run(), [0, 1], "with the effect");
+});
+await test("B127 a Prone-only preset knocks Prone without moving, and a size limit refuses a bigger creature", async () => {
+  reset();
+  const { forcedMove } = await import("../scripts/forced.mjs");
+  const gob = makeToken({ id: "pg", x: 100 });
+  const toggled = [];
+  gob.actor.toggleStatusEffect = async (id, o) => { toggled.push([id, o.active]); };
+  gob.actor.system.traits = { size: "grg" };
+  assert.equal(await forcedMove(gob, { feet: 0, prone: true, maxSize: "huge", label: "Eldritch Smite" }), null);
+  assert.deepEqual(toggled, []);
+  assert.ok(notes.some(n => JSON.stringify(n).includes("Too big for Eldritch Smite")), JSON.stringify(notes));
+  gob.actor.system.traits = { size: "huge" };
+  assert.deepEqual(await forcedMove(gob, { feet: 0, prone: true, maxSize: "huge" }), { moved: 0, stoppedBy: null });
+  assert.deepEqual(toggled, [["prone", true]]);
+  assert.equal(gob._source.x, 100);
+});

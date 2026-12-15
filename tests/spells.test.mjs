@@ -335,3 +335,12 @@ await test("B119 the GM passes the target to the owner's browser, or targets its
   await X.onReadiedMessage({ tokenUuid: pc2.uuid, from: "gm", targetUuid: foe.uuid });
   assert.deepEqual(calls, ["target", "use"]);
 });
+
+await test("B127 N7 Daze: a note constraint, and the GM's Compel menu offers it", async () => {
+  const { COMPEL } = await import("../scripts/movement-traits.mjs");
+  const { COMPEL_KINDS, compelData } = await import("../scripts/compel.mjs");
+  const daze = COMPEL.find(c => c.id === "dazed");
+  assert.deepEqual([daze?.effect, daze?.kind], ["Dazed", "note"]);
+  assert.ok(COMPEL_KINDS.some(([k, v]) => k === "daze" && v === "Daze"), JSON.stringify(COMPEL_KINDS));
+  assert.deepEqual(compelData("daze", { dir: "n", source: null }), { kind: "note", text: "GM: Daze: on this turn only one of move, action or Bonus Action" });
+});

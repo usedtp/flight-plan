@@ -150,3 +150,15 @@ await test("B31 dnd5e's Teleport button follows frightenedTeleport: allow lets i
   assert.equal(TP.onDnd5eTeleport(activity, plan), false, "block");
 });
 
+
+await test("B127 N8 Wild Magic: the teleport effect gives a 20 ft teleport", () => {
+  const list = C.listTeleports({ name: "Sorcerer", items: [], effects: ["Wild Magic: Teleport"] });
+  assert.deepEqual(list.map(t => [t.id, t.range, t.sight]), [["wild-magic-teleport", 20, true]]);
+  assert.deepEqual(C.listTeleports({ name: "Sorcerer", items: [], effects: [] }), []);
+});
+await test("B127 N9 a gone creature returns to its space, or the nearest free one", () => {
+  const from = { x: 300, y: 300, elevation: 0 };
+  assert.deepEqual(C.returnSpot(from, () => true, 100), from);
+  const near = C.returnSpot(from, s => !(s.x === 300 && s.y === 300), 100);
+  assert.equal(Math.max(Math.abs(near.x - 300), Math.abs(near.y - 300)), 100, JSON.stringify(near));
+});
