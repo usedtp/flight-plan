@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.55.0
+- **Book data check:** a GM card lists effects whose data differs from the book (Flustered, Withering Wordplay, Hampered, Courier's Speed, Gaseous Form) with "Fix on this actor" and "Leave it". It never edits a compendium and never asks twice. Zone of Amicability, Arcane Eloquence and Arcane Undertaker get a note only.
+- **Names and rules:** bracketed names match their base spell (Gust of Wind (Greater Mark)). No Reactions and Extinguished stop Reactions. An equipped, attuned Ring of Free Action counts as Freedom of Movement. Sticky Net, Earthquake and Freezing Sphere have escape rules. A stat block activity that says "teleports" counts as a teleport.
+- **Roll options:** Brave, Fortifying Soul, Protection from Evil and Good, Aura of Purity, Magic Resistance, Aura of Authority, Words of Reason, Heat Metal, Focused Strike, Furious Storm, Contagion and more give Advantage or Disadvantage by themselves. Flash of Genius, Improve Fate, Moment of Prescience, Reweave Fate, Steel Bond and Tenacious Spell are offered on the check card.
+- **Pushes, pulls and Prone:** new forced move presets (Telekinetic Shove, Shield Bash, Knock Prone, Charge, Force Demolisher, Tramontane and more) with size limits. Telekinesis leaves the target Restrained, Tramontane Grapples it (DC 15). Stand as One lets a friend stop a forced move. Groundling Claw refuses a creature above Medium.
+- **Compelled moves:** Transfix, Luring Song, Primal Fear and Compelled Duel (stay within 30 ft of the caster). Boon of Terror offers a Reaction when a Frightened creature starts its turn. Hideous Laughter stops a creature from standing up.
+
 ## 0.54.0
 - **Class features, rolls:** Indomitable Might raises a low Strength total by itself. Living Legend rerolls a failed save. Tides of Chaos gives Advantage. Psychic Defenses and Beguiling Twist give Advantage on Charmed or Frightened saves. Staggered gives Disadvantage on the next save.
 - **Forced move presets:** Telekinetic Thrust, Elemental Attunement, Open Hand Topple, Wrath of the Sea, Eldritch Smite, Power of the Wilds (Ram), Beast's Strike, Telekinetic Movement. Some only knock Prone, and some refuse a creature that is too big.

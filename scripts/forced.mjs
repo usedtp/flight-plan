@@ -288,7 +288,13 @@ export async function openForcedMenu(tokenDoc) {
   const direction = preset ? (["away", "toward"].includes(preset.mode) ? preset.mode : r.direction) : r.direction;
   let feet = preset?.feet ?? r.feet;
   if (r.out !== null && from) feet = Math.max(0, r.out + canvas.grid.distance - tokenDistance(from, tokenDoc));
-  const result = await forcedMove(tokenDoc, { from, feet, direction, prone: r.prone || !!preset?.prone, ignore: r.ignore, maxSize: preset?.maxSize, smallerThanSource: !!preset?.smallerThanSource, label: preset?.label });
+  return usePreset(tokenDoc, preset, { from, direction, feet, prone: r.prone, ignore: r.ignore });
+}
+
+/** Run a forced move with a preset's rules: size limits, Prone, Restrained until the source's turn ends, a grapple. */
+export async function usePreset(tokenDoc, preset, { from = null, direction: asked = "away", feet = preset?.feet ?? 0, prone = false, ignore = false, noAsk = false } = {}) {
+  const direction = ["away", "toward"].includes(preset?.mode) ? preset.mode : asked;
+  const result = await forcedMove(tokenDoc, { from, feet, direction, prone: prone || !!preset?.prone, ignore, noAsk, maxSize: preset?.maxSize, smallerThanSource: !!preset?.smallerThanSource, label: preset?.label });
   // Telekinesis and the like: Restrained until the end of the source's next turn. The GM lifts it then.
   if (result && !result.pending && preset?.restrain === "sourceEnd" && tokenDoc.actor && !tokenDoc.actor.statuses.has("restrained")) {
     await tokenDoc.actor.toggleStatusEffect("restrained", { active: true });

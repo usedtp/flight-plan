@@ -5,7 +5,9 @@
 import { accept, rollCheck } from "./checks.mjs";
 import { suggestPath } from "./compel.mjs";
 import { isDisengaged, setDisengaged } from "./disengage.mjs";
-import { forcedMove, swapPlaces } from "./forced.mjs";
+import { forcedMove, swapPlaces, usePreset } from "./forced.mjs";
+import { PRESETS } from "./hold-core.mjs";
+import { reactionUsed } from "./reaction.mjs";
 import { grappleOn, holdsOn, keepHold, onDragMessage, onEscapeMessage } from "./grapple.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { pricePlan } from "./pricing.mjs";
@@ -131,6 +133,47 @@ export async function holdSteps(t, h) {
       const h = holdsOn(ft)[0];
       t.ok(h.skills.includes("ath") && h.helper, "Athletics, with help");
     } finally { await effect.delete(); }
+  });
+
+  // B43 28.1 L5: a preset with a size limit refuses a bigger creature and knocks a smaller one Prone in place.
+  // asserts: scripts/forced.mjs usePreset (presetRefusal), scripts/hold-core.mjs knock-prone-med
+  await h.freshStep("B43 L5 knock-prone-med: a Large creature is refused, a Medium one falls Prone and stays put", async make => {
+    const source = await make({ name: "B43 Source", at: [1, 9] });
+    const big = await make({ name: "B43 Large", at: [3, 9], system: { traits: { size: "lg" } } });
+    const small = await make({ name: "B43 Medium", at: [5, 9], system: { traits: { size: "med" } } });
+    const preset = PRESETS.find(p => p.id === "knock-prone-med");
+    t.ok(!(await usePreset(big, preset, { from: source })), "refused");
+    t.ok(!big.actor.statuses.has("prone"), "the Large creature is not Prone");
+    const was = [small._source.x, small._source.y].join();
+    await usePreset(small, preset, { from: source });
+    await t.until(() => small.actor.statuses.has("prone"), "the Medium creature is Prone");
+    t.equal([small._source.x, small._source.y].join(), was, "it did not move");
+  });
+
+  // B43 28.1 L6: Grasping Tendrils pulls the creature next to the source and Grapples it at DC 15.
+  // asserts: scripts/forced.mjs usePreset (grapple), scripts/grapple.mjs holdsOn
+  await h.freshStep("B43 L6 Tramontane: pulled to 5 ft and Grappled, escape DC 15", async make => {
+    const { SQ } = h;
+    const source = await make({ name: "B43 Wearer", at: [1, 9] });
+    const target = await make({ name: "B43 Pulled", at: [6, 9] });
+    await usePreset(target, PRESETS.find(p => p.id === "tramontane"), { from: source });
+    await t.until(() => target._source.x === 2 * SQ && target._source.y === 9 * SQ, "5 ft from the wearer");
+    await t.until(() => holdsOn(target).some(x => x.kind === "grappled" && x.dc === 15 && x.source === source.id), "Grappled by the wearer, DC 15");
+  });
+
+  // B43 28.1 L7: Stand as One lets a friend with the feat stop a forced move.
+  // asserts: scripts/forced.mjs forcedMove (Stand as One card), answerStandOne
+  await h.freshStep("B43 L7 Stand as One: Stop keeps the creature in place and uses the friend's Reaction", async make => {
+    const shover = await make({ name: "B43 Shover", at: [1, 9] });
+    const target = await make({ name: "B43 Shoved", at: [3, 9], prototypeToken: { disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY } });
+    const ally = await make({ name: "B43 Stander", at: [3, 10], prototypeToken: { disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY } });
+    await ally.actor.createEmbeddedDocuments("Item", [{ name: "Stand as One", type: "feat" }]);
+    const was = [target._source.x, target._source.y].join();
+    await forcedMove(target, { from: shover, feet: 10 });
+    const msg = await t.until(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "standone"), "the Stand as One card");
+    await h.cardButton(t, msg, "fp-standone");
+    await t.until(() => reactionUsed(ally), "the friend's Reaction is used");
+    t.equal([target._source.x, target._source.y].join(), was, "the creature did not move");
   });
 }
 
