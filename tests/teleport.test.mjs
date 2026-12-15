@@ -162,3 +162,8 @@ await test("B127 N9 a gone creature returns to its space, or the nearest free on
   const near = C.returnSpot(from, s => !(s.x === 300 && s.y === 300), 100);
   assert.equal(Math.max(Math.abs(near.x - 300), Math.abs(near.y - 300)), 100, JSON.stringify(near));
 });
+
+await test("B127 returnSpot with nothing free keeps the old space", () => {
+  const from = { x: 300, y: 300, elevation: 0 };
+  assert.deepEqual(C.returnSpot(from, () => false, 100), from);
+});

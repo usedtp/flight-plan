@@ -344,3 +344,11 @@ await test("B127 N7 Daze: a note constraint, and the GM's Compel menu offers it"
   assert.ok(COMPEL_KINDS.some(([k, v]) => k === "daze" && v === "Daze"), JSON.stringify(COMPEL_KINDS));
   assert.deepEqual(compelData("daze", { dir: "n", source: null }), { kind: "note", text: "GM: Daze: on this turn only one of move, action or Bonus Action" });
 });
+
+await test("B127 the class feature live steps: L1 to L7, each with its own name", async () => {
+  const { classFeatureSteps } = await import("../scripts/selftest-spells.mjs");
+  const names = [];
+  await classFeatureSteps({ step: async name => { names.push(name); } }, { ft: {}, fighter: {}, combat: {} });
+  assert.deepEqual(names.map(n => n.split(":")[0].replace("B127 ", "")),
+    ["Topple", "Steady Aim", "Dread Ambusher", "Branches of the Tree", "Hurl Through Hell", "Lunging Attack", "Cloak of Shadows"]);
+});

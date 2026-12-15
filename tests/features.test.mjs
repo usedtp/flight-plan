@@ -1402,3 +1402,21 @@ await test("B127 a Prone-only preset knocks Prone without moving, and a size lim
   assert.deepEqual(toggled, [["prone", true]]);
   assert.equal(gob._source.x, 100);
 });
+
+await test("B127 the Override menu offers Wild Magic Surge only to a creature that has it, and opens it", async () => {
+  reset();
+  const pc = makeToken({ id: "wm", x: 0 });
+  const was = [O.surge.has, O.surge.open, foundry.applications.api.DialogV2.prompt];
+  const seen = [], opened = [];
+  O.surge.open = async t => { opened.push(t.id); };
+  foundry.applications.api.DialogV2.prompt = async o => { seen.push(o.buttons.map(b => b.action)); return o.buttons.some(b => b.action === "surge") ? "surge" : null; };
+  try {
+    O.surge.has = () => false;
+    await O.openOverrideMenu(pc);
+    O.surge.has = () => true;
+    await O.openOverrideMenu(pc);
+  } finally { [O.surge.has, O.surge.open, foundry.applications.api.DialogV2.prompt] = was; }
+  assert.equal(seen[0].includes("surge"), false);
+  assert.equal(seen[1].includes("surge"), true);
+  assert.deepEqual(opened, ["wm"]);
+});

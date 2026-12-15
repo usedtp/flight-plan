@@ -1066,6 +1066,7 @@ export async function classFeatureSteps(t, h) {
     await clear();
   };
 
+  // asserts: scripts/forced.mjs:93, scripts/forced.mjs:121
   await t.step("B127 Topple: a Prone-only preset knocks the goblin Prone and does not move it", async () => {
     await clear();
     await place(gt, 6, 5);
@@ -1081,7 +1082,7 @@ export async function classFeatureSteps(t, h) {
     }
   });
 
-  // asserts: scripts/class-features.mjs steadyAimUse
+  // asserts: scripts/class-features.mjs:107, scripts/class-features.mjs:111
   await t.step("B127 Steady Aim: Speed 0 until the end of the turn; after moving it warns", async () => {
     await clear();
     await give("Steady Aim", { activities: act("fptestaim0000001") });
@@ -1105,7 +1106,7 @@ export async function classFeatureSteps(t, h) {
     }
   });
 
-  // asserts: scripts/class-features.mjs onTurnStartFeatures (Dread Ambusher)
+  // asserts: scripts/class-features.mjs:146
   await t.step("B127 Dread Ambusher: +10 ft on the first turn in the combat only", async () => {
     await clear();
     await turnOf(gt);
@@ -1128,7 +1129,7 @@ export async function classFeatureSteps(t, h) {
     }
   });
 
-  // asserts: scripts/class-features.mjs offerBranches, answerBranches
+  // asserts: scripts/class-features.mjs:162, scripts/class-features.mjs:283
   await t.step("B127 Branches of the Tree: a failed save teleports the creature within 5 ft", async () => {
     await clear();
     await give("Branches of the Tree");
@@ -1150,6 +1151,7 @@ export async function classFeatureSteps(t, h) {
       await h.pause();
       await clickMap((ft._source.x / SQ) + 1, ft._source.y / SQ);
       await newCard(third, "branchesstop");
+      await sits(gt, ft._source.x / SQ + 1, ft._source.y / SQ);
       await t.until(() => tokenDistance(ft, gt) <= 5, () => `goblin ${tokenDistance(ft, gt)} ft away, at ${square(gt)}`);
     } finally {
       await rage.delete();
@@ -1157,7 +1159,7 @@ export async function classFeatureSteps(t, h) {
     }
   });
 
-  // asserts: scripts/class-features.mjs answerHurl, returnGone
+  // asserts: scripts/class-features.mjs:204, scripts/class-features.mjs:205, scripts/class-features.mjs:189
   await t.step("B127 Hurl Through Hell: gone until the end of the warlock's next turn", async () => {
     await clear();
     await give("Hurl Through Hell", { activities: act("fptesthurl000001", "special") });
@@ -1187,7 +1189,7 @@ export async function classFeatureSteps(t, h) {
     }
   });
 
-  // asserts: scripts/class-features.mjs onFeatureUse (lunge)
+  // asserts: scripts/class-features.mjs:254
   await t.step("B127 Lunging Attack: using it adds a Dash", async () => {
     await clear();
     await give("Lunging Attack", { activities: act("fptestlunge00001") });
@@ -1200,7 +1202,7 @@ export async function classFeatureSteps(t, h) {
     }
   });
 
-  // asserts: scripts/class-features.mjs cloakBlocking, cloakDifficult
+  // asserts: scripts/class-features.mjs:41, scripts/class-features.mjs:49
   await t.step("B127 Cloak of Shadows: the path runs through the goblin's space, which costs double", async () => {
     await clear();
     const cloak = await effectOn(fighter, { name: "Cloak of Shadows" });
