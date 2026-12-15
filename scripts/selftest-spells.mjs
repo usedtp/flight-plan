@@ -154,6 +154,31 @@ export async function compelSteps(t, h) {
     await t.until(() => gt._source.x > 4 * SQ, "goblin moved away", { timeout: 10000 });
     t.ok(reactionUsed(gt), "Reaction used");
   });
+
+  // B43 28.1 L1: the "No Reactions" effect (Arms of Hadar in the PHB module) stops Reactions.
+  // asserts: scripts/blocks.mjs cantReact (NO_REACTIONS row "No Reactions")
+  await h.freshStep("B43 L1 a creature with the No Reactions effect can't react", async make => {
+    const tok = await make({ name: "B43 No Reactions", at: [9, 9] });
+    t.ok(!cantReact(tok), "free to react at first");
+    await tok.actor.createEmbeddedDocuments("ActiveEffect", [{ name: "No Reactions" }]);
+    await t.until(() => cantReact(tok) === "No Reactions", "the reason is No Reactions");
+  });
+
+  // B43 28.1 L8: Compelled Duel keeps the creature within 30 ft of the caster.
+  // asserts: scripts/movement-core.mjs compelViolation (tether), scripts/constraints.mjs checkPath
+  await h.freshStep("B43 L8 Compelled Duel: a plan 40 ft from the caster stops, 25 ft is fine", async make => {
+    const { SQ } = h;
+    const caster = await make({ name: "B43 Duel Caster", at: [1, 9] });
+    const duelist = await make({ name: "B43 Duelist", at: [3, 9] });
+    const [spell] = await caster.actor.createEmbeddedDocuments("Item", [{ name: "Compelled Duel", type: "spell" }]);
+    await duelist.actor.createEmbeddedDocuments("ActiveEffect", [{ name: "Compelled", system: { origin: { actor: caster.actor.uuid, item: spell.uuid } } }]);
+    await t.until(() => compelledOf(duelist)?.kind === "tether", "the duel is read as a tether");
+    const at = col => ({ x: col * SQ, y: 9 * SQ, action: "walk" });
+    const far = checkPath(duelist, [at(3), at(9)]);
+    t.equal(far.stopBefore, 1, "40 ft from the caster is stopped");
+    t.ok(/30 ft/.test(far.why ?? ""), `the reason names 30 ft: ${far.why}`);
+    t.equal(checkPath(duelist, [at(3), at(6)]).stopBefore, null, "25 ft from the caster is allowed");
+  });
 }
 
 /** Spells and features (0.16.0). */

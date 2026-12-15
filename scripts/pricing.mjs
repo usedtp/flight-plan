@@ -3,7 +3,7 @@
  * Used by the planner (preview) and by the GM when running it, so both agree.
  */
 import { ZEPHYR_NAME } from "./mounts-core.mjs";
-import { lastReachableIndex, standUpCost } from "./geometry.mjs";
+import { lastReachableIndex } from "./geometry.mjs";
 import { brightAt, floorAt } from "./surface.mjs";
 import { extraMoveOf, ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
 import { applyProne, eventSteps, FREE_ACTIONS, standCosts, stepSegments } from "./movement-core.mjs";
@@ -14,7 +14,7 @@ import { creatureSpacesOn, occupantAt, occupantsAt } from "./spaces.mjs";
 import { deadlyWhy } from "./leap-core.mjs";
 import { dragSurcharge, draggedBy } from "./grapple.mjs";
 import { dragCosts } from "./hold-core.mjs";
-import { addDescents, isAthlete, jumpText, priceJumps } from "./jump.mjs";
+import { addDescents, standCostOf, jumpText, priceJumps } from "./jump.mjs";
 import { freeTeleports } from "./teleport-core.mjs";
 import { teleportViolation } from "./teleport.mjs";
 import { gustExtra, levitating } from "./spells.mjs";
@@ -234,7 +234,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   costs = freeTeleports(costs, i => !!planned[i]);
   const teleports = planned.map((p, i) => (p ? { from: i - 1, to: i, ...p } : null)).filter(Boolean);
 
-  const standCost = standUpCost(speedFor(actor, ["walk"]), isAthlete(actor));
+  const standCost = standCostOf(actor);
   const { extraAt, blockedStep } = standCosts(steps.length, events, standCost);
 
   // The Speed at each step. After standing up, the creature's Speeds are no longer Prone's.

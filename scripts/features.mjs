@@ -18,10 +18,9 @@ import { MODULE_ID } from "./movement-log.mjs";
 import { gmOnly, handlers, markAllowed } from "./cards.mjs";
 import { onRouteRequest, onRouteWithdraw } from "./approval.mjs";
 import { activeCombat, label, remainingFor, speedFor, updateLedger } from "./tokens.mjs";
-import { standUpCost } from "./geometry.mjs";
-import { isAthlete, onJumpActivity, onJumpBoost } from "./jump.mjs";
+import { standCostOf, onJumpActivity, onJumpBoost } from "./jump.mjs";
 import { record } from "./movement-log.mjs";
-import { answerCommand, answerWhispers, completeSuggestion, endEffect, onCommandMessage, onCompelActivity, onCompelSpell, onDirectionMessage, onEffectGone, onSaveRoll, onTurnChangeCompel, onTurnStartCompel, pickDirection, setSuggestion } from "./compel.mjs";
+import { answerCommand, answerTerror, onTerrorMessage, answerWhispers, completeSuggestion, endEffect, onCommandMessage, onCompelActivity, onCompelSpell, onDirectionMessage, onEffectGone, onSaveRoll, onTurnChangeCompel, onTurnStartCompel, pickDirection, setSuggestion } from "./compel.mjs";
 import { descend, descendButton, dropNow, intoWater, onFallingEffect } from "./falls.mjs";
 import { askFearSource, pickFearSource } from "./fear.mjs";
 import { onTurnEndSpaces, undoProne } from "./spaces.mjs";
@@ -33,7 +32,7 @@ import { applyAlacrity, chooseDesignated, confirmHit, expireEffects, onAuraActiv
 import { executePlan, isBusy, resolvePause, running } from "./execute.mjs";
 import { getPlan } from "./plan.mjs";
 import { onMoveToken } from "./npc-oa.mjs";
-import { allowForced, answerPlate, onForcedMessage, onPlateMessage } from "./forced.mjs";
+import { allowForced, answerPlate, answerStandOne, onForcedMessage, onPlateMessage, onStandOneMessage } from "./forced.mjs";
 import { allowHide, keepHidden, markFound, markNotFound, onHiddenMove, onHideAttack, onHideAttackRoll, onHideCast, onHideMessage, onHideNoise, onHideSearch, onHideSearchMessage, refuseHide, spotFound, spotStays } from "./hide.mjs";
 import { allowSkipped } from "./oa-skip.mjs";
 import { markDone } from "./requests.mjs";
@@ -44,6 +43,7 @@ import { answerCard, onWallAsk } from "./walls.mjs";
 import { refreshPlanner } from "./planner.mjs";
 import { DIAGONAL_CHOICES, onCoreDiagonals, onDiagonalRow, onDiagonalSwitch } from "./diagonals.mjs";
 import { featherButton, onChargeAttack, onChargeMessage, onDashActivity, onDashMessage, onUndashMessage, onFeatherMessage, onHasteEnd, onLevitateEnd, onStepActivity, onStepMessage, onWaterWalk, carryButton, clearCarries } from "./spells.mjs";
+import { checkWorld, dataFixButton, dataLeaveButton, onItemAdded } from "./data-check.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
 const DESCENT_CHOICES = { notFall: "Not a fall (default)", fall: "A fall" };
@@ -312,7 +312,7 @@ const featureMessages = () => ({
     standUp: onStandUp, dropProne: onDropProne, compelSpell: onCompelSpell, command: onCommandMessage, direction: onDirectionMessage,
     reaction: onReactionMessage, allowRequest: onAllowRequest, checkResult: applyResult,
     checkOption: applyCheckOption, checkAccept: applyAccept, hit: onHitMessage, aura: onAuraMessage,
-    forced: onForcedMessage, plate: onPlateMessage, escape: onEscapeMessage, slip: onSlipMessage, letGo: onLetGoMessage,
+    forced: onForcedMessage, plate: onPlateMessage, standone: onStandOneMessage, terror: onTerrorMessage, escape: onEscapeMessage, slip: onSlipMessage, letGo: onLetGoMessage,
     drag: onDragMessage, escapeArtist: onEscapeArtist,
     strike: onStrikeMessage, jumpBoost: onJumpBoost, wallAsk: onWallAsk,
     teleported: onTeleported, teleportBring: onBringMessage, teleportRefused: onRefused, teleportCost: onTeleportCost,
@@ -363,8 +363,8 @@ async function ownToken(msg) {
 export async function onStandUp(msg) {
   const t = await ownToken(msg);
   if (!t?.actor.statuses.has("prone")) return;
-  const cost = standUpCost(speedFor(t.actor, ["walk"]), isAthlete(t.actor));
-  if (cost === null) return ui.notifications.warn(`Flight Plan: ${label(t)} has Speed 0 and can't stand up.`);
+  const cost = standCostOf(t.actor);
+  if (cost === null) return ui.notifications.warn(`Flight Plan: ${label(t)} can't stand up (Speed 0, or Hideous Laughter).`);
   if (remainingFor(t, ["walk"]) < cost) return ui.notifications.warn(`Flight Plan: ${label(t)} doesn't have ${cost} ft left to stand up.`);
   await updateLedger(t, { extra: cost, note: `Stand up (${cost} ft)` });
   await t.actor.toggleStatusEffect("prone", { active: false });
@@ -390,6 +390,8 @@ export async function answerSpot(message, answer) {
 export function registerFeatureButtons() {
   registerClassButtons();
   handlers["fp-allow"] = gmOnly(m => allowOverSpeed(m));
+  handlers["fp-data-fix"] = gmOnly(m => dataFixButton(m));
+  handlers["fp-data-leave"] = gmOnly(m => dataLeaveButton(m));
   handlers["fp-wall-answer"] = gmOnly(m => answerCard(m));
   handlers["fp-allow-yes"] = gmOnly(m => answerAllow(m, true));
   handlers["fp-allow-no"] = gmOnly(m => answerAllow(m, false));
@@ -419,6 +421,8 @@ export function registerFeatureButtons() {
   handlers["fp-descend"] = gmOnly(m => descendButton(m));
   handlers["fp-forced-yes"] = gmOnly(m => allowForced(m));
   handlers["fp-plate"] = (m, button) => answerPlate(m, button);
+  handlers["fp-terror"] = (m, button) => answerTerror(m, button);
+  handlers["fp-standone"] = (m, button) => answerStandOne(m, button);
   registerHoldButtons(handlers, gmOnly);
   registerMountButtons(gmOnly);
   registerExploreButtons(gmOnly);
@@ -468,6 +472,10 @@ export function registerFeatureHooks(rerender = () => {}) {
   // Hot hooks that only redraw: an error is logged, with no "failed" notice each time.
   const QUIET = { notify: false };
   registerReadyQuery();
+  // Book data check: at the active GM's ready, and when an actor gets an item.
+  hook("createItem", onItemAdded, QUIET);
+  if (game.ready) log().guard("dataCheck", checkWorld, QUIET);
+  else Hooks.once("ready", () => log().guard("dataCheck", checkWorld, QUIET));
   hook("dnd5e.postUseActivity", onReactionActivity);
   registerClassHooks(hook);
   hook("dnd5e.postUseActivity", onJumpActivity);

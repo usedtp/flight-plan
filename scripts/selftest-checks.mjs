@@ -2,7 +2,9 @@
  * Flight Plan self-test: Check cards and the numbers dnd5e rolls: Heroic Inspiration, Indomitable, roll bonuses, Speed effects.
  * Called by selftest.mjs in the run order; shared helpers come in `h` (built once in selftest.mjs).
  */
-import { accept, checkHandlers, hasInspiration, postCheckCard, resolveNow, rollCheck, useInspiration, useOption } from "./checks.mjs";
+import { accept, checkHandlers, hasInspiration, openOptions, postCheckCard, resolveNow, rollCheck, useInspiration, useOption } from "./checks.mjs";
+import { checkActor } from "./data-check.mjs";
+import { reactionUsed } from "./reaction.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { remainingFor, speeds } from "./tokens.mjs";
 
@@ -15,7 +17,7 @@ export async function checkCardSteps(t, h) {
     const msg = await postCheckCard(ft, { roll: { type: "ability", key: "str" }, dc: 10, title: "Test check" });
     await rollCheck(msg, { dialog: { configure: false } });
     await t.until(() => msg.getFlag(MODULE_ID, "check").result?.by === "roll", "roll recorded", { timeout: 10000 });
-    t.ok(msg.content.includes(`inspiration|${ft.uuid}`), "reroll offered");
+    t.ok(msg.content.includes(`inspiration|${ft.uuid}`), "reroll offered"); // M13 ok: save() writes the card content and the result flag in one update
     t.ok(hasInspiration(fighter), "fighter has Heroic Inspiration");
     await useInspiration(msg);
     await t.until(() => msg.getFlag(MODULE_ID, "check").result?.by === "inspiration", "reroll recorded", { timeout: 10000 });
@@ -57,6 +59,55 @@ export async function checkCardSteps(t, h) {
       delete checkHandlers.selftest;
       for (const i of items) await i.delete();
     }
+  });
+
+  // B43 28.1 L2: the book data check offers a fix for a wrong effect and writes it on that actor only.
+  // asserts: scripts/data-check.mjs checkActor, dataFixButton; scripts/data-check-core.mjs flustered row
+  await h.freshStep("B43 L2 data check: Flustered at +1 gets a card, Fix on this actor makes it -1", async make => {
+    const tok = await make({ name: "B43 Flustered", at: [9, 9], combat: false });
+    const [effect] = await tok.actor.createEmbeddedDocuments("ActiveEffect", [{
+      name: "Flustered", system: { changes: [{ key: "system.abilities.str.save.roll.mode", type: "add", value: 1 }] }
+    }]);
+    await checkActor(tok.actor);
+    const msg = await t.until(() => game.messages.contents.findLast(m => m.getFlag(MODULE_ID, "kind") === "datacheck"
+      && m.getFlag(MODULE_ID, "dataCheck")?.actorUuid === tok.actor.uuid), "the data check card");
+    t.ok(msg.content.includes("fp-data-fix"), "Fix on this actor is offered");
+    await h.cardButton(t, msg, "fp-data-fix");
+    await t.until(() => Number(effect.system.changes[0].value) === -1, "the effect change is -1");
+    await t.until(() => tok.actor.getFlag(MODULE_ID, "dataCheck")?.flustered === "fixed", "the flag says fixed");
+  });
+
+  // B43 28.1 L3: Brave gives Advantage on the Frightened save and on nothing else.
+  // asserts: scripts/roll-traits.mjs brave row, scripts/checks.mjs rollCheck
+  await h.freshStep("B43 L3 Brave: the Fear save is rolled with Advantage", async make => {
+    const tok = await make({ name: "B43 Halfling", at: [9, 9], combat: false });
+    await tok.actor.createEmbeddedDocuments("Item", [{ name: "Brave", type: "feat" }]);
+    const roll = async purpose => {
+      const msg = await postCheckCard(tok, { roll: { type: "save", key: "wis" }, dc: 10, title: "B43 save", purpose });
+      const before = new Set(game.messages.contents.map(m => m.id));
+      await rollCheck(msg, { dialog: { configure: false } });
+      await t.until(() => msg.getFlag(MODULE_ID, "check").result, "roll recorded", { timeout: 10000 });
+      // The roll message made by this press: new since before, and it carries a roll.
+      const made = await t.until(() => game.messages.contents.find(m => !before.has(m.id) && m.rolls?.length), "the roll message");
+      return made.rolls[0].options.advantageMode;
+    };
+    t.equal(await roll("fearSave"), 1, "Advantage on the Fear save");
+    t.equal(await roll("selftest"), 0, "no Advantage on another save");
+  });
+
+  // B43 28.1 L4: Flash of Genius adds the Intelligence modifier to an ally's failed save and uses the Reaction.
+  // asserts: scripts/checks.mjs useOption (flat amount), scripts/roll-options.mjs addAmount
+  await h.freshStep("B43 L4 Flash of Genius: +Int modifier on an ally's failed save, Reaction used", async make => {
+    const ally = await make({ name: "B43 Ally", at: [9, 9] });
+    const maker = await make({ name: "B43 Artificer", at: [10, 9], system: { abilities: { int: { value: 18 } } } });
+    await maker.actor.createEmbeddedDocuments("Item", [{ name: "Flash of Genius", type: "feat", system: { uses: { max: "3", spent: 0 } } }]);
+    const msg = await postCheckCard(ally, { roll: { type: "save", key: "str" }, dc: 99, title: "B43 save", purpose: "selftest" });
+    await rollCheck(msg, { dialog: { configure: false } });
+    const rolled = await t.until(() => msg.getFlag(MODULE_ID, "check").result, "roll recorded", { timeout: 10000 });
+    t.ok(openOptions(msg.getFlag(MODULE_ID, "check"), ally).some(o => o.trait.id === "flash-of-genius"), "Flash of Genius is offered");
+    await useOption(msg, "flash-of-genius", maker.uuid);
+    await t.until(() => msg.getFlag(MODULE_ID, "check").result.total === rolled.total + maker.actor.system.abilities.int.mod, "the total rose by the Intelligence modifier");
+    t.ok(reactionUsed(maker), "the artificer's Reaction is used");
   });
 }
 

@@ -76,7 +76,7 @@ export function checkPath(tokenDoc, steps, { teleport = false } = {}) {
     if (bad !== null) out.amber.push("Goes against the suggestion");
     return out;
   }
-  const why = c.kind === "stay" ? "Can't move" : c.kind === "away" ? "Must move away" : c.kind === "toward" ? "Must move toward"
+  const why = c.kind === "stay" ? "Can't move" : c.kind === "away" ? "Must move away" : c.kind === "toward" ? "Must move toward" : c.kind === "tether" ? "Must stay within 30 ft"
     : `Must move ${DIRECTIONS[c.dir] ?? ""}`.trim();
   block(bad, why);
   if (c.stop5 && distances) out.stopAt = withinStep(distances);

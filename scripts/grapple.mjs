@@ -8,7 +8,7 @@ import { activeEffects } from "./fear.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed, notifyOwners } from "./cards.mjs";
 import { setDisengaged } from "./disengage.mjs";
-import { adjacent, dragExtra, followPath, parseEscapeDC, restraintFor, unarmedDC } from "./hold-core.mjs";
+import { adjacent, dragExtra, followPath, GRAB_LIMITS, grabSizeOk, parseEscapeDC, restraintFor, unarmedDC } from "./hold-core.mjs";
 import { creatureAt, displace, footprint, wallBetween } from "./forced.mjs";
 import { activeCombat, label, ledger, speedAdjusters, speedFor, tokenDistance, updateLedger, usedThisTurn } from "./tokens.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
@@ -117,6 +117,12 @@ export async function onHoldEffect(effect) {
   if (!actor || !kindOf(effect) || effect.getFlag?.(MODULE_ID, "hold")) return;
   const tokenDoc = Array.from(canvas?.scene?.tokens ?? []).find(t => t.actor?.uuid === actor.uuid);
   if (!tokenDoc) return;
+  // Some grabs can't hold a big creature (the Claw of a Groundling: Medium or smaller).
+  const limit = GRAB_LIMITS.find(g => norm(g.item) === norm(sourceItem(effect)?.name) && norm(sourceActor(effect)?.name).startsWith(norm(g.from)));
+  if (limit && !grabSizeOk(limit, actor.system?.traits?.size)) {
+    ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} is too big for the ${sourceActor(effect)?.name} ${limit.item}.`);
+    return void await effect.delete();
+  }
   const hold = readHold(tokenDoc, effect, { measure: true });
   await effect.setFlag(MODULE_ID, "hold", hold);
   record("hold", { token: tokenDoc.uuid, ...hold });

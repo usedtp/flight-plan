@@ -4,6 +4,7 @@
  * Charge Attack, Step of the Wind extras, Psi-Powered Leap, Acrobatic Movement.
  * Speeds themselves come from dnd5e.
  */
+import { baseName } from "./teleport-core.mjs";
 import { seesFor } from "./familiar-sight.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
@@ -31,7 +32,7 @@ const itemNamed = (actor, name) => items(actor).find(i => norm(i.name) === norm(
 
 /** Is the actor concentrating on this spell? dnd5e names the effect "Concentrating: <spell>". */
 export const concentratingOn = (actor, spell) => effects(actor).some(e => Array.from(e.statuses ?? []).includes("concentrating")
-  && (norm(e.flags?.dnd5e?.item?.data?.name) === norm(spell) || norm(e.name).endsWith(norm(spell))));
+  && (baseName(e.flags?.dnd5e?.item?.data?.name) === baseName(spell) || baseName(e.name).endsWith(baseName(spell))));
 
 export const retreating = actor => concentratingOn(actor, "Expeditious Retreat");
 export const hasted = actor => hasEffect(actor, "Hasted");

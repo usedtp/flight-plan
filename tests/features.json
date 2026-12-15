@@ -17,8 +17,8 @@
     "live": "bar"
   },
   "checks": {
-    "files": ["scripts/selftest-checks.mjs", "scripts/features.mjs", "scripts/checks.mjs", "scripts/roll-options.mjs", "scripts/roll-traits.mjs"],
-    "node": ["tests/features.test.mjs", "tests/movement.test.mjs"],
+    "files": ["scripts/selftest-checks.mjs", "scripts/features.mjs", "scripts/checks.mjs", "scripts/roll-options.mjs", "scripts/roll-traits.mjs", "scripts/data-check-core.mjs", "scripts/data-check.mjs"],
+    "node": ["tests/features.test.mjs", "tests/movement.test.mjs", "tests/b43-release1.test.mjs"],
     "live": "checks",
     "rare": true
   },
@@ -29,7 +29,7 @@
   },
   "holds": {
     "files": ["scripts/selftest-holds.mjs", "scripts/grapple.mjs", "scripts/hold-core.mjs", "scripts/hold-bar.mjs", "scripts/forced.mjs"],
-    "node": ["tests/holds.test.mjs"],
+    "node": ["tests/holds.test.mjs", "tests/b43-release1.test.mjs"],
     "live": "holds",
     "rare": true
   },

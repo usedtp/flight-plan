@@ -9,12 +9,13 @@ import { getPlan, savePlan } from "./plan.mjs";
 import { compelledOf, listedEffect } from "./constraints.mjs";
 import { effectsEnabled, inSight } from "./fear.mjs";
 import { COMMANDS } from "./movement-traits.mjs";
-import { confusionBehavior, confusionDirection, DIRECTIONS, vectorOf } from "./movement-core.mjs";
+import { confusionBehavior, confusionDirection, DIRECTIONS, terrorWatchers, vectorOf } from "./movement-core.mjs";
 import { timing } from "./blocks.mjs";
 import { isExpired } from "./effects.mjs";
 import { lineWithin } from "./hold-core.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
+import { cantReact } from "./blocks.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -81,6 +82,7 @@ async function suggest(tokenDoc, c) {
 /** GM side, as a creature's turn starts. */
 export async function onTurnStartCompel(tokenDoc) {
   if (!effectsEnabled() || !tokenDoc?.actor) return;
+  await offerTerror(tokenDoc);
   const listed = listedEffect(tokenDoc.actor);
   const flag = tokenDoc.getFlag(MODULE_ID, "compelled");
   if (listed?.entry.kind === "confusion" && flag?.kind !== "off") await rollConfusion(tokenDoc);
@@ -97,6 +99,54 @@ export async function onTurnStartCompel(tokenDoc) {
     await updateLedger(tokenDoc, { bonus: speedFor(tokenDoc.actor, [action]), note: `Dash (${c.text})` });
   }
   if (c.kind === "away" || c.kind === "toward" || c.kind === "direction") await suggest(tokenDoc, c);
+}
+
+/** Boon of Terror: a hostile creature with the boon, within 60 ft and a free Reaction, may make a Frightened creature flee. */
+async function offerTerror(t) {
+  if (!t.actor.statuses?.has("frightened") || !activeCombat(t.parent)) return;
+  const near = Array.from(t.parent.tokens).filter(w => w.id !== t.id && w.actor).map(w => ({
+    token: w, name: w.id, items: Array.from(w.actor.items, i => i.name), reactionUsed: reactionUsed(w) || !!cantReact(w) || !!w.actor.statuses?.has("incapacitated"),
+    distance: tokenDistance(w, t), friendly: w.disposition === t.disposition
+  }));
+  for (const o of terrorWatchers(near)) {
+    await postCard({
+      kind: "terror", whisper: owners(o.token), title: `Boon of Terror: ${label(t)}`,
+      lines: [`${label(o.token)}: use your Reaction? ${label(t)} is Frightened and starts its turn within 60 ft.`],
+      flags: { tokenUuid: t.uuid, caster: o.token.id },
+      buttons: [
+        { action: "fp-terror", label: "Use", icon: "fa-solid fa-ghost", data: `use|${o.token.uuid}`, owner: o.token.uuid },
+        { action: "fp-terror", label: "Skip", icon: "fa-solid fa-ban", data: `skip|${o.token.uuid}`, owner: o.token.uuid }
+      ]
+    });
+  }
+}
+
+export function answerTerror(message, button) {
+  const [answer, byUuid] = String(button.dataset.value).split("|");
+  return toGM({ type: "terror", messageId: message.id, tokenUuid: byUuid, answer }, onTerrorMessage);
+}
+
+/** GM side: Use marks the Reaction and asks how the save went; Skip closes the card. */
+export async function onTerrorMessage(msg) {
+  const message = game.messages.get(msg.messageId);
+  const f = message?.flags[MODULE_ID];
+  if (!f || f.done || !message.content.includes('data-action="fp-terror"')) return;
+  const t = await fromUuid(f.tokenUuid);
+  const by = await fromUuid(msg.tokenUuid);
+  if (!t || !by || by.id !== f.caster) return;
+  await message.update({ [`flags.${MODULE_ID}.done`]: true });
+  if (msg.answer !== "use") return markAllowed(message, ["fp-terror"], "Skipped.");
+  await markReaction(by, "Boon of Terror");
+  await markAllowed(message, ["fp-terror"], "Used: Wisdom save.");
+  await postCard({
+    kind: "command", whisper: [...new Set([...gmIds(), ...owners(by)])], title: "Boon of Terror",
+    lines: [`${label(t)}: press the result of its save.`],
+    flags: { tokenUuid: t.uuid, caster: by.id, text: "Boon of Terror: spends the turn moving away by the fastest means" },
+    buttons: [
+      { action: "fp-command", label: "Failed: Flee", icon: "fa-solid fa-person-running", data: "flee" },
+      { action: "fp-command", label: "Saved", icon: "fa-solid fa-shield", data: "saved" }
+    ]
+  });
 }
 
 /** Confusion: d10 for what it does this turn, 1d4 for the direction on a 1. */
@@ -262,7 +312,7 @@ export async function onCommandMessage(msg) {
   const t = f ? await fromUuid(f.tokenUuid) : null;
   if (!t || f.done) return;
   const word = COMMANDS[msg.word];
-  if (word) await setCompelled(t, { ...word, source: f.caster, time: timing(t, "targetEnd") });
+  if (word) await setCompelled(t, { ...word, ...(f.text ? { text: f.text } : {}), source: f.caster, time: timing(t, "targetEnd") });
   await message.update({ [`flags.${MODULE_ID}.done`]: true });
   await markAllowed(message, ["fp-command"], word ? `Failed: ${word.label}.` : "Saved.");
 }

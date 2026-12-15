@@ -9,7 +9,8 @@ import { postCard, markAllowed } from "./cards.mjs";
 import { activeCombat, label, origin, speedAdjusters, speedFor, tokenDistance, without } from "./tokens.mjs";
 import { isExpired, speedChanges, SPEED_KINDS, UNTIL } from "./effects.mjs";
 import { sourceItemName } from "./sources.mjs";
-import { AURAS, FREEDOM, NO_OA, NO_REACTIONS, OA_DISADVANTAGE, ON_HIT, SPEED_PRESETS } from "./block-traits.mjs";
+import { baseName } from "./teleport-core.mjs";
+import { AURAS, FREEDOM, freedomFromItems, NO_OA, NO_REACTIONS, OA_DISADVANTAGE, ON_HIT, SPEED_PRESETS } from "./block-traits.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -33,7 +34,7 @@ function matching(actor, list) {
   const effects = activeEffects(actor);
   return list.find(entry => entry.item
     ? hasItem(actor, entry.item)
-    : effects.some(e => norm(e.name) === norm(entry.effect) && (!entry.change || changesOf(e).some(c => c.key === entry.change))
+    : effects.some(e => baseName(e.name) === baseName(entry.effect) && (!entry.change || changesOf(e).some(c => c.key === entry.change))
       && (!entry.from || norm(sourceItemName(e)) === norm(entry.from))));
 }
 
@@ -181,7 +182,8 @@ export async function confirmHit(message) {
 /*  Freedom of Movement                         */
 /* -------------------------------------------- */
 
-export const hasFreedom = actor => activeEffects(actor).some(e => FREEDOM.some(n => norm(n) === norm(e.name)));
+export const hasFreedom = actor => activeEffects(actor).some(e => FREEDOM.some(n => norm(n) === norm(e.name)))
+  || freedomFromItems(Array.from(actor?.items ?? []).map(i => ({ name: i.name, equipped: !!i.system?.equipped, attuned: !!i.system?.attuned })));
 
 /* -------------------------------------------- */
 /*  Areas                                       */
