@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.56.0
+- **Teleports:** Portal Jumper, Portal Jump, Boots of the Winding Path, Djinni's Escape, Inspired Eclipse, Shadow of the New Moon, Bloodthirst, Ingenious Movement, Greater Mark of Passage, Safe Haven and Dueling Ground. Some cost movement or work once a turn. Antimagic areas stop teleports.
+- **Swaps:** Benign Transposition, Fiendish Swap, Vigilant Guardian and Tag Team.
+- **Gone and back:** Blink, Banishment, Banishing Smite, Banishing Shot and Blast. Mage's Manacle moves the bound creature with the wearer.
+- **Limits and speed:** Hampered refuses Dash, Hunter's Rime refuses Disengage, Enervation and Hypnotic Presence warn at their distance. New speed and block presets, Infiltrator and Greater Mark of Storm Fly Speeds, Reverse Gravity (GM: Override), Wind Walk slow fall, Lordly Resolve, Resurge, Hustle, Faerie Trod Trotter, Phase Walk, Frozen Haunt, Blade of Disaster.
+- **Extra moves and cards:** Swiftstride, Masterful Shots, Prowl, Rallying Surge, Spur Beast, Aquatic Charge, Improved Handling, Quick Search, War Caster, Merge with Shadows, Naturally Stealthy.
+
 ## 0.55.0
 - **Book data check:** a GM card lists effects whose data differs from the book (Flustered, Withering Wordplay, Hampered, Courier's Speed, Gaseous Form) with "Fix on this actor" and "Leave it". It never edits a compendium and never asks twice. Zone of Amicability, Arcane Eloquence and Arcane Undertaker get a note only.
 - **Names and rules:** bracketed names match their base spell (Gust of Wind (Greater Mark)). No Reactions and Extinguished stop Reactions. An equipped, attuned Ring of Free Action counts as Freedom of Movement. Sticky Net, Earthquake and Freezing Sphere have escape rules. A stat block activity that says "teleports" counts as a teleport.

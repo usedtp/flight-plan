@@ -1,5 +1,5 @@
 /*
- * Flight Plan self-test: Planned teleports, passengers and dnd5e's Teleport card.
+ * Flight Plan self-test: Planned teleports, passengers, dnd5e's Teleport card and the B43 book moves.
  * Called by selftest.mjs in the run order; shared helpers come in `h` (built once in selftest.mjs).
  */
 import { MODULE_ID } from "./movement-log.mjs";
@@ -9,6 +9,9 @@ import { pricePlan } from "./pricing.mjs";
 import { onTeleported, teleportOn } from "./teleport.mjs";
 import { ledger, origin, remainingFor } from "./tokens.mjs";
 import { fallSettled } from "./compat.mjs";
+import { isDisengaged } from "./disengage.mjs";
+import { reactionUsed } from "./reaction.mjs";
+import { featureMovesOn } from "./spells.mjs";
 
 /** Teleporting (0.15.0). */
 export async function teleportSteps(t, h) {
@@ -149,4 +152,162 @@ export async function teleportUiSteps(t, h) {
       await jaunt.delete();
     }
   }, { on: teleportOn() });
+}
+
+/** Book features that teleport, swap, take a creature away or give an extra move (B43 release 2). */
+export async function bookMoveSteps(t, h) {
+  const { SQ, barStep, cardButton, cleanStep: step, clickMap, combat, dropEffects, effectOn, feat, fighter, ft, goblin, gt, ids, newCard, noPause,
+    parkAlly, pause, place, press, run, selectToken, spearFor, stab, turnOf, until, untarget, view, whereLeft: where } = h;
+  const port = (col, id) => ({ x: col * SQ, y: 5 * SQ, elevation: 0, action: "blink", explicit: true, fpTeleport: { id } });
+  const spot = d => `${d._source.x / SQ},${d._source.y / SQ}`;
+  const named = name => ({ name, img: "icons/svg/aura.svg" });
+  const gone = d => d.getFlag(MODULE_ID, "gone");
+  const mine = token => m => m.getFlag(MODULE_ID, "tokenUuid") === token.uuid;
+
+  await step("Portal Jumper: a 15 ft teleport costs 15 ft of movement, once a turn", async () => {
+    const jumper = await feat(fighter, "Portal Jumper");
+    try {
+      await noPause([port(4, "portal-jumper")], 4, 5);
+      await until(() => remainingFor(ft, ["walk"]) === 15, () => where(ft));
+      const why = pricePlan(ft, [port(5, "portal-jumper")]).why;
+      t.ok(/once per turn/i.test(why ?? ""), `second use: ${why}`);
+    } finally { await jumper.delete(); }
+  }, { on: teleportOn() });
+
+  await step("Bloodthirst: a foe cut to half HP gives a card; Use lands next to it and takes the Reaction", async () => {
+    await place(gt, 6, 5);
+    const thirst = await feat(fighter, "Bloodthirst", 2);
+    const max = goblin.system.attributes.hp.max;
+    try {
+      const before = ids();
+      await goblin.update({ "system.attributes.hp.value": Math.floor(max / 2) });
+      const card = await newCard(before, "boonteleport", mine(ft));
+      await selectToken(ft);
+      await cardButton(t, card, "fp-bm-tp");
+      await pause(300);
+      await clickMap(5, 5);
+      await until(() => ft._source.x === 5 * SQ && ft._source.y === 5 * SQ, () => `fighter at ${spot(ft)}`);
+      await until(() => reactionUsed(ft), "Reaction used");
+      await until(() => thirst.system.uses.spent === 1, () => `uses spent ${thirst.system.uses.spent}`);
+    } finally {
+      await goblin.update({ "system.attributes.hp.value": max });
+      await thirst.delete();
+    }
+  }, { on: teleportOn() });
+
+  await step("Blink: a 5 on the d6 takes the creature away until its next turn starts", async () => {
+    const at = spot(ft);
+    await effectOn(fighter, named("Blink"));
+    try {
+      t.fixDice(0.2);
+      await turnOf(gt);
+      await until(() => ft.hidden && gone(ft)?.until?.at === "turnStart", () => `hidden ${ft.hidden}, gone ${JSON.stringify(gone(ft) ?? null)}`);
+      await dropEffects(fighter, e => e.name === "Blink");
+      await turnOf(ft);
+      await until(() => !ft.hidden && !gone(ft), () => `hidden ${ft.hidden}, gone ${JSON.stringify(gone(ft) ?? null)}`);
+      t.equal(spot(ft), at, "back on its old space");
+    } finally {
+      await dropEffects(fighter, e => e.name === "Blink");
+      if (ft.hidden) await ft.update({ hidden: false });
+      if (gone(ft)) await ft.unsetFlag(MODULE_ID, "gone");
+      if (fighter.statuses.has("incapacitated")) await fighter.toggleStatusEffect("incapacitated", { active: false });
+    }
+  }, { on: featureMovesOn() });
+
+  await step("Banishment: gone while the effect lasts, back on the old space when it ends", async () => {
+    const at = spot(gt);
+    try {
+      await effectOn(goblin, named("Banished"));
+      await until(() => gt.hidden && gone(gt)?.until?.at === "effectEnds", () => `hidden ${gt.hidden}, gone ${JSON.stringify(gone(gt) ?? null)}`);
+      await dropEffects(goblin, e => e.name === "Banished");
+      await until(() => !gt.hidden && !gone(gt), () => `hidden ${gt.hidden}, gone ${JSON.stringify(gone(gt) ?? null)}`);
+      t.equal(spot(gt), at, "back on its old space");
+    } finally {
+      await dropEffects(goblin, e => e.name === "Banished");
+      if (gt.hidden) await gt.update({ hidden: false });
+      if (gone(gt)) await gt.unsetFlag(MODULE_ID, "gone");
+      if (goblin.statuses.has("incapacitated")) await goblin.toggleStatusEffect("incapacitated", { active: false });
+    }
+  }, { on: featureMovesOn() });
+
+  await step("Vigilant Guardian: an ally hit beside the guardian gives a card; Use swaps the two", async () => {
+    const guard = await feat(fighter, "Vigilant Guardian");
+    const spear = await spearFor(goblin);
+    try {
+      await place(h.ally, 1, 4);
+      await place(gt, 2, 3);
+      const before = ids();
+      await stab(spear, h.ally);
+      const card = await newCard(before, "bookswap", mine(ft));
+      await cardButton(t, card, "fp-bm-swap");
+      await until(() => spot(ft) === "1,4" && spot(h.ally) === "1,5", () => `fighter ${spot(ft)}, ally ${spot(h.ally)}`);
+      await until(() => reactionUsed(ft), "Reaction used");
+    } finally {
+      untarget();
+      await spear.delete();
+      await guard.delete();
+      await parkAlly();
+    }
+  }, { on: featureMovesOn() });
+
+  await barStep("Hunter's Rime: the bar's Disengage is refused", async () => {
+    const warned = [];
+    const warn = ui.notifications.warn;
+    try {
+      await place(gt, 2, 6);
+      await turnOf(gt);
+      await selectToken(gt);
+      await press(t, "disengage");
+      await until(() => isDisengaged(gt), "without the effect Disengage is taken");
+      await press(t, "disengage");
+      await until(() => !isDisengaged(gt), "Disengage removed");
+      await effectOn(goblin, named("Rimed Hunter's Mark"));
+      ui.notifications.warn = function (text, ...rest) { warned.push(String(text)); return warn.call(this, text, ...rest); };
+      await press(t, "disengage");
+      await until(() => warned.some(w => w.includes("Hunter's Rime: can't Disengage")), () => `warnings: ${warned.join(" | ")}`);
+      t.equal(isDisengaged(gt), false, "not disengaged");
+    } finally {
+      ui.notifications.warn = warn;
+      await dropEffects(goblin, e => e.name === "Rimed Hunter's Mark");
+      await turnOf(ft);
+    }
+  });
+
+  await step("War Caster: the Opportunity Attack card offers a spell instead; pressing it takes the Reaction", async () => {
+    await place(gt, 2, 6);
+    const caster = await feat(fighter, "War Caster");
+    try {
+      const before = ids();
+      view();
+      await gt.move([{ x: 6 * SQ, y: 6 * SQ, action: "walk" }]);
+      const card = await newCard(before, "npcoa", m => m.getFlag(MODULE_ID, "npc") === gt.uuid);
+      t.ok(card.content.includes("Cast a spell instead (War Caster)"), `card: ${card.content}`);
+      const middle = ids();
+      await cardButton(t, card, "fp-bm-warcast");
+      const cast = await newCard(middle, "warcast", mine(ft));
+      t.ok(cast.content.includes("casts a spell at"), `card: ${cast.content}`);
+      await until(() => reactionUsed(ft), "Reaction used");
+    } finally { await caster.delete(); }
+  }, { on: featureMovesOn() });
+
+  await step("Swiftstride: a foe ending its turn within 5 ft offers a 10 ft move that provokes nothing", async () => {
+    const stride = await feat(fighter, "Swiftstride");
+    try {
+      await effectOn(fighter, named("Shifted: Swiftstride"));
+      await turnOf(gt);
+      await place(gt, 2, 5);
+      const before = ids();
+      await combat.nextTurn();
+      view();
+      const card = await newCard(before, "extramove", mine(ft));
+      const extra = ft.getFlag(MODULE_ID, "extraMove");
+      t.equal(JSON.stringify([extra?.id, extra?.feet, extra?.provokes, extra?.reaction]), JSON.stringify(["swiftstride", 10, "never", true]), "the extra move");
+      await cardButton(t, card, "fp-x-skip");
+      await until(() => !ft.getFlag(MODULE_ID, "extraMove"), "extra move skipped");
+    } finally {
+      await dropEffects(fighter, e => e.name === "Shifted: Swiftstride");
+      await stride.delete();
+      await turnOf(ft);
+    }
+  }, { on: featureMovesOn() });
 }
