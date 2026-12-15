@@ -352,3 +352,10 @@ await test("B127 the class feature live steps: L1 to L7, each with its own name"
   assert.deepEqual(names.map(n => n.split(":")[0].replace("B127 ", "")),
     ["Topple", "Steady Aim", "Dread Ambusher", "Branches of the Tree", "Hurl Through Hell", "Lunging Attack", "Cloak of Shadows"]);
 });
+
+await test("B127 live waits: Refuse waits for the request to clear; the lost card is picked by its words", async () => {
+  const fs = await import("node:fs");
+  const read = f => fs.readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
+  assert.ok(read("selftest-bar.mjs").includes('await until(() => !getRequest(ft), () => `request cleared after Refuse: ${JSON.stringify(getRequest(ft))}`);'), "Refuse");
+  assert.ok(read("selftest-spells.mjs").includes('const card = await newCard(before, "ready", m => m.content.includes("is lost"));'), "lost card");
+});
