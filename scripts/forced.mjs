@@ -5,7 +5,7 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { clipPath, forcedPath, overlaps, PRESETS, presetRefusal, reducePath } from "./hold-core.mjs";
+import { clipPath, forcedPath, overlaps, PRESETS, presetRefusal, reducePath, standAsOne } from "./hold-core.mjs";
 import { activeCombat, gridFeet, label, origin, remainingFor, tokenDistance, updateLedger } from "./tokens.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
@@ -97,6 +97,20 @@ export async function forcedMove(token, { from = null, feet, direction = "away",
   const squares = Math.floor(feet / canvas.grid.distance);
   const straight = forcedPath(footprint(tokenDoc), { mode: direction, source, squares, feet: gridFeet, budget: squares * canvas.grid.distance });
 
+  // Stand as One (Tyro of the Gauntlet): a friend within 5 ft with a free Reaction may stop the move.
+  const watchers = noAsk ? [] : standAsOneAllies(tokenDoc);
+  if (watchers.length && activeCombat(tokenDoc.parent)) {
+    await postCard({
+      kind: "standone", whisper: [...new Set([...ChatMessage.getWhisperRecipients("GM").map(u => u.id), ...watchers.flatMap(t => owners(t))])],
+      title: "Stand as One", lines: [`${label(tokenDoc)} is about to be moved ${feet} ft. Use your Reaction to stop it?`],
+      flags: { tokenUuid: tokenDoc.uuid, forced: { path: straight, prone, ignore, feet } },
+      buttons: watchers.flatMap(t => [
+        { action: "fp-standone", label: `${label(t)}: Stop`, icon: "fa-solid fa-hand", data: `stop|${t.uuid}`, owner: t.uuid },
+        { action: "fp-standone", label: `${label(t)}: Let it happen`, icon: "fa-solid fa-forward", data: `go|${t.uuid}`, owner: t.uuid }
+      ])
+    });
+    return { moved: 0, stoppedBy: null, pending: true };
+  }
   // Dwarven Plate (DMG): a Reaction reduces a move along the ground by up to 10 ft.
   if (!noAsk && plateOf(tokenDoc.actor) && !reactionUsed(tokenDoc) && !cantReact(tokenDoc) && activeCombat(tokenDoc.parent)) {
     await postCard({
@@ -108,6 +122,46 @@ export async function forcedMove(token, { from = null, feet, direction = "away",
     return { moved: 0, stoppedBy: null, pending: true };
   }
   return runForced(tokenDoc, straight, { prone, ignore, feet });
+}
+
+/** Friends within 5 ft of the creature about to be moved who have Stand as One and a free Reaction. */
+function standAsOneAllies(tokenDoc) {
+  const near = Array.from(tokenDoc.parent?.tokens ?? []).filter(t => t.id !== tokenDoc.id && t.actor
+    && Array.from(t.actor.items).some(i => i.name === "Stand as One")).map(t => ({
+    token: t, name: t.name, items: ["Stand as One"], reactionUsed: reactionUsed(t) || !!cantReact(t),
+    distance: tokenDistance(t, tokenDoc), friendly: t.disposition === tokenDoc.disposition
+  }));
+  const ok = new Set(standAsOne(near).map(o => o.name));
+  return near.filter(o => ok.has(o.name)).map(o => o.token);
+}
+
+/** The answer on a Stand as One card (from the ally's owner or the GM). */
+export async function answerStandOne(message, button) {
+  const [answer, allyUuid] = String(button.dataset.value).split("|");
+  const msg = { type: "standone", messageId: message.id, tokenUuid: allyUuid, answer };
+  if (game.user.isGM) return onStandOneMessage(msg);
+  if (sendToGM(msg) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
+}
+
+const standAnswered = new Set();
+
+export async function onStandOneMessage(msg) {
+  const message = game.messages.get(msg.messageId);
+  if (!message || standAnswered.has(message.id) || !message.content.includes('data-action="fp-standone"')) return;
+  const ally = await fromUuid(msg.tokenUuid);
+  const f = message.flags[MODULE_ID];
+  const tokenDoc = await fromUuid(f.tokenUuid);
+  const user = game.users.get(msg.from);
+  if (!ally || !tokenDoc || (user && !user.isGM && !ally.testUserPermission(user, "OWNER"))) return;
+  standAnswered.add(message.id);
+  if (msg.answer === "stop") {
+    await markReaction(ally, "Stand as One");
+    await markAllowed(message, ["fp-standone"], `${label(ally)} stops the move.`);
+    return { moved: 0, stoppedBy: "Stand as One" };
+  }
+  await markAllowed(message, ["fp-standone"], `${label(ally)} lets it happen.`);
+  const { path, prone, ignore, feet } = f.forced;
+  return runForced(tokenDoc, path, { prone, ignore, feet });
 }
 
 /** Set by features.mjs (mounts), so this file need not import it. */
@@ -240,7 +294,14 @@ export async function openForcedMenu(tokenDoc) {
     await tokenDoc.actor.toggleStatusEffect("restrained", { active: true });
     ui.notifications.info(`Flight Plan: ${label(tokenDoc)} is Restrained until the end of ${from ? label(from) : "the caster"}'s next turn.`);
   }
-  if (result && preset?.grapple) ui.notifications.info(`Flight Plan: ${label(tokenDoc)} is Grappled (escape DC ${preset.grapple.dc}). Set the hold from the Grapple menu.`);
+  if (result && !result.pending && preset?.grapple && from && tokenDoc.actor && !tokenDoc.actor.statuses.has("grappled")) {
+    // The hold is written with the effect, so the "who holds it" card is not asked.
+    const status = CONFIG.statusEffects.find(x => x.id === "grappled");
+    await tokenDoc.actor.createEmbeddedDocuments("ActiveEffect", [{
+      name: status?.name ? game.i18n.localize(status.name) : "Grappled", img: status?.img, statuses: ["grappled"],
+      flags: { [MODULE_ID]: { hold: { kind: "grappled", source: from.id, dc: preset.grapple.dc, range: 5, helper: false, skills: ["ath", "acr"] } } }
+    }]);
+  }
   return result;
 }
 

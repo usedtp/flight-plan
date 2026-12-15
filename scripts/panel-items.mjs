@@ -1,6 +1,5 @@
 /** The bar's buttons for the creature shown: which ones, their labels and the status line. */
 import { MODULE_ID } from "./movement-log.mjs";
-import { standUpCost } from "./geometry.mjs";
 import { activeCombat, extraMoveOf, isTurnOf, label, ledger, remainingFor, speedFor, actionsOf } from "./tokens.mjs";
 
 import { companionInfo, companionsOn, gmRuns } from "./companion-core.mjs";
@@ -17,7 +16,7 @@ import { getOverride } from "./override.mjs";
 import { cantOpportunityAttack, effectsOn } from "./blocks.mjs";
 import { holdBar } from "./hold-bar.mjs";
 import { holdText } from "./grapple.mjs";
-import { cantJump, isAthlete, jumpingOn, limitText } from "./jump.mjs";
+import { cantJump, standCostOf, jumpingOn, limitText } from "./jump.mjs";
 import { isHalted } from "./strikes.mjs";
 import { NO_CLIMB_CHECK } from "./movement-traits.mjs";
 import { featureMovesOn, hasted, retreating } from "./spells.mjs";
@@ -40,7 +39,7 @@ export function barItems(t) {
   const left = remainingFor(t, actionsOf(allWaypoints));
   const myTurn = isTurnOf(t);
   const prone = t.actor?.statuses?.has("prone");
-  const standCost = standUpCost(speedFor(t.actor, ["walk"]), isAthlete(t.actor));
+  const standCost = standCostOf(t.actor);
   const noSpeed = standCost === null;
   const constraint = constraintText(t);
   const planning = isPlanning(t);
