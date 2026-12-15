@@ -170,3 +170,16 @@ await test("N9 Enervation and Hypnotic Presence warn past their distance and nev
   assert.equal(MC.tetherWarning({ kind: "tether", feet: 30, effect: "Compelled" }, 40), null);
   assert.equal(MC.compelViolation(rows[0], { steps: [{ x: 0, y: 0 }, { x: 100, y: 0 }], distances: [5, 90] }), null);
 });
+
+// The live run of a745c89 found disengage.mjs using MODULE_ID without importing it (Faerie Trod Trotter).
+const { readdirSync, readFileSync } = await import("node:fs");
+
+await test("every script that uses MODULE_ID imports or declares it", () => {
+  const dir = new URL("../scripts/", import.meta.url);
+  const missing = readdirSync(dir).filter(f => f.endsWith(".mjs")).filter(f => {
+    const source = readFileSync(new URL(f, dir), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+    if (!/\bMODULE_ID\b/.test(source)) return false;
+    return !/import\s*\{[^}]*\bMODULE_ID\b[^}]*\}\s*from|\b(const|let)\s+MODULE_ID\b/.test(source);
+  });
+  assert.deepEqual(missing, []);
+});
