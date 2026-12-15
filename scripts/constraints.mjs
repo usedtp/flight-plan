@@ -8,7 +8,7 @@ import { spaceCenters, tokenDistance, turnKey } from "./tokens.mjs";
 import { COMPEL } from "./movement-traits.mjs";
 import { sourceActor, sourceItemName } from "./sources.mjs";
 import { activeEffects, effectsEnabled, fearSources } from "./fear.mjs";
-import { approachViolation, compelViolation, DIRECTIONS, underUses, withinStep } from "./movement-core.mjs";
+import { approachViolation, compelViolation, DIRECTIONS, tetherWarning, underUses, withinStep } from "./movement-core.mjs";
 
 const norm = s => String(s ?? "").trim().toLowerCase();
 
@@ -72,6 +72,8 @@ export function checkPath(tokenDoc, steps, { teleport = false } = {}) {
   if (!c) return out;
   const distances = distancesTo(tokenDoc, steps, c);
   const bad = compelViolation(c, { steps, distances });
+  const past = distances && steps.length > 1 ? tetherWarning(c, distances[steps.length - 1]) : null;
+  if (past) out.amber.push(past);
   if (c.amber) {
     if (bad !== null) out.amber.push("Goes against the suggestion");
     return out;

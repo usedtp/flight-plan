@@ -172,6 +172,9 @@ export function compelViolation(c, { steps, distances }) {
 /** Compelled Duel: a willing move may not end more than entry.feet from the caster. */
 export const tetherOk = (entry, distance) => !(distance > entry.feet + EPS);
 
+/** Enervation, Hypnotic Presence: the effect ends past entry.feet. A warning only: the move is allowed. */
+export const tetherWarning = (entry, distance) => entry.kind === "tetherWarn" && !tetherOk(entry, distance) ? `${entry.effect} ends at this distance` : null;
+
 /**
  * Boon of Terror: creatures that may use it on a Frightened creature at the start of its turn.
  * @param {{name, items: string[], reactionUsed: boolean, distance: number, friendly: boolean}[]} others

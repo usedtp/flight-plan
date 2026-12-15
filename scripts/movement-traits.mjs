@@ -45,7 +45,9 @@ export const COMPEL = [
   { id: "transfix", effect: "Charmed & Incapacitated", item: "Transfix", kind: "toward", stop5: true, useAll: true, text: "Transfix: moves toward the caster to within 5 ft. Saves again before entering damaging terrain" },
   { id: "luring-song", effect: "Charmed & Incapacitated", item: "Luring Song", kind: "toward", stop5: true, useAll: true, text: "Luring Song: moves toward the harpy to within 5 ft, does not avoid Opportunity Attacks. Saves again before entering damaging terrain" },
   { id: "primal-fear", effect: "Frightened", item: "Primal Fear", kind: "note", text: "Primal Fear: only one of move, action or Bonus Action" },
-  { id: "compelled-duel", effect: "Compelled", item: "Compelled Duel", kind: "tether", feet: 30, text: "Compelled Duel: can't willingly move more than 30 ft from the caster" }
+  { id: "compelled-duel", effect: "Compelled", item: "Compelled Duel", kind: "tether", feet: 30, text: "Compelled Duel: can't willingly move more than 30 ft from the caster" },
+  { id: "enervation", effect: "Enervation", kind: "tetherWarn", feet: 60, text: "Enervation: ends if you end more than 60 ft from the caster" },
+  { id: "hypnotic-presence", effect: "Hypnotic Presence", kind: "tetherWarn", feet: 10, text: "Hypnotic Presence: ends if you end more than 10 ft from the caster" }
 ];
 
 /** Command words (2024 PHB). */

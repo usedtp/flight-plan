@@ -157,3 +157,15 @@ await test("N8 War Caster and Vigilant Guardian fits", () => {
   assert.equal(B.guardianFits({ ...g, friendly: false }), false);
   assert.equal(B.guardianFits({ ...g, self: true }), false);
 });
+
+const MC = await import("../scripts/movement-core.mjs");
+
+await test("N9 Enervation and Hypnotic Presence warn past their distance and never refuse", () => {
+  const rows = ["enervation", "hypnotic-presence"].map(id => MT.COMPEL.find(c => c.id === id));
+  assert.deepEqual(rows.map(r => [r?.kind, r?.feet]), [["tetherWarn", 60], ["tetherWarn", 10]]);
+  assert.equal(MC.tetherWarning(rows[0], 60), null);
+  assert.equal(MC.tetherWarning(rows[0], 65), "Enervation ends at this distance");
+  assert.equal(MC.tetherWarning(rows[1], 15), "Hypnotic Presence ends at this distance");
+  assert.equal(MC.tetherWarning({ kind: "tether", feet: 30, effect: "Compelled" }, 40), null);
+  assert.equal(MC.compelViolation(rows[0], { steps: [{ x: 0, y: 0 }, { x: 100, y: 0 }], distances: [5, 90] }), null);
+});
