@@ -18,7 +18,7 @@ export function watchSize(tokenDoc) {
   const actor = tokenDoc?.actor;
   if (actor && sizeOf(actor) && !known.has(actor.uuid)) known.set(actor.uuid, sizeOf(actor));
 }
-export const watchScene = () => { for (const t of Array.from(canvas?.scene?.tokens ?? [])) watchSize(t); };
+export const watchScene = () => { for (const t of Array.from(globalThis.canvas?.scene?.tokens ?? [])) watchSize(t); };
 
 const effectName = actor => Array.from(actor.appliedEffects ?? actor.effects ?? [])
   .find(e => !e.disabled && (e.system?.changes ?? e.changes ?? []).some(c => c.key === "system.traits.size"))?.name ?? null;
