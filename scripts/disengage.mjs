@@ -10,7 +10,7 @@
  */
 import { grappleOn } from "./hold-core.mjs";
 import { log } from "./diag.mjs";
-import { record, sendToGM } from "./movement-log.mjs";
+import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { activeCombat, label, ledger, updateLedger } from "./tokens.mjs";
 import { notifyOwners, postCard } from "./cards.mjs";
 import { guardianOnDisengage } from "./strikes.mjs";

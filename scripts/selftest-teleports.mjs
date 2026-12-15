@@ -7,7 +7,7 @@ import { getOverride } from "./override.mjs";
 import { savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { onTeleported, teleportOn } from "./teleport.mjs";
-import { ledger, origin, remainingFor, strip } from "./tokens.mjs";
+import { ledger, origin, remainingFor } from "./tokens.mjs";
 import { fallSettled } from "./compat.mjs";
 import { isDisengaged } from "./disengage.mjs";
 import { reactionUsed } from "./reaction.mjs";
@@ -318,19 +318,18 @@ export async function bookMoveSteps(t, h) {
   });
 
   // asserts: scripts/class-features.mjs:45-47 (Hustle)
-  await step("Hustle: the path is open through a Large creature's space", async () => {
+  await step("Hustle: a Large creature's space no longer blocks", async () => {
     const size = goblin.system.traits.size;
-    const cut = () => {
-      const steps = ft.getCompleteMovementPath([strip(origin(ft)), { ...strip(origin(ft)), x: 6 * SQ, action: "walk", explicit: true }]);
-      return ft.object.constrainMovementPath(steps, { preview: false })[1];
-    };
+    // dnd5e's blocking rule asked directly: the world's movement automation may not block at all.
+    const space = { ...canvas.grid.getOffset({ x: 3.5 * SQ, y: 5.5 * SQ }), k: 0 };
+    const blocks = () => canvas.tokens.isOccupiedGridSpaceBlocking(space, ft.object);
     let hustle = null;
     try {
       await goblin.update({ "system.traits.size": "lg" });
       await gt.update({ x: 3 * SQ, y: 4 * SQ, width: 2, height: 2 }, { animate: false });
-      await until(() => cut(), "without Hustle the Large creature blocks");
+      await until(() => blocks(), "without Hustle the Large creature blocks");
       hustle = await feat(fighter, "Hustle");
-      await until(() => !cut(), "with Hustle the path is open");
+      await until(() => !blocks(), "with Hustle the space is open");
     } finally {
       await hustle?.delete();
       await goblin.update({ "system.traits.size": size });
