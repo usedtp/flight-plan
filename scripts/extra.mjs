@@ -58,7 +58,7 @@ export async function offerExtra(tokenDoc, id, { from = null, toward = null, for
       buttons: [{ action: "fp-x-allow", label: "Allow anyway", icon: "fa-solid fa-unlock-keyhole", gm: true }]
     });
   }
-  const feet = extraFeet(spec.amount, speedFor(tokenDoc.actor, ["walk"]));
+  const feet = extraFeet(spec.amount, speedFor(tokenDoc.actor, [spec.speedKind ?? "walk"]));
   await setExtra(tokenDoc, { id, label: spec.label, feet, provokes: spec.provokes, from: spec.provokes === "notTarget" ? from : null, toward: spec.toward ? toward : null, reaction: !!spec.reaction });
   record("extraMove.offer", { token: tokenDoc.uuid, id, feet });
   const provokes = spec.provokes === "never" ? "It provokes no Opportunity Attacks."
@@ -173,7 +173,8 @@ export async function allyButton(message) {
   if (!source) return;
   const id = f.extra?.id && f.extra.id !== "inspiring-movement" ? f.extra.id : "inspiring-ally";
   const near = Array.from(source.parent.tokens).filter(t => t.id !== source.id && t.actor && !t.hidden && t.disposition === source.disposition
-    && (id !== "inspiring-ally" || tokenDistance(source, t) <= 30));
+    && (!["inspiring-ally", "rallying-surge", "spur-beast"].includes(id) || tokenDistance(source, t) <= 30)
+    && (!extraById(id)?.beast || t.actor.system?.details?.type?.value === "beast"));
   const uuid = await chooseToken(extraById(id).label, near);
   if (!uuid) return;
   if (sendToGM({ type: "extraOffer", tokenUuid: uuid, id: `chosen:${id}`, attacked: f.extra?.from, source: source.uuid }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
@@ -220,7 +221,7 @@ export async function onSkipMessage(msg) {
 
 /** GM bar: give any extra move to the selected token. */
 export async function openExtraMenu(tokenDoc) {
-  const options = EXTRA_MOVES.map(e => `<option value="${e.id}">${esc(e.label)} (${e.amount === "half" ? "half Speed" : "full Speed"})</option>`).join("");
+  const options = EXTRA_MOVES.map(e => `<option value="${e.id}">${esc(e.label)} (${typeof e.amount === "number" ? `${e.amount} ft` : e.amount === "half" ? "half Speed" : "full Speed"})</option>`).join("");
   const targets = targetUuids();
   const id = await foundry.applications.api.DialogV2.prompt({
     window: { title: `Extra move: ${label(tokenDoc)}` },

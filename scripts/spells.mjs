@@ -4,6 +4,8 @@
  * Charge Attack, Step of the Wind extras, Psi-Powered Leap, Acrobatic Movement.
  * Speeds themselves come from dnd5e.
  */
+import { activeEffects } from "./fear.mjs";
+import { dashRefusal } from "./book-moves-core.mjs";
 import { baseName } from "./teleport-core.mjs";
 import { seesFor } from "./familiar-sight.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
@@ -203,7 +205,15 @@ export async function markDashed(tokenDoc) {
 }
 
 /** GM side: add the Dash. Charger: 10 ft more. */
+/** True, with a warning, when the creature may not take the Dash action (Uncertain Footing). */
+function dashRefused(tokenDoc) {
+  const why = dashRefusal(activeEffects(tokenDoc.actor).map(e => e.name));
+  if (why) ui.notifications.warn(`Flight Plan: ${label(tokenDoc)}. ${why}.`);
+  return !!why;
+}
+
 export async function dash(tokenDoc, speed = "walk", note = "Dash") {
+  if (dashRefused(tokenDoc)) return;
   const base = Number(speeds(tokenDoc.actor)[speed]) || 0;
   const charger = featureMovesOn() && itemNamed(tokenDoc.actor, "Charger") ? 10 : 0;
   await updateLedger(tokenDoc, { bonus: base + charger, note: `${note}${charger ? " (Charger +10)" : ""}` });
@@ -237,7 +247,7 @@ export function dashPair(dashes, source, feet) {
 
 /** GM side: a player's Dash, from the bar button or the sheet. Adds the movement at once unless it pairs. */
 async function playerDash(t, source, speed = "walk") {
-  if (!isTurnOf(t)) return;
+  if (!isTurnOf(t) || dashRefused(t)) return;
   const base = Number(speeds(t.actor)[speed]) || 0;
   const charger = featureMovesOn() && itemNamed(t.actor, "Charger") ? 10 : 0;
   const l = ledger(t);

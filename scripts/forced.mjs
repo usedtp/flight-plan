@@ -231,8 +231,20 @@ export async function onPlateMessage(msg) {
   return runForced(tokenDoc, reducePath(path, { asked: feet, reduce, feet: gridFeet }), { prone, ignore, feet });
 }
 
+/** Set by features.mjs (teleport.mjs imports this file through others). */
+export const swapBlink = { fn: null };
+
 /** Swap places (Bait and Switch). cost: the mover spends 5 ft of its own movement. */
-export async function swapPlaces(mover, other, { cost = true } = {}) {
+export async function swapPlaces(mover, other, { cost = true, teleport = false } = {}) {
+  // A teleporting swap (28.2b): both blink, at any distance, with no Opportunity Attack and no movement.
+  if (teleport) {
+    const a = { x: mover._source.x, y: mover._source.y, elevation: mover._source.elevation };
+    const b = { x: other._source.x, y: other._source.y, elevation: other._source.elevation };
+    await swapBlink.fn(mover, b);
+    await swapBlink.fn(other, a);
+    record("swap", { token: mover.uuid, other: other.uuid, teleport: true });
+    return true;
+  }
   if (tokenDistance(mover, other) > 5) return ui.notifications.warn("Flight Plan: they must be within 5 ft.");
   if (cost) {
     if (other.actor?.statuses?.has("incapacitated")) return ui.notifications.warn(`Flight Plan: ${label(other)} is Incapacitated.`);

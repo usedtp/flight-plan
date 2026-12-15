@@ -44,7 +44,13 @@ export const OA_DISADVANTAGE = [
  * (Hamstring Blow, Stunning Strike, Addle, Staggering Blow, Ray of Frost).
  */
 export const ON_HIT = [
-  { names: ["Shocking Grasp"], block: "oa", until: "targetStart" }
+  { names: ["Shocking Grasp"], block: "oa", until: "targetStart" },
+  { names: ["Bone Whip"], block: "oa", until: "sourceStart" }
+];
+
+/** Ready-made blocks in the GM's Effects menu (28.2d). */
+export const BLOCK_PRESETS = [
+  { id: "lightning-cage", label: "Lightning Cage (no Reactions)", block: "reactions", until: "sourceEnd" }
 ];
 
 /** Offered to the GM as ready-made Speed effects: what dnd5e has no effect for. */
@@ -55,7 +61,10 @@ export const SPEED_PRESETS = [
   { id: "hamstring", label: "Hamstring (-10 ft)", kind: "minus", feet: 10, until: "sourceStart", magical: false },
   { id: "frost-chill", label: "Frost's Chill (-10 ft)", kind: "minus", feet: 10, until: "sourceStart", magical: false },
   { id: "stunning-strike", label: "Stunning Strike, saved (halved)", kind: "half", until: "sourceStart", magical: false },
-  { id: "stony-lethargy", label: "Stony Lethargy (halved)", kind: "half", until: "targetStart", magical: true }
+  { id: "stony-lethargy", label: "Stony Lethargy (halved)", kind: "half", until: "targetStart", magical: true },
+  { id: "word-of-stasis", label: "Word of Stasis (Speed 0)", kind: "zero", until: "sourceStart", magical: true },
+  { id: "shadow-knife", label: "Shadow Knife (-10 ft)", kind: "minus", feet: 10, until: "targetEnd", magical: false },
+  { id: "temporal-disruption", label: "Temporal Disruption (halved)", kind: "half", until: "sourceStart", magical: true }
 ];
 
 /** Effects that give Freedom of Movement (spell, Ring of Free Action, Oil of Slipperiness). */

@@ -195,6 +195,8 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   }
   if (constrain) {
     const passAt = [...new Set(walls?.passes.map(x => x.step) ?? [])].filter(i => i < steps.length);
+    // Blade of Disaster passes walls and Wall of Force (05e 28.2d).
+    if (/blade of disaster/i.test(tokenDoc.name)) passAt.splice(0, passAt.length, ...steps.map((_, i) => i).slice(1));
     const [kept, constrained] = passAt.length ? constrainThrough(steps, passAt, constrain) : constrain(steps);
     if (constrained) { wall = true; cutAt(kept.length); }
   }

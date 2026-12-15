@@ -132,7 +132,9 @@ export async function onHideMessage(msg) {
       `${label(t)} wants to Hide (${costOfHide(t.actor)}).`,
       "Needs Heavily Obscured, or Three-Quarters or Total Cover, and no enemy's line of sight.",
       ...looks.map(({ e, sees }) => sees === null ? `${label(e)}: sight not checked (scene not on your canvas).` : `${label(e)} ${sees ? "can see" : "can't see"} ${label(t)}.`),
-      ...(looks.length ? [] : ["No enemies in the combat."])
+      ...(looks.length ? [] : ["No enemies in the combat."]),
+      // Naturally Stealthy (05e 28.2f).
+      ...(Array.from(t.actor?.items ?? []).some(i => i.name === "Naturally Stealthy") ? ["You can also hide behind a creature at least one size larger."] : [])
     ],
     flags: { tokenUuid: t.uuid },
     buttons: [

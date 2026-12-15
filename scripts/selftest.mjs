@@ -29,7 +29,7 @@ import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
 import { showSteps } from "./selftest-show.mjs";
 import { jumpSteps, jumpUiSteps } from "./selftest-jumps.mjs";
 import { leapSteps } from "./selftest-leaps.mjs";
-import { teleportSteps, teleportUiSteps } from "./selftest-teleports.mjs";
+import { teleportSteps, teleportUiSteps, bookMoveSteps } from "./selftest-teleports.mjs";
 import { speedEffectSteps, compelSteps, spellSteps, companionSteps, spellUiSteps, areaSteps, classFeatureSteps } from "./selftest-spells.mjs";
 import { mountSteps, mountUiSteps } from "./selftest-mounts.mjs";
 import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
@@ -731,6 +731,7 @@ async function suiteSteps(t) {
     await h.resetStep("teleports");
     await teleportSteps(t, h);
     await teleportUiSteps(t, h);
+    await bookMoveSteps(t, h);
     await h.leave();
   });
   await t.feature("walls", async () => {

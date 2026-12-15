@@ -33,7 +33,17 @@ export const TELEPORTS = [
   { id: "warping-implosion", name: "Warping Implosion", names: ["Warping Implosion"], range: 120, sight: true },
   // Teleport to within 5 ft of a target within 30 ft.
   { id: "steel-wind", name: "Steel Wind Strike", names: ["Steel Wind Strike"], range: 35, sight: true },
-  { id: "fey-step", name: "Fey Step", names: ["Fey Step"], range: 30, sight: true, steedRange: 60 }
+  { id: "fey-step", name: "Fey Step", names: ["Fey Step"], range: 30, sight: true, steedRange: 60 },
+  // B43 28.2a. cost: movement spent ("half" Speed or feet). toVisited: only a square of this turn's path.
+  // toHolder: also next to a creature holding one of the caster's maps. beside: next to a chosen creature.
+  { id: "portal-jumper", name: "Portal Step", names: ["Portal Step", "Portal Jumper"], range: 15, sight: true, cost: 15, oncePerTurn: true },
+  { id: "portal-jump", name: "Portal Jump", names: ["Portal Jump", "Mapping Magic"], range: 10, sight: true, cost: "half",
+    toHolder: { effects: ["Carrying Magical Map", "Carrying Superior Map"], item: "Adventurer's Atlas", within: 30, land: 5 } },
+  { id: "winding-path", name: "Boots of the Winding Path", names: ["Boots of the Winding Path"], range: 15, sight: true, toVisited: true },
+  { id: "djinnis-escape", name: "Djinni's Escape", names: ["Djinni's Escape"], range: 30, sight: true },
+  { id: "inspired-eclipse", name: "Inspired Eclipse", names: ["Inspired Eclipse"], range: 30, sight: true },
+  { id: "bloodthirst", name: "Bloodthirst", names: ["Bloodthirst"], range: 30, sight: true, beside: { within: 30, land: 5 } },
+  { id: "benign-transposition", name: "Benign Transposition", names: ["Benign Transposition"], range: 30, sight: true }
 ];
 
 /** A stat block teleport: "teleports up to 30 feet to an unoccupied space it can see". */
@@ -80,9 +90,29 @@ export function listTeleports(creature) {
   return out;
 }
 
-/** Where a creature comes back: its old space, or the nearest free one. */
-export function returnSpot(from, free, size) {
-  for (const { dx, dy } of rings(10)) {
+/** Movement a teleport costs, in feet: half Speed (round down), a fixed number, or nothing. */
+export const teleportCostFeet = (trait, speed) => trait?.cost === "half" ? Math.floor(speed / 2) : trait?.cost ?? 0;
+
+/** Why a teleport that costs movement or is once per turn can't be taken now, or null. */
+export function costRefusal(trait, { speed, left, usedTurn }) {
+  if (trait?.oncePerTurn && usedTurn) return `${trait.name}: once per turn`;
+  const feet = teleportCostFeet(trait, speed);
+  if (!trait?.cost) return null;
+  if (!speed) return `${trait.name}: not at Speed 0`;
+  return left < feet ? `${trait.name}: costs ${feet} ft of movement, ${left} ft left` : null;
+}
+
+/** Why the landing space breaks the teleport's own rule, or null. */
+export function placeRefusal(trait, { feet, visited = false, holderNear = false, besideNear = false }) {
+  if (trait?.toVisited && !visited) return `${trait.name}: only a space you were in this turn`;
+  if (trait?.toHolder && feet > trait.range && !holderNear) return `${trait.name}: ${trait.range} ft, or within ${trait.toHolder.land} ft of a creature holding your map`;
+  if (trait?.beside && !besideNear) return `${trait.name}: land within ${trait.beside.land} ft of the Bloodied enemy`;
+  return null;
+}
+
+/** Where a creature comes back: its old space, or the nearest free one. `within`: rings of squares to search. */
+export function returnSpot(from, free, size, within = 10) {
+  for (const { dx, dy } of rings(within)) {
     const spot = { ...from, x: from.x + dx * size, y: from.y + dy * size };
     if (free(spot)) return spot;
   }
@@ -100,10 +130,12 @@ export function matchTeleport(list, names) {
 
 /**
  * Regions the GM named "no teleport" (no way in or out) or "no teleport in" (Forbiddance: no way in).
- * @param {{name:string, from:boolean, to:boolean}[]} regions  which end of the teleport each region holds
+ * A dnd5e antimagic area (28.2a) blocks a teleport into or out of it.
+ * @param {{name:string, from:boolean, to:boolean, antimagic?:boolean}[]} regions  which end of the teleport each region holds
  */
 export function regionBlock(regions) {
   for (const r of regions) {
+    if (r.antimagic && (r.from || r.to)) return r.name;
     const name = norm(r.name);
     if (!name.includes("no teleport")) continue;
     if (r.to || (!name.includes("no teleport in") && r.from)) return r.name;

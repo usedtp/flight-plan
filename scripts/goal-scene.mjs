@@ -15,6 +15,7 @@ import { summarise, canReadyNow, chainFacts, hasSummonBeast } from "./goal-tree.
 import { holdsOn } from "./grapple.mjs";
 import { teleportOn, teleportsOf } from "./teleport.mjs";
 import { answerOf } from "./walls-core.mjs";
+import { baseName } from "./teleport-core.mjs";
 
 /** Conditions of allies the goal End a condition can ask about (05b 18.4). */
 const ENDABLE = ["poisoned", "blinded", "deafened", "paralyzed", "grappled", "charmed", "frightened", "stunned", "petrified", "exhaustion"];
@@ -150,6 +151,14 @@ function helperFacts(tokenDoc) {
 }
 
 /** The goal-tree summary of a token (05b 18.0). */
+/** Tag Team (05e 28.2b): willing allies within 5 ft a Help action may swap places with. */
+function withTagTeam(tokenDoc, summary) {
+  const has = Array.from(tokenDoc.actor?.items ?? []).some(i => ["emerald enclave fledgling", "tag team"].includes(baseName(i.name)));
+  summary.tagTeam = has ? Array.from(tokenDoc.parent?.tokens ?? []).filter(t => t.id !== tokenDoc.id && t.actor && !t.hidden
+    && !isHostile(tokenDoc.disposition, t.disposition) && tokenDistance(tokenDoc, t) <= 5).map(t => ({ id: t.id, name: t.name })) : [];
+  return summary;
+}
+
 export function summaryFor(tokenDoc) {
   const combat = activeCombat(tokenDoc.parent);
   const inCombat = new Set(Array.from(combat?.combatants ?? [], c => c.tokenId));
@@ -166,6 +175,6 @@ export function summaryFor(tokenDoc) {
   try {
     canReady = featureMovesOn() && canReadyNow({ combat: !!combat, ownTurn: !!combat && isTurnOf(tokenDoc), reactionUsed: reactionUsed(tokenDoc), cantReact: cantReact(tokenDoc) });
   } catch (err) { log().warn("goal-scene: could not read the Reaction", { message: err.message }); }
-  return summarise(tokenDoc.actor, { canReady, mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), ...who, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
-    allies: allies.map(t => ({ id: t.id, name: t.name })) });
+  return withTagTeam(tokenDoc, summarise(tokenDoc.actor, { canReady, mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), ...who, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
+    allies: allies.map(t => ({ id: t.id, name: t.name })) }));
 }

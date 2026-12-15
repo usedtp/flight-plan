@@ -7,8 +7,9 @@ import { spaceVerdict } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { activeCombat, label, origin, spaceCenters, tokenDistance } from "./tokens.mjs";
-import { listTeleports, matchTeleport, norm, regionBlock, rings } from "./teleport-core.mjs";
+import { activeCombat, label, ledger, origin, remainingFor, spaceCenters, speedFor, tokenDistance, turnKey, updateLedger } from "./tokens.mjs";
+import { costRefusal, listTeleports, matchTeleport, norm, placeRefusal, regionBlock, rings, teleportCostFeet } from "./teleport-core.mjs";
+import { isHostile } from "./geometry.mjs";
 import { canSee } from "./sight.mjs";
 import { occupantAt } from "./spaces.mjs";
 import { getOverride, countAs, setOverride } from "./override.mjs";
@@ -61,7 +62,47 @@ export function teleportFeet(tokenDoc, from, to) {
 
 function regionsAt(tokenDoc, from, to) {
   const inside = (r, pos) => { const p = spaceCenters(tokenDoc, pos)[0]; return !!r.polygonTree?.testPoint(p); };
-  return Array.from(tokenDoc.parent?.regions ?? []).map(r => ({ name: r.name, from: inside(r, from), to: inside(r, to) }));
+  return Array.from(tokenDoc.parent?.regions ?? []).map(r => ({ name: r.name, from: inside(r, from), to: inside(r, to),
+    antimagic: Array.from(r.behaviors ?? []).some(b => b.type === "dnd5e.antimagic" && !b.disabled) }));
+}
+
+/** The square this position covers was in this turn's movement. */
+const visited = (tokenDoc, to) => [...(tokenDoc.movementHistory ?? []), tokenDoc._source]
+  .some(s => Math.abs(s.x - to.x) < 1 && Math.abs(s.y - to.y) < 1);
+
+/** Creatures within `within` ft of the start holding the teleporter's map (Portal Jump). */
+function holderNear(tokenDoc, from, to, rule) {
+  return Array.from(tokenDoc.parent?.tokens ?? []).some(h => h.id !== tokenDoc.id && h.actor
+    && (rule.effects.some(n => activeEffects(h.actor).some(e => norm(e.name) === norm(n)))
+      || Array.from(h.actor.items ?? []).some(i => norm(i.name) === norm(rule.item)))
+    && tokenDistance(tokenDoc, h, { posA: from }) <= rule.within
+    && tokenDistance(h, tokenDoc, { posB: to }) <= rule.land);
+}
+
+/** A Bloodied enemy within `within` ft of the start with the landing square within 5 ft of it (Bloodthirst). */
+function besideNear(tokenDoc, from, to, rule) {
+  return Array.from(tokenDoc.parent?.tokens ?? []).some(e => {
+    const hp = e.actor?.system?.attributes?.hp;
+    return e.id !== tokenDoc.id && hp && isHostile(tokenDoc.disposition, e.disposition) && hp.value > 0 && hp.value <= (hp.effectiveMax ?? hp.max) / 2
+      && tokenDistance(tokenDoc, e, { posA: from }) <= rule.within && tokenDistance(e, tokenDoc, { posB: to }) <= rule.land;
+  });
+}
+
+/** Movement cost and once-a-turn rules, and where the landing space may be (05e 28.2a). */
+function featureProblem(tokenDoc, from, to, trait) {
+  if (!trait) return null;
+  if (trait.cost || trait.oncePerTurn) {
+    const usedTurn = tokenDoc.getFlag?.(MODULE_ID, "teleportUsed")?.[trait.id] === turnKey();
+    const why = activeCombat(tokenDoc.parent) ? costRefusal(trait, {
+      speed: speedFor(tokenDoc.actor, ["walk"]), left: remainingFor(tokenDoc, ["walk"]), usedTurn }) : null;
+    if (why) return { kind: "cost", why };
+  }
+  const why = placeRefusal(trait, {
+    feet: teleportFeet(tokenDoc, from, to), visited: !!trait.toVisited && visited(tokenDoc, to),
+    holderNear: !!trait.toHolder && holderNear(tokenDoc, from, to, trait.toHolder),
+    besideNear: !!trait.beside && besideNear(tokenDoc, from, to, trait.beside)
+  });
+  return why ? { kind: "place", why } : null;
 }
 
 export const shackled = actor => activeEffects(actor).some(e => norm(e.name) === norm(SHACKLES));
@@ -78,7 +119,10 @@ export function teleportProblem(tokenDoc, from, to, trait = null, { range = null
   if (shackled(actor)) return { kind: "shackles", why: `${SHACKLES}: can't teleport` };
   const max = range ?? trait?.range ?? null;
   const feet = teleportFeet(tokenDoc, from, to);
-  if (max && feet > max + 1e-6) return { kind: "range", why: `${name} ${Math.round(feet)} ft: range ${max} ft` };
+  const mapped = trait?.toHolder && holderNear(tokenDoc, from, to, trait.toHolder);
+  if (max && feet > max + 1e-6 && !mapped) return { kind: "range", why: `${name} ${Math.round(feet)} ft: range ${max} ft` };
+  const feature = featureProblem(tokenDoc, from, to, trait);
+  if (feature) return feature;
   const region = regionBlock(regionsAt(tokenDoc, from, to));
   if (region) return { kind: "region", why: `${name}: blocked by ${region}` };
   if (trait?.sight && canSee(tokenDoc, tokenDoc, { from, to, unhidden: true }) === false
@@ -212,6 +256,11 @@ export async function onTeleported(msg) {
   if (!t || !teleportOn() || (user && !user.isGM && !t.testUserPermission(user, "OWNER"))) return;
   const trait = teleportsOf(t).find(x => x.id === msg.traitId);
   if (!trait) return;
+  if ((trait.cost || trait.oncePerTurn) && activeCombat(t.parent)) {
+    const feet = teleportCostFeet(trait, speedFor(t.actor, ["walk"]));
+    if (feet) await updateLedger(t, { extra: feet, note: `${trait.name} (${feet} ft)` });
+    if (trait.oncePerTurn) await t.setFlag(MODULE_ID, "teleportUsed", { [trait.id]: turnKey() });
+  }
   if (trait.smoke) {
     await postCard({
       kind: "smoke", whisper: gmIds(), title: "Cape of the Mountebank",

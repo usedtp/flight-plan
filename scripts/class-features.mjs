@@ -15,6 +15,7 @@ import { dash, featureMovesOn, tokenOfActor } from "./spells.mjs";
 import { blink, freeSpot, pickSpace, teleportFeet } from "./teleport.mjs";
 import { displace, footprint } from "./forced.mjs";
 import { returnSpot } from "./teleport-core.mjs";
+import { goneDue, hustlePasses, passesAll } from "./book-moves-core.mjs";
 import { ambushBonus, branchesFit, cloakReturn, fleetStepFits, isLunging, steadyAim, transpositionFits } from "./class-features-core.mjs";
 
 const norm = s => String(s ?? "").replace(/’/g, "'").trim().toLowerCase();
@@ -34,11 +35,16 @@ const ask = (t, what, extra = {}) => toGM({ type: "classFeature", what, tokenUui
 /*  Cloak of Shadows                            */
 /* -------------------------------------------- */
 
-const cloaked = actor => !!effectNamed(actor, "Cloak of Shadows");
+const cloaked = actor => passesAll({ effects: activeEffects(actor).map(e => e.name), items: itemNames(actor) });
 
 /** dnd5e.determineOccupiedGridSpaceBlocking: nobody blocks a cloaked mover. */
 export function cloakBlocking(gridSpace, token, options, found) {
-  if (cloaked(token?.document?.actor)) found.clear();
+  const actor = token?.document?.actor;
+  if (cloaked(actor)) found.clear();
+  // Hustle: through the space of a larger creature.
+  else for (const o of Array.from(found ?? [])) {
+    if (hustlePasses(itemNames(actor), actor?.system?.traits?.size, o.document?.actor?.system?.traits?.size)) found.delete(o);
+  }
 }
 
 /** dnd5e.determineOccupiedGridSpaceDifficult: every creature's space, friend or foe, costs extra. */
@@ -57,6 +63,9 @@ export async function cloakTurnEnd(t) {
   if (!back) return;
   await displace(t, [{ ...footprint(t), x: back.x / canvas.grid.size, y: back.y / canvas.grid.size }], { elevation: back.elevation });
   record("cloak.back", { token: t.uuid, x: back.x, y: back.y });
+  if (effectNamed(t.actor, "Frozen Haunt") || activeEffects(t.actor).some(e => e.name.startsWith("Frozen Haunt"))) {
+    await postCard({ kind: "frozenhaunt", whisper: gmIds(), title: "Frozen Haunt", lines: [`${label(t)} ended its turn inside a creature: 1d10 Force damage.`], flags: { tokenUuid: t.uuid } });
+  }
 }
 
 /* -------------------------------------------- */
@@ -172,14 +181,23 @@ async function offerBranches(t, combat) {
 
 const branchesDC = actor => 8 + (Number(actor.system?.abilities?.str?.mod) || 0) + (Number(actor.system?.attributes?.prof) || 0);
 
-/** GM side, a turn has ended: whoever was gone until then comes back. */
-export async function returnGone(combat, prior, { all = false } = {}) {
+/** GM side, a turn changed: whoever was gone until then comes back. */
+export async function returnGone(combat, prior, { all = false, current = null } = {}) {
   for (const c of Array.from(combat.combatants)) {
     const t = c.token;
     const gone = t?.getFlag(MODULE_ID, "gone");
     if (!gone) continue;
-    if (!all && !(gone.until.combatantId === prior?.combatantId && prior.round >= gone.until.round)) continue;
+    if (!all && !goneDue(gone, { prior, current })) continue;
     await bringBack(t, gone);
+  }
+}
+
+/** GM side: an effect that held a creature away has ended (Banishment's Concentration). */
+export async function returnForEffect(uuid) {
+  for (const c of Array.from(activeCombat()?.combatants ?? [])) {
+    const t = c.token;
+    const gone = t?.getFlag(MODULE_ID, "gone");
+    if (gone && goneDue(gone, { effect: uuid })) await bringBack(t, gone);
   }
 }
 
@@ -190,10 +208,20 @@ async function bringBack(t, gone) {
   if (gone.incapacitated) await t.actor?.toggleStatusEffect("incapacitated", { active: false });
   await t.unsetFlag(MODULE_ID, "gone");
   record("gone.back", { token: t.uuid, why: gone.why });
+  if (gone.land) {
+    await postCard({ kind: "goneland", whisper: owners(t), title: gone.why, lines: [`${label(t)} is back. It may appear anywhere within ${gone.land} ft of where it left.`],
+      flags: { tokenUuid: t.uuid, from: gone.from, within: gone.land },
+      buttons: [{ action: "fp-bm-land", label: "Pick another spot", icon: "fa-solid fa-location-crosshairs", owner: t.uuid },
+        { action: "fp-bm-skip", label: "Stay here", icon: "fa-solid fa-check", owner: t.uuid }] });
+  }
 }
 
-/** GM side: take a creature away until the end of `until`'s next turn. */
-export async function sendAway(t, until, why) {
+/**
+ * GM side: take a creature away until the end of `until`'s next turn.
+ * at "turnStart": until that creature's next turn starts; at "effectEnds": until `effect` (a uuid) is deleted.
+ * land: the owner may pick a spot within this many feet on return.
+ */
+export async function sendAway(t, until, why, { at = null, effect = null, land = 0 } = {}) {
   const combat = activeCombat(t.parent);
   const c = combat && Array.from(combat.combatants).find(x => x.tokenId === until.id);
   if (!c || t.getFlag(MODULE_ID, "gone")) return;
@@ -201,7 +229,8 @@ export async function sendAway(t, until, why) {
   // Its own current turn doesn't count: the next one does.
   const round = combat.round + (index <= combat.turn ? 1 : 0);
   const incapacitated = !t.actor.statuses.has("incapacitated");
-  await t.setFlag(MODULE_ID, "gone", { from: { x: t._source.x, y: t._source.y, elevation: t._source.elevation ?? 0 }, until: { combatantId: c.id, round }, why, incapacitated });
+  const held = at === "effectEnds" ? { at, effect } : { ...(at ? { at } : {}), combatantId: c.id, round };
+  await t.setFlag(MODULE_ID, "gone", { from: { x: t._source.x, y: t._source.y, elevation: t._source.elevation ?? 0 }, until: held, why, incapacitated, ...(land ? { land } : {}) });
   await t.update({ hidden: true });
   if (incapacitated) await t.actor.toggleStatusEffect("incapacitated", { active: true });
   record("gone", { token: t.uuid, why });

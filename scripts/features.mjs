@@ -8,10 +8,11 @@ import { FAMILIAR_SIGHT_CHOICES } from "./familiar-sight-core.mjs";
 import { clearLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
 import { cloakTurnEnd, hasSurge, onClassFeatureMessage, openSurgeMenu, onTurnStartFeatures, registerClassButtons, registerClassHooks, returnGone } from "./class-features.mjs";
+import { onBookAttack, onBookEffect, onBookEffectGone, onBookHp, onBookMessage, onBookMove, onBookPreHp, onBookTurnEnd, onBookUse, openReverseGravity, registerBookButtons } from "./book-moves.mjs";
 import { keepAloft, onDismountMessage, onInfluenceMessage, onMountDashMessage, onMountEffect, onMountCombatStart, onMountForced, onMountMessage, onMountMove, onTokenGone, onTokenHud, registerMountButtons } from "./mounts.mjs";
 import { onUrgeMessage, registerExploreButtons } from "./explore.mjs";
 import { registerLeapButtons } from "./leaps.mjs";
-import { afterForced } from "./forced.mjs";
+import { afterForced, swapBlink } from "./forced.mjs";
 import { dropLinked } from "./spaces.mjs";
 import { isSkipped, skipEntry, turnGroup } from "./companions.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
@@ -26,7 +27,7 @@ import { askFearSource, pickFearSource } from "./fear.mjs";
 import { onTurnEndSpaces, undoProne } from "./spaces.mjs";
 import { clearReaction, markTracker, onAttackRoll, onReactionActivity, onReactionMessage } from "./reaction.mjs";
 import { markPlans, onPlanChange } from "./plan-mark.mjs";
-import { surge, answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride, getOverride } from "./override.mjs";
+import { gravity, surge, answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride, getOverride } from "./override.mjs";
 import { accept, applyAccept, applyCheckOption, applyResult, decide, resolveNow, rollCheck, setMode, useOption } from "./checks.mjs";
 import { applyAlacrity, chooseDesignated, confirmHit, expireEffects, onAuraActivity, onAuraMessage, onHitMessage, onHitRoll, clearEffects } from "./blocks.mjs";
 import { executePlan, isBusy, resolvePause, running } from "./execute.mjs";
@@ -37,7 +38,7 @@ import { allowHide, keepHidden, markFound, markNotFound, onHiddenMove, onHideAtt
 import { allowSkipped } from "./oa-skip.mjs";
 import { markDone } from "./requests.mjs";
 import { ensureHaltStatus, guardButton, guardSkipButton, haltBackButton, haltButton, liftHalt, onStrikeMessage, onStrikeMove, onStrikeRoll, strikeButton } from "./strikes.mjs";
-import { allowTeleport, bringButton, bringDoneButton, onBringMessage, onDnd5ePostTeleport, onDnd5eTeleport, onRefused, onTeleportCost, onTeleported } from "./teleport.mjs";
+import { allowTeleport, blink, bringButton, bringDoneButton, onBringMessage, onDnd5ePostTeleport, onDnd5eTeleport, onRefused, onTeleportCost, onTeleported } from "./teleport.mjs";
 import { clearStale, onExtraActivity, onExtraAttack, onExtraMessage, onReadyMessage, onReadiedMessage, onLetGoReadied, onSkipMessage, planExtra, requestReadied, skipButton, allowExtraButton, allyButton, onTurnStartReady, onReadyConcentrationEnd, registerReadyQuery } from "./extra.mjs";
 import { answerCard, onWallAsk } from "./walls.mjs";
 import { refreshPlanner } from "./planner.mjs";
@@ -319,7 +320,7 @@ const featureMessages = () => ({
     extraOffer: onExtraMessage, extraSkip: onSkipMessage, ready: onReadyMessage, readied: onReadiedMessage, letGoReadied: onLetGoReadied,
     routeRequest: onRouteRequest, routeWithdraw: onRouteWithdraw, undash: onUndashMessage,
     dash: onDashMessage, feather: onFeatherMessage, charge: onChargeMessage, stepWind: onStepMessage,
-    classFeature: onClassFeatureMessage, mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, urge: onUrgeMessage, mountDash: onMountDashMessage,
+    classFeature: onClassFeatureMessage, bookMove: onBookMessage, mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, urge: onUrgeMessage, mountDash: onMountDashMessage,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
 });
 
@@ -389,6 +390,7 @@ export async function answerSpot(message, answer) {
 
 export function registerFeatureButtons() {
   registerClassButtons();
+  registerBookButtons();
   handlers["fp-allow"] = gmOnly(m => allowOverSpeed(m));
   handlers["fp-data-fix"] = gmOnly(m => dataFixButton(m));
   handlers["fp-data-leave"] = gmOnly(m => dataLeaveButton(m));
@@ -516,8 +518,17 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("deleteToken", onTokenGone);
   hook("renderTokenHUD", onTokenHud, QUIET);
   afterForced.fn = onMountForced;
+  swapBlink.fn = blink;
   surge.has = hasSurge;
   surge.open = openSurgeMenu;
+  gravity.open = openReverseGravity;
+  hook("dnd5e.postUseActivity", onBookUse);
+  hook("dnd5e.rollAttackV2", onBookAttack);
+  // Must answer at once: keeps the old Hit Points for the update hook.
+  Hooks.on("preUpdateActor", onBookPreHp);
+  hook("updateActor", onBookHp, QUIET);
+  hook("createActiveEffect", onBookEffect);
+  hook("deleteActiveEffect", onBookEffectGone);
   hook("combatStart", onMountCombatStart);
   Hooks.on("dnd5e.determineOccupiedGridSpaceBlocking", dropLinked);
   Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
@@ -552,8 +563,8 @@ export function registerFeatureHooks(rerender = () => {}) {
     if (prior?.combatantId && current?.combatantId) {
       await expireEffects(combat, prior, current);
       const before = Array.from(combat.combatants).find(c => c.id === prior.combatantId);
-      for (const ended of turnGroup(combat, before)) { await cloakTurnEnd(ended); await onTurnEndSpaces(ended); }
-      await returnGone(combat, prior);
+      for (const ended of turnGroup(combat, before)) { await cloakTurnEnd(ended); await onTurnEndSpaces(ended); await onBookTurnEnd(ended); }
+      await returnGone(combat, prior, { current });
       await onTurnChangeCompel(combat, prior, current);
     }
     await clearStale(combat);
@@ -577,6 +588,7 @@ export function registerFeatureHooks(rerender = () => {}) {
     const follow = log().guard("mount move", () => onMountMove(tokenDoc, movement, operation));
     // A rider carried along (or put down) did not move by itself.
     if (operation?.[MODULE_ID]?.mountFollow) return game.user.isActiveGM ? checkHolds() : follow;
+    if (game.user.isActiveGM) await log().guard("manacle move", () => onBookMove(tokenDoc, movement));
     // Drag followers and end grapples the move broke. Not the work of the player's browser.
     const holds = game.user.isActiveGM ? log().guard("hold move", () => onHoldMove(tokenDoc, movement, operation)) : null;
     // Polearm Master, for moves Flight Plan did not run. Read the override before it is spent.

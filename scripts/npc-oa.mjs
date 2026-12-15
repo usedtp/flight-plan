@@ -2,6 +2,7 @@
  * When the GM moves an NPC out of a player character's reach, tell only the GM,
  * with a Grant button per character. Nothing is shown to players unless the GM clicks it.
  */
+import { warCasterFits } from "./book-moves-core.mjs";
 import { MODULE_ID, record } from "./movement-log.mjs";
 import { findOpportunityAttacks, isHostile } from "./geometry.mjs";
 import { activeCombat, canReact, extraMoveOf, label, reachTester, strip } from "./tokens.mjs";
@@ -81,7 +82,9 @@ export async function onMoveToken(tokenDoc, movement, operation, user) {
     flags: { npc: tokenDoc.uuid, pcs: left.map(p => p.uuid), back },
     buttons: [
       ...leavers.map(p => ({ action: "fp-grant", label: `Grant to ${label(p)}`, icon: "fa-solid fa-hand-fist", data: p.uuid })),
-      ...[...skipped.keys()].map(p => ({ action: "fp-grant", label: `Allow anyway: grant to ${label(p)}`, icon: "fa-solid fa-unlock-keyhole", data: p.uuid }))
+      ...[...skipped.keys()].map(p => ({ action: "fp-grant", label: `Allow anyway: grant to ${label(p)}`, icon: "fa-solid fa-unlock-keyhole", data: p.uuid })),
+      // Reactive Spell (War Caster): a spell instead of the Opportunity Attack.
+      ...leavers.filter(p => warCasterFits(Array.from(p.actor?.items ?? [], i => i.name))).map(p => ({ action: "fp-bm-warcast", label: `Cast a spell instead (War Caster): ${label(p)}`, icon: "fa-solid fa-wand-sparkles", data: p.uuid }))
     ]
   });
 }

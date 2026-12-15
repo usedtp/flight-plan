@@ -39,8 +39,8 @@
     "live": "jumps"
   },
   "teleports": {
-    "files": ["scripts/selftest-teleports.mjs", "scripts/teleport.mjs", "scripts/teleport-core.mjs"],
-    "node": ["tests/teleport.test.mjs"],
+    "files": ["scripts/selftest-teleports.mjs", "scripts/teleport.mjs", "scripts/teleport-core.mjs", "scripts/book-moves.mjs", "scripts/book-moves-core.mjs"],
+    "node": ["tests/teleport.test.mjs", "tests/b43-release2.test.mjs"],
     "live": "teleports",
     "rare": true
   },

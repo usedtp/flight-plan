@@ -55,7 +55,9 @@ function search(tokenDoc, info, summary, picks) {
     if (!chosen) return;
     target = targetBody(tokenDoc, chosen.id);
   }
-  info.actions = [roll(skill.name, "Search action, Wisdom", skill.key)];
+  // Quick Search (Observant): Search as a Bonus Action.
+  const quick = (summary.features ?? []).includes("Observant");
+  info.actions = [roll(skill.name, quick ? "Search as Action or Bonus Action (Quick Search), Wisdom" : "Search action, Wisdom", skill.key)];
   spotsFor(tokenDoc, info, (base, s) => searchSpots({ ...base, target, sees: (square, to) => s.sees(to, square) }));
 }
 

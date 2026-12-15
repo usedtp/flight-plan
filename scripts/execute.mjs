@@ -204,7 +204,8 @@ export async function executePlan(msg) {
           .map(strip);
         const jumpTo = plan.teleports.find(t => t.to === seg.to && t.from === seg.from);
         // Only the step through an answered wall ignores walls.
-        const throughWall = !jumpTo && walls?.passes.some(p => p.step > seg.from && p.step <= seg.to);
+        // Blade of Disaster passes walls and Wall of Force.
+        const throughWall = !jumpTo && (/blade of disaster/i.test(tokenDoc.name) || walls?.passes.some(p => p.step > seg.from && p.step <= seg.to));
         const done = await tokenDoc.move(piece, jumpTo ? { autoRotate: false, constrainOptions: { ignoreWalls: true } }
           : { autoRotate: true, showRuler: true, ...(throughWall ? { constrainOptions: { ignoreWalls: true } } : {}) });
         const id = tokenDoc.movement?.id;

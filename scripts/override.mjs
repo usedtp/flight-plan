@@ -97,6 +97,9 @@ export async function onOtherMove(tokenDoc, movement) {
 /** Set by features.mjs (class features), so this file need not import it. */
 export const surge = { has: () => false, open: null };
 
+/** Set by features.mjs (Reverse Gravity), so this file need not import it. */
+export const gravity = { open: null };
+
 /** GM bar: the Override menu. */
 export async function openOverrideMenu(tokenDoc) {
   const o = getOverride(tokenDoc);
@@ -111,7 +114,8 @@ export async function openOverrideMenu(tokenDoc) {
     content,
     buttons: [
       ...(wallCrossingOn() ? [{ action: "walls", label: "Wall answers" }] : []),
-      ...(surge.has(tokenDoc.actor) ? [{ action: "surge", label: "Wild Magic Surge" }] : [])
+      ...(surge.has(tokenDoc.actor) ? [{ action: "surge", label: "Wild Magic Surge" }] : []),
+      ...(gravity.open ? [{ action: "gravity", label: "Reverse Gravity" }] : [])
     ],
     ok: {
       label: "Apply",
@@ -127,6 +131,7 @@ export async function openOverrideMenu(tokenDoc) {
   if (!result) return;
   if (result === "walls") return openWallAnswers(tokenDoc.parent);
   if (result === "surge") return surge.open(tokenDoc);
+  if (result === "gravity") return gravity.open(tokenDoc);
   await clearOverride(tokenDoc);
   if (Object.keys(CHOICES).some(k => result[k])) await setOverride(tokenDoc, result, { untilEnd: result.untilEnd });
   if (result.left !== null) await setMovementLeft(tokenDoc, result.left);

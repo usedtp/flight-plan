@@ -37,6 +37,9 @@ export function goalCards(goal, summary, state) {
   if (state?.assist) cards += assistCard(state.assist, row);
   if (state?.away) cards += awayCard(state.away, row);
   if (state?.explore) cards += exploreCard(state.explore, row);
+  if (goal.id === "help" && summary?.tagTeam?.length) {
+    cards += `<div class="fp-card"><span class="fp-pill">Tag Team: swap places</span>${summary.tagTeam.map(a => row("tagteam", `data-token="${esc(a.id)}"`, { name: a.name, line2: "Swap places, no Opportunity Attack" }, false)).join("")}</div>`;
+  }
   cards += whenCard(goal, summary, state, choices.length > 0 && !pickedChoice, row);
   let steps = stepsFor(goal.id, state?.choice ?? null, spell, { ...summary, flank: !!state?.flank });
   if (state?.when === "ready") steps = steps.filter(x => x.id !== "who" && x.id !== "targets");

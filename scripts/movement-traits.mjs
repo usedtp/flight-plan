@@ -45,7 +45,9 @@ export const COMPEL = [
   { id: "transfix", effect: "Charmed & Incapacitated", item: "Transfix", kind: "toward", stop5: true, useAll: true, text: "Transfix: moves toward the caster to within 5 ft. Saves again before entering damaging terrain" },
   { id: "luring-song", effect: "Charmed & Incapacitated", item: "Luring Song", kind: "toward", stop5: true, useAll: true, text: "Luring Song: moves toward the harpy to within 5 ft, does not avoid Opportunity Attacks. Saves again before entering damaging terrain" },
   { id: "primal-fear", effect: "Frightened", item: "Primal Fear", kind: "note", text: "Primal Fear: only one of move, action or Bonus Action" },
-  { id: "compelled-duel", effect: "Compelled", item: "Compelled Duel", kind: "tether", feet: 30, text: "Compelled Duel: can't willingly move more than 30 ft from the caster" }
+  { id: "compelled-duel", effect: "Compelled", item: "Compelled Duel", kind: "tether", feet: 30, text: "Compelled Duel: can't willingly move more than 30 ft from the caster" },
+  { id: "enervation", effect: "Enervation", kind: "tetherWarn", feet: 60, text: "Enervation: ends if you end more than 60 ft from the caster" },
+  { id: "hypnotic-presence", effect: "Hypnotic Presence", kind: "tetherWarn", feet: 10, text: "Hypnotic Presence: ends if you end more than 10 ft from the caster" }
 ];
 
 /** Command words (2024 PHB). */
@@ -96,7 +98,15 @@ export const EXTRA_MOVES = [
   { id: "inspiring-movement", label: "Inspiring Movement", names: ["Inspiring Movement"], amount: "half", provokes: "never", reaction: true, ally: true },
   { id: "inspiring-ally", label: "Inspiring Movement (ally)", names: [], amount: "half", provokes: "never", reaction: true },
   { id: "mantle", label: "Mantle of Inspiration", names: ["Mantle of Inspiration"], amount: "full", provokes: "never", reaction: true, who: "targets" },
-  { id: "maneuvering-attack", label: "Maneuvering Attack", names: ["Maneuvering Attack", "Maneuver: Maneuvering Attack"], amount: "half", provokes: "notTarget", reaction: true, who: "choose" }
+  { id: "maneuvering-attack", label: "Maneuvering Attack", names: ["Maneuvering Attack", "Maneuver: Maneuvering Attack"], amount: "half", provokes: "notTarget", reaction: true, who: "choose" },
+  // B43 28.2e. amount may be a number of feet; speedKind: the Speed that counts.
+  { id: "swiftstride", label: "Swiftstride", names: [], amount: 10, provokes: "never", reaction: true },
+  { id: "masterful-shots", label: "Masterful Shots", names: [], amount: "half", provokes: "never", reaction: true },
+  { id: "prowl", label: "Prowl", names: ["Prowl"], amount: "half", provokes: "never", note: "At the end of this move it can take the Hide action." },
+  { id: "rallying-surge", label: "Rallying Surge", names: ["Action Surge"], needs: "Rallying Surge", amount: "half", provokes: "never", reaction: true, who: "choose" },
+  { id: "spur-beast", label: "Spur Beast", names: ["Spur Beast"], amount: "half", provokes: "normal", reaction: true, who: "choose", beast: true },
+  { id: "aquatic-charge", label: "Aquatic Charge", names: ["Aquatic Charge"], amount: "full", speedKind: "swim", provokes: "normal", toward: true },
+  { id: "improved-handling", label: "Improved Handling", names: [], amount: "full", provokes: "normal", reaction: true }
 ];
 
 /** Step of the Wind extras (2024 PHB). */
