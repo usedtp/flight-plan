@@ -5,7 +5,7 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { clipPath, forcedPath, overlaps, PRESETS, reducePath, sizeAllowed } from "./hold-core.mjs";
+import { clipPath, forcedPath, overlaps, PRESETS, presetRefusal, reducePath } from "./hold-core.mjs";
 import { activeCombat, gridFeet, label, origin, remainingFor, tokenDistance, updateLedger } from "./tokens.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
@@ -77,11 +77,13 @@ const plateOf = actor => Array.from(actor?.items ?? []).some(i => norm(i.name) =
  * @param {boolean} [o.noAsk]     don't offer Dwarven Plate
  * @returns {Promise<{moved:number, stoppedBy:string|null, pending?:boolean}|null>}
  */
-export async function forcedMove(token, { from = null, feet, direction = "away", prone = false, ignore = false, noAsk = false, maxSize = null, label: name = "That" } = {}) {
+export async function forcedMove(token, { from = null, feet, direction = "away", prone = false, ignore = false, noAsk = false, maxSize = null, smallerThanSource = false, label: name = "That" } = {}) {
   const tokenDoc = token?.document ?? token;
   if (!tokenDoc || !Number.isFinite(feet) || feet < 0 || (feet === 0 && !prone)) return null;
-  if (!sizeAllowed(maxSize, tokenDoc.actor?.system?.traits?.size)) {
-    ui.notifications.warn(`Flight Plan: Too big for ${name}.`);
+  const refusal = presetRefusal({ maxSize, smallerThanSource, label: name },
+    { targetSize: tokenDoc.actor?.system?.traits?.size, userSize: (from?.document ?? from)?.actor?.system?.traits?.size });
+  if (refusal) {
+    ui.notifications.warn(`Flight Plan: ${refusal}.`);
     return null;
   }
   if (!game.user.isGM) {
@@ -232,7 +234,14 @@ export async function openForcedMenu(tokenDoc) {
   const direction = preset ? (["away", "toward"].includes(preset.mode) ? preset.mode : r.direction) : r.direction;
   let feet = preset?.feet ?? r.feet;
   if (r.out !== null && from) feet = Math.max(0, r.out + canvas.grid.distance - tokenDistance(from, tokenDoc));
-  return forcedMove(tokenDoc, { from, feet, direction, prone: r.prone || !!preset?.prone, ignore: r.ignore, maxSize: preset?.maxSize, label: preset?.label });
+  const result = await forcedMove(tokenDoc, { from, feet, direction, prone: r.prone || !!preset?.prone, ignore: r.ignore, maxSize: preset?.maxSize, smallerThanSource: !!preset?.smallerThanSource, label: preset?.label });
+  // Telekinesis and the like: Restrained until the end of the source's next turn. The GM lifts it then.
+  if (result && !result.pending && preset?.restrain === "sourceEnd" && tokenDoc.actor && !tokenDoc.actor.statuses.has("restrained")) {
+    await tokenDoc.actor.toggleStatusEffect("restrained", { active: true });
+    ui.notifications.info(`Flight Plan: ${label(tokenDoc)} is Restrained until the end of ${from ? label(from) : "the caster"}'s next turn.`);
+  }
+  if (result && preset?.grapple) ui.notifications.info(`Flight Plan: ${label(tokenDoc)} is Grappled (escape DC ${preset.grapple.dc}). Set the hold from the Grapple menu.`);
+  return result;
 }
 
 /** GM bar: Swap the selected creature with another. */

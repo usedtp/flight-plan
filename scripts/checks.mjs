@@ -10,7 +10,7 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { cardContent, postCard } from "./cards.mjs";
 import { activeCombat, label, tokenDistance, turnKey } from "./tokens.mjs";
 import { traitById } from "./roll-traits.mjs";
-import { applyOption, autoAdvantage, autoDisadvantage, floorFor, optionsFor, penaltiesFor, poolItem, raiseTotal, replacedKept } from "./roll-options.mjs";
+import { addAmount, applyOption, autoAdvantage, autoBonusFor, autoDisadvantage, floorFor, optionsFor, penaltiesFor, poolItem, raiseTotal, replacedKept } from "./roll-options.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
 import { fearInSight } from "./fear.mjs";
@@ -30,7 +30,7 @@ const rollLabel = ({ type, key }) => {
 const whisperFor = tokenDoc => game.users.filter(u => u.isGM || tokenDoc.testUserPermission(u, "OWNER")).map(u => u.id);
 
 /** The parts of a creature the roll options read. */
-export function holderOf(actor) {
+export function holderOf(actor, tokenDoc = actor?.token ?? null) {
   const items = Array.from(actor?.items ?? [], i => {
     const max = Number(i.system?.uses?.max) || 0;
     return { id: i.id, name: i.name, uses: { max, value: max ? Number(i.system.uses.value ?? max - (i.system.uses.spent ?? 0)) : 0 } };
@@ -39,8 +39,33 @@ export function holderOf(actor) {
   const effects = active.map(e => e.name);
   const numeric = active.filter(e => (e.system?.changes ?? e.changes ?? []).length).map(e => e.name);
   const spent = active.filter(e => e.flags?.[MODULE_ID]?.saveUsed).map(e => e.name);
-  return { items, effects, numeric, spent, str: Number(actor?.system?.abilities?.str?.value) || 0, flags: actor?.flags?.dnd5e ?? {}, inspiration: hasInspiration(actor) };
+  const combat = activeCombat(tokenDoc?.parent);
+  const used = actor?.getFlag?.(MODULE_ID, "roundUsed");
+  const roundUsed = combat && used?.round === `${combat.id}:${combat.round}` ? used.ids : [];
+  const near = Array.from(tokenDoc?.parent?.tokens ?? [])
+    .filter(t => t.id !== tokenDoc.id && t.actor && !t.hidden)
+    .map(t => ({
+      friendly: t.disposition === tokenDoc.disposition, distance: tokenDistance(tokenDoc, t),
+      items: Array.from(t.actor.items, i => i.name), effects: Array.from(t.actor.appliedEffects ?? t.actor.effects ?? [], e => e.name)
+    }));
+  // Familiar Friend: a friendly creature within 5 ft named or typed as a familiar.
+  const familiarNear = near.some(n => n.friendly && n.distance <= 5)
+    && Array.from(tokenDoc?.parent?.tokens ?? []).some(t => t.id !== tokenDoc.id && t.disposition === tokenDoc.disposition
+      && /familiar/i.test(`${t.name} ${t.actor?.name ?? ""}`) && tokenDistance(tokenDoc, t) <= 5);
+  return {
+    items, effects, numeric, spent, near, roundUsed, familiarNear, str: Number(actor?.system?.abilities?.str?.value) || 0,
+    intMod: Number(actor?.system?.abilities?.int?.mod) || 0, prof: Number(actor?.system?.attributes?.prof) || 0,
+    flags: actor?.flags?.dnd5e ?? {}, inspiration: hasInspiration(actor)
+  };
 }
+
+/** The creature a card is about, as the roll options read it (type, items, effects, damage types). */
+export const sourceOf = (tokenDoc, damageTypes = []) => ({
+  type: tokenDoc?.actor?.system?.details?.type?.value ?? "",
+  items: Array.from(tokenDoc?.actor?.items ?? [], i => i.name),
+  effects: Array.from(tokenDoc?.actor?.appliedEffects ?? tokenDoc?.actor?.effects ?? [], e => e.name),
+  damageTypes
+});
 
 function checkContext(check, actor) {
   const ability = check.roll.type === "skill"
@@ -63,7 +88,7 @@ export function openOptions(check, tokenDoc) {
       distance: self ? 0 : tokenDistance(by, tokenDoc),
       reactionFree: !reactionUsed(by) && !cantReact(by)
     };
-    for (const trait of optionsFor(ctx, holderOf(by.actor), rel)) {
+    for (const trait of optionsFor(ctx, holderOf(by.actor, by), rel)) {
       // Portent: once per turn.
       if (trait.kind === "portent" && activeCombat(tokenDoc.parent) && by.getFlag?.(MODULE_ID, "portent") === turnKey(activeCombat(tokenDoc.parent))) continue;
       out.push({ trait, by, self });
@@ -108,8 +133,8 @@ export function checkCard(check, name, options = []) {
 }
 
 /** GM side: ask for a check or save. roll = { type: "ability"|"skill"|"save", key } */
-export async function postCheckCard(tokenDoc, { roll, dc, title, reason = "", purpose = "test", data = null, mode = null }) {
-  const check = { tokenUuid: tokenDoc.uuid, roll, dc, title, reason, purpose, data, mode, result: null, resolved: false, used: [], notes: [] };
+export async function postCheckCard(tokenDoc, { roll, dc, title, reason = "", purpose = "test", data = null, mode = null, source = null }) {
+  const check = { tokenUuid: tokenDoc.uuid, roll, dc, title, reason, purpose, data, mode, source, result: null, resolved: false, used: [], notes: [] };
   const options = openOptions(check, tokenDoc);
   return postCard({
     ...checkCard(check, label(tokenDoc), options),
@@ -181,11 +206,11 @@ export async function rollCheck(message, { event, dialog = {} } = {}) {
   const mode = check.noMode ? { advantage: true, disadvantage: true }
     : {
       ...(check.mode ? { [check.mode]: true } : {}),
-      ...(rollOptionsOn() && autoAdvantage(checkContext(check, actor), holderOf(actor)) ? { advantage: true } : {})
+      ...(rollOptionsOn() && autoAdvantage(checkContext(check, actor), holderOf(actor, tokenDoc)) ? { advantage: true } : {})
     };
   // Frightened: Disadvantage on ability checks while the source is in line of sight.
   if (!check.noMode && type !== "save" && fearInSight(tokenDoc)) mode.disadvantage = true;
-  if (!check.noMode && rollOptionsOn() && autoDisadvantage(checkContext(check, actor), holderOf(actor))) mode.disadvantage = true;
+  if (!check.noMode && rollOptionsOn() && autoDisadvantage(checkContext(check, actor), holderOf(actor, tokenDoc))) mode.disadvantage = true;
   const climber = Array.from(actor.appliedEffects ?? actor.effects ?? []).some(e => !e.disabled && e.name === "Climber");
   if (!check.noMode && check.purpose === "climb" && climber) mode.advantage = true;
   // Powerful Build (Goliath): Advantage on checks to end Grappled.
@@ -232,14 +257,16 @@ export async function applyResult(msg) {
     notes.push(`Portent: the d20 is ${check.portent}.`);
   }
   if (check.pending) total += check.pending;
-  const floor = rollOptionsOn() ? floorFor(checkContext(check, tokenDoc?.actor), holderOf(tokenDoc?.actor)) : null;
+  const floor = rollOptionsOn() ? floorFor(checkContext(check, tokenDoc?.actor), holderOf(tokenDoc?.actor, tokenDoc)) : null;
   if (floor && d20.kept < floor.min) {
     total = total - d20.kept + floor.min;
     d20 = { ...d20, kept: floor.min };
     notes.push(`${floor.label}: the d20 counts as ${floor.min}.`);
   }
   const actor = tokenDoc?.actor;
-  for (const trait of rollOptionsOn() ? penaltiesFor(checkContext(check, actor), holderOf(actor)) : []) {
+  const autoBonus = rollOptionsOn() && actor ? autoBonusFor(checkContext(check, actor), holderOf(actor, tokenDoc)) : 0;
+  if (autoBonus) { total += autoBonus; notes.push(`Proficiency bonus added: +${autoBonus}.`); }
+  for (const trait of rollOptionsOn() ? penaltiesFor(checkContext(check, actor), holderOf(actor, tokenDoc)) : []) {
     const value = await showRoll(trait.die, trait.label, actor);
     total -= value;
     notes.push(`${trait.label}: -${value}.`);
@@ -249,7 +276,7 @@ export async function applyResult(msg) {
     }
   }
   if (rollOptionsOn() && actor) {
-    const raised = raiseTotal(checkContext(check, actor), holderOf(actor), total);
+    const raised = raiseTotal(checkContext(check, actor), holderOf(actor, tokenDoc), total);
     if (raised.line) { total = raised.total; notes.push(`${raised.line}.`); }
     await useStaggered(checkContext(check, actor), actor);
   }
@@ -320,7 +347,7 @@ export async function useOption(message, traitId, byUuid) {
   const actor = by.actor;
   const change = {};
   const roller = checkContext(check, tokenDoc.actor);
-  const pool = poolItem(trait, holderOf(actor));
+  const pool = poolItem(trait, holderOf(actor, by));
   if (!trait.inspiration && !pool && !trait.consumeEffect) {
     const yes = await foundry.applications.api.DialogV2.confirm({
       window: { title: trait.label }, content: `<p>Use ${trait.label}? Mark any cost on the sheet yourself.</p>`, rejectClose: false
@@ -333,15 +360,25 @@ export async function useOption(message, traitId, byUuid) {
   } else if (trait.kind === "reroll") {
     change.value = await showRoll(trait.advantage ? "2d20kh" : "1d20", trait.label, actor);
     change.bonus = bonusFor(trait, tokenDoc.actor);
-    change.floor = floorFor(roller, holderOf(tokenDoc.actor))?.min;
+    change.floor = floorFor(roller, holderOf(tokenDoc.actor, tokenDoc))?.min;
   } else if (["add", "subtract", "preAdd", "preSubtract"].includes(trait.kind)) {
-    const die = await dieFor(trait, actor);
-    if (!die) return;
-    change.value = await showRoll(die, trait.label, actor);
+    const flat = addAmount(trait, holderOf(actor, by));
+    if (flat !== null) change.value = flat;
+    else {
+      const die = await dieFor(trait, actor);
+      if (!die) return;
+      change.value = await showRoll(die, trait.label, actor);
+    }
   }
   // "Not spent if it still fails" (Tactical Mind, Peerless Skill).
   const wasted = trait.refund && check.result && check.result.total + change.value < check.dc;
   if (trait.inspiration) await actor.update({ "system.attributes.inspiration": false });
+  const turn = activeCombat(by.parent);
+  if (trait.oncePerRound && turn) {
+    const prior = actor.getFlag(MODULE_ID, "roundUsed");
+    const round = `${turn.id}:${turn.round}`;
+    await actor.setFlag(MODULE_ID, "roundUsed", { round, ids: [...(prior?.round === round ? prior.ids : []), trait.id] });
+  }
   if (pool && !wasted) await spend(actor, pool.id, 1);
   if (trait.consumeEffect) {
     const effect = Array.from(actor.appliedEffects ?? actor.effects ?? []).find(e => trait.effects.includes(e.name));
@@ -363,6 +400,10 @@ export async function applyCheckOption(msg) {
   const who = by.uuid === check.tokenUuid ? "" : ` (${label(by)})`;
   check.used = [...(check.used ?? []), key];
   if (trait.kind === "advantage") check.mode = "advantage";
+  else if (trait.kind === "disadvantage") {
+    // Advantage and Disadvantage together cancel each other.
+    if (check.mode === "advantage") { check.noMode = true; check.mode = null; } else check.mode = "disadvantage";
+  }
   else if (trait.kind === "noMode") { check.noMode = true; check.mode = null; }
   else if (trait.kind === "portent") {
     check.portent = msg.change.value;
