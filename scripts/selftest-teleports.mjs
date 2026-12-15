@@ -7,7 +7,7 @@ import { getOverride } from "./override.mjs";
 import { savePlan } from "./plan.mjs";
 import { pricePlan } from "./pricing.mjs";
 import { onTeleported, teleportOn } from "./teleport.mjs";
-import { ledger, origin, remainingFor } from "./tokens.mjs";
+import { ledger, origin, remainingFor, strip } from "./tokens.mjs";
 import { fallSettled } from "./compat.mjs";
 import { isDisengaged } from "./disengage.mjs";
 import { reactionUsed } from "./reaction.mjs";
@@ -164,6 +164,7 @@ export async function bookMoveSteps(t, h) {
   const gone = d => d.getFlag(MODULE_ID, "gone");
   const mine = token => m => m.getFlag(MODULE_ID, "tokenUuid") === token.uuid;
 
+  // asserts: scripts/teleport.mjs:261 (ledger extra), :262 (teleportUsed), :95 (once a turn)
   await step("Portal Jumper: a 15 ft teleport costs 15 ft of movement, once a turn", async () => {
     const jumper = await feat(fighter, "Portal Jumper");
     try {
@@ -174,6 +175,7 @@ export async function bookMoveSteps(t, h) {
     } finally { await jumper.delete(); }
   }, { on: teleportOn() });
 
+  // asserts: scripts/book-moves.mjs:213 (card), :477-481 (blink, Reaction, uses)
   await step("Bloodthirst: a foe cut to half HP gives a card; Use lands next to it and takes the Reaction", async () => {
     await place(gt, 6, 5);
     const thirst = await feat(fighter, "Bloodthirst", 2);
@@ -195,6 +197,7 @@ export async function bookMoveSteps(t, h) {
     }
   }, { on: teleportOn() });
 
+  // asserts: scripts/book-moves.mjs:315 (gone until turnStart), scripts/class-features.mjs:204-209 (back)
   await step("Blink: a 5 on the d6 takes the creature away until its next turn starts", async () => {
     const at = spot(ft);
     await effectOn(fighter, named("Blink"));
@@ -214,6 +217,7 @@ export async function bookMoveSteps(t, h) {
     }
   }, { on: featureMovesOn() });
 
+  // asserts: scripts/book-moves.mjs:260 (effectEnds), scripts/class-features.mjs:196 (back)
   await step("Banishment: gone while the effect lasts, back on the old space when it ends", async () => {
     const at = spot(gt);
     try {
@@ -230,6 +234,7 @@ export async function bookMoveSteps(t, h) {
     }
   }, { on: featureMovesOn() });
 
+  // asserts: scripts/book-moves.mjs:179 (card), :424-425 (swap, Reaction)
   await step("Vigilant Guardian: an ally hit beside the guardian gives a card; Use swaps the two", async () => {
     const guard = await feat(fighter, "Vigilant Guardian");
     const spear = await spearFor(goblin);
@@ -250,6 +255,7 @@ export async function bookMoveSteps(t, h) {
     }
   }, { on: featureMovesOn() });
 
+  // asserts: scripts/disengage.mjs:97 (refusal)
   await barStep("Hunter's Rime: the bar's Disengage is refused", async () => {
     const warned = [];
     const warn = ui.notifications.warn;
@@ -273,6 +279,66 @@ export async function bookMoveSteps(t, h) {
     }
   });
 
+  // asserts: scripts/disengage.mjs:109 (ignoredDifficultTerrain)
+  await barStep("Faerie Trod Trotter: after Disengage a Difficult Terrain square costs 5 ft", async () => {
+    const trod = await feat(fighter, "Faerie Trod Trotter");
+    const [region] = await ft.parent.createEmbeddedDocuments("Region", [{
+      name: "FP test mud", shapes: [{ type: "rectangle", x: 2 * SQ, y: 5 * SQ, width: SQ, height: SQ }],
+      behaviors: [{ type: "dnd5e.difficultTerrain", system: {} }]
+    }]);
+    const cost = () => pricePlan(ft, [{ x: 2 * SQ, y: 5 * SQ, action: "walk", explicit: true }]).cost;
+    try {
+      await until(() => cost() === 10, () => `before Disengage: ${cost()}`);
+      await press(t, "disengage");
+      await until(() => cost() === 5, () => `after Disengage: ${cost()}`);
+    } finally {
+      await dropEffects(fighter, e => e.name === "Faerie Trod Trotter");
+      await region.delete();
+      await trod.delete();
+    }
+  });
+
+  // asserts: scripts/spells.mjs:209 (Dash refused)
+  await barStep("Hampered: the bar's Dash is refused", async () => {
+    const warned = [];
+    const warn = ui.notifications.warn;
+    try {
+      await effectOn(fighter, named("Hampered"));
+      ui.notifications.warn = function (text, ...rest) { warned.push(String(text)); return warn.call(this, text, ...rest); };
+      await press(t, "dash");
+      await until(() => warned.some(w => w.includes("Uncertain Footing: can't take the Dash action")), () => `warnings: ${warned.join(" | ")}`);
+      t.equal(remainingFor(ft, ["walk"]), 30, "no Dash added");
+      await dropEffects(fighter, e => e.name === "Hampered");
+      await press(t, "dash");
+      await until(() => remainingFor(ft, ["walk"]) === 60, () => `without the effect Dash is added: ${where(ft)}`);
+    } finally {
+      ui.notifications.warn = warn;
+      await dropEffects(fighter, e => e.name === "Hampered");
+    }
+  });
+
+  // asserts: scripts/class-features.mjs:45-47 (Hustle)
+  await step("Hustle: the path is open through a Large creature's space", async () => {
+    const size = goblin.system.traits.size;
+    const cut = () => {
+      const steps = ft.getCompleteMovementPath([strip(origin(ft)), { ...strip(origin(ft)), x: 6 * SQ, action: "walk", explicit: true }]);
+      return ft.object.constrainMovementPath(steps, { preview: false })[1];
+    };
+    let hustle = null;
+    try {
+      await goblin.update({ "system.traits.size": "lg" });
+      await gt.update({ x: 3 * SQ, y: 4 * SQ, width: 2, height: 2 }, { animate: false });
+      await until(() => cut(), "without Hustle the Large creature blocks");
+      hustle = await feat(fighter, "Hustle");
+      await until(() => !cut(), "with Hustle the path is open");
+    } finally {
+      await hustle?.delete();
+      await goblin.update({ "system.traits.size": size });
+      await gt.update({ x: 12 * SQ, y: 8 * SQ, width: 1, height: 1 }, { animate: false });
+    }
+  }, { on: featureMovesOn() });
+
+  // asserts: scripts/npc-oa.mjs:87 (button), scripts/book-moves.mjs:363 (card)
   await step("War Caster: the Opportunity Attack card offers a spell instead; pressing it takes the Reaction", async () => {
     await place(gt, 2, 6);
     const caster = await feat(fighter, "War Caster");
@@ -290,6 +356,7 @@ export async function bookMoveSteps(t, h) {
     } finally { await caster.delete(); }
   }, { on: featureMovesOn() });
 
+  // asserts: scripts/book-moves.mjs:319 (offer), scripts/npc-oa.mjs:33 (provokes nothing)
   await step("Swiftstride: a foe ending its turn within 5 ft offers a 10 ft move that provokes nothing", async () => {
     const stride = await feat(fighter, "Swiftstride");
     try {
@@ -302,8 +369,11 @@ export async function bookMoveSteps(t, h) {
       const card = await newCard(before, "extramove", mine(ft));
       const extra = ft.getFlag(MODULE_ID, "extraMove");
       t.equal(JSON.stringify([extra?.id, extra?.feet, extra?.provokes, extra?.reaction]), JSON.stringify(["swiftstride", 10, "never", true]), "the extra move");
-      await cardButton(t, card, "fp-x-skip");
-      await until(() => !ft.getFlag(MODULE_ID, "extraMove"), "extra move skipped");
+      // Out of the goblin's reach: no card, no movement used, the Reaction taken.
+      await noPause([{ x: SQ, y: 3 * SQ, elevation: 0, action: "walk", explicit: true }], 1, 3);
+      await until(() => !ft.getFlag(MODULE_ID, "extraMove"), "extra move over");
+      await until(() => reactionUsed(ft), "Reaction used");
+      t.equal(remainingFor(ft, ["walk"]), 30, "no movement used");
     } finally {
       await dropEffects(fighter, e => e.name === "Shifted: Swiftstride");
       await stride.delete();

@@ -78,9 +78,10 @@ await test("N4 gone until a turn start, an effect ending, or a turn end", () => 
 
 await test("N4 a return lands within the given distance on a free square", () => {
   const from = { x: 500, y: 500 };
-  const near = TC.returnSpot(from, s => !(s.x === 500 && s.y === 500), 100, 10);
-  assert.ok(Math.max(Math.abs(near.x - 500), Math.abs(near.y - 500)) <= 200);
-  assert.notDeepEqual(near, from);
+  const squares = s => Math.max(Math.abs(s.x - 500), Math.abs(s.y - 500)) / 100;
+  const free = s => squares(s) >= 3;
+  assert.deepEqual(TC.returnSpot(from, free, 100, 2), from);
+  assert.equal(squares(TC.returnSpot(from, free, 100, 3)), 3);
 });
 
 await test("N5 Blink: 4 to 6 goes, 1 to 3 stays", () => {
@@ -94,7 +95,7 @@ await test("N6 Hampered refuses Dash, a Rimed Hunter's Mark refuses Disengage", 
   assert.equal(B.disengageRefusal(["Blessed"]), null);
 });
 
-await test("N6 Order's Resilience stands up for 5 ft; Hustle passes a larger creature; Faerie Trod after Disengage", () => {
+await test("N6 stand-up cost 5 ft, and which items count for Hustle and Faerie Trod (their effect is live-tested)", () => {
   assert.equal(B.quickStand(["Order's Resilience"]), true);
   assert.equal(B.quickStand(["Athlete"]), true);
   assert.equal(B.quickStand(["Alert"]), false);
