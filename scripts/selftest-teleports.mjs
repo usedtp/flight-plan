@@ -327,7 +327,11 @@ export async function bookMoveSteps(t, h) {
     try {
       await goblin.update({ "system.traits.size": "lg" });
       await gt.update({ x: 3 * SQ, y: 4 * SQ, width: 2, height: 2 }, { animate: false });
-      await until(() => blocks(), "without Hustle the Large creature blocks");
+      const why = () => JSON.stringify({ space, gt: [gt._source.x, gt._source.y, gt._source.width, gt._source.height, gt._source.elevation, gt.hidden, gt.disposition],
+        ft: [ft.disposition, fighter.system.traits.size], goblin: [goblin.system.traits.size, gt.actor.system.traits.size, gt.actor.system.isCreature, [...gt.actor.statuses]],
+        offsets: gt.getOccupiedGridSpaceOffsets(gt._source), controlled: canvas.tokens.controlled.map(o => o.name),
+        near: [...canvas.tokens.quadtree.getObjects(new PIXI.Rectangle(3 * SQ, 5 * SQ, SQ, SQ))].map(o => o.name) });
+      await until(() => blocks(), () => `without Hustle the Large creature blocks: ${why()}`);
       hustle = await feat(fighter, "Hustle");
       await until(() => !blocks(), "with Hustle the space is open");
     } finally {
