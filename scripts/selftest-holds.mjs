@@ -142,7 +142,11 @@ export async function holdSteps(t, h) {
     const big = await make({ name: "B43 Large", at: [3, 9], system: { traits: { size: "lg" } } });
     const small = await make({ name: "B43 Medium", at: [5, 9], system: { traits: { size: "med" } } });
     const preset = PRESETS.find(p => p.id === "knock-prone-med");
-    t.ok(!(await usePreset(big, preset, { from: source })), "refused");
+    const warned = [];
+    const warn = ui.notifications.warn;
+    ui.notifications.warn = text => { warned.push(String(text)); };
+    try { t.ok(!(await usePreset(big, preset, { from: source })), "refused"); } finally { ui.notifications.warn = warn; }
+    t.ok(warned.some(w => w.includes("Too big for")), `the reason is Too big for: ${warned.join("; ")}`);
     t.ok(!big.actor.statuses.has("prone"), "the Large creature is not Prone");
     const was = [small._source.x, small._source.y].join();
     await usePreset(small, preset, { from: source });

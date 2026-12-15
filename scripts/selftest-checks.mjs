@@ -84,12 +84,15 @@ export async function checkCardSteps(t, h) {
     await tok.actor.createEmbeddedDocuments("Item", [{ name: "Brave", type: "feat" }]);
     const roll = async purpose => {
       const msg = await postCheckCard(tok, { roll: { type: "save", key: "wis" }, dc: 10, title: "B43 save", purpose });
+      const before = new Set(game.messages.contents.map(m => m.id));
       await rollCheck(msg, { dialog: { configure: false } });
       await t.until(() => msg.getFlag(MODULE_ID, "check").result, "roll recorded", { timeout: 10000 });
-      return game.messages.contents.findLast(m => m.rolls?.length)?.rolls[0]?.options?.advantageMode;
+      // The roll message made by this press: new since before, and it carries a roll.
+      const made = await t.until(() => game.messages.contents.find(m => !before.has(m.id) && m.rolls?.length), "the roll message");
+      return made.rolls[0].options.advantageMode;
     };
     t.equal(await roll("fearSave"), 1, "Advantage on the Fear save");
-    t.ok((await roll("selftest")) !== 1, "no Advantage on another save");
+    t.equal(await roll("selftest"), 0, "no Advantage on another save");
   });
 
   // B43 28.1 L4: Flash of Genius adds the Intelligence modifier to an ally's failed save and uses the Reaction.
