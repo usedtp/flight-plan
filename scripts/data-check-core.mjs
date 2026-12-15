@@ -10,6 +10,11 @@ const SAVE_MODE = /\.save\.roll\.mode$/;
 const named = (e, names) => names.includes(baseName(e.name).toLowerCase());
 const ch = e => Array.isArray(e?.changes) ? e.changes : [];
 const num = v => Number(v);
+// Foundry v14 effect changes use type "add" | "multiply" | "override"; older data uses a numeric mode.
+const isAdd = c => c.mode === ADD || c.type === "add";
+const asMultiply = c => c.type !== undefined ? { ...c, type: "multiply" } : { ...c, mode: MULTIPLY };
+const overrideZero = (changes, key) => changes.some(c => c.type !== undefined)
+  ? { key, type: "override", value: 0 } : { key, mode: OVERRIDE, value: 0 };
 
 /** Rows that have a Fix. wrong(effect) says if it needs it; fix(changes) returns the corrected changes. */
 export const ROWS = [
@@ -20,8 +25,8 @@ export const ROWS = [
     wrong: e => ch(e).some(c => SAVE_MODE.test(c.key) && num(c.value) > 0),
     fix: changes => changes.map(c => SAVE_MODE.test(c.key) && num(c.value) > 0 ? { ...c, value: -num(c.value) } : c) },
   { id: "hampered", label: "Hampered: Speed should be multiplied by 0.5, the data adds 0.5", names: ["hampered"],
-    wrong: e => ch(e).some(c => c.key === `${MOVE}multiplier` && c.mode === ADD && num(c.value) === 0.5),
-    fix: changes => changes.map(c => c.key === `${MOVE}multiplier` && c.mode === ADD && num(c.value) === 0.5 ? { ...c, mode: MULTIPLY } : c) },
+    wrong: e => ch(e).some(c => c.key === `${MOVE}multiplier` && isAdd(c) && num(c.value) === 0.5),
+    fix: changes => changes.map(c => c.key === `${MOVE}multiplier` && isAdd(c) && num(c.value) === 0.5 ? asMultiply(c) : c) },
   { id: "couriers-speed", label: "Courier's Speed: walking Speed should get +5 ft, the data gives +10", names: ["courier's speed", "mark of passage"],
     wrong: e => ch(e).some(c => c.key === `${MOVE}walk` && num(c.value) === 10),
     fix: changes => changes.map(c => c.key === `${MOVE}walk` && num(c.value) === 10 ? { ...c, value: 5 } : c) },
@@ -29,7 +34,7 @@ export const ROWS = [
     wrong: e => ["walk", "climb", "swim"].some(k => !ch(e).some(c => c.key === `${MOVE}${k}` && num(c.value) === 0)),
     fix: changes => {
       const keep = changes.filter(c => !["walk", "climb", "swim"].some(k => c.key === `${MOVE}${k}`));
-      return [...keep, ...["walk", "climb", "swim"].map(k => ({ key: `${MOVE}${k}`, mode: OVERRIDE, value: 0 }))];
+      return [...keep, ...["walk", "climb", "swim"].map(k => overrideZero(changes, `${MOVE}${k}`))];
     } },
 ];
 

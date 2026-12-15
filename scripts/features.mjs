@@ -44,6 +44,7 @@ import { answerCard, onWallAsk } from "./walls.mjs";
 import { refreshPlanner } from "./planner.mjs";
 import { DIAGONAL_CHOICES, onCoreDiagonals, onDiagonalRow, onDiagonalSwitch } from "./diagonals.mjs";
 import { featherButton, onChargeAttack, onChargeMessage, onDashActivity, onDashMessage, onUndashMessage, onFeatherMessage, onHasteEnd, onLevitateEnd, onStepActivity, onStepMessage, onWaterWalk, carryButton, clearCarries } from "./spells.mjs";
+import { checkWorld, dataFixButton, dataLeaveButton, onItemAdded } from "./data-check.mjs";
 import { checkHolds, onDragMessage, onEscapeArtist, onEscapeMessage, onHoldActivity, onHoldEffect, onHoldMove, onLetGoMessage, onSlipMessage, registerHoldButtons } from "./grapple.mjs";
 
 const DESCENT_CHOICES = { notFall: "Not a fall (default)", fall: "A fall" };
@@ -390,6 +391,8 @@ export async function answerSpot(message, answer) {
 export function registerFeatureButtons() {
   registerClassButtons();
   handlers["fp-allow"] = gmOnly(m => allowOverSpeed(m));
+  handlers["fp-data-fix"] = gmOnly(m => dataFixButton(m));
+  handlers["fp-data-leave"] = gmOnly(m => dataLeaveButton(m));
   handlers["fp-wall-answer"] = gmOnly(m => answerCard(m));
   handlers["fp-allow-yes"] = gmOnly(m => answerAllow(m, true));
   handlers["fp-allow-no"] = gmOnly(m => answerAllow(m, false));
@@ -468,6 +471,10 @@ export function registerFeatureHooks(rerender = () => {}) {
   // Hot hooks that only redraw: an error is logged, with no "failed" notice each time.
   const QUIET = { notify: false };
   registerReadyQuery();
+  // Book data check: at the active GM's ready, and when an actor gets an item.
+  hook("createItem", onItemAdded, QUIET);
+  if (game.ready) log().guard("dataCheck", checkWorld, QUIET);
+  else Hooks.once("ready", () => log().guard("dataCheck", checkWorld, QUIET));
   hook("dnd5e.postUseActivity", onReactionActivity);
   registerClassHooks(hook);
   hook("dnd5e.postUseActivity", onJumpActivity);
