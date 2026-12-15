@@ -38,6 +38,7 @@ export const COMPEL = [
   { id: "confusion-2", effect: "Confusion", kind: "confusion", text: "Confusion" },
   { id: "dance", effect: "Irresistible Dance", kind: "stay", text: "Irresistible Dance: dances in place" },
   { id: "short-dance", effect: "Short Dance", kind: "stay", text: "Irresistible Dance: dances in place" },
+  { id: "dazed", effect: "Dazed", kind: "note", text: "Daze: on this turn only one of move, action or Bonus Action" },
   { id: "abjured", effect: "Abjured", kind: "note", text: "Abjure Foes: only one of move, action or Bonus Action" },
   { id: "suggestion", effect: "Pursuing Suggestion", kind: "note", text: "Suggestion: pursues it" },
   { id: "mass-suggestion", effect: "Charmed", item: "Mass Suggestion", kind: "note", text: "Mass Suggestion: pursues it" }

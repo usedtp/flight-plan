@@ -60,7 +60,10 @@ export function traitsOf(actor) {
 export function limitFor(tokenDoc, kind, running, { current = true, ran = null } = {}) {
   const actor = tokenDoc.actor;
   const jumper = hasItem(actor, "Jumper");
-  const ability = actor?.system?.abilities?.[jumper ? "dex" : "str"];
+  const abilities = actor?.system?.abilities;
+  // Second-Story Work: the higher of Strength and Dexterity (PHB, Thief).
+  const nimble = hasItem(actor, "Second-Story Work") && (abilities?.dex?.value ?? 0) > (abilities?.str?.value ?? 0);
+  const ability = abilities?.[jumper || nimble ? "dex" : "str"];
   const l = current ? ledger(tokenDoc) : {};
   const feet = jumpLimit({
     kind, score: Number(ability?.value) || 10, mod: Number(ability?.mod) || 0, running,

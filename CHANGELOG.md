@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.54.0
+- **Class features, rolls:** Indomitable Might raises a low Strength total by itself. Living Legend rerolls a failed save. Tides of Chaos gives Advantage. Psychic Defenses and Beguiling Twist give Advantage on Charmed or Frightened saves. Staggered gives Disadvantage on the next save.
+- **Forced move presets:** Telekinetic Thrust, Elemental Attunement, Open Hand Topple, Wrath of the Sea, Eldritch Smite, Power of the Wilds (Ram), Beast's Strike, Telekinetic Movement. Some only knock Prone, and some refuse a creature that is too big.
+- **Movement:** Steady Aim, Dread Ambusher, Daze (Compel menu), Fleet Step, Lunging Attack, Cloak of Shadows, Wormlike Movement, Second-Story Work, a Slow Fall reminder on the fall card.
+- **Teleports and being gone:** Trickster's Transposition, Branches of the Tree, Hurl Through Hell, Wild Magic surge teleports and the Astral Plane (GM: Override, Wild Magic Surge).
+
 ## 0.53.0
 - **Higher level spells in the goals:** Guardian of Faith is Summon, Guard a spot. Spirit Guardians says it moves with you. End a condition covers Frightened, Stunned, Petrified and Exhaustion. Shared Distraction is under Help for a Trickery Cleric. Fear, Hypnotic Pattern, Phantasmal Killer, Weird and Project Image are in Illusion.
 - **Show a creature from the combat tracker:** a button on each row opens the sheet (with Observer), moves the map and pings the token. A setting, "Combat tracker: show a creature", makes a click on the name do it instead. The names in the GM's readied list do the same.

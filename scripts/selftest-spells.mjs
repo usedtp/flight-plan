@@ -5,6 +5,8 @@
 import { addSpeedEffect, clearEffects, setAura } from "./blocks.mjs";
 import { companionsOn } from "./companion-core.mjs";
 import { setCompanion } from "./companions.mjs";
+import { forcedMove } from "./forced.mjs";
+import { PRESETS } from "./hold-core.mjs";
 import { answerWhispers, onCommandMessage, onCompelSpell, setCompelled } from "./compel.mjs";
 import { checkPath, compelledOf } from "./constraints.mjs";
 import { setDisengaged } from "./disengage.mjs";
@@ -20,7 +22,7 @@ import { pricePlan } from "./pricing.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { featherCasters, featureMovesOn, onDashMessage, onFeatherMessage } from "./spells.mjs";
 import { guardiansOf } from "./strikes.mjs";
-import { canReact, extraMoveOf, isTurnOf, ledger, origin, remainingFor, speedFor, speeds } from "./tokens.mjs";
+import { canReact, extraMoveOf, isTurnOf, ledger, origin, remainingFor, speedFor, speeds, tokenDistance } from "./tokens.mjs";
 import { fallSettled } from "./compat.mjs";
 
 /** Speed effects, Freedom of Movement, Spirit Guardians. */
@@ -885,7 +887,8 @@ export async function spellUiSteps(t, h) {
       const before = ids();
       await held()[0].delete();
       await until(() => !readyFlag(), () => `flag gone: ${JSON.stringify(readyFlag())}`);
-      const card = await newCard(before, "ready");
+      // The "readies" card can arrive late, so the kind alone is not enough.
+      const card = await newCard(before, "ready", m => m.content.includes("is lost"));
       t.ok(card.content.includes("Readied Hold Person is lost (Concentration ended)"), card.content);
     });
   });
@@ -1043,4 +1046,178 @@ export async function spellUiSteps(t, h) {
       await parkAlly();
     }
   }, { on: companionsOn() });
+}
+
+/**
+ * B127: class features (05 section 27). The fighter stands in for the rogue, ranger, barbarian, warlock and monk.
+ */
+export async function classFeatureSteps(t, h) {
+  const { SQ, atXY: at, card, cardButton, clear, clickMap, combat, dropEffects, east, effectOn, fighter, ft, goblin, gt, ids, newCard, place, run, sits, square, turnOf, untarget, useActivity } = h;
+  const act = (id, type = "bonus") => ({ [id]: { _id: id, type: "utility", activation: { type } } });
+  const made = [];
+  const give = async (name, system = {}) => {
+    const [item] = await fighter.createEmbeddedDocuments("Item", [{ name, type: "feat", system }]);
+    made.push(item);
+    return item;
+  };
+  const flag = () => Array.from(combat.combatants).find(c => c.tokenId === ft.id)?.getFlag(MODULE_ID, "ambushed");
+  const clean = async () => {
+    untarget();
+    for (const i of made.splice(0)) if (fighter.items.has(i.id)) await i.delete();
+    await clear();
+  };
+
+  // asserts: scripts/forced.mjs:93, scripts/forced.mjs:121
+  await t.step("B127 Topple: a Prone-only preset knocks the goblin Prone and does not move it", async () => {
+    await clear();
+    await place(gt, 6, 5);
+    const before = square(gt);
+    try {
+      const topple = PRESETS.find(p => p.id === "topple");
+      await forcedMove(gt, { from: ft, feet: topple.feet, prone: topple.prone, maxSize: topple.maxSize });
+      await t.until(() => goblin.statuses.has("prone"), "goblin Prone");
+      t.equal(square(gt), before, "it did not move");
+    } finally {
+      await goblin.toggleStatusEffect("prone", { active: false });
+      await clean();
+    }
+  });
+
+  // asserts: scripts/class-features.mjs:107, scripts/class-features.mjs:111
+  await t.step("B127 Steady Aim: Speed 0 until the end of the turn; after moving it warns", async () => {
+    await clear();
+    await give("Steady Aim", { activities: act("fptestaim0000001") });
+    const zero = () => Array.from(fighter.effects).filter(e => e.getFlag(MODULE_ID, "speed") && (e.system.changes ?? []).some(c => c.key === "system.attributes.movement.multiplier" && Number(c.value) === 0));
+    try {
+      const b0 = ids();
+      await useActivity(made, "Steady Aim", "fptestaim0000001");
+      await t.until(() => zero().length && remainingFor(ft, ["walk"]) === 0, () => `Speed 0; ${remainingFor(ft, ["walk"])} ft left`);
+      await h.pause(1000);
+      t.equal(game.messages.contents.filter(m => !b0.has(m.id) && m.getFlag(MODULE_ID, "kind") === "steadyaim").length, 0, "no warning: it had not moved");
+      await dropEffects(fighter, e => !!e.getFlag(MODULE_ID, "speed"));
+      await run([east(2)]);
+      await t.until(() => remainingFor(ft, ["walk"]) === 25, "5 ft used");
+      const before = ids();
+      await useActivity(made, "Steady Aim", "fptestaim0000001");
+      const warn = await newCard(before, "steadyaim");
+      t.ok(warn.content.includes("already moved"), warn.content);
+    } finally {
+      await dropEffects(fighter, e => !!e.getFlag(MODULE_ID, "speed"));
+      await clean();
+    }
+  });
+
+  // asserts: scripts/class-features.mjs:146
+  await t.step("B127 Dread Ambusher: +10 ft on the first turn in the combat only", async () => {
+    await clear();
+    await turnOf(gt);
+    const mine = Array.from(combat.combatants).find(c => c.tokenId === ft.id);
+    await mine.unsetFlag(MODULE_ID, "ambushed");
+    await give("Dread Ambusher");
+    try {
+      await turnOf(ft);
+      await t.until(() => ledger(ft).bonus === 10 && flag() === true, () => `bonus ${ledger(ft).bonus}, ambushed ${flag()}`);
+      await turnOf(gt);
+      // The turn start gives the Reaction back: once it has, the handler has run; the pause covers its later writes.
+      await markReaction(ft, "Test");
+      await turnOf(ft);
+      await t.until(() => !reactionUsed(ft), "second turn start handled");
+      await h.pause(1500);
+      t.equal(ledger(ft).bonus, 0, "no bonus the second time");
+    } finally {
+      await mine.unsetFlag(MODULE_ID, "ambushed");
+      await clean();
+    }
+  });
+
+  // asserts: scripts/class-features.mjs:162, scripts/class-features.mjs:283
+  await t.step("B127 Branches of the Tree: a failed save teleports the creature within 5 ft", async () => {
+    await clear();
+    await give("Branches of the Tree");
+    const rage = await effectOn(fighter, { name: "Rage" });
+    try {
+      await place(gt, 7, 5);
+      await turnOf(ft);
+      const before = ids();
+      await turnOf(gt);
+      const offer = await newCard(before, "branches");
+      t.ok(offer.content.includes(gt.name), offer.content);
+      t.ok(offer.whisper.includes(game.user.id), "whispered to the GM as owner");
+      const second = ids();
+      await cardButton(t, offer, "fp-branches");
+      const save = await newCard(second, "branchessave");
+      await t.until(() => reactionUsed(ft), "the Reaction is used");
+      const third = ids();
+      await cardButton(t, save, "fp-branches-pick");
+      await h.pause();
+      await clickMap((ft._source.x / SQ) + 1, ft._source.y / SQ);
+      await newCard(third, "branchesstop");
+      await sits(gt, ft._source.x / SQ + 1, ft._source.y / SQ);
+      await t.until(() => tokenDistance(ft, gt) <= 5, () => `goblin ${tokenDistance(ft, gt)} ft away, at ${square(gt)}`);
+    } finally {
+      await rage.delete();
+      await clean();
+    }
+  });
+
+  // asserts: scripts/class-features.mjs:204, scripts/class-features.mjs:205, scripts/class-features.mjs:189
+  await t.step("B127 Hurl Through Hell: gone until the end of the warlock's next turn", async () => {
+    await clear();
+    await give("Hurl Through Hell", { activities: act("fptesthurl000001", "special") });
+    await place(gt, 6, 5);
+    const from = square(gt);
+    try {
+      untarget();
+      gt.object.setTarget(true, { releaseOthers: true });
+      const before = ids();
+      await useActivity(made, "Hurl Through Hell", "fptesthurl000001");
+      const ask = await newCard(before, "hurl");
+      await cardButton(t, ask, "fp-hurl-failed");
+      await t.until(() => gt.hidden && goblin.statuses.has("incapacitated") && gt.getFlag(MODULE_ID, "gone"), () => `hidden ${gt.hidden}, ${[...goblin.statuses]}`);
+      await turnOf(gt);
+      await h.pause(1500);
+      t.ok(gt.hidden, "still gone: this turn of the warlock's was not the next one");
+      await turnOf(ft);
+      await turnOf(gt);
+      await t.until(() => !gt.hidden && !gt.getFlag(MODULE_ID, "gone") && !goblin.statuses.has("incapacitated"), () => `hidden ${gt.hidden}, ${[...goblin.statuses]}`);
+      t.equal(square(gt), from, "back on its space");
+    } finally {
+      untarget();
+      await gt.update({ hidden: false });
+      await gt.unsetFlag(MODULE_ID, "gone");
+      if (goblin.statuses.has("incapacitated")) await goblin.toggleStatusEffect("incapacitated", { active: false });
+      await clean();
+    }
+  });
+
+  // asserts: scripts/class-features.mjs:254
+  await t.step("B127 Lunging Attack: using it adds a Dash", async () => {
+    await clear();
+    await give("Lunging Attack", { activities: act("fptestlunge00001") });
+    try {
+      await useActivity(made, "Lunging Attack", "fptestlunge00001");
+      await t.until(() => ledger(ft).notes.some(n => n.includes("Dash (Lunging Attack)")), () => JSON.stringify(ledger(ft).notes));
+      t.equal(ledger(ft).bonus, speedFor(fighter, ["walk"]), "as much as its Speed");
+    } finally {
+      await clean();
+    }
+  });
+
+  // asserts: scripts/class-features.mjs:41, scripts/class-features.mjs:49
+  await t.step("B127 Cloak of Shadows: the path runs through the goblin's space, which costs double", async () => {
+    await clear();
+    const cloak = await effectOn(fighter, { name: "Cloak of Shadows" });
+    try {
+      await place(gt, 4, 5);
+      await turnOf(ft);
+      await place(ft, 3, 5);
+      await ft.clearMovementHistory();
+      await run([east(5)]);
+      await sits(ft, 5, 5);
+      t.equal(remainingFor(ft, ["walk"]), 15, "5 ft plus 10 ft through the goblin's space");
+    } finally {
+      await cloak.delete();
+      await clean();
+    }
+  });
 }

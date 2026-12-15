@@ -38,6 +38,7 @@ export const ON_HIT = [
 
 /** Offered to the GM as ready-made Speed effects: what dnd5e has no effect for. */
 export const SPEED_PRESETS = [
+  { id: "steady-aim", label: "Steady Aim (Speed 0)", kind: "zero", until: "turnEnd", magical: false },
   { id: "relentless", label: "Relentless Avenger (Speed 0)", kind: "zero", until: "turnEnd", magical: false },
   { id: "hamstring-blow", label: "Hamstring Blow (-15 ft)", kind: "minus", feet: 15, until: "sourceStart", magical: false, replace: true },
   { id: "hamstring", label: "Hamstring (-10 ft)", kind: "minus", feet: 10, until: "sourceStart", magical: false },

@@ -12,6 +12,7 @@ import { markReaction, reactionUsed } from "./reaction.mjs";
 import { FEATHER_FALL, SLOW_FALL, WORN_SLOW_FALL } from "./movement-traits.mjs";
 import { featherCasters, levitating } from "./spells.mjs";
 import { midJump } from "./jump.mjs";
+import { slowFallLine } from "./class-features-core.mjs";
 
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
 const norm = s => String(s ?? "").trim().toLowerCase();
@@ -45,12 +46,15 @@ export async function postFallCard(tokenDoc, { feet: drop = null } = {}) {
   const slow = slowFallOf(tokenDoc.actor);
   if (slow && !drop) await tokenDoc.setFlag(MODULE_ID, "slowFall", slow.feet);
   const casters = slow ? [] : featherCasters(tokenDoc);
+  const actor = tokenDoc.actor;
+  const monk = slowFallLine({ items: Array.from(actor?.items ?? [], i => i.name), monkLevel: Number(actor?.classes?.monk?.system?.levels) || 0, reactionUsed: !!reactionUsed(tokenDoc) });
   const owners = casters.flatMap(c => game.users?.filter?.(u => c.testUserPermission?.(u, "OWNER")).map(u => u.id) ?? []);
   await postCard({
     kind: "fall", whisper: [...new Set([...gmIds(), ...owners])], title: `Falls ${feet} ft`,
     lines: [
       `${label(tokenDoc)} is falling. The rest of its plan is cleared.`,
-      ...(slow ? [drop ? `${slow.item}: lands with no damage. Drop now ignores it.` : `${slow.item}: descends ${slow.feet} ft at the start of each of its turns, no damage. Drop now ignores it.`] : [])
+      ...(slow ? [drop ? `${slow.item}: lands with no damage. Drop now ignores it.` : `${slow.item}: descends ${slow.feet} ft at the start of each of its turns, no damage. Drop now ignores it.`] : []),
+      ...(monk ? [monk] : [])
     ],
     flags: { tokenUuid: tokenDoc.uuid, ...(drop ? { drop } : {}) },
     buttons: [

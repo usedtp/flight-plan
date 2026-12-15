@@ -30,7 +30,7 @@ import { showSteps } from "./selftest-show.mjs";
 import { jumpSteps, jumpUiSteps } from "./selftest-jumps.mjs";
 import { leapSteps } from "./selftest-leaps.mjs";
 import { teleportSteps, teleportUiSteps } from "./selftest-teleports.mjs";
-import { speedEffectSteps, compelSteps, spellSteps, companionSteps, spellUiSteps, areaSteps } from "./selftest-spells.mjs";
+import { speedEffectSteps, compelSteps, spellSteps, companionSteps, spellUiSteps, areaSteps, classFeatureSteps } from "./selftest-spells.mjs";
 import { mountSteps, mountUiSteps } from "./selftest-mounts.mjs";
 import { wallSteps, wallUiSteps } from "./selftest-walls.mjs";
 import { checkVersions, fallSettled, privateApis } from "./compat.mjs";
@@ -711,6 +711,7 @@ async function suiteSteps(t) {
     await companionSteps(t, h);
     await spellUiSteps(t, h);
     await areaSteps(t, h);
+    await classFeatureSteps(t, h);
     await h.leave();
   });
   await t.feature("holds", async () => {

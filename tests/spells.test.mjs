@@ -335,3 +335,28 @@ await test("B119 the GM passes the target to the owner's browser, or targets its
   await X.onReadiedMessage({ tokenUuid: pc2.uuid, from: "gm", targetUuid: foe.uuid });
   assert.deepEqual(calls, ["target", "use"]);
 });
+
+await test("B127 N7 Daze: a note constraint, and the GM's Compel menu offers it", async () => {
+  const { COMPEL } = await import("../scripts/movement-traits.mjs");
+  const { COMPEL_KINDS, compelData } = await import("../scripts/compel.mjs");
+  const daze = COMPEL.find(c => c.id === "dazed");
+  assert.deepEqual([daze?.effect, daze?.kind], ["Dazed", "note"]);
+  assert.ok(COMPEL_KINDS.some(([k, v]) => k === "daze" && v === "Daze"), JSON.stringify(COMPEL_KINDS));
+  assert.deepEqual(compelData("daze", { dir: "n", source: null }), { kind: "note", text: "GM: Daze: on this turn only one of move, action or Bonus Action" });
+});
+
+await test("B127 the class feature live steps: L1 to L7, each with its own name", async () => {
+  const { classFeatureSteps } = await import("../scripts/selftest-spells.mjs");
+  const names = [];
+  await classFeatureSteps({ step: async name => { names.push(name); } }, { ft: {}, fighter: {}, combat: {} });
+  assert.deepEqual(names.map(n => n.split(":")[0].replace("B127 ", "")),
+    ["Topple", "Steady Aim", "Dread Ambusher", "Branches of the Tree", "Hurl Through Hell", "Lunging Attack", "Cloak of Shadows"]);
+});
+
+await test("B127 live waits: Refuse waits for the request to clear; the lost card is picked by its words", async () => {
+  const fs = await import("node:fs");
+  const read = f => fs.readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8");
+  assert.ok(read("selftest-bar.mjs").includes('await until(() => !getRequest(ft), () => `request cleared after Approve: ${JSON.stringify(getRequest(ft))}`);'), "Approve");
+  assert.ok(read("selftest-bar.mjs").includes('await until(() => !getRequest(ft), () => `request cleared after Refuse: ${JSON.stringify(getRequest(ft))}`);'), "Refuse");
+  assert.ok(read("selftest-spells.mjs").includes('const card = await newCard(before, "ready", m => m.content.includes("is lost"));'), "lost card");
+});

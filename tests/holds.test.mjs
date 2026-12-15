@@ -184,3 +184,27 @@ await test("B110 compelled path: the suggested end stays within the creature's f
   }
 });
 
+
+await test("B127 N6 the new presets: mode and feet, Prone-only ones at 0 ft, size limits", () => {
+  const got = Object.fromEntries(H.PRESETS.map(p => [p.id, [p.mode, p.feet, !!p.prone, p.maxSize ?? null]]));
+  const want = {
+    "telekinetic-thrust-move": ["n", 10, false, null], "telekinetic-thrust-prone": ["away", 0, true, null],
+    "elemental-away": ["away", 10, false, null], "elemental-toward": ["toward", 10, false, null],
+    "topple": ["away", 0, true, null], "wrath-sea": ["away", 15, false, null], "eldritch-smite": ["away", 0, true, "huge"],
+    "wilds-ram": ["away", 0, true, "lg"], "beasts-strike": ["away", 0, true, "lg"], "telekinetic-movement": ["n", 30, false, null]
+  };
+  for (const [id, row] of Object.entries(want)) assert.deepEqual(got[id], row, id);
+  assert.equal(H.sizeAllowed("huge", "grg"), false);
+  assert.equal(H.sizeAllowed("huge", "huge"), true);
+  assert.equal(H.sizeAllowed("lg", "huge"), false);
+  assert.equal(H.sizeAllowed(undefined, "grg"), true);
+});
+
+await test("B127 Wormlike Movement slips a hold as an item or as an effect", async () => {
+  const G = await import("../scripts/grapple.mjs");
+  const who = (items = [], effects = []) => ({ actor: { items: items.map(name => ({ name })), appliedEffects: effects.map(name => ({ name })), effects: [] } });
+  assert.equal(G.slipSource(who(["Wormlike Movement"])), "Wormlike Movement");
+  assert.equal(G.slipSource(who([], ["Wormlike Movement"])), "Wormlike Movement");
+  assert.equal(G.slipSource(who([], ["Revelation in Flesh (Wormlike Movement)"])), "Wormlike Movement");
+  assert.equal(G.slipSource(who([], ["Blessed"])), null);
+});

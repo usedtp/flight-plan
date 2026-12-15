@@ -68,7 +68,20 @@ export function listTeleports(creature) {
     if (!parsed || !(range > 0)) continue;
     out.push({ id: `item-${norm(item.name).replace(/[^a-z0-9]+/g, "-")}`, name: item.name, names: [item.name], range, sight: parsed.sight, passengers: parsed.passengers });
   }
+  // Wild Magic Surge: a teleport of 20 ft while the effect lasts (PHB, Wild Magic Surge table).
+  if ((creature?.effects ?? []).some(e => norm(e) === "wild magic: teleport")) {
+    out.push({ id: "wild-magic-teleport", name: "Wild Magic: Teleport", names: ["Wild Magic: Teleport"], range: 20, sight: true });
+  }
   return out;
+}
+
+/** Where a creature comes back: its old space, or the nearest free one. */
+export function returnSpot(from, free, size) {
+  for (const { dx, dy } of rings(10)) {
+    const spot = { ...from, x: from.x + dx * size, y: from.y + dy * size };
+    if (free(spot)) return spot;
+  }
+  return from;
 }
 
 /** The entry for a used activity: by activity name, then item name. */

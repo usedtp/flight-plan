@@ -192,3 +192,12 @@ await test("an error while jumping reaches the logger", async () => {
   assert.equal(JM.midJump.size, 0);
 });
 
+
+await test("B127 N11 Second-Story Work: the jump uses the higher of Strength and Dexterity", () => {
+  reset();
+  const pc = jumper();
+  pc.actor.system.abilities = { str: { value: 10, mod: 0 }, dex: { value: 18, mod: 4 } };
+  assert.equal(JM.limitFor(pc, "long", true), 10);
+  setItems(pc.actor, [{ name: "Second-Story Work", type: "feat" }]);
+  assert.equal(JM.limitFor(pc, "long", true), 18);
+});

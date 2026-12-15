@@ -73,6 +73,11 @@ The bar is laid out by what each user does most.
 - Halfling Luck, Reliable Talent, Exhaustion and effect bonuses are applied by dnd5e when the sheet has them.
 - Mind Sliver and Synaptic Static dice come off the roll by themselves when an effect of that name is on the roller. Cosmic Omen is used before the roll.
 
+**Class features** (2024 PHB)
+- Flight Plan acts when the feature is used on the sheet: Steady Aim, Lunging Attack, Fleet Step, Trickster's Transposition, Hurl Through Hell.
+- At a turn start: Dread Ambusher adds 10 ft once, and Branches of the Tree asks the barbarian's owner.
+- GM: **Override** has **Wild Magic Surge** for a creature with that feature.
+
 **Forced movement** (GM bar)
 - **Forced move:** push, pull or move the selected creature. Pick a preset, or feet and a direction. "Farther than" pushes it out of an area (Bead of Force, Instant Fortress). Uses no movement, never provokes, stops at walls and creatures. dnd5e handles falling.
 - **Swap:** swap places with a creature within 5 ft. Bait and Switch costs 5 ft.
