@@ -17,7 +17,7 @@ export async function checkCardSteps(t, h) {
     const msg = await postCheckCard(ft, { roll: { type: "ability", key: "str" }, dc: 10, title: "Test check" });
     await rollCheck(msg, { dialog: { configure: false } });
     await t.until(() => msg.getFlag(MODULE_ID, "check").result?.by === "roll", "roll recorded", { timeout: 10000 });
-    t.ok(msg.content.includes(`inspiration|${ft.uuid}`), "reroll offered");
+    t.ok(msg.content.includes(`inspiration|${ft.uuid}`), "reroll offered"); // M13 ok: save() writes the card content and the result flag in one update
     t.ok(hasInspiration(fighter), "fighter has Heroic Inspiration");
     await useInspiration(msg);
     await t.until(() => msg.getFlag(MODULE_ID, "check").result?.by === "inspiration", "reroll recorded", { timeout: 10000 });
