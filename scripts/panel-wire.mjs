@@ -111,6 +111,9 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   }
   for (const b of el.querySelectorAll("[data-fp=avoid]")) b.addEventListener("click", () => log().guard("panel.avoid", () => setAvoid(b.dataset.avoid)));
   for (const b of el.querySelectorAll("[data-fp=choice]")) b.addEventListener("click", () => log().guard("panel.choice", () => setGoalChoice(b.dataset.choice)));
+  for (const b of el.querySelectorAll("[data-fp=tagteam]")) b.addEventListener("click", () => log().guard("panel.tagteam", () => {
+    if (sendToGM({ type: "bookMove", what: "tagteam", tokenUuid: t.uuid, other: b.dataset.token }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
+  }));
   for (const b of el.querySelectorAll("[data-fp=reopen]")) b.addEventListener("click", () => log().guard("panel.reopen", () => reopenGoal()));
   for (const b of el.querySelectorAll("[data-fp=card]")) b.addEventListener("click", () => log().guard("panel.card", () => setGoalCard(b.dataset.card)));
   for (const [fp, kind] of [["aoemust", "must"], ["aoeskip", "skip"], ["aoeok", "ok"], ["aoeyou", "you"], ["aoeallies", "allies"], ["aoeally", "ally"], ["aoespot", "spot"]]) {

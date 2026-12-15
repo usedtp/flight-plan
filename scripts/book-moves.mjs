@@ -407,6 +407,10 @@ export async function onBookMessage(msg) {
   if (!t?.actor) return;
   if (msg.what === "use") return onUse(t, msg);
   if (msg.what === "attack") return onAttack(t, msg);
+  if (msg.what === "tagteam") {
+    const other = t.parent.tokens.get(msg.other);
+    return other && await swapPlaces(t, other, { cost: false });
+  }
   const message = game.messages.get(msg.messageId);
   if (!message) return;
   const close = text => markAllowed(message, [...doneButtons, "fp-bm-land"], text);
