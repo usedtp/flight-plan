@@ -356,7 +356,7 @@ export async function bookMoveSteps(t, h) {
     } finally { await caster.delete(); }
   }, { on: featureMovesOn() });
 
-  // asserts: scripts/book-moves.mjs:319 (offer), scripts/npc-oa.mjs:33 (provokes nothing)
+  // asserts: scripts/book-moves.mjs:319 (offer), scripts/execute.mjs:114 (provokes nothing)
   await step("Swiftstride: a foe ending its turn within 5 ft offers a 10 ft move that provokes nothing", async () => {
     const stride = await feat(fighter, "Swiftstride");
     try {
