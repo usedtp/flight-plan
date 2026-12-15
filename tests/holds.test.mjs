@@ -199,3 +199,12 @@ await test("B127 N6 the new presets: mode and feet, Prone-only ones at 0 ft, siz
   assert.equal(H.sizeAllowed("lg", "huge"), false);
   assert.equal(H.sizeAllowed(undefined, "grg"), true);
 });
+
+await test("B127 Wormlike Movement slips a hold as an item or as an effect", async () => {
+  const G = await import("../scripts/grapple.mjs");
+  const who = (items = [], effects = []) => ({ actor: { items: items.map(name => ({ name })), appliedEffects: effects.map(name => ({ name })), effects: [] } });
+  assert.equal(G.slipSource(who(["Wormlike Movement"])), "Wormlike Movement");
+  assert.equal(G.slipSource(who([], ["Wormlike Movement"])), "Wormlike Movement");
+  assert.equal(G.slipSource(who([], ["Revelation in Flesh (Wormlike Movement)"])), "Wormlike Movement");
+  assert.equal(G.slipSource(who([], ["Blessed"])), null);
+});

@@ -4,6 +4,7 @@
  * Effect flag hold = {source: tokenId|null, dc, skills: [], range, helper, kind: "grappled"|"restrained"}
  * Token flag drag = {ids: [grappled tokens dragged], carry: [tokens carried], over: boolean}
  */
+import { activeEffects } from "./fear.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed, notifyOwners } from "./cards.mjs";
 import { setDisengaged } from "./disengage.mjs";
@@ -226,7 +227,9 @@ export function requestEscape(tokenDoc, effectId, skill, helper = null) {
 /** What lets this creature spend 5 ft to slip a hold: Freedom of Movement or Wormlike Movement. */
 export function slipSource(tokenDoc) {
   if (hasFreedom(tokenDoc.actor)) return "Freedom of Movement";
-  return hasItem(tokenDoc.actor, "Wormlike Movement") ? "Wormlike Movement" : null;
+  // Revelation in Flesh gives it as an effect (PHB, Aberrant Sorcery).
+  const effect = activeEffects(tokenDoc.actor).some(e => /^(revelation in flesh \()?wormlike movement\)?$/i.test(e.name ?? ""));
+  return effect || hasItem(tokenDoc.actor, "Wormlike Movement") ? "Wormlike Movement" : null;
 }
 
 /** GM side: spend 5 ft to escape a nonmagical restraint or grapple. */
