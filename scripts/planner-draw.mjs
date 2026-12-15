@@ -205,7 +205,7 @@ export function redraw() {
     }
     const end = pts.at(-1);
     const warnings = [
-      m.wallAsk ? "Wall: ask GM" : m.wall || m.walls?.stop ? "Wall" : null,
+      m.wallAsk ? "Wall: ask GM" : m.barrier ? m.barrier.name : m.wall || m.walls?.stop ? "Wall" : null,
       m.occupied ? "Occupied" : null,
       m.falls ? `Falls ${m.falls} ft` : null,
       m.walls?.fall && m.steps.length > m.walls.fall.step ? `Drop ${m.walls.fall.feet} ft: falls` : null,

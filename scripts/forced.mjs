@@ -10,6 +10,7 @@ import { activeCombat, gridFeet, label, origin, remainingFor, tokenDistance, upd
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
 import { DIRECTIONS } from "./movement-core.mjs";
+import { barrierCut } from "./spell-areas.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const norm = s => String(s ?? "").trim().toLowerCase();
@@ -47,6 +48,9 @@ const toPoint = (tokenDoc, spot) => {
   const size = canvas.grid.size;
   return { ...origin(tokenDoc), x: spot.x * size, y: spot.y * size };
 };
+
+/** The name of the spell wall between two footprints, or null (05e 28.3b). */
+const spellWall = (tokenDoc, a, b) => barrierCut(tokenDoc, [toPoint(tokenDoc, a), toPoint(tokenDoc, b)])?.name ?? null;
 
 /** Move a token without using its movement, one square at a time so reach and areas see the path. */
 export async function displace(tokenDoc, spots, extra = {}, options = NOT_ITS_MOVE) {
@@ -169,7 +173,7 @@ export const afterForced = { fn: null };
 
 async function runForced(tokenDoc, straight, { prone, ignore, feet }) {
   const { path, stoppedBy } = ignore ? { path: straight, stoppedBy: null }
-    : clipPath(straight, (a, b) => wallBetween(a, b) ? "wall" : creatureAt(tokenDoc, b) ? "creature" : null);
+    : clipPath(straight, (a, b) => wallBetween(a, b) ? "wall" : spellWall(tokenDoc, a, b) ?? (creatureAt(tokenDoc, b) ? "creature" : null));
   if (path.length > 1) await displace(tokenDoc, path.slice(1));
   // A ridden mount moved against its will: its riders save to stay on.
   if (path.length > 1) await afterForced.fn?.(tokenDoc);
