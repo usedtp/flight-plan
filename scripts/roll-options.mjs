@@ -31,6 +31,8 @@ export function holds(trait, holder) {
   if (trait.needsEffects && !hasEffect(holder, trait.needsEffects)) return false;
   if (trait.familiarNear && !holder.familiarNear) return false;
   if (trait.aura) return auraHeld(trait.aura, holder);
+  // The condition is on the card's source, not on the roller: fits() already checked it.
+  if ((trait.casterItems || trait.casterEffects) && !trait.items && !trait.effects) return true;
   const starts = trait.effectStarts && (holder.effects ?? []).some(e => norm(e).startsWith(norm(trait.effectStarts)));
   const item = trait.items ? findItem(holder, trait.items) : null;
   if (!item && !starts && !(trait.effects && hasEffect(holder, trait.effects))) return false;
