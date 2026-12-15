@@ -40,7 +40,8 @@ export const TELEPORTS = [
 export function parseTeleport(name, text) {
   const plain = String(text ?? "").replace(/<[^>]+>/g, " ");
   // The name says teleport, or the text has "teleports" or "teleport to" (Temporal Disruption, Tear Through Space).
-  if (!/teleport/i.test(String(name ?? "")) && !/teleports\b|teleport to\b/i.test(plain)) return null;
+  // A Multiattack that mentions a teleport is not a teleport of its own.
+  if (!/teleport/i.test(String(name ?? "")) && (/^multiattack/i.test(String(name ?? "")) || !/teleports\b|teleport to\b/i.test(plain))) return null;
   const m = /teleports?\s+(?:itself\s+)?up to\s+(?:(\d+)\s*(?:feet|ft)|\[\[lookup @range\.value)/i.exec(plain);
   if (!m) return null;
   const range = m[1] ? Number(m[1]) : null;
