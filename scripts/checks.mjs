@@ -10,7 +10,7 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { cardContent, postCard } from "./cards.mjs";
 import { activeCombat, label, tokenDistance, turnKey } from "./tokens.mjs";
 import { traitById } from "./roll-traits.mjs";
-import { applyOption, autoAdvantage, floorFor, optionsFor, penaltiesFor, poolItem, replacedKept } from "./roll-options.mjs";
+import { applyOption, autoAdvantage, autoDisadvantage, floorFor, optionsFor, penaltiesFor, poolItem, raiseTotal, replacedKept } from "./roll-options.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
 import { fearInSight } from "./fear.mjs";
@@ -38,7 +38,8 @@ export function holderOf(actor) {
   const active = Array.from(actor?.appliedEffects ?? actor?.effects ?? []).filter(e => !e.disabled);
   const effects = active.map(e => e.name);
   const numeric = active.filter(e => (e.system?.changes ?? e.changes ?? []).length).map(e => e.name);
-  return { items, effects, numeric, flags: actor?.flags?.dnd5e ?? {}, inspiration: hasInspiration(actor) };
+  const spent = active.filter(e => e.flags?.[MODULE_ID]?.saveUsed).map(e => e.name);
+  return { items, effects, numeric, spent, str: Number(actor?.system?.abilities?.str?.value) || 0, flags: actor?.flags?.dnd5e ?? {}, inspiration: hasInspiration(actor) };
 }
 
 function checkContext(check, actor) {
@@ -184,6 +185,7 @@ export async function rollCheck(message, { event, dialog = {} } = {}) {
     };
   // Frightened: Disadvantage on ability checks while the source is in line of sight.
   if (!check.noMode && type !== "save" && fearInSight(tokenDoc)) mode.disadvantage = true;
+  if (!check.noMode && rollOptionsOn() && autoDisadvantage(checkContext(check, actor), holderOf(actor))) mode.disadvantage = true;
   const climber = Array.from(actor.appliedEffects ?? actor.effects ?? []).some(e => !e.disabled && e.name === "Climber");
   if (!check.noMode && check.purpose === "climb" && climber) mode.advantage = true;
   // Powerful Build (Goliath): Advantage on checks to end Grappled.
@@ -246,10 +248,22 @@ export async function applyResult(msg) {
       await effect?.delete?.();
     }
   }
+  if (rollOptionsOn() && actor) {
+    const raised = raiseTotal(checkContext(check, actor), holderOf(actor), total);
+    if (raised.line) { total = raised.total; notes.push(`${raised.line}.`); }
+    await useStaggered(checkContext(check, actor), actor);
+  }
   check.notes = notes;
   check.result = { total, success: total >= check.dc, by: "roll", d20 };
   record("check.roll", { token: check.tokenUuid, purpose: check.purpose, total, card: message.id });
   await save(message, check);
+}
+
+/** Staggered: the next save is the only one it weighs on; the effect stays for its Opportunity Attack part. */
+async function useStaggered(ctx, actor) {
+  if (ctx.roll.type !== "save") return;
+  const effect = Array.from(actor.appliedEffects ?? actor.effects ?? []).find(e => e.name === "Staggered" && !e.flags?.[MODULE_ID]?.saveUsed);
+  await effect?.setFlag?.(MODULE_ID, "saveUsed", true);
 }
 
 export const hasInspiration = actor => actor?.type === "character" && !!actor.system?.attributes?.inspiration;

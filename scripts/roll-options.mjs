@@ -35,7 +35,7 @@ function fits(trait, check) {
 }
 
 const BEFORE = ["advantage", "portent", "noMode", "preAdd", "preSubtract"];
-const AUTOMATIC = ["floor", "penalty", "autoAdvantage"];
+const AUTOMATIC = ["floor", "penalty", "autoAdvantage", "autoDisadvantage", "totalFloor"];
 
 /**
  * Options one creature may use on a check card now.
@@ -82,6 +82,18 @@ export function penaltiesFor(check, roller, list = ROLL_TRAITS) {
 
 export const autoAdvantage = (check, roller, list = ROLL_TRAITS) =>
   list.some(t => t.kind === "autoAdvantage" && fits(t, check) && holds(t, roller));
+
+/** Disadvantage that applies by itself. An effect already used up (holder.spent) no longer counts. */
+export const autoDisadvantage = (check, roller, list = ROLL_TRAITS) =>
+  list.some(t => t.kind === "autoDisadvantage" && fits(t, check) && holds(t, roller)
+    && !(t.once && (roller.spent ?? []).some(e => t.effects.some(n => norm(n) === norm(e)))));
+
+/** Indomitable Might: {total, line}; line is null when nothing changed. roller.str is the Strength score. */
+export function raiseTotal(check, roller, total, list = ROLL_TRAITS) {
+  const t = list.find(x => x.kind === "totalFloor" && fits(x, check) && holds(x, roller));
+  if (!t || !(roller.str > total)) return { total, line: null };
+  return { total: roller.str, line: `${t.label}: total raised to ${roller.str}` };
+}
 
 /**
  * The d20 that counts after one die is replaced. With Advantage or Disadvantage the lower die of the first roll

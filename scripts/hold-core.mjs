@@ -205,8 +205,22 @@ export const PRESETS = [
   { id: "vine", label: "Grasping Vine: pull 30 ft", mode: "toward", feet: 30 },
   { id: "telekinesis", label: "Telekinesis: move 30 ft (pick a direction)", mode: "n", feet: 30 },
   { id: "ram", label: "Ring of the Ram: push 5 ft per charge", mode: "away", feet: 5 },
-  { id: "cavalier", label: "Shield of the Cavalier: push 10 ft and Prone", mode: "away", feet: 10, prone: true }
+  { id: "cavalier", label: "Shield of the Cavalier: push 10 ft and Prone", mode: "away", feet: 10, prone: true },
+  { id: "telekinetic-thrust-move", label: "Telekinetic Thrust: move 10 ft (pick a direction)", mode: "n", feet: 10 },
+  { id: "telekinetic-thrust-prone", label: "Telekinetic Thrust: Prone", mode: "away", feet: 0, prone: true },
+  { id: "elemental-away", label: "Elemental Attunement: push 10 ft", mode: "away", feet: 10 },
+  { id: "elemental-toward", label: "Elemental Attunement: pull 10 ft", mode: "toward", feet: 10 },
+  { id: "topple", label: "Open Hand Topple: Prone", mode: "away", feet: 0, prone: true },
+  { id: "wrath-sea", label: "Wrath of the Sea: push 15 ft", mode: "away", feet: 15 },
+  { id: "eldritch-smite", label: "Eldritch Smite: Prone (Huge or smaller)", mode: "away", feet: 0, prone: true, maxSize: "huge" },
+  { id: "wilds-ram", label: "Power of the Wilds, Ram: Prone (Large or smaller)", mode: "away", feet: 0, prone: true, maxSize: "lg" },
+  { id: "beasts-strike", label: "Beast's Strike: Prone (Large or smaller)", mode: "away", feet: 0, prone: true, maxSize: "lg" },
+  { id: "telekinetic-movement", label: "Telekinetic Movement: move 30 ft (pick a direction)", mode: "n", feet: 30 }
 ];
+
+const SIZE_ORDER = ["tiny", "sm", "med", "lg", "huge", "grg"];
+/** May a preset with a size limit act on a creature of this size? */
+export const sizeAllowed = (maxSize, size) => !maxSize || !(SIZE_ORDER.indexOf(size) > SIZE_ORDER.indexOf(maxSize));
 
 /** Is Flight Plan's grapple handling on? Here, not in grapple.mjs, so disengage.mjs needs no grapple import (FP-5). */
 export function grappleOn() {

@@ -1298,7 +1298,7 @@ await test("combat-end flags are really gone from the tokens after dropFlags, ot
 const CF = await import("../scripts/class-features-core.mjs");
 const save = (key = "str", extra = {}) => ({ roll: { type: "save", key }, ability: key, used: [], ...extra });
 await test("B127 N1 Indomitable Might: a Strength total below the score is raised to it; other rolls are not", () => {
-  const h = who({ items: [item("Indomitable Might")], str: 20 });
+  const h = C.holderOf({ items: [{ id: "im", name: "Indomitable Might", system: {} }], effects: [], flags: {}, system: { abilities: { str: { value: 20 } } } });
   assert.deepEqual(RO.raiseTotal(save(), h, 14), { total: 20, line: "Indomitable Might: total raised to 20" });
   assert.deepEqual(RO.raiseTotal(save(), h, 22), { total: 22, line: null });
   assert.deepEqual(RO.raiseTotal(save("dex"), h, 14), { total: 14, line: null });

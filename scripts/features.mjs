@@ -7,6 +7,7 @@ import { addShowControls, onCombatantCreated } from "./show.mjs";
 import { FAMILIAR_SIGHT_CHOICES } from "./familiar-sight-core.mjs";
 import { clearLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
+import { cloakTurnEnd, hasSurge, onClassFeatureMessage, openSurgeMenu, onTurnStartFeatures, registerClassButtons, registerClassHooks, returnGone } from "./class-features.mjs";
 import { keepAloft, onDismountMessage, onInfluenceMessage, onMountDashMessage, onMountEffect, onMountCombatStart, onMountForced, onMountMessage, onMountMove, onTokenGone, onTokenHud, registerMountButtons } from "./mounts.mjs";
 import { onUrgeMessage, registerExploreButtons } from "./explore.mjs";
 import { registerLeapButtons } from "./leaps.mjs";
@@ -26,7 +27,7 @@ import { askFearSource, pickFearSource } from "./fear.mjs";
 import { onTurnEndSpaces, undoProne } from "./spaces.mjs";
 import { clearReaction, markTracker, onAttackRoll, onReactionActivity, onReactionMessage } from "./reaction.mjs";
 import { markPlans, onPlanChange } from "./plan-mark.mjs";
-import { answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride, getOverride } from "./override.mjs";
+import { surge, answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride, getOverride } from "./override.mjs";
 import { accept, applyAccept, applyCheckOption, applyResult, decide, resolveNow, rollCheck, setMode, useOption } from "./checks.mjs";
 import { applyAlacrity, chooseDesignated, confirmHit, expireEffects, onAuraActivity, onAuraMessage, onHitMessage, onHitRoll, clearEffects } from "./blocks.mjs";
 import { executePlan, isBusy, resolvePause, running } from "./execute.mjs";
@@ -287,7 +288,7 @@ export function registerHouseRules() {
 }
 
 /** Flags that end with the combat. */
-const COMBAT_FLAGS = ["compelled", "proneChoice", "slowFall", "drag", "extraMove", "ready", "straight", "stepCarry", "wallOnce"];
+const COMBAT_FLAGS = ["noBranches", "compelled", "proneChoice", "slowFall", "drag", "extraMove", "ready", "straight", "stepCarry", "wallOnce"];
 
 /** Remove these flags from these tokens: one updateEmbeddedDocuments per scene, only for tokens that have one. */
 export async function dropFlags(tokens, keys) {
@@ -318,7 +319,7 @@ const featureMessages = () => ({
     extraOffer: onExtraMessage, extraSkip: onSkipMessage, ready: onReadyMessage, readied: onReadiedMessage, letGoReadied: onLetGoReadied,
     routeRequest: onRouteRequest, routeWithdraw: onRouteWithdraw, undash: onUndashMessage,
     dash: onDashMessage, feather: onFeatherMessage, charge: onChargeMessage, stepWind: onStepMessage,
-    mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, urge: onUrgeMessage, mountDash: onMountDashMessage,
+    classFeature: onClassFeatureMessage, mount: onMountMessage, dismount: onDismountMessage, influence: onInfluenceMessage, urge: onUrgeMessage, mountDash: onMountDashMessage,
     hide: onHideMessage, hideAttack: onHideAttack, hideNoise: onHideNoise, hideSearch: onHideSearchMessage
 });
 
@@ -387,6 +388,7 @@ export async function answerSpot(message, answer) {
 }
 
 export function registerFeatureButtons() {
+  registerClassButtons();
   handlers["fp-allow"] = gmOnly(m => allowOverSpeed(m));
   handlers["fp-wall-answer"] = gmOnly(m => answerCard(m));
   handlers["fp-allow-yes"] = gmOnly(m => answerAllow(m, true));
@@ -467,6 +469,7 @@ export function registerFeatureHooks(rerender = () => {}) {
   const QUIET = { notify: false };
   registerReadyQuery();
   hook("dnd5e.postUseActivity", onReactionActivity);
+  registerClassHooks(hook);
   hook("dnd5e.postUseActivity", onJumpActivity);
   hook("dnd5e.rollAttackV2", onAttackRoll);
   hook("dnd5e.rollAttackV2", onHitRoll);
@@ -505,6 +508,8 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("deleteToken", onTokenGone);
   hook("renderTokenHUD", onTokenHud, QUIET);
   afterForced.fn = onMountForced;
+  surge.has = hasSurge;
+  surge.open = openSurgeMenu;
   hook("combatStart", onMountCombatStart);
   Hooks.on("dnd5e.determineOccupiedGridSpaceBlocking", dropLinked);
   Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
@@ -539,7 +544,8 @@ export function registerFeatureHooks(rerender = () => {}) {
     if (prior?.combatantId && current?.combatantId) {
       await expireEffects(combat, prior, current);
       const before = Array.from(combat.combatants).find(c => c.id === prior.combatantId);
-      for (const ended of turnGroup(combat, before)) await onTurnEndSpaces(ended);
+      for (const ended of turnGroup(combat, before)) { await cloakTurnEnd(ended); await onTurnEndSpaces(ended); }
+      await returnGone(combat, prior);
       await onTurnChangeCompel(combat, prior, current);
     }
     await clearStale(combat);
@@ -554,6 +560,7 @@ export function registerFeatureHooks(rerender = () => {}) {
       await applyAlacrity(t);
       await descend(t);
       await onTurnStartCompel(t);
+      await onTurnStartFeatures(t, cb, combat);
     }
     if (!skipped && !combat.combatant?.token) await clearReaction(combat.combatant);
     if (skipped) await skipEntry(combat, prior, current);
@@ -583,6 +590,7 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("deleteCombat", async combat => {
     if (!game.user.isActiveGM) return;
     const tokens = Array.from(combat.combatants, cb => cb.token).filter(Boolean);
+    await returnGone(combat, null, { all: true });
     // Each token's own clean-up in parallel, then the leftover flags in one write per scene (FP-4: was up to 9 a token).
     await Promise.all(tokens.map(async t => { await clearOverride(t); await clearEffects(t); }));
     await dropFlags(tokens, COMBAT_FLAGS);

@@ -41,7 +41,7 @@ const describe = i => ({
 export function teleportsOf(tokenDoc) {
   const actor = tokenDoc?.actor;
   if (!actor) return [];
-  return listTeleports({ name: actor.name ?? tokenDoc.name, items: Array.from(actor.items ?? [], describe) });
+  return listTeleports({ name: actor.name ?? tokenDoc.name, items: Array.from(actor.items ?? [], describe), effects: activeEffects(actor).map(e => e.name) });
 }
 
 const center = (tokenDoc, pos) => {

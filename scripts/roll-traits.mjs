@@ -17,6 +17,8 @@
 const ALL = ["ability", "skill", "save"];
 const CHECKS = ["ability", "skill"];
 const SAVES = ["save"];
+/** Card purposes whose save is against Charmed or Frightened; later cards that end either add theirs here. */
+const CHARM_FEAR_PURPOSES = ["fearSave"];
 
 export const ROLL_TRAITS = [
   // Before the roll.
@@ -35,6 +37,15 @@ export const ROLL_TRAITS = [
   { id: "starry-dragon", label: "Starry Form: Dragon", kind: "floor", effects: ["Starry Form: Dragon", "Starry Form (Dragon)"], types: CHECKS, abilities: ["int", "wis"], min: 10 },
   { id: "starry-dragon-concentration", label: "Starry Form: Dragon", kind: "floor", effects: ["Starry Form: Dragon", "Starry Form (Dragon)"], types: SAVES, abilities: ["con"], purposes: ["concentration"], min: 10 },
 
+  { id: "psychic-defenses", kind: "autoAdvantage", items: ["Psychic Defenses"], purposes: CHARM_FEAR_PURPOSES, types: SAVES },
+  { id: "beguiling-twist", kind: "autoAdvantage", items: ["Beguiling Twist"], purposes: CHARM_FEAR_PURPOSES, types: SAVES },
+  // Staggering Blow: Disadvantage on the next save. dnd5e's effect has no changes (brutal-strike.yml).
+  { id: "staggered", kind: "autoDisadvantage", effects: ["Staggered"], types: SAVES, once: true },
+  // Tides of Chaos: no counter on the sheet, so the owner confirms.
+  { id: "tides-of-chaos", label: "Tides of Chaos: Advantage", kind: "advantage", items: ["Tides of Chaos"], pool: ["Tides of Chaos"], types: ALL },
+  // Indomitable Might: a Strength total below the Strength score becomes the score (applied by itself).
+  { id: "indomitable-might", label: "Indomitable Might", kind: "totalFloor", items: ["Indomitable Might"], types: ALL, abilities: ["str"] },
+
   // Rerolls: use the new roll.
   { id: "inspiration", label: "Use Heroic Inspiration: reroll", kind: "reroll", inspiration: true, types: ALL, on: "any" },
   { id: "halfling-luck", label: "Halfling Luck: reroll the 1", kind: "reroll", items: ["Luck", "Halfling Lucky"], types: ALL, on: "any", d20: 1, flag: "halflingLucky" },
@@ -42,6 +53,7 @@ export const ROLL_TRAITS = [
   { id: "disciplined-survivor", label: "Disciplined Survivor: reroll (1 Focus Point)", kind: "reroll", items: ["Disciplined Survivor"], pool: ["Monk's Focus", "Focus Points"], types: SAVES, on: "fail" },
   { id: "fanatical-focus", label: "Fanatical Focus: reroll", kind: "reroll", items: ["Fanatical Focus"], types: SAVES, on: "fail", bonus: "rageDamage" },
   { id: "countercharm", label: "Countercharm: reroll with Advantage (Charmed or Frightened save)", kind: "reroll", items: ["Countercharm"], types: SAVES, on: "fail", other: true, self: true, range: 30, reaction: true, advantage: true },
+  { id: "living-legend", label: "Living Legend: reroll", kind: "reroll", effects: ["Living Legend"], types: SAVES, on: "fail", reaction: true },
   { id: "luck-blade", label: "Luck Blade: reroll", kind: "reroll", items: ["Luck Blade"], types: ALL, on: "any" },
   { id: "wish", label: "Wish: reroll", kind: "reroll", items: ["Wish"], types: ALL, on: "any" },
 

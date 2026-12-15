@@ -360,7 +360,7 @@ export async function openCompelMenu(tokenDoc) {
     window: { title: `Compel: ${label(tokenDoc)}` },
     content: `<div class="fp-form">
       ${current ? `<p>Now: ${esc(current.text ?? current.kind)}</p>` : ""}
-      <label>Kind <select name="kind"><option value="away">Away from</option><option value="toward">Toward</option><option value="direction">In a direction</option><option value="stay">Can't move</option><option value="off">Switch off (until removed)</option><option value="auto">Back to automatic</option></select></label>
+      <label>Kind <select name="kind">${COMPEL_KINDS.map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
       <label>Source <select name="source">${tokens}</select></label>
       <label>Direction <select name="dir">${dirs}</select></label>
       <label>Lasts <select name="until"><option value="targetEnd">Its next turn</option><option value="removed">Until removed</option></select></label></div>`,
@@ -369,9 +369,19 @@ export async function openCompelMenu(tokenDoc) {
   });
   if (!r) return;
   if (r.kind === "auto") return setCompelled(tokenDoc, null);
-  const words = { away: "must move away", toward: "must move toward", direction: `must move ${DIRECTIONS[r.dir]}`, stay: "can't move", off: "" };
   await setCompelled(tokenDoc, {
-    kind: r.kind, dir: r.dir, source: r.source || null, text: `GM: ${words[r.kind]}`,
+    ...compelData(r.kind, r),
     ...(r.until === "removed" || r.kind === "off" ? {} : { time: timing(tokenDoc, r.until) })
   });
+}
+
+/** The kinds the GM's Compel menu offers. */
+export const COMPEL_KINDS = [["away", "Away from"], ["toward", "Toward"], ["direction", "In a direction"], ["stay", "Can't move"],
+  ["daze", "Daze"], ["off", "Switch off (until removed)"], ["auto", "Back to automatic"]];
+
+/** The constraint the menu sets. */
+export function compelData(kind, { dir, source }) {
+  if (kind === "daze") return { kind: "note", text: "GM: Daze: on this turn only one of move, action or Bonus Action" };
+  const words = { away: "must move away", toward: "must move toward", direction: `must move ${DIRECTIONS[dir]}`, stay: "can't move", off: "" };
+  return { kind, dir, source: source || null, text: `GM: ${words[kind]}` };
 }

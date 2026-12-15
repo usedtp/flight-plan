@@ -6,6 +6,7 @@ import { addSpeedEffect, clearEffects, setAura } from "./blocks.mjs";
 import { companionsOn } from "./companion-core.mjs";
 import { setCompanion } from "./companions.mjs";
 import { forcedMove } from "./forced.mjs";
+import { PRESETS } from "./hold-core.mjs";
 import { answerWhispers, onCommandMessage, onCompelSpell, setCompelled } from "./compel.mjs";
 import { checkPath, compelledOf } from "./constraints.mjs";
 import { setDisengaged } from "./disengage.mjs";
@@ -1070,7 +1071,8 @@ export async function classFeatureSteps(t, h) {
     await place(gt, 6, 5);
     const before = square(gt);
     try {
-      await forcedMove(gt, { from: ft, feet: 0, prone: true });
+      const topple = PRESETS.find(p => p.id === "topple");
+      await forcedMove(gt, { from: ft, feet: topple.feet, prone: topple.prone, maxSize: topple.maxSize });
       await t.until(() => goblin.statuses.has("prone"), "goblin Prone");
       t.equal(square(gt), before, "it did not move");
     } finally {
@@ -1085,11 +1087,13 @@ export async function classFeatureSteps(t, h) {
     await give("Steady Aim", { activities: act("fptestaim0000001") });
     const zero = () => Array.from(fighter.effects).filter(e => e.getFlag(MODULE_ID, "speed") && (e.system.changes ?? []).some(c => c.key === "system.attributes.movement.multiplier" && Number(c.value) === 0));
     try {
+      const b0 = ids();
       await useActivity(made, "Steady Aim", "fptestaim0000001");
       await t.until(() => zero().length && remainingFor(ft, ["walk"]) === 0, () => `Speed 0; ${remainingFor(ft, ["walk"])} ft left`);
-      t.equal(card("steadyaim"), undefined, "no warning: it had not moved");
+      await h.pause(1000);
+      t.equal(game.messages.contents.filter(m => !b0.has(m.id) && m.getFlag(MODULE_ID, "kind") === "steadyaim").length, 0, "no warning: it had not moved");
       await dropEffects(fighter, e => !!e.getFlag(MODULE_ID, "speed"));
-      await run([east(3)]);
+      await run([east(2)]);
       await t.until(() => remainingFor(ft, ["walk"]) === 25, "5 ft used");
       const before = ids();
       await useActivity(made, "Steady Aim", "fptestaim0000001");
@@ -1112,8 +1116,11 @@ export async function classFeatureSteps(t, h) {
       await turnOf(ft);
       await t.until(() => ledger(ft).bonus === 10 && flag() === true, () => `bonus ${ledger(ft).bonus}, ambushed ${flag()}`);
       await turnOf(gt);
+      // The turn start gives the Reaction back: once it has, the handler has run; the pause covers its later writes.
+      await markReaction(ft, "Test");
       await turnOf(ft);
-      await t.until(() => combat.combatant?.tokenId === ft.id && flag() === true, "second turn");
+      await t.until(() => !reactionUsed(ft), "second turn start handled");
+      await h.pause(1500);
       t.equal(ledger(ft).bonus, 0, "no bonus the second time");
     } finally {
       await mine.unsetFlag(MODULE_ID, "ambushed");
@@ -1137,7 +1144,7 @@ export async function classFeatureSteps(t, h) {
       const second = ids();
       await cardButton(t, offer, "fp-branches");
       const save = await newCard(second, "branchessave");
-      t.ok(reactionUsed(ft), "the Reaction is used");
+      await t.until(() => reactionUsed(ft), "the Reaction is used");
       const third = ids();
       await cardButton(t, save, "fp-branches-pick");
       await h.pause();
@@ -1165,6 +1172,7 @@ export async function classFeatureSteps(t, h) {
       await cardButton(t, ask, "fp-hurl-failed");
       await t.until(() => gt.hidden && goblin.statuses.has("incapacitated") && gt.getFlag(MODULE_ID, "gone"), () => `hidden ${gt.hidden}, ${[...goblin.statuses]}`);
       await turnOf(gt);
+      await h.pause(1500);
       t.ok(gt.hidden, "still gone: this turn of the warlock's was not the next one");
       await turnOf(ft);
       await turnOf(gt);
@@ -1179,7 +1187,7 @@ export async function classFeatureSteps(t, h) {
     }
   });
 
-  // asserts: scripts/spells.mjs onDashActivity
+  // asserts: scripts/class-features.mjs onFeatureUse (lunge)
   await t.step("B127 Lunging Attack: using it adds a Dash", async () => {
     await clear();
     await give("Lunging Attack", { activities: act("fptestlunge00001") });

@@ -5,7 +5,7 @@
  */
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
-import { clipPath, forcedPath, overlaps, PRESETS, reducePath } from "./hold-core.mjs";
+import { clipPath, forcedPath, overlaps, PRESETS, reducePath, sizeAllowed } from "./hold-core.mjs";
 import { activeCombat, gridFeet, label, origin, remainingFor, tokenDistance, updateLedger } from "./tokens.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
@@ -77,14 +77,20 @@ const plateOf = actor => Array.from(actor?.items ?? []).some(i => norm(i.name) =
  * @param {boolean} [o.noAsk]     don't offer Dwarven Plate
  * @returns {Promise<{moved:number, stoppedBy:string|null, pending?:boolean}|null>}
  */
-export async function forcedMove(token, { from = null, feet, direction = "away", prone = false, ignore = false, noAsk = false } = {}) {
+export async function forcedMove(token, { from = null, feet, direction = "away", prone = false, ignore = false, noAsk = false, maxSize = null, label: name = "That" } = {}) {
   const tokenDoc = token?.document ?? token;
-  if (!tokenDoc || !Number.isFinite(feet) || feet <= 0) return null;
+  if (!tokenDoc || !Number.isFinite(feet) || feet < 0 || (feet === 0 && !prone)) return null;
+  if (!sizeAllowed(maxSize, tokenDoc.actor?.system?.traits?.size)) {
+    ui.notifications.warn(`Flight Plan: Too big for ${name}.`);
+    return null;
+  }
   if (!game.user.isGM) {
     const doc = from?.document ?? from;
     sendToGM({ type: "forced", tokenUuid: tokenDoc.uuid, source: doc?.uuid ?? null, point: doc?.uuid ? null : doc, feet, direction, prone });
     return { moved: 0, stoppedBy: null, pending: true };
   }
+  // Prone only: nothing moves.
+  if (feet === 0) return runForced(tokenDoc, [footprint(tokenDoc)], { prone, ignore, feet });
   const source = sourceFootprint(tokenDoc, from);
   const squares = Math.floor(feet / canvas.grid.distance);
   const straight = forcedPath(footprint(tokenDoc), { mode: direction, source, squares, feet: gridFeet, budget: squares * canvas.grid.distance });
@@ -226,7 +232,7 @@ export async function openForcedMenu(tokenDoc) {
   const direction = preset ? (["away", "toward"].includes(preset.mode) ? preset.mode : r.direction) : r.direction;
   let feet = preset?.feet ?? r.feet;
   if (r.out !== null && from) feet = Math.max(0, r.out + canvas.grid.distance - tokenDistance(from, tokenDoc));
-  return forcedMove(tokenDoc, { from, feet, direction, prone: r.prone || !!preset?.prone, ignore: r.ignore });
+  return forcedMove(tokenDoc, { from, feet, direction, prone: r.prone || !!preset?.prone, ignore: r.ignore, maxSize: preset?.maxSize, label: preset?.label });
 }
 
 /** GM bar: Swap the selected creature with another. */
