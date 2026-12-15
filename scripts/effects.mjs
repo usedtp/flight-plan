@@ -8,6 +8,7 @@ export const UNTIL = {
   sourceStart: "Start of the source's next turn",
   targetStart: "Start of the target's next turn",
   targetEnd: "End of the target's next turn",
+  sourceEnd: "End of the source's next turn",
   rounds: "Number of rounds",
   removed: "Until removed"
 };
@@ -25,6 +26,7 @@ export function isExpired(t, prior, current) {
     case "sourceStart": return !setThisTurn(current) && current.tokenId === (t.source ?? t.target);
     case "targetStart": return !setThisTurn(current) && current.tokenId === t.target;
     case "targetEnd": return prior.tokenId === t.target && !setThisTurn(prior);
+    case "sourceEnd": return prior.tokenId === (t.source ?? t.target) && !setThisTurn(prior);
     case "rounds": return current.round > t.round + t.rounds - 1 && (current.round > t.round + t.rounds || current.turn >= t.turn);
     default: return false;
   }

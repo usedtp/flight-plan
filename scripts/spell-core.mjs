@@ -16,7 +16,8 @@ export function extrasFor(names, items) {
 }
 
 /** Half Speed rounds down. */
-export const extraFeet = (amount, speed) => Math.max(0, amount === "half" ? Math.floor(speed / 2) : speed);
+export const extraFeet = (amount, speed) => typeof amount === "number" ? amount
+  : Math.max(0, amount === "half" ? Math.floor(speed / 2) : speed);
 
 /**
  * Levitate: the first step that is not climbing, or more than 20 ft above or below the start.

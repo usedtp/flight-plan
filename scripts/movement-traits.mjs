@@ -96,7 +96,15 @@ export const EXTRA_MOVES = [
   { id: "inspiring-movement", label: "Inspiring Movement", names: ["Inspiring Movement"], amount: "half", provokes: "never", reaction: true, ally: true },
   { id: "inspiring-ally", label: "Inspiring Movement (ally)", names: [], amount: "half", provokes: "never", reaction: true },
   { id: "mantle", label: "Mantle of Inspiration", names: ["Mantle of Inspiration"], amount: "full", provokes: "never", reaction: true, who: "targets" },
-  { id: "maneuvering-attack", label: "Maneuvering Attack", names: ["Maneuvering Attack", "Maneuver: Maneuvering Attack"], amount: "half", provokes: "notTarget", reaction: true, who: "choose" }
+  { id: "maneuvering-attack", label: "Maneuvering Attack", names: ["Maneuvering Attack", "Maneuver: Maneuvering Attack"], amount: "half", provokes: "notTarget", reaction: true, who: "choose" },
+  // B43 28.2e. amount may be a number of feet; speedKind: the Speed that counts.
+  { id: "swiftstride", label: "Swiftstride", names: [], amount: 10, provokes: "never", reaction: true },
+  { id: "masterful-shots", label: "Masterful Shots", names: [], amount: "half", provokes: "never", reaction: true },
+  { id: "prowl", label: "Prowl", names: ["Prowl"], amount: "half", provokes: "never", note: "At the end of this move it can take the Hide action." },
+  { id: "rallying-surge", label: "Rallying Surge", names: ["Action Surge"], needs: "Rallying Surge", amount: "half", provokes: "never", reaction: true, who: "choose" },
+  { id: "spur-beast", label: "Spur Beast", names: ["Spur Beast"], amount: "half", provokes: "normal", reaction: true, who: "choose", beast: true },
+  { id: "aquatic-charge", label: "Aquatic Charge", names: ["Aquatic Charge"], amount: "full", speedKind: "swim", provokes: "normal", toward: true },
+  { id: "improved-handling", label: "Improved Handling", names: [], amount: "full", provokes: "normal", reaction: true }
 ];
 
 /** Step of the Wind extras (2024 PHB). */
