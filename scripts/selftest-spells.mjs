@@ -170,7 +170,8 @@ export async function compelSteps(t, h) {
     const { SQ } = h;
     const caster = await make({ name: "B43 Duel Caster", at: [1, 9] });
     const duelist = await make({ name: "B43 Duelist", at: [3, 9] });
-    await duelist.actor.createEmbeddedDocuments("ActiveEffect", [{ name: "Compelled Duel", system: { origin: { actor: caster.actor.uuid } } }]);
+    const [spell] = await caster.actor.createEmbeddedDocuments("Item", [{ name: "Compelled Duel", type: "spell" }]);
+    await duelist.actor.createEmbeddedDocuments("ActiveEffect", [{ name: "Compelled", system: { origin: { actor: caster.actor.uuid, item: spell.uuid } } }]);
     await t.until(() => compelledOf(duelist)?.kind === "tether", "the duel is read as a tether");
     const at = col => ({ x: col * SQ, y: 9 * SQ, action: "walk" });
     const far = checkPath(duelist, [at(3), at(9)]);

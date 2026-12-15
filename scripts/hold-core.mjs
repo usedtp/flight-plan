@@ -256,8 +256,8 @@ export function presetRefusal(preset, { userSize, targetSize }) {
 /** Groundling Claw and the like: may the grab hit a creature of this size? */
 export const grabSizeOk = (entry, size) => sizeAllowed(entry.maxSize, size);
 
-/** Grabs that refuse a target above a size, by the source item's name. */
-export const GRAB_LIMITS = [{ item: "Groundling Claw", maxSize: "med" }];
+/** Grabs that refuse a target above a size: the source item's name and the start of its creature's name (book: the Claw of a Groundling). */
+export const GRAB_LIMITS = [{ item: "Claw", from: "Groundling", maxSize: "med" }];
 
 /**
  * Stand as One (Tyro of the Gauntlet): friends within 5 ft of the creature about to be moved who can stop it.
