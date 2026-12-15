@@ -846,7 +846,7 @@ export async function approvalSteps(t, h) {
     await until(() => at() === "3,5", () => `fighter at 3,5 after Approve, at ${at()}`);
     await until(() => msg.content.includes("Approved"), () => `card says Approved: ${msg.content}`);
     t.equal(isOpen(msg), false, "card has no answer buttons left");
-    t.equal(getRequest(ft), undefined, `request cleared: ${JSON.stringify(getRequest(ft))}`);
+    await until(() => !getRequest(ft), () => `request cleared after Approve: ${JSON.stringify(getRequest(ft))}`);
     await until(() => getPlan(ft) === null, () => `the leg ran, plan used up: ${JSON.stringify(getPlan(ft))}`);
   });
 
