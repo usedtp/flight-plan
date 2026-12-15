@@ -97,3 +97,11 @@ await test("N5 a growing token takes a footprint that holds its old square, or n
   assert.equal(S.findFootprint(old, 2, () => true), null);
   assert.equal(S.noRoomText("Large Form"), "No room for Large Form here");
 });
+
+await test("N5 the size hooks register while the module loads, before there is a canvas", async () => {
+  assert.equal(typeof globalThis.canvas, "undefined", "this test needs no canvas global");
+  const { registerSizeHooks } = await import("../scripts/size.mjs");
+  const names = [];
+  registerSizeHooks(name => names.push(name));
+  assert.ok(names.includes("canvasReady"), `hooks: ${names}`);
+});
