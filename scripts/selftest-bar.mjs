@@ -857,7 +857,8 @@ export async function approvalSteps(t, h) {
     await until(() => msg.content.includes("Refused"), () => `card says Refused: ${msg.content}`);
     t.equal(at(), "1,5", "not moved after Refuse");
     t.equal(getPlan(ft)?.legs[0]?.waypoints.at(-1)?.x, 4 * SQ, `plan kept: ${JSON.stringify(getPlan(ft))}`);
-    t.equal(getRequest(ft), undefined, "request cleared");
+    // The card is written first, the request cleared after it.
+    await until(() => !getRequest(ft), () => `request cleared after Refuse: ${JSON.stringify(getRequest(ft))}`);
   });
 
   await cleanStep("Route request: Change makes it the GM's suggestion; Take it back closes a card", async () => {

@@ -887,7 +887,8 @@ export async function spellUiSteps(t, h) {
       const before = ids();
       await held()[0].delete();
       await until(() => !readyFlag(), () => `flag gone: ${JSON.stringify(readyFlag())}`);
-      const card = await newCard(before, "ready");
+      // The "readies" card can arrive late, so the kind alone is not enough.
+      const card = await newCard(before, "ready", m => m.content.includes("is lost"));
       t.ok(card.content.includes("Readied Hold Person is lost (Concentration ended)"), card.content);
     });
   });
