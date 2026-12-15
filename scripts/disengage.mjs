@@ -14,6 +14,9 @@ import { record, sendToGM } from "./movement-log.mjs";
 import { activeCombat, label, ledger, updateLedger } from "./tokens.mjs";
 import { notifyOwners, postCard } from "./cards.mjs";
 import { guardianOnDisengage } from "./strikes.mjs";
+import { disengageRefusal, easyGround } from "./book-moves-core.mjs";
+import { activeEffects } from "./fear.mjs";
+import { timing } from "./blocks.mjs";
 
 /**
  * Features that take the Disengage action without the word in their name (M16), checked against the 2024 PHB:
@@ -91,11 +94,25 @@ export async function onDisengage(msg) {
 
 export async function setDisengaged(tokenDoc, on, source) {
   if (!activeCombat(tokenDoc.parent)) return;
+  const refused = on ? disengageRefusal(activeEffects(tokenDoc.actor).map(e => e.name)) : null;
+  if (refused) {
+    ui.notifications.warn(`Flight Plan: ${label(tokenDoc)}. ${refused}.`);
+    notifyOwners(tokenDoc, refused);
+    return;
+  }
   const was = isDisengaged(tokenDoc);
   await updateLedger(tokenDoc, { disengaged: on, note: on ? `Disengage (${source})` : "Disengage removed" });
   record("disengage", { token: tokenDoc.uuid, on, source });
   if (on && tokenDoc.hasPlayerOwner) notifyOwners(tokenDoc, "Disengage: your movement this turn provokes no Opportunity Attacks.");
   log().info("disengage", { token: tokenDoc.uuid, on, source });
+  // Faerie Trod Trotter: Difficult Terrain costs no extra for the rest of this turn.
+  if (on && !was && easyGround(Array.from(tokenDoc.actor?.items ?? [], i => i.name))) {
+    await tokenDoc.actor.createEmbeddedDocuments("ActiveEffect", [{
+      name: "Faerie Trod Trotter", img: "icons/svg/wingfoot.svg",
+      system: { changes: [{ key: "system.attributes.movement.ignoredDifficultTerrain", type: "add", value: "all" }] },
+      flags: { [MODULE_ID]: { speed: { id: "trod", time: timing(tokenDoc, "turnEnd") } } }
+    }]);
+  }
   // Sentinel: Guardian answers the Disengage action.
   if (on && !was) await guardianOnDisengage(tokenDoc);
 }

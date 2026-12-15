@@ -4,6 +4,7 @@
  * Plan points carry fpJump: "long", "high" or "deadly" (Deadly Leap).
  * Ledger (per turn), monster leaps: leapUsed (Leap, the Bonus Action), deadlyUsed (Deadly Leap, the Action).
  */
+import { quickStand } from "./book-moves-core.mjs";
 import { standUpAllowed, standUpCost } from "./geometry.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { activeCombat, label, ledger, origin, speedFor, updateLedger } from "./tokens.mjs";
@@ -29,7 +30,7 @@ export const isAthlete = actor => hasItem(actor, "Athlete");
 
 /** What standing up costs this creature in feet, or null if it can't (Speed 0, or Tasha's Hideous Laughter). */
 export const standCostOf = actor => standUpAllowed(Array.from(actor?.appliedEffects ?? actor?.effects ?? [], e => e.name))
-  ? standUpCost(speedFor(actor, ["walk"]), isAthlete(actor)) : null;
+  ? standUpCost(speedFor(actor, ["walk"]), quickStand(Array.from(actor?.items ?? [], i => i.name))) : null;
 
 /** Boots of Striding and Springing, worn (DMG). */
 export const wearsStriding = actor => items(actor).some(i => norm(i.name) === "boots of striding and springing" && i.system?.equipped !== false);

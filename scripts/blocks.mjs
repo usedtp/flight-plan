@@ -10,7 +10,7 @@ import { activeCombat, label, origin, speedAdjusters, speedFor, tokenDistance, w
 import { isExpired, speedChanges, SPEED_KINDS, UNTIL } from "./effects.mjs";
 import { sourceItemName } from "./sources.mjs";
 import { baseName } from "./teleport-core.mjs";
-import { AURAS, FREEDOM, freedomFromItems, NO_OA, NO_REACTIONS, OA_DISADVANTAGE, ON_HIT, SPEED_PRESETS } from "./block-traits.mjs";
+import { AURAS, FREEDOM, freedomFromItems, NO_OA, NO_REACTIONS, OA_DISADVANTAGE, ON_HIT, SPEED_PRESETS, BLOCK_PRESETS } from "./block-traits.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -288,6 +288,7 @@ export async function openEffectsMenu(tokenDoc) {
     <label>Do <select name="what">
       <option value="oa">No Opportunity Attacks</option><option value="reactions">No Reactions</option>
       <option value="speed">Speed effect</option><option value="noteleport">No teleport (Dimensional Shackles)</option><option value="aura">Spirit Guardians area (this creature is the caster)</option>
+      ${BLOCK_PRESETS.map(p => `<option value="${p.id}">${esc(p.label)}</option>`).join("")}
       <option value="clear">Remove everything Flight Plan set</option></select></label>
     <label>Speed preset <select name="preset"><option value="">Custom</option>${opts(presets)}</select></label>
     <label>Custom Speed <select name="kind">${opts(SPEED_KINDS)}</select></label>
@@ -321,6 +322,8 @@ export async function openEffectsMenu(tokenDoc) {
     return clearEffects(tokenDoc);
   }
   if (r.what === "aura") return chooseDesignated(tokenDoc);
+  const ready = BLOCK_PRESETS.find(p => p.id === r.what);
+  if (ready) return addBlock(tokenDoc, ready.block, ready.label, timing(tokenDoc, ready.until, { source }));
   if (r.what !== "speed") return addBlock(tokenDoc, r.what, "GM", timing(tokenDoc, r.until, { source, rounds: r.rounds }));
   const preset = SPEED_PRESETS.find(p => p.id === r.preset);
   if (preset) return addSpeedEffect(tokenDoc, { ...preset, name: preset.label, source });
