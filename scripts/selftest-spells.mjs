@@ -575,7 +575,7 @@ export async function areaSteps(t, h) {
     }
   });
 
-  // asserts: scripts/spell-areas.mjs:250
+  // asserts: scripts/spell-areas.mjs:294
   await mapStep("Area: a cast Grease is Difficult Terrain", async () => {
     const item = await spell(fighter, "Grease");
     try {
@@ -586,7 +586,7 @@ export async function areaSteps(t, h) {
     } finally { await fighter.items.get(item.id)?.delete(); }
   });
 
-  // asserts: scripts/spell-areas.mjs:370
+  // asserts: scripts/spell-areas.mjs:385
   await mapStep("Area: Cloudkill moves 10 ft away at its caster's turn start", async () => {
     const [cloud] = await scene.createEmbeddedDocuments("Region", [{
       name: "Cloudkill", flags: { dnd5e: { origin: gt.uuid } },
