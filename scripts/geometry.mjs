@@ -118,3 +118,9 @@ export function standUpCost(speed, athlete = false) {
   if (!speed) return null;
   return athlete ? Math.min(5, speed) : Math.floor(speed / 2);
 }
+
+/** Effects that stop a creature from standing up (Tasha's Hideous Laughter). */
+export const NO_STAND_UP = ["Tasha's Hideous Laughter", "Hideous Laughter"];
+
+/** May the creature with these effect names stand up? */
+export const standUpAllowed = effectNames => !effectNames.some(n => NO_STAND_UP.some(x => String(n).replace(/’/g, "'").trim().toLowerCase() === x.toLowerCase()));

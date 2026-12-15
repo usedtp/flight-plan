@@ -29,7 +29,9 @@ export function unarmedDC({ str = 0, dex = 0, prof = 0, monk = false }) {
  * helper: another creature within reach may make the check. range: ends beyond this many feet.
  */
 export const RESTRAINTS = [
-  { names: ["Net"], skills: ["ath"], dc: 10, helper: true },
+  { names: ["Net", "Sticky Net"], skills: ["ath"], dc: 10, helper: true },
+  { names: ["Earthquake"], skills: ["ath"], dc: "spell" },
+  { names: ["Freezing Sphere", "Otiluke's Freezing Sphere"], skills: ["ath"], dc: "spell" },
   { names: ["Rope"], skills: ["acr"], dc: 15 },
   { names: ["Manacles"], skills: ["slt"], dc: 20 },
   { names: ["Ensnaring Strike"], skills: ["ath"], dc: "spell", helper: true },
@@ -201,9 +203,9 @@ export const PRESETS = [
   { id: "shield-bash", label: "Shield Master: push 5 ft", mode: "away", feet: 5 },
   { id: "charger", label: "Charger: push 10 ft", mode: "away", feet: 10 },
   { id: "crusher", label: "Crusher: move 5 ft (pick a direction)", mode: "n", feet: 5 },
-  { id: "thorn-whip", label: "Thorn Whip: pull 10 ft", mode: "toward", feet: 10 },
+  { id: "thorn-whip", label: "Thorn Whip: pull 10 ft", mode: "toward", feet: 10, maxSize: "lg" },
   { id: "vine", label: "Grasping Vine: pull 30 ft", mode: "toward", feet: 30 },
-  { id: "telekinesis", label: "Telekinesis: move 30 ft (pick a direction)", mode: "n", feet: 30 },
+  { id: "telekinesis", label: "Telekinesis: move 30 ft (pick a direction)", mode: "n", feet: 30, maxSize: "huge", restrain: "sourceEnd" },
   { id: "ram", label: "Ring of the Ram: push 5 ft per charge", mode: "away", feet: 5 },
   { id: "cavalier", label: "Shield of the Cavalier: push 10 ft and Prone", mode: "away", feet: 10, prone: true },
   { id: "telekinetic-thrust-move", label: "Telekinetic Thrust: move 10 ft (pick a direction)", mode: "n", feet: 10 },
@@ -215,12 +217,51 @@ export const PRESETS = [
   { id: "eldritch-smite", label: "Eldritch Smite: Prone (Huge or smaller)", mode: "away", feet: 0, prone: true, maxSize: "huge" },
   { id: "wilds-ram", label: "Power of the Wilds, Ram: Prone (Large or smaller)", mode: "away", feet: 0, prone: true, maxSize: "lg" },
   { id: "beasts-strike", label: "Beast's Strike: Prone (Large or smaller)", mode: "away", feet: 0, prone: true, maxSize: "lg" },
-  { id: "telekinetic-movement", label: "Telekinetic Movement: move 30 ft (pick a direction)", mode: "n", feet: 30 }
+  { id: "telekinetic-movement", label: "Telekinetic Movement: move 30 ft (pick a direction)", mode: "n", feet: 30 },
+  // B43 28.1c. grapple {dc}: Grappled with that escape DC after the move; restrain "sourceEnd": Restrained until the end of the
+  // source's next turn; smallerThanSource: the target is at least one size smaller than the user; origin "pick": away from a picked token.
+  { id: "telekinetic-shove-away", label: "Telekinetic Shove: push 5 ft", mode: "away", feet: 5 },
+  { id: "telekinetic-shove-toward", label: "Telekinetic Shove: pull 5 ft", mode: "toward", feet: 5 },
+  { id: "shield-bash-prone", label: "Shield Master: Prone", mode: "away", feet: 0, prone: true },
+  { id: "hills-tumble", label: "Hill's Tumble: Prone (Large or smaller)", mode: "away", feet: 0, prone: true, maxSize: "lg" },
+  { id: "yolande", label: "Yolande's Regal Presence: push 10 ft and Prone", mode: "away", feet: 10, prone: true },
+  { id: "knock-prone-med", label: "Prone on a hit (Medium or smaller): Wolf, Sled Dog, Arcane Whip, Crooked Staff", mode: "away", feet: 0, prone: true, maxSize: "med" },
+  { id: "knock-prone-lg", label: "Prone on a hit (Large or smaller): Dire Wolf, Mastiff, Brown Bear, Tiger, Battering Mace", mode: "away", feet: 0, prone: true, maxSize: "lg" },
+  { id: "charge-prone-med", label: "Charge: Prone (Medium or smaller): Boar", mode: "away", feet: 0, prone: true, maxSize: "med" },
+  { id: "charge-prone-lg", label: "Charge: Prone (Large or smaller): Elk, Giant Goat, Warhorse, Triceratops", mode: "away", feet: 0, prone: true, maxSize: "lg" },
+  { id: "charge-prone-huge", label: "Charge: Prone (Huge or smaller): Elephant", mode: "away", feet: 0, prone: true, maxSize: "huge" },
+  { id: "erupting-spellpower", label: "Erupting Spellpower: Prone", mode: "away", feet: 0, prone: true },
+  { id: "energy-pulse", label: "Energy Pulse: Prone (Medium or smaller)", mode: "away", feet: 0, prone: true, maxSize: "med" },
+  { id: "marids-surge", label: "Marid's Surge: Prone", mode: "away", feet: 0, prone: true },
+  { id: "tramontane", label: "Grasping Tendrils: pull 20 ft and Grappled", mode: "toward", feet: 20, grapple: { dc: 15 } },
+  { id: "dissuader-repel", label: "Dissuader, Repel: push 30 ft", mode: "away", feet: 30 },
+  { id: "force-demolisher-away", label: "Force Demolisher: push 10 ft", mode: "away", feet: 10, smallerThanSource: true },
+  { id: "force-demolisher-toward", label: "Force Demolisher: pull 10 ft", mode: "toward", feet: 10, smallerThanSource: true },
+  { id: "guardian-pull", label: "Guardian Armor: pull 25 ft (Huge or smaller)", mode: "toward", feet: 25, maxSize: "huge" },
+  { id: "repulsion-shield", label: "Repulsion Shield: push 15 ft (Large or smaller)", mode: "away", feet: 15, maxSize: "lg" },
+  { id: "force-ballista", label: "Force Ballista: push 5 ft from the cannon", mode: "away", feet: 5, origin: "pick" }
 ];
 
 const SIZE_ORDER = ["tiny", "sm", "med", "lg", "huge", "grg"];
 /** May a preset with a size limit act on a creature of this size? */
 export const sizeAllowed = (maxSize, size) => !maxSize || !(SIZE_ORDER.indexOf(size) > SIZE_ORDER.indexOf(maxSize));
+
+/** Why a preset can't act on this target, or null (Too big for ..., or not smaller than the user). */
+export function presetRefusal(preset, { userSize, targetSize }) {
+  if (!sizeAllowed(preset.maxSize, targetSize)) return `Too big for ${preset.label}`;
+  if (preset.smallerThanSource && !(sizeIndex(targetSize) < sizeIndex(userSize))) return `Too big for ${preset.label}`;
+  return null;
+}
+
+/** Groundling Claw and the like: may the grab hit a creature of this size? */
+export const grabSizeOk = (entry, size) => sizeAllowed(entry.maxSize, size);
+
+/**
+ * Stand as One (Tyro of the Gauntlet): friends within 5 ft of the creature about to be moved who can stop it.
+ * @param {{name, items: string[], reactionUsed: boolean, distance: number, friendly: boolean}[]} others
+ */
+export const standAsOne = others => others.filter(o => o.friendly && !o.reactionUsed && o.distance <= 5
+  && o.items.some(n => String(n).trim().toLowerCase() === "stand as one"));
 
 /** Is Flight Plan's grapple handling on? Here, not in grapple.mjs, so disengage.mjs needs no grapple import (FP-5). */
 export function grappleOn() {

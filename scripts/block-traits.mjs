@@ -3,13 +3,24 @@
  * Disadvantage, change Speed after a hit, or free a creature from magical slowing. Matched by name.
  */
 
+import { baseName } from "./teleport-core.mjs";
+
 /** Effects on a creature that stop all its Reactions. `change` tells Slow apart from other "Slowed" effects. */
 export const NO_REACTIONS = [
   { effect: "Slowed", change: "system.attributes.ac.bonus", why: "Slow" },
   { effect: "Confused", why: "Confusion" },
   { effect: "Confusion", why: "Confusion" },
-  { effect: "Arms of Hadar", why: "Arms of Hadar" }
+  { effect: "Arms of Hadar", why: "Arms of Hadar" },
+  { effect: "No Reactions", why: "No Reactions" },
+  { effect: "Extinguished", why: "Extinguish Undead" }
 ];
+
+/** Why a list of effects ({name, changes: [{key}]}) stops Reactions, or null. Matched by base name. */
+export function noReactionsWhy(effects) {
+  const hit = NO_REACTIONS.find(entry => effects.some(e => baseName(e.name) === baseName(entry.effect)
+    && (!entry.change || (e.changes ?? []).some(c => c.key === entry.change))));
+  return hit?.why ?? null;
+}
 
 /** Effects on a creature that stop its Opportunity Attacks. */
 export const NO_OA = [
@@ -49,6 +60,12 @@ export const SPEED_PRESETS = [
 
 /** Effects that give Freedom of Movement (spell, Ring of Free Action, Oil of Slipperiness). */
 export const FREEDOM = ["Unrestricted Movement", "Freedom of Movement", "Free Action", "Oil of Slipperiness"];
+
+/** Items that give Freedom of Movement when equipped and attuned (the Ring has no effect in the data). */
+export const FREEDOM_ITEMS = ["Ring of Free Action"];
+
+/** items: [{name, equipped, attuned}] */
+export const freedomFromItems = items => items.some(i => FREEDOM_ITEMS.some(n => baseName(n) === baseName(i.name)) && i.equipped && i.attuned);
 
 /** Areas that move with a token. */
 export const AURAS = {

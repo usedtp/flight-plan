@@ -164,8 +164,20 @@ export function compelViolation(c, { steps, distances }) {
     if (c.kind === "toward" && distances && distances[i] > distances[i - 1] + EPS) return i;
     if (c.kind === "direction" && c.dir && offBearing(a, b, c.dir)) return i;
   }
+  // Compelled Duel: the plan may not end farther than `feet` from the caster.
+  if (c.kind === "tether" && distances && steps.length > 1 && !tetherOk(c, distances[steps.length - 1])) return steps.length - 1;
   return null;
 }
+
+/** Compelled Duel: a willing move may not end more than entry.feet from the caster. */
+export const tetherOk = (entry, distance) => !(distance > entry.feet + EPS);
+
+/**
+ * Boon of Terror: creatures that may use it on a Frightened creature at the start of its turn.
+ * @param {{name, items: string[], reactionUsed: boolean, distance: number, friendly: boolean}[]} others
+ */
+export const terrorWatchers = others => others.filter(o => !o.friendly && !o.reactionUsed && o.distance <= 60
+  && o.items.some(n => String(n).trim().toLowerCase() === "boon of terror"));
 
 /** Approach: the turn ends on the first step within 5 ft of the target. */
 export function withinStep(distances, feet = 5) {

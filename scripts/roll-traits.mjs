@@ -7,6 +7,11 @@
  * types    check types it works on: "ability", "skill", "save"
  * on       "fail" | "success" | "any"
  * other    true: offered to other creatures within `range` ft too (self: true also offers it to the roller)
+ * kind also: disadvantage (chosen, before the roll); autoBonus (flat bonus: bonus "prof" or a number); autoDisadvantage.
+ * die      also "intMod" (the owner's Intelligence modifier, at least 1) or a flat number such as 2.
+ * aura     {items | effects, range}: applies while a friendly creature with that item or effect is within range (or the roller has it).
+ * casterItems, casterEffects, fromTypes: the card's source creature must have the item or effect, or be of the type.
+ * needsEffects: the holder must also have one of these effects.  effectStarts: effects whose name starts with this.  oncePerRound: once a round.
  * pool     item names whose uses pay for it. No counter on the sheet: the owner confirms.
  * flag     dnd5e actor flag: when set, dnd5e already applies this, so Flight Plan does not.
  *
@@ -19,6 +24,9 @@ const CHECKS = ["ability", "skill"];
 const SAVES = ["save"];
 /** Card purposes whose save is against Charmed or Frightened; later cards that end either add theirs here. */
 const CHARM_FEAR_PURPOSES = ["fearSave"];
+/** Card purposes whose save is against a spell (B43 28.0); the 28.3 entry save adds areaSave. */
+const SPELL_SAVE_PURPOSES = ["fearSave", "areaSave"];
+const SOURCE_TYPES = ["aberration", "celestial", "elemental", "fey", "fiend", "undead"];
 
 export const ROLL_TRAITS = [
   // Before the roll.
@@ -48,7 +56,7 @@ export const ROLL_TRAITS = [
 
   // Rerolls: use the new roll.
   { id: "inspiration", label: "Use Heroic Inspiration: reroll", kind: "reroll", inspiration: true, types: ALL, on: "any" },
-  { id: "halfling-luck", label: "Halfling Luck: reroll the 1", kind: "reroll", items: ["Luck", "Halfling Lucky"], types: ALL, on: "any", d20: 1, flag: "halflingLucky" },
+  { id: "halfling-luck", label: "Halfling Luck: reroll the 1", kind: "reroll", items: ["Luck", "Halfling Lucky", "Lucky Foot"], types: ALL, on: "any", d20: 1, flag: "halflingLucky" },
   { id: "indomitable", label: "Indomitable: reroll", kind: "reroll", items: ["Indomitable"], pool: ["Indomitable"], types: SAVES, on: "fail", bonus: "fighterLevel" },
   { id: "disciplined-survivor", label: "Disciplined Survivor: reroll (1 Focus Point)", kind: "reroll", items: ["Disciplined Survivor"], pool: ["Monk's Focus", "Focus Points"], types: SAVES, on: "fail" },
   { id: "fanatical-focus", label: "Fanatical Focus: reroll", kind: "reroll", items: ["Fanatical Focus"], types: SAVES, on: "fail", bonus: "rageDamage" },
@@ -82,7 +90,50 @@ export const ROLL_TRAITS = [
   { id: "stroke-of-luck", label: "Stroke of Luck: make it a 20", kind: "set", items: ["Stroke of Luck"], pool: ["Stroke of Luck"], types: ALL, on: "fail", d20Value: 20 },
   { id: "glibness", label: "Glibness: make it a 15", kind: "set", effects: ["Glib", "Glibness"], types: CHECKS, abilities: ["cha"], on: "any", d20Value: 15 },
   { id: "guarded-mind", label: "Mage Slayer (Guarded Mind): succeed", kind: "set", items: ["Mage Slayer"], pool: ["Mage Slayer"], types: SAVES, abilities: ["int", "wis", "cha"], on: "fail", succeed: true },
-  { id: "scarab", label: "Scarab of Protection: succeed (Necromancy or Undead)", kind: "set", items: ["Scarab of Protection"], pool: ["Scarab of Protection"], types: SAVES, on: "fail", succeed: true, reaction: true }
+  { id: "scarab", label: "Scarab of Protection: succeed (Necromancy or Undead)", kind: "set", items: ["Scarab of Protection"], pool: ["Scarab of Protection"], types: SAVES, on: "fail", succeed: true, reaction: true },
+
+  // B43 28.1b: Advantage on saves by itself.
+  { id: "brave", kind: "autoAdvantage", items: ["Brave"], types: SAVES, purposes: CHARM_FEAR_PURPOSES },
+  { id: "fortifying-soul", kind: "autoAdvantage", items: ["Fortifying Soul"], types: SAVES, purposes: CHARM_FEAR_PURPOSES },
+  { id: "prot-evil-good", kind: "autoAdvantage", effects: ["Protection from Evil and Good"], types: SAVES, purposes: CHARM_FEAR_PURPOSES, fromTypes: SOURCE_TYPES },
+  { id: "aura-of-purity", kind: "autoAdvantage", aura: { effects: ["Aura of Purity"], range: 30 }, types: SAVES, purposes: CHARM_FEAR_PURPOSES },
+  { id: "magic-resistance", kind: "autoAdvantage", items: ["Magic Resistance", "Superior Magic Resistance", "Elminster's Elusion"], effects: ["Elminster's Elusion"], types: SAVES, purposes: SPELL_SAVE_PURPOSES },
+  { id: "aura-of-authority", kind: "autoAdvantage", aura: { items: ["Aura of Authority"], range: 10 }, types: SAVES },
+  { id: "words-of-reason", kind: "autoAdvantage", aura: { items: ["Words of Reason"], range: 30 }, types: SAVES, purposes: CHARM_FEAR_PURPOSES },
+  { id: "familiar-friend", kind: "autoAdvantage", items: ["Familiar Friend"], types: CHECKS, proficient: true, familiarNear: 5 },
+  { id: "wildhunt", kind: "autoAdvantage", items: ["Wildhunt"], types: CHECKS, abilities: ["wis"], needsEffects: ["Shifting"] },
+  // Disadvantage by itself.
+  { id: "heat-metal", kind: "autoDisadvantage", effects: ["Heated Metal", "Heat Metal"], types: CHECKS },
+  { id: "symbol-discord", kind: "autoDisadvantage", effects: ["Arguing", "Discord"], types: CHECKS },
+  { id: "contagion", kind: "autoDisadvantage", effectStarts: "Infected", types: SAVES },
+  { id: "focused-strike", kind: "autoDisadvantage", types: SAVES, purposes: SPELL_SAVE_PURPOSES, casterEffects: ["Focused Strike"] },
+  { id: "furious-storm", kind: "autoDisadvantage", types: SAVES, purposes: ["areaSave"], casterItems: ["Boon of Furious Storm"], damageTypes: ["lightning", "thunder"] },
+  { id: "cloak-of-elvenkind", kind: "autoDisadvantage", types: ["skill"], keys: ["prc"], purposes: ["search"], casterItems: ["Cloak of Elvenkind"] },
+  // Chosen Advantage.
+  { id: "rope-of-climbing", label: "Rope of Climbing: Advantage", kind: "advantage", items: ["Rope of Climbing"], types: ALL, purposes: ["climb"] },
+  { id: "winter-camouflage", label: "Winter Camouflage: Advantage", kind: "advantage", items: ["Winter Camouflage"], types: ["skill"], keys: ["ste"] },
+  // Penalty dice on the roller.
+  { id: "tenacious-spell", label: "Tenacious Spell", kind: "penalty", effects: ["Tenacious Spell"], die: "1d6", types: SAVES, consumeEffect: true },
+  { id: "cold-caster", label: "Cold Caster", kind: "penalty", effects: ["Cold Caster"], die: "1d4", types: SAVES, consumeEffect: true },
+  // Flat bonus by itself.
+  { id: "steel-bond", kind: "autoBonus", items: ["Steel Bond"], types: ALL, bonus: "prof" },
+  // Other creatures' options.
+  { id: "improve-fate-add", group: "improve-fate", label: "Improve Fate: add 2d4", kind: "add", items: ["Boon of Fate", "Improve Fate"], pool: ["Improve Fate"], die: "2d4", types: ALL, on: "any", other: true, self: true, range: 60 },
+  { id: "improve-fate-subtract", group: "improve-fate", label: "Improve Fate: subtract 2d4", kind: "subtract", items: ["Boon of Fate", "Improve Fate"], pool: ["Improve Fate"], die: "2d4", types: ALL, on: "any", other: true, self: true, range: 60 },
+  { id: "moment-of-prescience", label: "Moment of Prescience: make it a 20", kind: "set", effects: ["Moment of Prescience"], types: ALL, on: "fail", d20Value: 20, consumeEffect: true },
+  { id: "reweave-fate", label: "Reweave Fate: reroll with Advantage", kind: "reroll", items: ["Reweave Fate"], types: ALL, on: "fail", other: true, self: true, range: 60, reaction: true, advantage: true },
+  { id: "dream-weaver", label: "Dream Weaver", kind: "portent", items: ["Dream Weaver"], types: ALL, other: true, self: true },
+  { id: "arcane-omens", label: "Arcane Omens: add 1d4", kind: "add", items: ["Arcane Omens"], die: "1d4", types: SAVES, on: "fail", other: true, self: true, range: 30, reaction: true },
+  { id: "spell-resistant", label: "Spell Resistant: add 1d6", kind: "add", items: ["Spell Resistant"], die: "1d6", types: SAVES, purposes: SPELL_SAVE_PURPOSES, on: "fail" },
+  { id: "divination-adept-advantage", group: "divination-adept", label: "Divination Adept: Advantage", kind: "advantage", items: ["Divination Adept"], types: ALL, other: true, self: true, range: 60, reaction: true },
+  { id: "divination-adept-disadvantage", group: "divination-adept", label: "Divination Adept: Disadvantage", kind: "disadvantage", items: ["Divination Adept"], types: ALL, other: true, self: true, range: 60, reaction: true },
+  { id: "flash-of-genius", label: "Flash of Genius: add the Intelligence modifier", kind: "add", items: ["Flash of Genius"], pool: ["Flash of Genius"], die: "intMod", types: ALL, on: "fail", other: true, self: true, range: 30, reaction: true },
+  { id: "burst-of-ingenuity", label: "Burst of Ingenuity: add 2", kind: "add", items: ["Burst of Ingenuity"], die: 2, types: ALL, on: "any", other: true, self: true, range: 30, reaction: true },
+  { id: "magic-bond", label: "Magic Bond: add the spell's level", kind: "add", items: ["Magic Bond"], die: "ask", types: ALL, on: "any" },
+  { id: "shared-resilience", label: "Shared Resilience: reroll", kind: "reroll", items: ["Shared Resilience"], pool: ["Indomitable"], types: SAVES, on: "fail", other: true, range: 60, reaction: true, bonus: "fighterLevel" },
+  { id: "minor-wish", label: "Minor Wish: succeed", kind: "set", items: ["Minor Wish"], types: ALL, on: "fail", succeed: true, other: true, self: true, range: 10, reaction: true },
+  { id: "mooncloak", label: "Alustriel's Mooncloak: succeed", kind: "set", effects: ["Alustriel's Mooncloak"], types: SAVES, purposes: CHARM_FEAR_PURPOSES, on: "fail", succeed: true, reaction: true },
+  { id: "fortunes-favor", label: "Boon of Fortune's Favor: reroll", kind: "reroll", items: ["Boon of Fortune's Favor"], types: SAVES, on: "fail", oncePerRound: true }
 ];
 
 export const traitById = id => ROLL_TRAITS.find(t => t.id === id) ?? null;
