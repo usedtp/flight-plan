@@ -521,7 +521,7 @@ export async function areaSteps(t, h) {
   });
   /* ---- What areas and spell walls do to a move, and token size (05e 28.3). ---- */
 
-  const { card: cardOf, cardButton, clear, east, effectOn, ids, newCard, run, setSpeeds, sits } = h;
+  const { cardButton, clear, east, effectOn, ids, newCard, run, setSpeeds, sits } = h;
   // Each step deletes its areas, walls, effects and cards, and puts Speed and turn order back.
   const mapStep = (name, fn) => t.step(name, async () => {
     const before = regionIds();
@@ -552,18 +552,55 @@ export async function areaSteps(t, h) {
   };
   const where = doc => `${doc.name} at ${doc._source.x / SQ},${doc._source.y / SQ}, ${doc._source.width} wide`;
 
-  await mapStep("Area: Plant Growth costs 4 ft a foot (10 ft inside is 40)", async () => {
-    await region("Plant Growth", 2, 5, 2);
-    await setSpeeds(fighter, { walk: 60 });
+  // asserts: scripts/pricing.mjs:240
+  await mapStep("Area: a cast Plant Growth costs 4 ft a foot (10 ft inside is 40)", async () => {
+    const item = await spell(fighter, "Plant Growth");
+    const placing = Placement().place;
+    // Covers the centres of columns 2 and 3 only.
+    Placement().place = async () => [{ type: "circle", x: 3 * SQ, y: 5.5 * SQ, radius: 1.2 * SQ, rotation: 0 }];
     try {
+      const [cast] = await Placement().fromActivity(areaActivity(item)) ?? [];
+      t.equal(cast?.documentName, "Region", "Plant Growth makes a Region");
+      await stored(cast);
+      await setSpeeds(fighter, { walk: 60 });
       await t.until(() => remainingFor(ft, ["walk"]) === 60, () => `${remainingFor(ft, ["walk"])} ft left`);
-      t.equal(pricePlan(ft, [east(3)]).cost, 40, `cost: ${JSON.stringify(pricePlan(ft, [east(3)]).costs)}`);
+      t.equal(pricePlan(ft, [east(3)]).cost, 40, `cost: ${JSON.stringify(pricePlan(ft, [east(3)]).costs)}; ${state(cast.id)}`);
       await run([east(3)]);
       await sits(ft, 3, 5);
       await t.until(() => usedThisTurn(ft) === 40, () => `${usedThisTurn(ft)} ft used`, { timeout: 10000 });
-    } finally { await setSpeeds(fighter, { walk: 30 }); }
+    } finally {
+      Placement().place = placing;
+      await setSpeeds(fighter, { walk: 30 });
+      await fighter.items.get(item.id)?.delete();
+    }
   });
 
+  // asserts: scripts/spell-areas.mjs:250
+  await mapStep("Area: a cast Grease is Difficult Terrain", async () => {
+    const item = await spell(fighter, "Grease");
+    try {
+      const cast = await place(item, ft);
+      await stored(cast);
+      await t.until(() => Array.from(scene.regions.get(cast.id)?.behaviors ?? []).some(b => b.type === "dnd5e.difficultTerrain"),
+        () => `behaviours: ${Array.from(scene.regions.get(cast.id)?.behaviors ?? [], b => b.type)}`, { timeout: 5000 });
+    } finally { await fighter.items.get(item.id)?.delete(); }
+  });
+
+  // asserts: scripts/spell-areas.mjs:370
+  await mapStep("Area: Cloudkill moves 10 ft away at its caster's turn start", async () => {
+    const [cloud] = await scene.createEmbeddedDocuments("Region", [{
+      name: "Cloudkill", flags: { dnd5e: { origin: gt.uuid } },
+      shapes: [{ type: "rectangle", x: 12 * SQ, y: 2 * SQ, width: SQ, height: SQ }]
+    }]);
+    await t.until(() => scene.regions.get(cloud.id)?.flags?.["flight-plan"]?.casterAt, () => state(cloud.id), { timeout: 5000 });
+    await turnOf(gt);
+    // The goblin is straight south of it, so it goes 2 squares north.
+    await t.until(() => scene.regions.get(cloud.id)?.shapes[0].y === 0,
+      () => `shape ${JSON.stringify(scene.regions.get(cloud.id)?.shapes[0])}; goblin ${where(gt)}`, { timeout: 10000 });
+    t.equal(scene.regions.get(cloud.id).shapes[0].x, 12 * SQ, "no sideways move");
+  });
+
+  // asserts: scripts/execute.mjs:182 scripts/execute.mjs:246 scripts/spell-areas.mjs:214
   await mapStep("Area: a move into Moonbeam stops on its first square for the save, then goes on", async () => {
     const moon = await region("Moonbeam", 10, 8);
     await turnOf(gt);
@@ -580,6 +617,7 @@ export async function areaSteps(t, h) {
     await sits(gt, 8, 8);
   });
 
+  // asserts: scripts/pricing.mjs:198 scripts/spell-areas.mjs:75
   await mapStep("Wall of Force cuts the plan and the move at its edge", async () => {
     await region("Wall of Force", 3);
     const plan = pricePlan(ft, [east(5)]);
@@ -588,11 +626,12 @@ export async function areaSteps(t, h) {
     await sits(ft, 2, 5);
   });
 
+  // asserts: scripts/pricing.mjs:198 scripts/spell-areas.mjs:75
   await mapStep("Antilife Shell stops the goblin, not an Undead one", async () => {
     await region("Antilife Shell", 3, 5, 2);
-    await turnOf(gt);
     await gt.update({ x: 8 * SQ, y: 5 * SQ }, { animate: false });
     await sits(gt, 8, 5);
+    await turnOf(gt);
     t.equal(pricePlan(gt, [east(3)]).barrier?.name, "Antilife Shell", `type ${goblin.system.details.type.value}`);
     const was = goblin.system.details.type.value;
     try {
@@ -604,6 +643,7 @@ export async function areaSteps(t, h) {
   const large = () => effectOn(fighter, { name: "Large Form", system: { changes: [{ key: "system.traits.size", type: "override", value: "lg" }] } });
   const widthIs = width => t.until(() => ft._source.width === width && ft._source.height === width, () => `width ${width}; ${where(ft)}, size ${fighter.system.traits.size}`, { timeout: 10000 });
 
+  // asserts: scripts/size.mjs:60
   await mapStep("Large Form makes the token 2 by 2, and it shrinks back in place", async () => {
     const { x, y } = ft._source;
     const effect = await large();
@@ -616,6 +656,7 @@ export async function areaSteps(t, h) {
     t.ok(at.x <= x && at.y <= y && at.x > x - 2 * SQ && at.y > y - 2 * SQ, `grew around its square: ${at.x},${at.y} from ${x},${y}`);
   });
 
+  // asserts: scripts/size.mjs:53
   await mapStep("Large Form with no room leaves the token and says so", async () => {
     await scene.createEmbeddedDocuments("Wall", [1, 2].map(line => ({ c: [line * SQ, 3 * SQ, line * SQ, 8 * SQ] })));
     const before = ids();

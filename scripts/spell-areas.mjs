@@ -360,7 +360,8 @@ export async function onCasterMoved(tokenDoc, change) {
 
 const centerOfArea = region => {
   const s = region.shapes[0];
-  if (typeof s?.x === "number") return { x: s.x, y: s.y };
+  // A rectangle's x and y are its corner, a circle's its centre.
+  if (typeof s?.x === "number") return { x: s.x + (s.width ?? 0) / 2, y: s.y + (s.height ?? 0) / 2 };
   const points = s?.points ?? [];
   const mean = from => points.filter((_, i) => i % 2 === from).reduce((a, b) => a + b, 0) / (points.length / 2 || 1);
   return { x: mean(0), y: mean(1) };
