@@ -227,6 +227,41 @@ export async function allySteps(t, h, g) {
     } finally { for (const i of made) await i.delete(); }
   }, { proposals: false });
 
+  await h.layoutStep("Goals bar: the mastered weapon row says its mastery; with Extra Attack it counts Attack 1 of 2 and offers Attack 2", async () => {
+    // asserts: scripts/panel-items.mjs (fp-l3, nextattack), scripts/panel.mjs (the With pill), scripts/attacks.mjs
+    const before = [...(fighter.system.traits?.weaponProf?.mastery?.value ?? [])];
+    const made = [...await equip(fighter, ["Warhammer", "Club"]), ...await t.items(fighter, "dnd5e.classes24", ["Extra Attack"])];
+    try {
+      await h.fresh();
+      await fighter.update({ "system.traits.weaponProf.mastery.value": ["warhammer"] });
+      await ft.unsetFlag("flight-plan", "nextAttack");
+      await h.selectToken(ft); // the bar does not redraw when an item is added
+      await press(t, "goal-attack");
+      await until(() => document.querySelector(`${BAR} [data-fp="use"]`), () => `With row on the bar (bar shows: ${shown()})`);
+      const row = name => hq(`[data-fp="use"][data-use="${useId(name).id}"]`);
+      const words = "Push: hit, push it up to 10 ft away (Large or smaller)";
+      t.ok(row("Warhammer")?.textContent.includes(words) && row("Warhammer").querySelector(".fp-l3")?.offsetParent, `Warhammer row: "${row("Warhammer")?.textContent}"`);
+      t.ok(row("Club") && !row("Club").querySelector(".fp-l3") && !row("Club").textContent.includes(":"), `Club is not mastered: "${row("Club")?.textContent}"`);
+      t.equal(hq(".fp-row[data-row=\"what\"] .fp-pill")?.textContent, "With what · Attack 1 of 2", "the With pill");
+      await press(t, "use", `[data-fp="use"][data-use="${useId("Warhammer").id}"]`);
+      await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+      await press(t, "apply");
+      await until(() => hq('[data-fp="nextattack"]'), () => `the next attack on the bar (bar shows: ${shown()})`);
+      t.equal(hq('[data-fp="nextattack"]').textContent, "Attack 2 of 2: Test Goblin", "next attack row");
+      await press(t, "nextattack");
+      await until(() => hq(".fp-row[data-row=\"what\"] .fp-pill")?.textContent === "With what · Attack 2 of 2", () => `Attack again (bar shows: ${shown()})`);
+      t.equal(row("Warhammer")?.getAttribute("aria-pressed"), "true", "the same weapon is picked");
+      t.equal(hq(`[data-fp="aim"][data-token="${gt.id}"]`)?.getAttribute("aria-pressed"), "true", "the same target is picked");
+      await press(t, "apply");
+      await until(() => !hq('[data-fp="apply"]') && !hq('[data-fp="nextattack"]'), () => `both attacks made, no row (bar shows: ${shown()})`);
+    } finally {
+      await pressKey("Escape");
+      await ft.unsetFlag("flight-plan", "nextAttack");
+      await fighter.update({ "system.traits.weaponProf.mastery.value": before });
+      for (const i of made) await i.delete();
+    }
+  }, { proposals: false });
+
   await h.layoutStep("Goals bar: Bonus Action attack with a second Light weapon lists only Light weapons and lights squares", async () => {
     // asserts: scripts/goal-tree.mjs (bonusAttacks, STEPS.baAttack), scripts/goal-core.mjs (usesForGoal baAttack)
     const made = await equip(fighter, ["Dagger", "Shortsword", "Longsword"]);
