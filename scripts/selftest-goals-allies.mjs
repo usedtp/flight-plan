@@ -10,6 +10,7 @@ import { level2, level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { setMaster } from "./selftest-master.mjs";
 import { turnFor } from "./turn-core.mjs";
+import { preEndTurn } from "./coach.mjs";
 
 export async function allySteps(t, h, g) {
   const { BAR, SQ, cleanStep, clickMap, fighter, ft, goblin, gt, place, press, shown, until, pressKey, equip, useId, idsIn, rowText, status, get, fullMove, hq, square } = g;
@@ -559,5 +560,107 @@ export async function allySteps(t, h, g) {
       for (const [id, key, value] of was.allow) await game.settings.set(id, key, value);
     }
     t.equal(game.settings.get(MODULE_ID, "flanking"), was.rule, "put back");
+  });
+
+  /* ---- 05f section 30 (30A): You can still, sheet uses, the end-turn box, Legendary Actions ---- */
+
+  const heading = () => hq("[data-fp-ask]")?.textContent ?? "";
+  const endBox = () => Array.from(foundry.applications.instances.values()).find(a => a.options?.window?.title === "End your turn?");
+
+  await h.layoutStep("Coaching bar: Second Wind used from the sheet joins the turn row and leaves the list", async () => {
+    // asserts: scripts/coach.mjs:158, scripts/turn.mjs:59, scripts/coach-core.mjs:136, scripts/coach-core.mjs:131, scripts/coach-core.mjs:122, scripts/panel-wire.mjs:162
+    const made = await t.items(fighter, "dnd5e.classes24", ["Second Wind", "Action Surge"]);
+    const usageWindow = () => Array.from(foundry.applications.instances.values()).find(a => a.constructor.name === "ActivityUsageDialog");
+    try {
+      // With no class levels these have no uses of their own.
+      await made[0].update({ "system.uses.max": "2" });
+      await made[1].update({ "system.uses.max": "1" });
+      await h.fresh();
+      await h.selectToken(ft);
+      await until(() => hq('[data-fp="goal-healing"]'), () => `Healing offered before the use (bar shows: ${shown()})`);
+      t.equal(heading(), "What do you want to do?", "nothing used yet");
+      const activity = made[0].system.activities.contents[0];
+      await activity.use({ subsequentActions: false, consume: false }, { configure: false });
+      const step = () => turnFor(ft, game.combat).steps.find(s => s.label === "Second Wind");
+      await until(() => step(), () => `the sheet use on the turn row: ${JSON.stringify(turnFor(ft, game.combat).steps)}`);
+      t.equal(`${step().cost}:${step().done}`, "bonus:true", `the step: ${JSON.stringify(step())}`);
+      await h.waitIs(t, "the heading", heading, "You can still:");
+      t.ok(!hq('[data-fp="goal-healing"]'), `Healing is gone with its only row (bar shows: ${shown()})`);
+      t.ok(hq('[data-fp="goal-dodge"]'), `the Action is free: Dodge stays (bar shows: ${shown()})`);
+      // With the Action spent, Action Surge is offered; pressing it gives the Action back.
+      const combat = game.combat;
+      await ft.setFlag(MODULE_ID, "turn", { combat: combat.id, round: combat.round, turn: combat.turn, steps: [{ id: "s1", kind: "goal", goal: "dodge", cost: "action", done: true }] });
+      await until(() => hq('[data-fp="grant"]') && !hq('[data-fp="goal-dodge"]'), () => `Action Surge offered with the Action spent (bar shows: ${shown()})`);
+      hq('[data-fp="grant"]').click();
+      await until(() => usageWindow()?.element.querySelector('button[data-action="use"]'), () => "the Action Surge window");
+      usageWindow().element.querySelector('button[data-action="use"]').click();
+      await until(() => hq('[data-fp="goal-dodge"]') && !hq('[data-fp="grant"]'), () => `the Action is back (bar shows: ${shown()})`);
+    } finally {
+      await usageWindow()?.close();
+      await ft.unsetFlag("flight-plan", "turn");
+      for (const i of made) await i.delete();
+      await h.fresh();
+    }
+  });
+
+  await h.layoutStep("Coaching: ending the turn with a Bonus Action row free asks first; the GM is never asked", async () => {
+    // asserts: scripts/coach.mjs:201, scripts/coach.mjs:203, scripts/coach-core.mjs:205, scripts/coach-core.mjs:197, scripts/coach.mjs:187, scripts/coach.mjs:191
+    const made = await t.items(fighter, "dnd5e.classes24", ["Second Wind"]);
+    const mode = game.settings.get(MODULE_ID, "coachEndBox");
+    try {
+      await h.fresh();
+      await game.settings.set(MODULE_ID, "coachEndBox", "always");
+      const combat = game.combat;
+      await ft.setFlag(MODULE_ID, "turn", { combat: combat.id, round: combat.round, turn: combat.turn, steps: [{ id: "s1", kind: "goal", goal: "dodge", cost: "action", done: true }] });
+      const next = { turn: combat.turn + 1 };
+      t.equal(preEndTurn(combat, next, game.user.id, { gm: true }), true, "the GM's end of turn goes through");
+      t.ok(!endBox(), "no box for the GM");
+      const before = `${combat.round}:${combat.turn}`;
+      t.equal(preEndTurn(combat, next, game.user.id, { gm: false }), false, "the player's end of turn is held");
+      await until(() => endBox()?.element, () => "the End your turn box");
+      const box = endBox().element;
+      t.equal(box.querySelector(".dialog-content")?.textContent.trim(), "You can still: Healing (Second Wind). End your turn?", `the box: ${box.textContent}`);
+      t.equal(Array.from(box.querySelectorAll(".form-footer button[data-action]"), b => b.textContent.trim()).join(","), "End turn,Go back", `buttons: ${box.textContent}`);
+      t.equal(`${combat.round}:${combat.turn}`, before, "the turn has not moved");
+      box.querySelector('button[data-action="end"]').click();
+      await until(() => `${combat.round}:${combat.turn}` !== before, () => `End turn moves the turn, still ${combat.round}:${combat.turn}`);
+    } finally {
+      await endBox()?.close();
+      await game.settings.set(MODULE_ID, "coachEndBox", mode);
+      await ft.unsetFlag("flight-plan", "turn");
+      for (const i of made) await i.delete();
+      await h.fresh();
+    }
+  });
+
+  await h.layoutStep("Coaching bar: a Legendary creature has a row on the GM bar between turns, not on its own", async () => {
+    // asserts: scripts/coach-core.mjs:217, scripts/coach-core.mjs:218, scripts/panel.mjs:90, scripts/panel-wire.mjs:163
+    const dragonActor = await t.actor({ name: "Test Dragon", type: "npc", system: { attributes: { hp: { value: 50, max: 50 } }, resources: { legact: { max: 3, spent: 1 } } } });
+    await dragonActor.createEmbeddedDocuments("Item", [{ name: "Tail", type: "feat", system: { activities: { dnd5eactivity000: { _id: "dnd5eactivity000", type: "utility", activation: { type: "legendary", value: 1 } } } } }]);
+    const dragon = await t.token(dragonActor, { x: 8 * SQ, y: 8 * SQ });
+    const mine = () => Array.from(h.combat.combatants).filter(c => c.tokenId === dragon.id);
+    try {
+      await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: dragon.id, sceneId: dragon.parent.id, actorId: dragon.actorId, initiative: 1 }]);
+      await h.fresh();
+      await h.selectToken(ft);
+      // Set after the turn changes above: dnd5e gives Legendary Actions back on them.
+      await dragon.actor.update({ "system.resources.legact.spent": 1 });
+      const row = () => hq('[data-fp="legendary"]');
+      await until(() => row()?.offsetParent && row().textContent.includes("2 of 3 left"), () => `the Legendary Action row, 2 of 3: "${row()?.textContent}" (bar shows: ${shown()})`);
+      t.ok(row().textContent.includes("Test Dragon can still: Legendary Action") && row().textContent.includes("2 of 3 left: Tail"), `row: "${row().textContent}"`);
+      await h.turnOf(dragon);
+      await h.selectToken(dragon);
+      await until(() => document.querySelector(`${BAR} .fp-name`)?.textContent.includes("Test Dragon") && !row(), () => `no row on its own turn (bar shows: ${shown()})`);
+      // The row is pressed: the bar becomes about that creature.
+      await h.turnOf(ft);
+      await h.selectToken(ft);
+      await until(() => row()?.offsetParent, () => `the row again (bar shows: ${shown()})`);
+      row().click();
+      await until(() => document.querySelector(`${BAR} .fp-name`)?.textContent.includes("Test Dragon"), () => `the bar about the dragon (bar shows: ${shown()})`);
+    } finally {
+      await h.combat.deleteEmbeddedDocuments("Combatant", mine().map(c => c.id));
+      await dragon.delete();
+      await h.fresh();
+    }
   });
 }

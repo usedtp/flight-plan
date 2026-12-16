@@ -290,6 +290,9 @@ export async function viewSteps(t, h, g) {
       await owned(async () => {
         await retreatApply();
         await h.waitIs(t, "counted on Apply", () => ft.actor.getFlag(MODULE_ID, "goalUses") ?? null, { retreat: 1 });
+        // The turn row is written after the use is counted: wait for it, then free the Action (30.1 offers Dodge only with it free).
+        await until(() => ft.getFlag(MODULE_ID, "turn")?.steps?.some(s => s.goal === "retreat"), () => `Retreat on the turn row: ${JSON.stringify(ft.getFlag(MODULE_ID, "turn"))}`);
+        await ft.unsetFlag(MODULE_ID, "turn");
         await press(t, "goal-dodge");
         await until(() => hq('[data-fp="apply"]'), () => `Dodge planner (bar shows: ${shown()})`);
         await pressKey("Escape");
@@ -299,6 +302,7 @@ export async function viewSteps(t, h, g) {
         await h.pickCreature(t, gt);
         await until(() => !hq('[data-fp="apply"]'), "planner closed by switching creature");
         await h.selectToken(ft);
+        await ft.unsetFlag(MODULE_ID, "turn");
         await retreatApply();
         await h.pause(500);
         t.equal(uses(), JSON.stringify({ retreat: 1 }), "second Apply the same turn, and Dodge never counted (Esc, switching creature)");

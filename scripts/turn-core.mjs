@@ -97,8 +97,27 @@ function withWarnings(steps) {
 
 const same = (a, b) => a.goal === b.goal && !!a.ready === !!b.ready;
 
+/**
+ * A thing used from the sheet or a card on the creature's turn (05f 30.2): a done step, unless the row has it already.
+ * attack: a weapon attack, part of the Attack action (n attacks).
+ */
+export function sheetUse(steps, { name, useId = null, cost, attack = false, n = 1 }) {
+  if (attack && cost === "action") {
+    if (steps.some(s => s.kind === "attack" && !s.rolled && !s.cleave)) return steps;
+    const made = attackAction(steps, { goal: "attack", goalLabel: "Attack", use: name, useId, n, cost, things: [] });
+    return withWarnings([...steps, ...made]);
+  }
+  if (cost !== "none" && steps.some(s => s.kind !== "move" && s.kind !== "ifHit" && (s.use === name || s.card === name || s.label === name || (useId && s.useId === useId)))) return steps;
+  return withWarnings([...steps, {
+    id: nextId(steps), kind: "goal", goal: null, goalLabel: name, label: name, sheet: true, use: null, useId,
+    target: null, targetName: null, choice: null, card: null, needs: null, cost, done: true
+  }]);
+}
+
 /** The step this Apply is about: the one pressed, the next attack still to make, or the same goal not yet rolled. */
 function targetStep(steps, add) {
+  const fromSheet = add.use ? steps.find(s => s.sheet && s.label === add.use) : null;
+  if (fromSheet) return fromSheet;
   const pressed = add.editing ? steps.find(s => s.id === add.editing && s.kind !== "move" && s.kind !== "ifHit") : null;
   if (pressed && !pressed.rolled) return pressed;
   const mine = steps.filter(s => s.kind !== "move" && s.kind !== "ifHit" && !s.cleave && same(s, add));

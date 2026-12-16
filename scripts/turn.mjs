@@ -5,7 +5,7 @@
 import { log } from "./diag.mjs";
 import { record } from "./movement-log.mjs";
 import { activeCombat, isTurnOf, ledger, tokenSpeed, usedThisTurn } from "./tokens.mjs";
-import { landed, moveStep, onHitThings, recordRoll, removeStep, setResult, swapThing, turnFor, turnSteps } from "./turn-core.mjs";
+import { landed, moveStep, onHitThings, recordRoll, removeStep, setResult, sheetUse, swapThing, turnFor, turnSteps } from "./turn-core.mjs";
 import { attacksPerAction } from "./abilities-core.mjs";
 import { goalById, level2, level3 } from "./goal-tree.mjs";
 import { usesFor } from "./goals.mjs";
@@ -49,6 +49,19 @@ async function write(t, steps, combat = activeCombat()) {
   await t.setFlag(MODULE_ID, "turn", { combat: combat.id, round: combat.round, turn: combat.turn, steps });
 }
 
+/** A use and a roll of the same thing arrive together: one write at a time, so neither is lost. */
+let queue = Promise.resolve();
+const inTurn = fn => (queue = queue.then(fn, fn));
+
+/** A thing used from the sheet or a card on the creature's own turn (05f 30.2). */
+export const recordSheet = (t, use) => inTurn(async () => {
+  const steps = turnView(t).steps;
+  const next = sheetUse(steps, use);
+  if (next === steps) return;
+  await write(t, next);
+  record("turn.sheet", { token: t.uuid, name: use.name, who: game.user.name });
+});
+
 /** What an attack with this item can do on a hit. */
 function thingsFor(t, item) {
   const use = usesFor(t, "attack").find(u => u.id === item?.id) ?? usesFor(t, "baAttack").find(u => u.id === item?.id);
@@ -74,6 +87,7 @@ function costOf(t, s) {
     if (when) return when === "Bonus Action" ? "bonus" : when === "Reaction" ? "reaction" : "action";
   }
   if (s.goal === "baAttack") return "bonus";
+  if (s.goal === "special") return level2("special", summaryFor(t)).find(c => c.id === s.choice)?.when === "Bonus Action" ? "bonus" : "action";
   if (s.goal === "retreat") return ["disengageMove", "disengageDash", "dash"].includes(s.choice) ? "action" : "none";
   return !s.goal || ["movement", "teleport", "mount", "dismount", "prone", "standUp"].includes(s.goal) ? "none" : "action";
 }
@@ -94,7 +108,7 @@ export async function recordGoal(s, { ready = false } = {}) {
   const nick = s.goal === "baAttack" && /\(Nick\)/.test(level2("baAttack", summaryFor(t)).find(r => r.id === s.choice)?.label ?? "");
   const attack = s.goal === "attack" && !ready;
   const add = {
-    goal: s.goal, goalLabel: goalById(s.goal)?.label ?? null, use: use?.name ?? pick.card ?? null, useId: use?.id ?? null,
+    goal: s.goal, goalLabel: goalById(s.goal)?.label ?? null, use: use?.name ?? pick.card ?? (s.goal === "special" ? s.choice : null), useId: use?.id ?? null,
     target: pick.target ?? null, targetName: target?.name ?? null, targetAt: target ? { x: target._source.x, y: target._source.y } : null,
     choice: s.choice ?? null, card: pick.card ?? null, editing: s.editing ?? null, ready, nick,
     n: attack ? attacksPerAction({ features: featNames(t) }, item) : 1,
@@ -143,7 +157,11 @@ export async function moveInTurn(t, id, index) {
 }
 
 /** dnd5e.rollAttackV2, in the roller's browser: the roll goes on the next attack of the row. */
-export async function onTurnRoll(rolls, data) {
+export function onTurnRoll(rolls, data) {
+  return inTurn(() => rollOnTurn(rolls, data));
+}
+
+async function rollOnTurn(rolls, data) {
   const activity = data?.subject;
   const t = activity?.actor ? tokenOfActor(activity.actor) : null;
   if (!t?.isOwner || !isTurnOf(t)) return;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.60.0
+- You can still: once you use or plan something on your turn, the goal list only keeps what you can still do, under "You can still:". It comes back with the next turn, or when something gives a resource back (Action Surge, Haste, Dash). A thing used from the sheet counts too.
+- Get more this turn: Action Surge shows as a row while your Action is spent.
+- Special action: a monster's recharge actions, such as Fire Breath, now have their own goal under Hurt enemies, and leave the list until they recharge.
+- Legendary Actions show as a row on the GM bar during other creatures' turns.
+- Coaching: unused Bonus Action and Action things can be marked "not used yet" (only while you wait, by default), fading once you have used them a few times. An optional box asks before you end your turn with something left. New settings decide all of it, and "Coaching per player" sets one player at a time.
+
 ## 0.59.0
 - The turn row: on your turn the top of the bar shows your Action, Bonus Action, Reaction and movement, and the steps of the turn. Drag steps into order, press one to change it, x removes it.
 - If you hit: an attack step shows what a hit can do (weapon mastery or a feature). The hit or miss is read from the attack roll, or you press Hit or Missed.

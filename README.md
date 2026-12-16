@@ -255,6 +255,12 @@ With usedtp Test Bench active, the GM can walk 11 Flight Plan scenarios (about 2
 | More than one rider per mount (house rule) | Off | Needs house rules allowed. Shown in Table Rules when it is on |
 | A controlled mount after its rider dismounts (house rule) | Takes turns | Or no turn until the next round. Needs house rules allowed. Shown in Table Rules when it is on |
 | Flanking (house rule) | Off | You and an ally on opposite sides of a foe: marks the flanking squares on the Attack map and lists them first for Help and Protect an ally. Needs house rules allowed. Shown in Table Rules when it is on |
+| When hints show (coaching) | While waiting | When the "not used yet" marks show: while others take turns, also the first seconds of your own turn, or always |
+| Hint seconds on their own turn | 30 | For the "first seconds" choice |
+| Ask before a player ends their turn with something left | Never | Never, when they planned before their turn, or always |
+| When hints fade | After their own uses | After uses, after combats, per player, per-player override, never, or no hints |
+| Uses or combats before a hint fades | 3 | |
+| Coaching per player (menu) | Auto | Auto, Full or Off for one player |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install

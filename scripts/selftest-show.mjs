@@ -3,6 +3,28 @@
  */
 import { MODULE_ID } from "./movement-log.mjs";
 
+/**
+ * A page that is not painting (a covered or hidden Browser pane) gets no animation frames, so pans, pings and
+ * sight checks never finish, even while it still reports "visible" (M76). While the live suite runs, a worker
+ * clock (not slowed in the background) drives the canvas whenever the page has stopped doing it.
+ */
+function workerClock(fn) {
+  const url = URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 50);"], { type: "text/javascript" }));
+  const worker = new Worker(url);
+  worker.onmessage = () => fn();
+  return () => { worker.terminate(); URL.revokeObjectURL(url); };
+}
+
+/** Returns the function that stops it. */
+export function keepFrames({ ticker = globalThis.canvas?.app?.ticker, now = () => performance.now(), frame = globalThis.requestAnimationFrame?.bind(globalThis), clock = workerClock } = {}) {
+  if (!frame) return () => {}; // no page (Node tests): nothing to drive
+  let last = now(), live = true;
+  const drawn = () => { last = now(); if (live) frame(drawn); };
+  frame(drawn);
+  const end = clock(() => { if (live && now() - last > 250) ticker?.update(now()); });
+  return () => { live = false; end(); };
+}
+
 export async function showSteps(t, h) {
   const { SQ, BAR, combat, goblin, gt, view, selectToken } = h;
   const row = tokenId => {
@@ -20,6 +42,10 @@ export async function showSteps(t, h) {
     t.ok(node?.offsetParent, `${what} is on screen`);
     node?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   };
+  // Someone clicking, scrolling or typing in the tab during a run moves the map (M76): a failure says so.
+  let touched = 0;
+  const TOUCHES = ["pointerdown", "wheel", "keydown"];
+  const touch = e => { if (e.isTrusted) touched++; };
   /** Runs fn with the tracker setting set, the sheet closed and every ping this GM sends counted. */
   const watched = async (mode, fn) => {
     const was = game.settings.get(MODULE_ID, "trackerShow");
@@ -32,12 +58,15 @@ export async function showSteps(t, h) {
       if (activity?.ping) pings.push(activity.ping);
       return send.call(this, activity, ...rest);
     };
+    touched = 0;
+    for (const type of TOUCHES) window.addEventListener(type, touch, true);
     try {
       await game.settings.set(MODULE_ID, "trackerShow", mode);
       await gt.actor.sheet.close();
       await drawn();
       await fn(pings, local);
     } finally {
+      for (const type of TOUCHES) window.removeEventListener(type, touch, true);
       delete game.user.broadcastActivity;
       delete canvas.controls.drawPing;
       if (tab) ui.sidebar.changeTab(tab, "primary");
@@ -56,8 +85,16 @@ export async function showSteps(t, h) {
   };
   const shown = async () => {
     await t.until(() => gt.actor.sheet.rendered, "the goblin's sheet is open");
-    await t.until(() => off() <= SQ, () => `the map is on the goblin, ${Math.round(off())} px off`);
+    await t.until(() => off() <= SQ, () => `the map is on the goblin, ${Math.round(off())} px off (clicks or keys in the tab: ${touched}, page ${document.visibilityState})`);
   };
+
+  await t.step("Show: the Foundry page is on screen (a hidden page does not move the map)", async () => {
+    // Title kept from the step this replaced (M60): it now pans the map, drawn by the page or by the run's clock.
+    // asserts: scripts/selftest-show.mjs:24 (M76: the pan steps below need the canvas drawn)
+    await lookAway();
+    canvas.animatePan({ ...centre(), duration: 250 });
+    await t.until(() => off() <= SQ, () => `the pan ends, ${Math.round(off())} px off, page ${document.visibilityState}`);
+  });
 
   await t.step("Show: the tracker has one Show button on each row and leaves the name to Foundry", async () => {
     // asserts: scripts/show.mjs:60 addShowControls (icon), scripts/show.mjs:43 the name is left alone

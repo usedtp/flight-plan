@@ -15,6 +15,7 @@ import { gmOnly, handlers, registerCardHooks } from "./cards.mjs";
 import { registerApprovalButtons, registerApprovalSetting, runArmed } from "./approval.mjs";
 import { renderPanel, onToggleKey, showBar } from "./panel.mjs";
 import { registerTurnHooks } from "./turn.mjs";
+import { registerCoachHooks, registerCoachSettings } from "./coach.mjs";
 import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
 import { label } from "./tokens.mjs";
 import { onProposalReply } from "./proposals.mjs";
@@ -53,6 +54,7 @@ Hooks.once("init", () => {
   registerDismissSetting();
   registerReadySettings(() => renderPanel());
   registerFeatureSettings(() => renderPanel());
+  registerCoachSettings(() => renderPanel());
   game.keybindings.register(MODULE_ID, "toggleBar", {
     name: "Show or hide the Flight Plan bar",
     editable: [{ key: "KeyF", modifiers: ["Shift"] }],
@@ -118,6 +120,8 @@ hook("updateToken", (doc, change) => {
 hook("controlToken", () => renderPanel(), QUIET);
 // 05 29.4 and 29.5: the turn row follows the rolls, what lands on the map and who is Prone.
 registerTurnHooks(() => renderPanel());
+// 05f 30: what is left, the sheet uses that count and the end-turn box.
+registerCoachHooks(() => renderPanel());
 hook("updateCombat", () => { renderPanel(); drawPlans(); });
 hook("deleteCombat", () => renderPanel());
 hook("combatTurnChange", async (combat, prior, current) => {
