@@ -380,3 +380,22 @@ test("30.11 the GM can put the list in the window, on a bar card or in the comba
     assert.equal(R.creatureListOn(), false, "no window button or auto open");
   } finally { game.settings = was; }
 });
+
+/* ---- Foundry creates embedded items in any order: a step that asks for two or more finds each by name. ---- */
+
+test("self-test steps never index a list of two or more new items: item order is not stable", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const dir = new URL("../scripts/", import.meta.url);
+  const bad = [];
+  for (const file of readdirSync(dir).filter(f => f.startsWith("selftest"))) {
+    const lines = readFileSync(new URL(file, dir), "utf8").split("\n");
+    let many = null;
+    lines.forEach((line, i) => {
+      const made = line.match(/const (\w+) = await t\.items\([^[]*\[([^\]]*)\]/);
+      if (made) many = made[2].includes(",") ? made[1] : null;
+      else if (/(layoutStep|t\.step|Step)\(["`]/.test(line)) many = null;
+      if (many && new RegExp(`\\b${many}\\[\\d`).test(line)) bad.push(`${file}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});

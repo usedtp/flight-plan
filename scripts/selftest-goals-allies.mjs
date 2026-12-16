@@ -575,13 +575,14 @@ export async function allySteps(t, h, g) {
     const usageWindow = () => Array.from(foundry.applications.instances.values()).find(a => a.constructor.name === "ActivityUsageDialog");
     try {
       // With no class levels these have no uses of their own.
-      await made[0].update({ "system.uses.max": "2" });
-      await made[1].update({ "system.uses.max": "1" });
+      const [wind, surge] = ["Second Wind", "Action Surge"].map(n => made.find(i => i.name === n)); // order is not stable
+      await wind.update({ "system.uses.max": "2" });
+      await surge.update({ "system.uses.max": "1" });
       await h.fresh();
       await h.selectToken(ft);
       await until(() => hq('[data-fp="goal-healing"]'), () => `Healing offered before the use (bar shows: ${shown()})`);
       t.equal(heading(), "What do you want to do?", "nothing used yet");
-      const activity = made[0].system.activities.contents[0];
+      const activity = wind.system.activities.contents[0];
       await activity.use({ subsequentActions: false, consume: false }, { configure: false });
       const step = () => turnFor(ft, game.combat).steps.find(s => s.label === "Second Wind");
       await until(() => step(), () => `the sheet use on the turn row: ${JSON.stringify(turnFor(ft, game.combat).steps)}`);
