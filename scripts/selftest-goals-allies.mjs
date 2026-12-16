@@ -3,7 +3,7 @@
  * Run by goalSteps (selftest-goal-steps.mjs) with `g`, the shared goal context. Split from selftest-bar.mjs (FP-6).
  */
 import { MODULE_ID } from "./movement-log.mjs";
-import { stopPlanning } from "./planner.mjs";
+import { isPlanning, stopPlanning } from "./planner.mjs";
 import { getPlan } from "./plan.mjs";
 import { usesFor } from "./goals.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
@@ -228,7 +228,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Goals bar: the mastered weapon row says its mastery; with Extra Attack it counts Attack 1 of 2 and offers Attack 2", async () => {
-    // asserts: scripts/panel-items.mjs (fp-l3, nextattack), scripts/panel.mjs (the With pill), scripts/attacks.mjs
+    // asserts: scripts/panel-items.mjs:155 (fp-l3), :258 (nextattack), scripts/panel.mjs:56 (With pill), scripts/attacks.mjs:28 (recordAttack), :37 (pendingAttack)
     const before = [...(fighter.system.traits?.weaponProf?.mastery?.value ?? [])];
     const made = [...await equip(fighter, ["Warhammer", "Club"]), ...await t.items(fighter, "dnd5e.classes24", ["Extra Attack"])];
     try {
@@ -255,7 +255,7 @@ export async function allySteps(t, h, g) {
       await press(t, "apply");
       await until(() => !hq('[data-fp="apply"]') && !hq('[data-fp="nextattack"]'), () => `both attacks made, no row (bar shows: ${shown()})`);
     } finally {
-      await pressKey("Escape");
+      if (isPlanning()) await stopPlanning(false); // a failed step leaves the planner open
       await ft.unsetFlag("flight-plan", "nextAttack");
       await fighter.update({ "system.traits.weaponProf.mastery.value": before });
       for (const i of made) await i.delete();
