@@ -11,7 +11,8 @@ import { summaryFor } from "./goal-scene.mjs";
 import { setMaster } from "./selftest-master.mjs";
 import { turnFor } from "./turn-core.mjs";
 import { preEndTurn } from "./coach.mjs";
-import { autoOpenCreatures, closeCreatures, openCreatures } from "./creatures.mjs";
+import { closeCreatures, openCreatures } from "./creatures.mjs";
+import { traitKey } from "./creatures-core.mjs";
 
 export async function allySteps(t, h, g) {
   const { BAR, SQ, cleanStep, clickMap, fighter, ft, goblin, gt, place, press, shown, until, pressKey, equip, useId, idsIn, rowText, status, get, fullMove, hq, square } = g;
@@ -765,14 +766,14 @@ export async function allySteps(t, h, g) {
       await fighter.unsetFlag(MODULE_ID, "traits");
       await gt.actor.update({ "system.traits.dr.value": ["fire"] });
       await gt.actor.applyDamage([{ value: 10, type: "fire" }]);
-      await until(() => fighter.getFlag(MODULE_ID, "traits")?.[gt.actor.uuid]?.fire === "resistance",
+      await until(() => fighter.getFlag(MODULE_ID, "traits")?.[traitKey(gt.actor.uuid)]?.fire === "resistance",
         () => `fighter: ${JSON.stringify(fighter.getFlag(MODULE_ID, "traits"))}`);
       await new Promise(resolve => setTimeout(resolve, 1500)); // a wrong write for the rogue would be just behind
       t.ok(!rogueActor.getFlag(MODULE_ID, "traits"), `behind the wall: ${JSON.stringify(rogueActor.getFlag(MODULE_ID, "traits"))}`);
       await wall.delete(); wall = null;
       await gt.actor.update({ "system.attributes.hp.value": was.hp });
       await gt.actor.applyDamage([{ value: 1, type: "fire" }]);
-      await until(() => rogueActor.getFlag(MODULE_ID, "traits")?.[gt.actor.uuid]?.fire === "resistance",
+      await until(() => rogueActor.getFlag(MODULE_ID, "traits")?.[traitKey(gt.actor.uuid)]?.fire === "resistance",
         () => `no wall, the rogue learns too: ${JSON.stringify(rogueActor.getFlag(MODULE_ID, "traits"))}`);
       await playerView();
       await until(() => line1(gt.id).includes("Fire: Resistance"), () => `the player's row: "${line1(gt.id)}"`);

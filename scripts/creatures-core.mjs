@@ -111,4 +111,7 @@ export function traitsFrom(parts = []) {
   return out;
 }
 
+/** The flag key of a creature: Foundry splits a key at its dots, and a token actor's uuid has four. */
+export const traitKey = uuid => String(uuid ?? "").replaceAll(".", "_");
+
 export const traitWords = traits => Object.entries(traits ?? {}).map(([type, kind]) => `${type[0].toUpperCase()}${type.slice(1)}: ${TRAITS[kind] ?? kind}`).join(" · ");

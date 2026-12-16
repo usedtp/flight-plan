@@ -13,7 +13,7 @@ import { summaryFor } from "./goal-scene.mjs";
 import { coachLeft, hintState, learnHints } from "./coach.mjs";
 import { CONDITION_LINES, conditionKeys, hintShown } from "./coach-core.mjs";
 import { releaseTargets, setFocus, targetedByPlan, targetOnly, untargetOne } from "./fp-targets.mjs";
-import { allyLine2, allyRows, hurtWord, listFor, memoryNext, reachLine, rowLine2, traitsFrom } from "./creatures-core.mjs";
+import { allyLine2, allyRows, hurtWord, listFor, memoryNext, reachLine, rowLine2, traitKey, traitsFrom } from "./creatures-core.mjs";
 
 const WIDTH = 340;
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -65,7 +65,7 @@ function traitsOf(rows, eyes, gm) {
       }
       if (Object.keys(all).length) out[c.tokenId] = all;
     } else {
-      const learned = Object.assign({}, ...eyes.map(e => e.actor.getFlag(MODULE_ID, "traits")?.[c.doc.actor.uuid] ?? {}));
+      const learned = Object.assign({}, ...eyes.map(e => e.actor.getFlag(MODULE_ID, "traits")?.[traitKey(c.doc.actor.uuid)] ?? {}));
       if (Object.keys(learned).length) out[c.tokenId] = learned;
     }
   }
@@ -369,7 +369,8 @@ export async function onTraits(msg) {
   const actor = await fromUuid(msg.actorUuid);
   if (!actor || typeof msg.target !== "string") return;
   const all = actor.getFlag(MODULE_ID, "traits") ?? {};
-  await actor.setFlag(MODULE_ID, "traits", { ...all, [msg.target]: { ...all[msg.target], ...msg.traits } });
+  const key = traitKey(msg.target);
+  await actor.setFlag(MODULE_ID, "traits", { [key]: { ...all[key], ...msg.traits } });
 }
 
 /* ---- releasing and learning ---- */
