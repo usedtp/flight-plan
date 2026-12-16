@@ -88,7 +88,8 @@ export async function showSteps(t, h) {
     await t.until(() => off() <= SQ, () => `the map is on the goblin, ${Math.round(off())} px off (clicks or keys in the tab: ${touched}, page ${document.visibilityState})`);
   };
 
-  await t.step("Show: the map moves, drawn by the page or by the run's own clock", async () => {
+  await t.step("Show: the Foundry page is on screen (a hidden page does not move the map)", async () => {
+    // Title kept from the step this replaced (M60): it now pans the map, drawn by the page or by the run's clock.
     // asserts: scripts/selftest-show.mjs:24 (M76: the pan steps below need the canvas drawn)
     await lookAway();
     canvas.animatePan({ ...centre(), duration: 250 });
