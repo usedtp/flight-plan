@@ -333,3 +333,7 @@ test("30.9 damage traits a character saw, from the damage parts", () => {
   assert.deepEqual(L.traitsFrom(parts), { fire: "resistance", poison: "immunity" });
   assert.equal(L.traitWords({ fire: "resistance" }), "Fire: Resistance");
 });
+
+test("30.7 a learned trait is kept under a key Foundry will not split at its dots", () => {
+  assert.equal(L.traitKey("Scene.a.Token.b.Actor.c"), "Scene_a_Token_b_Actor_c");
+});
