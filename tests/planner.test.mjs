@@ -414,3 +414,37 @@ await test("the Dash and Disengage goals set how the path is travelled", async (
     await P.stopPlanning(false);
   }
 });
+await test("30.12 a creature you can't see: the square being attacked and an unseen area are drawn", async () => {
+  const { redraw } = await import("../scripts/planner-draw.mjs");
+  const was = { items: t.actor.items, dimensions: canvas.dimensions, distance: canvas.grid.distance, x: t._source.x, y: t._source.y };
+  const sword = { id: "sword", name: "Longsword", type: "weapon", system: { range: { reach: 5, units: "ft" } } };
+  const ball = { id: "ball", name: "Fireball", type: "spell", system: { range: { value: 150, units: "ft" }, target: { template: { type: "sphere", size: 20 } }, activities: [] } };
+  t.actor.items = [sword, ball];
+  t.actor.items.get = id => t.actor.items.find(i => i.id === id);
+  Object.assign(t._source, { x: 200, y: 500 });
+  canvas.dimensions = { width: 2000, height: 1000 };
+  canvas.grid.distance = 5;
+  const drawn = name => canvas.interface.children.flatMap(c => c.children ?? []).filter(c => c.name === name);
+  try {
+    delete flags.plan;
+    P.startPlanning(t, () => {});
+    redraw();
+    assert.equal(drawn("flight-plan-guess").length, 0, "nothing unseen: no square outline");
+    Object.assign(P.session, { goal: "attack", unseen: { target: "g", guess: "3,5" } });
+    P.session.pick.use = "sword";
+    redraw();
+    assert.equal(drawn("flight-plan-guess").length, 1, "the square being attacked is outlined");
+    assert.ok(P.session.lit.some(q => q.x === 300 && q.y === 500), `the squares in reach are lit: ${JSON.stringify(P.session.lit)}`);
+    Object.assign(P.session, { goal: "spellDamage", choice: "aoe" });
+    Object.assign(P.session.pick, { use: null, card: "Fireball" });
+    redraw();
+    assert.equal(drawn("flight-plan-area").length, 1, "the area is drawn where the player put it");
+    assert.equal(drawn("flight-plan-guess").length, 0, "an area has no single square");
+    await P.stopPlanning(false);
+  } finally {
+    Object.assign(t._source, { x: was.x, y: was.y });
+    t.actor.items = was.items;
+    canvas.dimensions = was.dimensions;
+    canvas.grid.distance = was.distance;
+  }
+});
