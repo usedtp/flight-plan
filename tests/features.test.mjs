@@ -15,7 +15,7 @@ await test("Table Rules: registered with allow key homebrew, its house rules, on
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
   hub.active = true; F.registerHouseRules(); hub.active = false;
-  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking", "familiarSight", "frightenedTeleport", "hasteLethargy"]]);
+  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["unseenHearing", "diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking", "familiarSight", "frightenedTeleport", "hasteLethargy"]]);
   assert.deepEqual([game.settings.get("flight-plan", "flanking"), game.settings.get("flight-plan", "frightenedTeleport"), game.settings.get("flight-plan", "hasteLethargy"), game.settings.get("flight-plan", "familiarSight")], [false, "block", "manual", "both"], "defaults: Flanking off, Frightened block, Haste manual, familiar sight both");
 });
 await test("only a Reaction activity marks the Reaction", async () => {
