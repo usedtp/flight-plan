@@ -792,6 +792,7 @@ export async function allySteps(t, h, g) {
 
   await h.layoutStep("Creatures window: a rogue's row says Sneak Attack works while the fighter stands next to the goblin, and not after it steps away", async () => {
     // asserts: (30E build fills these: the reason line in creatureView and rowHtml)
+    // Only coachReasons "always" runs live; ownTurn and hints are Node tests (tests/reasons.test.mjs).
     const was = { fx: ft._source.x / SQ, fy: ft._source.y / SQ };
     let rogue = null, combatants = [];
     const wasReasons = game.settings.get(MODULE_ID, "coachReasons");

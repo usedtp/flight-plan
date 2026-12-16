@@ -261,3 +261,6 @@ export function reasonsFor(viewer, target, view = {}) { throw new Error("30E rea
 
 /** Whether a reason with this key shows, under world setting coachReasons (always, ownTurn, hints) and the per player menu. */
 export function reasonShown(key, state = {}) { throw new Error("30E reasonShown: not built yet"); }
+
+/** The seen flag's casts after a usage card: { [tokenId]: spell } for public Concentration cards whose speaker an eye sees now. */
+export function castsNext(casts = {}, card = {}) { throw new Error("30E castsNext: not built yet"); }
