@@ -11,6 +11,8 @@ import { summaryFor } from "./goal-scene.mjs";
 import { setMaster } from "./selftest-master.mjs";
 import { turnFor } from "./turn-core.mjs";
 import { preEndTurn } from "./coach.mjs";
+import { subject } from "./panel-state.mjs";
+import { isDismissed } from "./dismiss.mjs";
 import { closeCreatures, decorateTracker, openCreatures, viewAs } from "./creatures.mjs";
 import { traitKey } from "./creatures-core.mjs";
 
@@ -1112,9 +1114,19 @@ export async function allySteps(t, h, g) {
     const mock = () => hq('[data-fp="card"][data-card="Vicious Mockery"]');
     const bolt = () => hq('[data-fp="card"][data-card="Fire Bolt"]');
     let wall = null;
-    const open = async () => {
+    // Says what the bar was doing when Single target never came (B67 30D: failed once, only after the whole bar part).
+    const state = () => {
+      const s = subject();
+      return `planning ${isPlanning()}, dismissed ${isDismissed(game.combat)}, subject ${s?.name ?? s?.token?.name ?? (s ? "set" : "none")}`;
+    };
+    const open = async which => {
       await pressWords();
+      const before = state();
       await press(t, "goal-spellDamage");
+      const after = state();
+      let late = "not read";
+      await until(() => { late = state(); return hq('[data-fp="choice"][data-choice="single"]'); },
+        () => `Single target (${which}; before the press: ${before}; right after: ${after}; at the end: ${late}; bar shows: ${shown()})`);
       await press(t, "choice", '[data-fp="choice"][data-choice="single"]');
       await until(() => bolt(), () => `level 3 with Fire Bolt, which needs no sight (bar shows: ${shown()})`);
     };
@@ -1122,11 +1134,11 @@ export async function allySteps(t, h, g) {
       await h.fresh();
       wall = await outOfSight([4, 0, 4, 12], 7, 5);
       await gt.actor.toggleStatusEffect("hiding", { active: true });
-      await open();
+      await open("goblin hidden");
       t.ok(bolt().offsetParent, "the Single target list is drawn");
       t.ok(!mock(), `hidden: no Vicious Mockery (level 3: ${hq(".fp-goal")?.textContent})`);
       await gt.actor.toggleStatusEffect("hiding", { active: false });
-      await open(); // pressing the words again starts the bar afresh (no goal open), so the list is read anew
+      await open("goblin not hidden"); // pressing the words again starts the bar afresh (no goal open), so the list is read anew
       t.ok(mock()?.offsetParent, `not hidden: Vicious Mockery offered (level 3: ${hq(".fp-goal")?.textContent})`);
     } finally {
       await gt.actor.toggleStatusEffect("hiding", { active: false });
