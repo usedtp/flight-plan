@@ -105,3 +105,21 @@ await test("N5 the size hooks register while the module loads, before there is a
   registerSizeHooks(name => names.push(name));
   assert.ok(names.includes("canvasReady"), `hooks: ${names}`);
 });
+
+await test("N1 a move an area made dearer is written to the movement history; a Spike Growth move is not", () => {
+  const paid = (name, pays = true) => ({ rule: A.areaRuleFor(name), pays, inside: [false, true] });
+  assert.equal(A.repriced([paid("Plant Growth")]), true);
+  assert.equal(A.repriced([paid("Grave Ground")]), true);
+  assert.equal(A.repriced([paid("Grave Ground", false)]), false);
+  assert.equal(A.repriced([paid("Spike Growth")]), false);
+  assert.equal(A.repriced([]), false);
+});
+
+await test("N5 room is judged from the old square even when dnd5e has already grown the token", () => {
+  // The token stands at 5,5 and was 1 wide; the wall is to the right, so the fit is one square left.
+  assert.deepEqual(S.sizeSpot({ x: 5, y: 5 }, 1, 2, spot => spot.x === 5), { x: 4, y: 5, w: 2, h: 2 });
+  assert.equal(S.sizeSpot({ x: 5, y: 5 }, 1, 2, () => true), null);
+  const lines = S.noRoomLines("Large Form", "Test Fighter");
+  assert.equal(lines[0], "No room for Large Form here");
+  assert.match(lines[1], /Test Fighter.*grew anyway.*undo/i);
+});
