@@ -85,7 +85,9 @@ function sightNow(t, s = session) {
     try { rows = sightTargets(t, spell, { goal: s.goal, from }); } catch (err) { log().error("planner: the Targets card failed", err, { spell: spell.name }); }
     s.sightCache = { key, info: { spell: spell.name, rows, picked: s.pick.target } };
   }
-  return { ...s.sightCache.info, picked: s.pick.target };
+  const count = Number(t.actor.items.find(i => i.name === spell.name)?.system?.target?.affects?.count) || null;
+  return { ...s.sightCache.info, picked: s.pick.target, multiple: s.choice === "multiple", max: count,
+    ticked: Array.from(game.user.targets ?? [], o => o.id) };
 }
 
 /** The picked target's row when it is seen only through the familiar, else null. */

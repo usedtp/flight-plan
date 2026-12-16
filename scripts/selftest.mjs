@@ -24,6 +24,7 @@ import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkS
 import { registerReadySettings } from "./ready-panel.mjs";
 import { registerTurnHooks } from "./turn.mjs";
 import { registerCoachHooks } from "./coach.mjs";
+import { onTraits, registerCreatureHooks, registerCreatureSettings } from "./creatures.mjs";
 import { renderPanel } from "./panel-state.mjs";
 import { hideBarStep, barDrawStep, trackerMarkStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps } from "./selftest-bar.mjs";
 import { goalSteps } from "./selftest-goal-steps.mjs";
@@ -867,8 +868,10 @@ export async function dryRunSetup() {
   registerRequestButtons();
   registerTurnHooks(() => renderPanel());
   registerCoachHooks(() => renderPanel());
+  registerCreatureSettings();
+  registerCreatureHooks();
   // main.mjs registers these itself; without them the branch never sees an activity used (B47 Patient Defense).
   Hooks.on("dnd5e.postUseActivity", (...args) => log().guard("dnd5e.postUseActivity", () => onActivityUsed(...args)));
-  setLocalHandler(async msg => (await onFeatureMessage(msg)) || (msg?.type === "disengage" ? onDisengage(msg) : false));
+  setLocalHandler(async msg => (await onFeatureMessage(msg)) || (msg?.type === "disengage" ? onDisengage(msg) : msg?.type === "traits" ? onTraits(msg) : false));
   return { suite, title: "Flight Plan", cleanup: () => { delete globalThis.flightPlanDryRun; } };
 }

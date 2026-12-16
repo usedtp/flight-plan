@@ -145,6 +145,17 @@ export function coachView(t, summary) {
 const COSTS = { action: "action", bonus: "bonus", reaction: "reaction" };
 let wentBack = null; // the turn where the player went back from the end box
 
+/** A use of these things by the player: each counts when its hint was not on screen (05f 30.4). */
+export async function learnHints(actor, keys) {
+  const t = tokenOfActor(actor);
+  const combat = activeCombat();
+  if (!t || !combat || game.user.isGM) return;
+  const state = hintState(t, combat);
+  let learned = state.learned;
+  for (const key of keys.map(safeKey)) learned = learn(learned, key, { shown: hintShown(key, { ...state, learned }), turn: turnKey(combat) });
+  await saveLearned(actor, learned);
+}
+
 /** dnd5e.postUseActivity, in the browser of whoever used it: a thing used on its own turn joins the turn row. */
 export async function onSheetUse(activity) {
   const item = activity?.item;

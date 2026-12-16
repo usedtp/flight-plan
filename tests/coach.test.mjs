@@ -245,3 +245,95 @@ test("30.5 the GM's bar lists a Legendary creature; a player's has none", async 
   game.user = { id: "p1", isGM: false };
   try { assert.deepEqual(M.legendaryFor(combat), []); } finally { game.user = user; }
 });
+
+/* ---- 30B: the creature list (05f 30.6 to 30.10) ---- */
+
+const L = await import("../scripts/creatures-core.mjs");
+
+test("30.7 hurt words: from effective max Hit Points, death saves for characters", () => {
+  const word = (hp, more = {}) => L.hurtWord({ hp, max: 7, npc: false, ...more });
+  assert.deepEqual([word(7), word(6), word(3), word(1)], [null, "Hurt", "Bloodied", "Near death"]);
+  assert.equal(word(0, { npc: true }), "Down");
+  assert.equal(word(0, { npc: true, dead: true }), "Dead");
+  assert.equal(word(0, { death: { success: 1, failure: 2 } }), "Dying: 1 success, 2 failures");
+  assert.equal(word(0, { death: { success: 3, failure: 0 } }), "Stable");
+  assert.equal(word(0, { death: { success: 0, failure: 3 } }), "Dead");
+});
+
+test("30.7 conditions: words and meaning lines, never a concealed one", () => {
+  const o = { concealed: new Set(["prone"]) };
+  assert.deepEqual(C.conditionWords(["prone", "poisoned"], o), ["Poisoned"]);
+  assert.deepEqual(C.conditionLines(["prone", "poisoned"], o), ["Disadvantage on its attacks"]);
+  assert.deepEqual(C.conditionWords(["exhaustion"], { exhaustion: 2 }), ["Exhaustion 2"]);
+});
+
+test("30.7 the meaning table holds exactly the 15 PHB conditions", () => {
+  assert.deepEqual(Object.keys(C.CONDITION_LINES).sort(), ["blinded", "charmed", "deafened", "exhaustion", "frightened", "grappled",
+    "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"]);
+  assert.ok(Object.values(C.CONDITION_LINES).every(v => v.length > 3));
+});
+
+const goblin = (more = {}) => ({ tokenId: "g", name: "Test Goblin", img: "g.png", hidden: false, friendly: false, hp: 7, max: 7, npc: true, statuses: [], ...more });
+
+test("30.6 seen and memory: out of sight keeps the old words and says how long ago", () => {
+  const memory = L.memoryNext({}, [goblin({ hp: 6 })], 2, "c1");
+  const rows = L.listFor({ gm: false, seen: new Set(), memory, round: 4 }, [goblin({ hp: 1 })]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].words, "Hurt");
+  assert.equal(rows[0].line2, "last seen 2 rounds ago");
+  assert.equal(L.listFor({ gm: false, seen: new Set(), memory, round: 2 }, [goblin()])[0].line2, "last seen this round");
+  assert.equal(L.listFor({ gm: false, seen: new Set(), memory: {}, round: 2 }, [goblin()]).length, 0, "never seen");
+});
+
+test("30.6 a hidden combatant is never listed for players; the GM sees it", () => {
+  const hidden = goblin({ hidden: true });
+  const memory = L.memoryNext({}, [goblin()], 1, "c1");
+  assert.deepEqual(L.listFor({ gm: false, seen: new Set(["g"]), memory, round: 1 }, [hidden]), []);
+  assert.equal(L.listFor({ gm: true, seen: new Set(), memory: {}, round: 1 }, [hidden]).length, 1);
+});
+
+test("30.7 GM rows carry real Hit Points, player rows no digit", () => {
+  const g = goblin({ hp: 1 });
+  assert.equal(L.listFor({ gm: true, seen: new Set(), memory: {}, round: 1 }, [g])[0].line1, "Test Goblin: 1 of 7 HP · Near death");
+  assert.equal(L.listFor({ gm: false, seen: new Set(["g"]), memory: {}, round: 1 }, [g])[0].line1, "Test Goblin: Near death");
+});
+
+test("30.8 allies in danger: Dying worst first, then Stable, Near death, Bloodied", () => {
+  const ally = (tokenId, hp, more = {}) => ({ tokenId, name: tokenId, friendly: true, hp, max: 20, npc: false, statuses: [], ...more });
+  const rows = L.allyRows([ally("wizard", 10), ally("rogue", 4), ally("cleric", 0, { death: { success: 0, failure: 2 } }), ally("healthy", 20)]);
+  assert.deepEqual(rows.map(r => r.tokenId), ["cleric", "rogue", "wizard"]);
+  assert.equal(rows[0].words, "Dying: 0 successes, 2 failures");
+});
+
+test("30.8 ally line: the healing row that reaches and who stands next to it", () => {
+  const line = o => L.allyLine2({ heal: { name: "Healing Word", range: 60 }, distance: 40, feet: 30, enemies: 2, ...o });
+  assert.equal(line({}), "Healing Word: in range · 2 enemies next to it");
+  assert.equal(line({ distance: 80 }), "Healing Word: move 20 ft · 2 enemies next to it");
+  assert.equal(line({ distance: 200, enemies: 0 }), "no enemy next to it");
+  assert.equal(line({ heal: null, enemies: 1 }), "1 enemy next to it");
+});
+
+test("30.9 reach line", () => {
+  assert.equal(L.reachLine({ reach: 5, distance: 15, feet: 15 }), "move 10 ft, then attack");
+  assert.equal(L.reachLine({ reach: 5, distance: 30, feet: 15 }), "out of reach this turn");
+  assert.equal(L.reachLine({ reach: 30, distance: 10, feet: 0 }), "in reach");
+});
+
+test("30.9 knock-out hint: a melee attack on a Near death creature only", () => {
+  const line = melee => L.rowLine2({ hurt: "Near death", goal: "attack", weapon: { melee } });
+  assert.equal(line(true), "Melee: you can knock it out instead (take a prisoner)");
+  assert.equal(line(false), null);
+  assert.equal(L.rowLine2({ hurt: "Bloodied", goal: "attack", weapon: { melee: true } }), null);
+  assert.equal(L.rowLine2({ hurt: "Near death", goal: "spellDamage", weapon: null }), null);
+});
+
+test("30.9 damage traits a character saw, from the damage parts", () => {
+  // dnd5e's shape (actor.mjs #setDamageActive): active.type.resistance, active.all.immunity, a subtype one level deeper.
+  const parts = [{ type: "fire", active: { type: { resistance: true }, multiplier: 0.5 } }, { type: "cold", active: { multiplier: 1 } }, { type: "poison", active: { special: { x: { immunity: true } } } }];
+  assert.deepEqual(L.traitsFrom(parts), { fire: "resistance", poison: "immunity" });
+  assert.equal(L.traitWords({ fire: "resistance" }), "Fire: Resistance");
+});
+
+test("30.7 a learned trait is kept under a key Foundry will not split at its dots", () => {
+  assert.equal(L.traitKey("Scene.a.Token.b.Actor.c"), "Scene_a_Token_b_Actor_c");
+});

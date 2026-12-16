@@ -24,6 +24,7 @@ import { refreshView } from "./familiar-view.mjs";
 import { attackCount } from "./attacks.mjs";
 import { readiedBar } from "./ready-panel.mjs";
 import { turnRow, wireTurn } from "./turn-panel.mjs";
+import { creatureListOn } from "./creatures.mjs";
 
 let el = null;
 
@@ -92,6 +93,7 @@ const drawPanel = () => log().guard("panel", () => {
 
   // Title strip like a Foundry window: title at the left, menu and close at the right, drag by the strip.
   const strip = `<div class="fp-titlebar"><span class="fp-title">Flight Plan</span><span class="fp-bar-tools">`
+    + `${creatureListOn() && activeCombat()?.started ? '<button type="button" class="fp-menu-btn" data-fp="creatures" title="Creatures" aria-label="Creatures"><i class="fa-solid fa-users"></i></button>' : ""}`
     + `<button type="button" class="fp-menu-btn" data-fp="menu" aria-haspopup="true" aria-expanded="false" title="Options"><i class="fa-solid fa-ellipsis-vertical"></i></button>${head("dismiss")}</span>`
     + `<div class="fp-menu" hidden><button type="button" data-fp="report-error" title="Report something wrong: cost, path, pause, or numbers.">Report: Error</button>`
     + `<button type="button" data-fp="report-unclear" title="Report something hard to understand.">Report: Unclear</button>`

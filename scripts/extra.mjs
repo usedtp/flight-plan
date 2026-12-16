@@ -5,6 +5,7 @@
  *              ready = the readied action or move (05 section 23, ready-core.mjs)
  * An extra move lasts until the turn changes. The saved plan is set aside and comes back afterwards.
  */
+import { targetOnly } from "./fp-targets.mjs";
 import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { log } from "./diag.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
@@ -364,7 +365,7 @@ export async function useReadied({ use, conc = null, targetUuid = null }) {
 async function aimAt(uuid) {
   const doc = await fromUuid(uuid);
   if (!doc) return;
-  if (doc.object && doc.parent?.id === canvas.scene?.id) doc.object.setTarget(true, { releaseOthers: true });
+  if (doc.object && doc.parent?.id === canvas.scene?.id) targetOnly(doc);
   else ui.notifications.warn(`Flight Plan: target ${label(doc)} by hand.`);
 }
 

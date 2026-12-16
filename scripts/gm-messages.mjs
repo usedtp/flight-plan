@@ -33,7 +33,7 @@ export function setLocalHandler(fn) { localHandler = fn; }
 const SUBJECT = {
   checkResult: "card", checkAccept: "card", checkOption: "by",
   command: "caster", direction: "caster",
-  compelSpell: "actor:source", hit: "actor:source", strike: "actor:actorUuid"
+  compelSpell: "actor:source", hit: "actor:source", strike: "actor:actorUuid", traits: "actor:actorUuid"
 };
 
 /** Every type the active GM handles. Set by main.mjs from its dispatch table; anything else is refused. */

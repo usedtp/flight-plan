@@ -1,4 +1,5 @@
 /** The bar's buttons for the creature shown: which ones, their labels and the status line. */
+import { aimInfo } from "./creatures.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { activeCombat, extraMoveOf, isTurnOf, label, ledger, remainingFor, speedFor, actionsOf } from "./tokens.mjs";
 
@@ -158,7 +159,10 @@ export function barItems(t) {
       }
       for (const tk of g.when === "ready" ? [] : g.targets) { // 05 23.1: the trigger picks the creature
         const on = g.pick.target === tk.id;
-        items.push({ fp: "aim", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="aim" data-token="${tk.id}" aria-pressed="${on}" title="${esc(`The goal is about ${tk.name}.`)}">${esc(tk.name)}</button>` });
+        const info = aimInfo(t, tk.id, { goal: g.id, useId: g.pick.use });
+        items.push({ fp: "aim", html: `<span class="fp-aim"><button type="button" class="${on ? "fp-on" : ""}" data-fp="aim" data-token="${tk.id}" aria-pressed="${on}" title="${esc(`The goal is about ${tk.name}.`)}">${info.img ? `<img src="${esc(info.img)}" alt="">` : ""}${esc(tk.name)}</button>`
+          + `<button type="button" class="fp-ctarget" data-fp="ctarget" data-token="${tk.id}" title="Target ${esc(tk.name)} (shift-click adds)" aria-label="Target ${esc(tk.name)}"><i class="fa-solid fa-crosshairs"></i></button>`
+          + `${info.line2 ? `<small class="fp-l3">${esc(info.line2)}</small>` : ""}</span>` });
       }
       let ask = "";
       if (g.rule.use && !g.uses.length) ask = g.id === "next" ? "No melee weapon or touch spell to use. " : "No ranged weapon or spell to use. ";

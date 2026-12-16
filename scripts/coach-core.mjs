@@ -218,3 +218,38 @@ export function legendaryRows(npcs = [], current = null) {
     line2: `${c.legact.value} of ${c.legact.max} left: ${legendaryNames(c.items).join(", ")}`
   }));
 }
+
+/* ---- 30.7 conditions and what they mean (PHB 2024 Rules Glossary, short words) ---- */
+
+export const CONDITION_LINES = {
+  blinded: "your attacks have Advantage",
+  charmed: "it can't attack the one who charmed it",
+  deafened: "it can't hear",
+  exhaustion: "minus 2 per level on its d20 Tests",
+  frightened: "Disadvantage on its attacks while it sees the source",
+  grappled: "Speed 0",
+  incapacitated: "no actions, Bonus Actions or Reactions",
+  invisible: "your attacks have Disadvantage",
+  paralyzed: "your attacks have Advantage; a hit within 5 ft is a Critical Hit",
+  petrified: "your attacks have Advantage; Resistance to all damage",
+  poisoned: "Disadvantage on its attacks",
+  prone: "Advantage within 5 ft, Disadvantage farther",
+  restrained: "your attacks have Advantage",
+  stunned: "your attacks have Advantage",
+  unconscious: "your attacks have Advantage; a hit within 5 ft is a Critical Hit"
+};
+
+/** The PHB conditions this creature has and may be shown: a concealed effect's condition is left out. */
+export function conditionKeys(statuses = [], { concealed = new Set() } = {}) {
+  const has = new Set(statuses);
+  return Object.keys(CONDITION_LINES).filter(k => has.has(k) && !concealed.has(k));
+}
+
+export function conditionWords(statuses, { concealed, exhaustion } = {}) {
+  return conditionKeys(statuses, { concealed }).map(k => {
+    const word = k[0].toUpperCase() + k.slice(1);
+    return k === "exhaustion" && exhaustion ? `${word} ${exhaustion}` : word;
+  });
+}
+
+export const conditionLines = (statuses, o) => conditionKeys(statuses, o).map(k => CONDITION_LINES[k]);
