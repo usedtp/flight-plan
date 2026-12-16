@@ -119,7 +119,9 @@ export async function viewSteps(t, h, g) {
     await darkWith(async ({ sightWall }) => {
       const spell = usesFor(ft, "range").find(u => u.name === "Fire Bolt");
       t.ok(spell, `Fire Bolt is a use: ${usesFor(ft, "range").map(u => u.name)}`);
-      const lights = () => litSquares(ft, { goal: "range", use: spell, target: gt, budget: 30, gm: false, constrain: plannerConstrain(ft) });
+      // No time budget here: on a slow browser the 250 ms cut left the open map with fewer squares than the walled one
+      // (batch D 49955a9: 48 of 34). The cut itself is Node-tested.
+      const lights = () => litSquares(ft, { goal: "range", use: spell, target: gt, budget: 30, gm: false, constrain: plannerConstrain(ft), timeBudget: 60000 });
       const open = lights();
       t.ok(open.length > 0, "lit squares in the dark");
       t.equal(shadeAt(open, 2, 5), "amber", `a square 25 ft away is amber: ${open.slice(0, 3).map(q => `${key(q)} ${q.shade}`)}`);
