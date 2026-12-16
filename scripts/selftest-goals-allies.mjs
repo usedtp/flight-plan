@@ -882,15 +882,16 @@ export async function allySteps(t, h, g) {
       await press(t, "goal-attack");
       await until(() => !card() && hq(`[data-fp="aim"][data-token="${gt.id}"]`), () => `no card with Attack open, the Target rows are there (bar shows: ${shown()})`);
       t.ok(hq(`[data-fp="ctarget"][data-token="${gt.id}"]`), "the Target row has the crosshair");
-      await h.fresh();
-      await h.selectToken(ft);
+      await press(t, "apply"); // not h.fresh: the turn helper steps through 4 turns and nine creatures are in the combat
       await until(() => cardRowCount() === 6, () => `Attack closed, the card is back: ${cardRowCount()} (bar shows: ${shown()})`);
     } finally {
       await game.settings.set(MODULE_ID, "creatureList", was);
       await closeCreatures();
-      await h.fresh();
+      if (hq('[data-fp="apply"]')) await press(t, "apply");
       await h.combat.deleteEmbeddedDocuments("Combatant", joined.map(c => c.id));
       for (const d of tokens) await d.delete();
+      await h.fresh();
+      await ft.unsetFlag(MODULE_ID, "plan");
       await fighter.unsetFlag(MODULE_ID, "seen");
       for (const i of made) await i.delete();
     }
