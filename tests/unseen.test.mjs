@@ -26,7 +26,7 @@ test("30.12 unseen goals: weapons, attack spells and heard spells as Single targ
     { id: "hold", name: "Hold Person", scope: "single", need: "see" },
     { id: "ball", name: "Fireball", scope: "area", need: "none" },
     { id: "mock", name: "Vicious Mockery", scope: "single", need: "hear" },
-    { id: "bless", name: "Magic Missile", scope: "multiple", need: "see" }
+    { id: "bless", name: "Magic Missile", scope: "multiple", need: "none" }
   ];
   assert.deepEqual(U.unseenChoices(uses, { heard: true }), { single: ["sword", "bolt", "mock"], aoe: ["ball"] });
   assert.deepEqual(U.unseenChoices(uses, { heard: false }), { single: ["sword", "bolt"], aoe: ["ball"] }, "not heard: no Vicious Mockery");

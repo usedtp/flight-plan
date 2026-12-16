@@ -971,7 +971,9 @@ export async function allySteps(t, h, g) {
   const pressWords = async () => {
     untargetAll();
     creatureRow(gt.id).querySelector('[data-fp="cwords"]').click();
-    await until(() => unseenLine(), () => `the can't-see line (bar shows: ${shown()})`);
+    // The press starts "You can still" afresh: no goal open from before (05f 30.12 Trigger), so nothing stale is read.
+    await until(() => unseenLine() && get("goal-attack")?.offsetParent && !hq('[data-fp="card"]') && !hq('[data-fp="choice"]'),
+      () => `the can't-see line and the goal list, no goal open (bar shows: ${shown()})`);
   };
   /** Roll one attack of an item with no target, as the player would from the sheet; Table Check's box is continued. */
   const rollAttack = async (item, die) => {
@@ -1025,7 +1027,8 @@ export async function allySteps(t, h, g) {
       await until(() => creatureRow(gt.id) && !creatureRow(gt.id).classList.contains("fp-past"), () => `seen again (window: "${win()?.textContent}")`);
       creatureRow(gt.id).querySelector('[data-fp="cwords"]').click();
       await h.waitIs(t, "a creature seen is targeted as before", () => Array.from(game.user.targets, x => x.document.id), [gt.id]);
-      t.ok(!hq('[data-fp="unseen-line"]'), `no can't-see line once seen (bar shows: ${shown()})`);
+      await h.waitIs(t, "no can't-see line once seen", unseenLine, "");
+      await until(() => get("goal-dodge")?.offsetParent, () => `Dodge is back on the normal bar (bar shows: ${shown()})`);
     } finally {
       untargetAll();
       await closeCreatures();
@@ -1105,24 +1108,25 @@ export async function allySteps(t, h, g) {
 
   await h.layoutStep("Can't see it now: Vicious Mockery is offered unless the goblin is hidden right now", async () => {
     // asserts: 05f 30.12 Level 3 and Hearing rule (unseen-core hearOk, unseenChoices)
-    const made = await t.items(fighter, "dnd5e.spells24", ["Vicious Mockery"]);
+    const made = await t.items(fighter, "dnd5e.spells24", ["Vicious Mockery", "Fire Bolt"]);
     const mock = () => hq('[data-fp="card"][data-card="Vicious Mockery"]');
+    const bolt = () => hq('[data-fp="card"][data-card="Fire Bolt"]');
     let wall = null;
     const open = async () => {
       await pressWords();
       await press(t, "goal-spellDamage");
       await press(t, "choice", '[data-fp="choice"][data-choice="single"]');
-      await until(() => hq('[data-fp="card"]'), () => `level 3 (bar shows: ${shown()})`);
+      await until(() => bolt(), () => `level 3 with Fire Bolt, which needs no sight (bar shows: ${shown()})`);
     };
     try {
       await h.fresh();
       wall = await outOfSight([4, 0, 4, 12], 7, 5);
       await gt.actor.toggleStatusEffect("hiding", { active: true });
       await open();
+      t.ok(bolt().offsetParent, "the Single target list is drawn");
       t.ok(!mock(), `hidden: no Vicious Mockery (level 3: ${hq(".fp-goal")?.textContent})`);
       await gt.actor.toggleStatusEffect("hiding", { active: false });
-      await h.selectToken(ft);
-      await open();
+      await open(); // pressing the words again starts the bar afresh (no goal open), so the list is read anew
       t.ok(mock()?.offsetParent, `not hidden: Vicious Mockery offered (level 3: ${hq(".fp-goal")?.textContent})`);
     } finally {
       await gt.actor.toggleStatusEffect("hiding", { active: false });
