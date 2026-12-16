@@ -11,6 +11,7 @@ import { summaryFor } from "./goal-scene.mjs";
 import { setMaster } from "./selftest-master.mjs";
 import { turnFor } from "./turn-core.mjs";
 import { preEndTurn } from "./coach.mjs";
+import { autoOpenCreatures, closeCreatures, openCreatures } from "./creatures.mjs";
 
 export async function allySteps(t, h, g) {
   const { BAR, SQ, cleanStep, clickMap, fighter, ft, goblin, gt, place, press, shown, until, pressKey, equip, useId, idsIn, rowText, status, get, fullMove, hq, square } = g;
@@ -661,6 +662,160 @@ export async function allySteps(t, h, g) {
       await h.combat.deleteEmbeddedDocuments("Combatant", mine().map(c => c.id));
       await dragon.delete();
       await h.fresh();
+    }
+  });
+
+  /* ---- 05f section 30 (30B): the creature list, the Creatures window, targeting ---- */
+
+  const win = () => document.getElementById("flight-plan-creatures");
+  const creatureRow = id => win()?.querySelector(`[data-fp-row="${id}"]`);
+  const line1 = id => creatureRow(id)?.querySelector(".fp-cline1")?.textContent ?? "";
+  const playerView = () => openCreatures({ gm: false, eyes: [ft] });
+  const sightWallAt = async c => (await ft.parent.createEmbeddedDocuments("Wall", [{ c: c.map(v => v * SQ), move: 0, sight: 20, light: 0, sound: 0 }]))[0];
+  const untargetAll = () => { for (const o of Array.from(game.user.targets)) o.setTarget(false, { releaseOthers: false }); };
+
+  await h.layoutStep("Creatures window: a combat opens it, Allies in danger come first, then the turn order with now", async () => {
+    // asserts: scripts/creatures.mjs (autoOpenCreatures, window rows), scripts/creatures-core.mjs (allyRows)
+    const hp = h.ally.actor.system.attributes.hp;
+    const was = hp.value;
+    await closeCreatures();
+    try {
+      await h.fresh();
+      await withAlly(async () => {
+        await h.ally.actor.update({ "system.attributes.hp.value": Math.floor(hp.max / 4) });
+        await autoOpenCreatures(h.combat);
+        await until(() => creatureRow(h.ally.id), () => `the window with the ally (window: "${win()?.textContent}")`);
+        const order = Array.from(win().querySelectorAll(".fp-cgroup, [data-fp-row]"), e => e.classList.contains("fp-cgroup") ? e.textContent : e.dataset.fpRow);
+        t.equal(order.slice(0, 2).join("|"), `Allies in danger|${h.ally.id}`, `rows: ${order}`);
+        t.ok(creatureRow(ft.id)?.querySelector(".fp-tag")?.textContent === "now", `now on the current creature: ${creatureRow(ft.id)?.textContent}`);
+      });
+    } finally {
+      await h.ally.actor.update({ "system.attributes.hp.value": was });
+      await closeCreatures();
+    }
+  });
+
+  await h.layoutStep("Creatures window: the GM sees Hit Points, a player only the hurt word", async () => {
+    // asserts: scripts/creatures-core.mjs (listFor line1)
+    const was = { value: gt.actor.system.attributes.hp.value, max: gt.actor.system.attributes.hp.max };
+    try {
+      await h.fresh();
+      await gt.actor.update({ "system.attributes.hp.max": 7, "system.attributes.hp.value": 1 });
+      await openCreatures({ gm: true });
+      await until(() => line1(gt.id).includes("1 of 7 HP"), () => `GM row: "${line1(gt.id)}"`);
+      await playerView();
+      await h.waitIs(t, "the player's row line 1", () => line1(gt.id), "Test Goblin: Near death");
+      t.ok(!/\d/.test(line1(gt.id)), "no digit");
+    } finally {
+      await gt.actor.update({ "system.attributes.hp.max": was.max, "system.attributes.hp.value": was.value });
+      await closeCreatures();
+    }
+  });
+
+  await h.layoutStep("Creatures window: a familiar's sight counts for the player under the familiar sight rule, not without it", async () => {
+    // asserts: scripts/creatures.mjs (seenBy), scripts/familiar-sight.mjs (familiarOf)
+    const rules = { homebrew: game.settings.get(MODULE_ID, "homebrew"), sight: game.settings.get(MODULE_ID, "familiarSight") };
+    let owl = null, owlActor = null, wall = null;
+    try {
+      await h.fresh();
+      owlActor = await t.actor({ name: "Test Sight Owl", type: "npc", system: { attributes: { hp: { value: 2, max: 2 } } },
+        flags: { [MODULE_ID]: { companion: { owner: fighter.uuid, type: "familiar" } } }, prototypeToken: { actorLink: true, disposition: 1 } });
+      await place(gt, 7, 5);
+      owl = await t.token(owlActor, { x: 6 * SQ, y: 5 * SQ });
+      wall = await sightWallAt([4, 3, 4, 8]);
+      await game.settings.set(MODULE_ID, "homebrew", true);
+      await game.settings.set(MODULE_ID, "familiarSight", "both");
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await playerView();
+      await until(() => creatureRow(gt.id), () => `the goblin through the owl (window: "${win()?.textContent}")`);
+      await closeCreatures();
+      await game.settings.set(MODULE_ID, "familiarSight", "off");
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await playerView();
+      await until(() => win(), () => "the window");
+      t.ok(!creatureRow(gt.id), `rule off: the goblin is not listed (window: "${win()?.textContent}")`);
+    } finally {
+      await closeCreatures();
+      await game.settings.set(MODULE_ID, "homebrew", rules.homebrew);
+      await game.settings.set(MODULE_ID, "familiarSight", rules.sight);
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await wall?.delete();
+      await owl?.delete(); await owlActor?.delete();
+    }
+  });
+
+  await h.layoutStep("Creatures window: damage traits are learned only by a character who saw them", async () => {
+    // asserts: scripts/creatures.mjs (onDamage, onTraits), scripts/creatures-core.mjs (traitsFrom, traitWords)
+    const was = { dr: Array.from(gt.actor.system.traits.dr.value), hp: gt.actor.system.attributes.hp.value };
+    let rogue = null, wall = null, combatants = [];
+    try {
+      await h.fresh();
+      const rogueActor = await t.actor({ name: "Test Rogue", type: "character" });
+      rogue = await t.token(rogueActor, { x: 1 * SQ, y: 1 * SQ });
+      combatants = await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: rogue.id, sceneId: rogue.parent.id, actorId: rogue.actorId, initiative: 1 }]);
+      wall = await sightWallAt([0, 3, 6, 3]);
+      await fighter.unsetFlag(MODULE_ID, "traits");
+      await gt.actor.update({ "system.traits.dr.value": ["fire"] });
+      await gt.actor.applyDamage([{ value: 10, type: "fire" }]);
+      await until(() => fighter.getFlag(MODULE_ID, "traits")?.[gt.actor.uuid]?.fire === "resistance",
+        () => `fighter: ${JSON.stringify(fighter.getFlag(MODULE_ID, "traits"))}`);
+      t.ok(!rogueActor.getFlag(MODULE_ID, "traits"), `rogue: ${JSON.stringify(rogueActor.getFlag(MODULE_ID, "traits"))}`);
+      await playerView();
+      await until(() => line1(gt.id).includes("Fire: Resistance"), () => `the player's row: "${line1(gt.id)}"`);
+    } finally {
+      await closeCreatures();
+      await gt.actor.update({ "system.traits.dr.value": was.dr, "system.attributes.hp.value": was.hp });
+      await fighter.unsetFlag(MODULE_ID, "traits"); await fighter.unsetFlag(MODULE_ID, "seen");
+      await wall?.delete();
+      await h.combat.deleteEmbeddedDocuments("Combatant", combatants.map(c => c.id));
+      await rogue?.delete();
+    }
+  });
+
+  await h.layoutStep("Creatures window: the crosshair targets one creature and Apply releases it", async () => {
+    // asserts: scripts/fp-targets.mjs (targetOnly, releaseTargets), scripts/planner.mjs (stopPlanning)
+    const made = await t.items(fighter, "dnd5e.items", ["Longsword"]);
+    try {
+      for (const i of made) await i.update({ "system.equipped": true });
+      await h.fresh();
+      untargetAll();
+      await openCreatures({ gm: true });
+      await until(() => creatureRow(gt.id), () => `the goblin row (window: "${win()?.textContent}")`);
+      creatureRow(gt.id).querySelector('[data-fp="ctarget"]').click();
+      await h.waitIs(t, "only the goblin is targeted", () => Array.from(game.user.targets, x => x.document.id), [gt.id]);
+      await h.selectToken(ft);
+      await press(t, "goal-attack");
+      await press(t, "apply");
+      await h.waitIs(t, "after Apply nothing is targeted", () => game.user.targets.size, 0);
+    } finally {
+      untargetAll();
+      await closeCreatures();
+      await ft.unsetFlag(MODULE_ID, "plan");
+      for (const i of made) await i.delete();
+      await h.fresh();
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Creatures window: shift-click adds a second target", async () => {
+    // asserts: scripts/fp-targets.mjs (targetOnly add), scripts/creatures.mjs (crosshair)
+    let extra = null, joined = [];
+    try {
+      await h.fresh();
+      const actor = await t.actor({ name: "Test Goblin Two", type: "npc", system: { attributes: { hp: { value: 7, max: 7 } } } });
+      extra = await t.token(actor, { x: 3 * SQ, y: 5 * SQ });
+      joined = await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: extra.id, sceneId: extra.parent.id, actorId: extra.actorId, initiative: 1 }]);
+      untargetAll();
+      await openCreatures({ gm: true });
+      await until(() => creatureRow(extra.id) && creatureRow(gt.id), () => `both rows (window: "${win()?.textContent}")`);
+      creatureRow(gt.id).querySelector('[data-fp="ctarget"]').click();
+      await h.waitIs(t, "one target", () => game.user.targets.size, 1);
+      creatureRow(extra.id).querySelector('[data-fp="ctarget"]').dispatchEvent(new MouseEvent("click", { shiftKey: true, bubbles: true }));
+      await h.waitIs(t, "two targets", () => game.user.targets.size, 2);
+    } finally {
+      untargetAll();
+      await closeCreatures();
+      await h.combat.deleteEmbeddedDocuments("Combatant", joined.map(c => c.id));
+      await extra?.delete();
     }
   });
 }
