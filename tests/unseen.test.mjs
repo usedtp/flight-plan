@@ -72,3 +72,23 @@ test("30.12 the bar line says who and how long ago", () => {
   assert.equal(U.unseenLine({ name: "Test Goblin", round: 4, lastRound: 2 }), "Test Goblin: can't see it now · last seen 2 rounds ago");
   assert.equal(U.unseenLine({ name: "Test Goblin", round: 3, lastRound: 2 }), "Test Goblin: can't see it now · last seen 1 round ago");
 });
+
+// Found by hand on the build (2026-12-16): the With list offered Vicious Mockery as something to aim at a square.
+test("30.12 the With row keeps only weapons and attack spells that can be aimed at a square", async () => {
+  const U2 = await import("../scripts/unseen.mjs");
+  const item = (id, name, text, type = "spell") => ({ id, name, type, system: { description: { value: text }, activities: [{ type: "attack" }] } });
+  const items = [item("sword", "Longsword", TEXT.Longsword, "weapon"), item("bolt", "Fire Bolt", TEXT["Fire Bolt"]), item("mock", "Vicious Mockery", TEXT["Vicious Mockery"])];
+  items.get = id => items.find(i => i.id === id);
+  const uses = items.map(i => ({ id: i.id, name: i.name }));
+  assert.deepEqual(U2.squareUses({ actor: { items } }, uses).map(u => u.id), ["sword", "bolt"]);
+});
+
+test("30.12 no next-step line once the weapon is picked for a creature you can't see", async () => {
+  globalThis.foundry ??= { utils: { escapeHTML: s => s } };
+  const { goalCards } = await import("../scripts/panel-cards.mjs");
+  const { goalById } = await import("../scripts/goal-tree.mjs");
+  const state = { id: "attack", choice: null, pick: { use: "sword" }, unseen: { kind: "square", guess: "2,5" } };
+  const html = goalCards(goalById("attack"), null, state);
+  assert.ok(html.includes('data-fp="guess">2,5<'), html);
+  assert.ok(!html.includes("Next:"), html);
+});
