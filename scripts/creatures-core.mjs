@@ -94,6 +94,25 @@ const MELEE_GOALS = ["attack", "baAttack"];
 /** The knock-out hint: a melee attack on a Near death creature. */
 export const rowLine2 = ({ hurt, goal, weapon }) => (hurt === "Near death" && MELEE_GOALS.includes(goal) && weapon?.melee ? KNOCKOUT : null);
 
+/* ---- 30.11 the bar card and the combat tracker ---- */
+
+/** The card: Allies in danger, then nearest first. A creature out of sight goes last: its place now must not show. */
+export function cardRows({ danger = [], rows = [] }, { self = null, distance = () => 0, max = 6 } = {}) {
+  const near = rows.map(r => ({ r, d: r.live === false ? Infinity : distance(r.tokenId) }))
+    .sort((a, b) => (a.d === b.d ? 0 : a.d - b.d)).map(x => x.r);
+  const all = [...danger, ...near].filter(r => r.tokenId !== self);
+  return { rows: all.slice(0, max), more: Math.max(0, all.length - max) };
+}
+
+/** What a tracker row says under the name: the words without the name, "last seen ...", or "not seen". */
+export function trackerText({ danger = [], rows = [] }, tokenId) {
+  const row = [...danger, ...rows].find(r => r.tokenId === tokenId) ?? null;
+  if (!row) return { text: "not seen", row };
+  if (!row.live) return { text: row.line2 ?? "", row };
+  const words = row.line1.startsWith(`${row.name}: `) ? row.line1.slice(row.name.length + 2) : "";
+  return { text: [words, row.line2].filter(Boolean).join(" · "), row };
+}
+
 /* ---- damage traits seen ---- */
 
 const TRAITS = { immunity: "Immunity", resistance: "Resistance", vulnerability: "Vulnerability" };

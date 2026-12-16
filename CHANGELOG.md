@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.62.0
+- Creature list setting (GM): the list can be the Creatures window (default), a card on the bar, or lines in the combat tracker.
+- The card shows six creatures (allies in danger, then nearest), then "+ more", which opens the window. It folds away while you plan a goal.
+- In the combat tracker each row gets the hurt word, conditions, reach and a crosshair. Creatures you have not seen read "not seen".
+
 ## 0.61.0
 - Creatures window: a list of the creatures in the fight (you see or have seen), with hurt words (Hurt, Bloodied, Near death, Down or Dying, Dead), conditions and what they mean, and reach. The GM sees real Hit Points. It opens when a combat starts, and from the Creatures button on the bar.
 - Allies in danger are listed on top, with who is next to them and whether your healing reaches.
