@@ -160,6 +160,8 @@ export async function executePlan(msg) {
     }
     if (end === 0 && !events.length && !strikeAt.size && !readyAt.size && !oas.some(o => o.index === 0)) {
       if (atWall && !msg.fromPlan) await savePlan(tokenDoc, [{ waypoints: leftover }, ...laterLegs]);
+      // A spell wall right beside the creature: nothing moves, but the card that lets it pass still comes.
+      if (plan.barrier?.index <= 1) await barrierCard(tokenDoc, plan.barrier);
       if (!over) return;
       if (x) {
         ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} can't make that move (${plan.why === "movement" ? "too far" : plan.why}).`);
