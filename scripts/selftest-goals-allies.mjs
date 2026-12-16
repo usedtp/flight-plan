@@ -675,28 +675,36 @@ export async function allySteps(t, h, g) {
   const untargetAll = () => { for (const o of Array.from(game.user.targets)) o.setTarget(false, { releaseOthers: false }); };
 
   await h.layoutStep("Creatures window: a combat opens it, Allies in danger come first, then the turn order with now", async () => {
-    // asserts: scripts/creatures.mjs (autoOpenCreatures, window rows), scripts/creatures-core.mjs (allyRows)
+    // asserts: scripts/creatures.mjs:402 (combatStart hook), scripts/creatures.mjs:322, scripts/creatures.mjs:136, scripts/creatures.mjs:210
     const hp = h.ally.actor.system.attributes.hp;
     const was = hp.value;
+    let cleric = null, joined = [];
     await closeCreatures();
     try {
       await h.fresh();
+      // A character in danger too: the GM owns every character, so none of them may be left out as "you".
+      const actor = await t.actor({ name: "Test Cleric", type: "character", system: { attributes: { hp: { value: 0, max: 20 } } } });
+      cleric = await t.token(actor, { x: 1 * SQ, y: 3 * SQ });
+      joined = await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: cleric.id, sceneId: cleric.parent.id, actorId: cleric.actorId, initiative: 1 }]);
       await withAlly(async () => {
         await h.ally.actor.update({ "system.attributes.hp.value": Math.floor(hp.max / 4) });
-        await autoOpenCreatures(h.combat);
+        await game.settings.set(MODULE_ID, "creaturesClosed", "");
+        Hooks.callAll("combatStart", h.combat, { round: 1, turn: 0 });
         await until(() => creatureRow(h.ally.id), () => `the window with the ally (window: "${win()?.textContent}")`);
         const order = Array.from(win().querySelectorAll(".fp-cgroup, [data-fp-row]"), e => e.classList.contains("fp-cgroup") ? e.textContent : e.dataset.fpRow);
-        t.equal(order.slice(0, 2).join("|"), `Allies in danger|${h.ally.id}`, `rows: ${order}`);
+        t.equal(order.slice(0, 3).join("|"), `Allies in danger|${cleric.id}|${h.ally.id}`, `rows: ${order}`);
         t.ok(creatureRow(ft.id)?.querySelector(".fp-tag")?.textContent === "now", `now on the current creature: ${creatureRow(ft.id)?.textContent}`);
       });
     } finally {
       await h.ally.actor.update({ "system.attributes.hp.value": was });
       await closeCreatures();
+      await h.combat.deleteEmbeddedDocuments("Combatant", joined.map(c => c.id));
+      await cleric?.delete();
     }
   });
 
   await h.layoutStep("Creatures window: the GM sees Hit Points, a player only the hurt word", async () => {
-    // asserts: scripts/creatures-core.mjs (listFor line1)
+    // asserts: scripts/creatures-core.mjs:55, scripts/creatures-core.mjs:58
     const was = { value: gt.actor.system.attributes.hp.value, max: gt.actor.system.attributes.hp.max };
     try {
       await h.fresh();
@@ -713,7 +721,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("Creatures window: a familiar's sight counts for the player under the familiar sight rule, not without it", async () => {
-    // asserts: scripts/creatures.mjs (seenBy), scripts/familiar-sight.mjs (familiarOf)
+    // asserts: scripts/creatures.mjs:32 (seenBy), scripts/familiar-sight.mjs:25 (familiarOf)
     const rules = { homebrew: game.settings.get(MODULE_ID, "homebrew"), sight: game.settings.get(MODULE_ID, "familiarSight") };
     let owl = null, owlActor = null, wall = null;
     try {
@@ -745,7 +753,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("Creatures window: damage traits are learned only by a character who saw them", async () => {
-    // asserts: scripts/creatures.mjs (onDamage, onTraits), scripts/creatures-core.mjs (traitsFrom, traitWords)
+    // asserts: scripts/creatures.mjs:355, scripts/creatures.mjs:368
     const was = { dr: Array.from(gt.actor.system.traits.dr.value), hp: gt.actor.system.attributes.hp.value };
     let rogue = null, wall = null, combatants = [];
     try {
@@ -759,7 +767,13 @@ export async function allySteps(t, h, g) {
       await gt.actor.applyDamage([{ value: 10, type: "fire" }]);
       await until(() => fighter.getFlag(MODULE_ID, "traits")?.[gt.actor.uuid]?.fire === "resistance",
         () => `fighter: ${JSON.stringify(fighter.getFlag(MODULE_ID, "traits"))}`);
-      t.ok(!rogueActor.getFlag(MODULE_ID, "traits"), `rogue: ${JSON.stringify(rogueActor.getFlag(MODULE_ID, "traits"))}`);
+      await new Promise(resolve => setTimeout(resolve, 1500)); // a wrong write for the rogue would be just behind
+      t.ok(!rogueActor.getFlag(MODULE_ID, "traits"), `behind the wall: ${JSON.stringify(rogueActor.getFlag(MODULE_ID, "traits"))}`);
+      await wall.delete(); wall = null;
+      await gt.actor.update({ "system.attributes.hp.value": was.hp });
+      await gt.actor.applyDamage([{ value: 1, type: "fire" }]);
+      await until(() => rogueActor.getFlag(MODULE_ID, "traits")?.[gt.actor.uuid]?.fire === "resistance",
+        () => `no wall, the rogue learns too: ${JSON.stringify(rogueActor.getFlag(MODULE_ID, "traits"))}`);
       await playerView();
       await until(() => line1(gt.id).includes("Fire: Resistance"), () => `the player's row: "${line1(gt.id)}"`);
     } finally {
@@ -773,7 +787,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("Creatures window: the crosshair targets one creature and Apply releases it", async () => {
-    // asserts: scripts/fp-targets.mjs (targetOnly, releaseTargets), scripts/planner.mjs (stopPlanning)
+    // asserts: scripts/fp-targets.mjs:10, scripts/planner.mjs:113 (releaseTargets on Apply)
     const made = await t.items(fighter, "dnd5e.items", ["Longsword"]);
     try {
       for (const i of made) await i.update({ "system.equipped": true });
@@ -785,6 +799,7 @@ export async function allySteps(t, h, g) {
       await h.waitIs(t, "only the goblin is targeted", () => Array.from(game.user.targets, x => x.document.id), [gt.id]);
       await h.selectToken(ft);
       await press(t, "goal-attack");
+      t.equal(Array.from(game.user.targets, x => x.document.id).join(), gt.id, "still targeted just before Apply");
       await press(t, "apply");
       await h.waitIs(t, "after Apply nothing is targeted", () => game.user.targets.size, 0);
     } finally {
@@ -797,7 +812,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Creatures window: shift-click adds a second target", async () => {
-    // asserts: scripts/fp-targets.mjs (targetOnly add), scripts/creatures.mjs (crosshair)
+    // asserts: scripts/fp-targets.mjs:10, scripts/creatures.mjs:216 (onCrosshair)
     let extra = null, joined = [];
     try {
       await h.fresh();

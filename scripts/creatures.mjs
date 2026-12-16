@@ -122,7 +122,7 @@ function meaning(conditions, state) {
 export async function creatureView({ gm = game.user.isGM, eyes = null } = {}) {
   const combat = activeCombat();
   if (!combat?.started) return null;
-  const mine = eyes ?? eyesFor(game.user, combat);
+  const mine = gm ? [] : eyes ?? eyesFor(game.user, combat); // the GM owns every character: none of them is "you"
   const turns = Array.from(combat.turns ?? []).filter(c => c.token?.actor);
   const records = turns.map(c => record(c.token, c, gm));
   const seen = new Set(records.filter(c => !gm && (c.friendly || (!c.hidden && seenBy(mine, c.doc)))).map(c => c.tokenId));
@@ -221,7 +221,7 @@ function onCrosshair(id, add) {
 /** The row's words: the bar becomes about your character with this creature picked. */
 async function onWords(id) {
   const combat = activeCombat();
-  const mine = view.eyes ?? eyesFor(game.user, combat);
+  const mine = view.eyes ?? (game.user.isGM ? [combat?.combatant?.token].filter(Boolean) : eyesFor(game.user, combat));
   const t = mine.find(e => isTurnOf(e)) ?? mine[0] ?? null;
   const target = tokenOf(id);
   if (!target) return;
