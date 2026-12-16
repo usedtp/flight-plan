@@ -31,6 +31,7 @@ import { endHiding, requestHide } from "./hide.mjs";
 import { acceptProposal, declineProposal, sendProposal, takeProposalForEdit, withdrawProposal } from "./proposals.mjs";
 import { enabled, menus, renderPanel, setShowRider, subject } from "./panel-state.mjs";
 import { showCreature } from "./show.mjs";
+import { crosshair, tickTarget, toggleCreatures } from "./creatures.mjs";
 
 export { showCreature };
 
@@ -163,6 +164,9 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   onEach("legendary", b => pickCreature(b.dataset.token));
   on("plan", () => startPlanning(t, () => renderPanel()));
   on("undo", () => undoPoint());
+  on("creatures", () => toggleCreatures());
+  for (const b of el.querySelectorAll("[data-fp=ctarget]")) b.addEventListener("click", ev => log().guard("panel.ctarget", () => crosshair(b.dataset.token, ev.shiftKey)));
+  for (const b of el.querySelectorAll("[data-fp=ctick]")) b.addEventListener("click", () => log().guard("panel.ctick", async () => { tickTarget(b.dataset.token, Number(b.dataset.max) || null); await renderPanel(); }));
   on("leg", () => newLeg());
   on("wipe", () => clearAll());
   on("setpoint", () => setPoint());

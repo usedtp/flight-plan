@@ -82,7 +82,9 @@ function nextStep(steps, state) {
 
 /** The Targets step of a Single or Multiple target spell (05d 20.3, B72): creatures you can target, nearest first. */
 function sightCard(info, row) {
-  const body = info.rows.map(r => row("sight", `data-token="${esc(r.id)}"`, r, r.id === info.picked)).join("")
+  const aim = r => `<button type="button" class="fp-ctarget" data-fp="ctarget" data-token="${esc(r.id)}" title="Target ${esc(r.name ?? r.label)} (shift-click adds)" aria-label="Target ${esc(r.name ?? r.label)}"><i class="fa-solid fa-crosshairs"></i></button>`
+    + (info.multiple ? `<button type="button" class="fp-ctick" data-fp="ctick" data-token="${esc(r.id)}" data-max="${info.max ?? ""}" aria-pressed="${info.ticked?.includes(r.id) ?? false}" title="Tick to target"><i class="fa-${info.ticked?.includes(r.id) ? "solid fa-square-check" : "regular fa-square"}"></i></button>` : "");
+  const body = info.rows.map(r => `<div class="fp-sightrow">${row("sight", `data-token="${esc(r.id)}"`, r, r.id === info.picked)}${aim(r)}</div>`).join("")
     || '<div class="fp-warn">No creature you can target from here.</div>';
   return `<div class="fp-card"><span class="fp-pill">Targets</span>${body}</div>`;
 }

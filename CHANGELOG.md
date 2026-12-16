@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.61.0
+- Creatures window: a list of the creatures in the fight (you see or have seen), with hurt words (Hurt, Bloodied, Near death, Down or Dying, Dead), conditions and what they mean, and reach. The GM sees real Hit Points. It opens when a combat starts, and from the Creatures button on the bar.
+- Allies in danger are listed on top, with who is next to them and whether your healing reaches.
+- Click a crosshair to target a creature (shift-click adds). Flight Plan releases its targets after Apply or your next roll.
+- Damage immunities, resistances and vulnerabilities your character saw are remembered.
+- A knock-out hint shows on a creature that is Near death when your attack is melee.
+
 ## 0.60.0
 - You can still: once you use or plan something on your turn, the goal list only keeps what you can still do, under "You can still:". It comes back with the next turn, or when something gives a resource back (Action Surge, Haste, Dash). A thing used from the sheet counts too.
 - Get more this turn: Action Surge shows as a row while your Action is spent.

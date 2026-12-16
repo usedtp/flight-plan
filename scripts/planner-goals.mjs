@@ -13,6 +13,8 @@ import { freshExplore } from "./explore.mjs";
 import { MOVE_ACTIONS, session } from "./planner-state.mjs";
 import { SPELL_GOALS } from "./planner-view.mjs";
 import { redraw } from "./planner-draw.mjs";
+import { focusedCreature } from "./fp-targets.mjs";
+import { targetsFor } from "./goals.mjs";
 
 /* ---- 17i goals with lit squares (0.26.0) ---- */
 
@@ -30,12 +32,19 @@ export function setGoal(id) {
   session.pick = { use: null, target: null, dash: false, card: null }; // card: the level 3 spell or item picked (B60 builds on it)
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
+  if (litGoal(id)?.target) session.pick.target = focusTarget(id);
   session.litKey = "";
   // 05b 18.7: Disengage, Dash and the Fey steed's Teleport are goals of their own: they set how the path is travelled.
   const how = { disengage: "disengageMove", dash: "dash", teleport: "teleport" }[session.goal];
   if (how) applyHow(session.goal, how);
   record("planner.goal", { token: session.tokenDoc.uuid, goal: session.goal });
   redraw(); session.onChange?.();
+}
+
+/** The creature picked from the list, when this goal can be about it. */
+function focusTarget(goal) {
+  const id = focusedCreature();
+  return id && targetsFor(session.tokenDoc, goal).some(t => t.id === id) ? id : null;
 }
 
 /** With row: the weapon or spell. Target row: the creature. Dash: lit squares within movement plus a Dash. */

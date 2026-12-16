@@ -7,6 +7,7 @@
  * This file starts and ends a session. The parts: planner-state (the session; imports nothing), -measure (leg prices),
  * -view (what the goal shows), -draw (the canvas), -goals, -edit, -reach (the bar's and the board's changes), -input (clicks).
  */
+import { releaseTargets } from "./fp-targets.mjs";
 import { writeLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
 import { record } from "./movement-log.mjs";
@@ -109,6 +110,7 @@ export async function stopPlanning(save = true, { applied = false, finished = fa
   const hold = applied && s.goal && isReady(s) ? readyPlan(s) : null;
   if (hold?.why) return ui.notifications.warn(`Flight Plan: ${hold.why}`);
   setSession(null);
+  if (applied) releaseTargets();
   const view = canvas.app?.view;
   for (const [type, fn] of listeners.splice(0)) window.removeEventListener(type, fn, true);
   document.removeEventListener("keydown", onKey, true);
