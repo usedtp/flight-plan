@@ -1009,7 +1009,7 @@ export async function allySteps(t, h, g) {
   };
 
   await h.layoutStep("Can't see it now: pressing a creature out of sight opens the bar about it, with no target set", async () => {
-    // asserts: creatures.mjs:239, unseen.mjs:39, unseen.mjs:102, panel.mjs:56
+    // asserts: creatures.mjs:239, unseen.mjs:39, unseen.mjs:105, panel.mjs:56
     let wall = null;
     try {
       await h.fresh();
@@ -1038,7 +1038,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("Can't see it now: a Longsword at the wrong square shows the player Miss only, with Disadvantage; the GM's card says why", async () => {
-    // asserts: unseen.mjs:218, unseen.mjs:246, unseen-core.mjs:44
+    // asserts: unseen.mjs:221, unseen.mjs:249, unseen-core.mjs:44
     const made = await equip(fighter, ["Longsword"]);
     const sword = made.find(i => i.name === "Longsword");
     const hp = gt.actor.system.attributes.hp.value;
@@ -1072,7 +1072,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Can't see it now: a Longsword at the right square hits, and its damage lands on the goblin", async () => {
-    // asserts: unseen.mjs:258, unseen.mjs:264, unseen.mjs:274
+    // asserts: unseen.mjs:261, unseen.mjs:267, unseen.mjs:277
     const made = await equip(fighter, ["Longsword"]);
     const sword = made.find(i => i.name === "Longsword");
     const was = { hp: gt.actor.system.attributes.hp.value, max: gt.actor.system.attributes.hp.max, ac: foundry.utils.deepClone(goblin._source.system.attributes.ac) };
@@ -1107,7 +1107,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Can't see it now: Vicious Mockery is offered unless the goblin is hidden right now", async () => {
-    // asserts: unseen.mjs:84, unseen.mjs:67, unseen-core.mjs:35
+    // asserts: unseen.mjs:87, unseen.mjs:67, unseen-core.mjs:35
     const made = await t.items(fighter, "dnd5e.spells24", ["Vicious Mockery", "Fire Bolt"]);
     const mock = () => hq('[data-fp="card"][data-card="Vicious Mockery"]');
     const bolt = () => hq('[data-fp="card"][data-card="Fire Bolt"]');
@@ -1138,7 +1138,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("Can't see it now: with the house rule GM decides, Vicious Mockery asks the GM, and No tells the player", async () => {
-    // asserts: unseen.mjs:295, unseen.mjs:309
+    // asserts: unseen.mjs:298, unseen.mjs:312
     const rule = game.settings.get(MODULE_ID, "unseenHearing");
     const made = await t.items(fighter, "dnd5e.spells24", ["Vicious Mockery"]);
     let wall = null;
@@ -1172,7 +1172,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Can't see it now: Fireball starts on the last seen square and moves where the player clicks", async () => {
-    // asserts: planner-draw.mjs:184, unseen.mjs:183, panel-cards.mjs:58
+    // asserts: planner-draw.mjs:184, unseen.mjs:186, panel-cards.mjs:60
     const made = await t.items(fighter, "dnd5e.spells24", ["Fireball"]);
     const slots = { value: fighter.system.spells.spell3.value, override: fighter.system.spells.spell3.override };
     const spot = () => hq('[data-fp="aoe-spot"]')?.textContent ?? "";

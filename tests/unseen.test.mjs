@@ -75,12 +75,20 @@ test("30.12 the bar line says who and how long ago", () => {
 
 // Found by hand on the build (2026-12-16): the With list offered Vicious Mockery as something to aim at a square.
 test("30.12 the With row keeps only weapons and attack spells that can be aimed at a square", async () => {
-  const U2 = await import("../scripts/unseen.mjs");
-  const item = (id, name, text, type = "spell") => ({ id, name, type, system: { description: { value: text }, activities: [{ type: "attack" }] } });
-  const items = [item("sword", "Longsword", TEXT.Longsword, "weapon"), item("bolt", "Fire Bolt", TEXT["Fire Bolt"]), item("mock", "Vicious Mockery", TEXT["Vicious Mockery"])];
+  const { goalState } = await import("../scripts/planner-view.mjs");
+  const { setSession } = await import("../scripts/planner-state.mjs");
+  globalThis.game ??= { user: { isGM: false, targets: new Set() } };
+  const spell = (id, name, text, kind) => ({ id, name, type: "spell", system: { level: 0, range: { value: 60, units: "ft" },
+    description: { value: text }, activities: [{ type: kind, damage: { parts: [{}] } }] } });
+  const items = [
+    { id: "sword", name: "Longsword", type: "weapon", system: { equipped: true, type: { value: "martialM" }, range: { reach: 5, units: "ft" }, description: { value: "" }, activities: [{ type: "attack" }] } },
+    spell("bolt", "Fire Bolt", TEXT["Fire Bolt"], "attack"), spell("mock", "Vicious Mockery", TEXT["Vicious Mockery"], "save")];
   items.get = id => items.find(i => i.id === id);
-  const uses = items.map(i => ({ id: i.id, name: i.name }));
-  assert.deepEqual(U2.squareUses({ actor: { items } }, uses).map(u => u.id), ["sword", "bolt"]);
+  const tokenDoc = { id: "f", actor: { type: "character", items }, parent: { tokens: new Map() } };
+  const open = unseen => { setSession({ tokenDoc, goal: "attack", choice: null, pick: { use: null }, unseen, legs: [{ waypoints: [] }], when: "now" });
+    try { return goalState().uses.map(u => u.id); } finally { setSession(null); } };
+  assert.ok(open(null).includes("mock"), "seen: the usual list has Vicious Mockery");
+  assert.deepEqual(open({ target: "g", guess: "2,5" }), ["sword", "bolt"]);
 });
 
 test("30.12 no next-step line once the weapon is picked for a creature you can't see", async () => {
@@ -91,4 +99,5 @@ test("30.12 no next-step line once the weapon is picked for a creature you can't
   const html = goalCards(goalById("attack"), null, state);
   assert.ok(html.includes('data-fp="guess">2,5<'), html);
   assert.ok(!html.includes("Next:"), html);
+  assert.ok(goalCards(goalById("attack"), null, { ...state, pick: {} }).includes("Next:"), "nothing picked yet: the next step is still said");
 });
