@@ -9,6 +9,7 @@ import { usesFor } from "./goals.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { setMaster } from "./selftest-master.mjs";
+import { turnFor } from "./turn-core.mjs";
 
 export async function allySteps(t, h, g) {
   const { BAR, SQ, cleanStep, clickMap, fighter, ft, goblin, gt, place, press, shown, until, pressKey, equip, useId, idsIn, rowText, status, get, fullMove, hq, square } = g;
@@ -282,7 +283,9 @@ export async function allySteps(t, h, g) {
     // asserts: scripts/turn.mjs:146, scripts/turn.mjs:179, scripts/turn.mjs:135, scripts/turn.mjs:134, scripts/turn-core.mjs:221, scripts/turn-core.mjs:254, scripts/turn-core.mjs:205, scripts/turn-core.mjs:294, scripts/turn-panel.mjs:17, scripts/turn-panel.mjs:25
     const before = { mastery: [...(fighter.system.traits?.weaponProf?.mastery?.value ?? [])], str: fighter.system.abilities.str.value, ac: foundry.utils.deepClone(goblin._source.system.attributes.ac) };
     const made = [...await equip(fighter, ["Warhammer", "Greatsword"]), ...await t.items(fighter, "dnd5e.classes24", ["Extra Attack"])];
-    const steps = () => ft.getFlag("flight-plan", "turn")?.steps ?? [];
+    // This turn's steps only: after a new turn the flag keeps the old row until the next goal is written, and a wait
+    // on the raw flag passes on it at once (batch D d2f5c87: the roll ran before the row was there).
+    const steps = () => turnFor(ft, game.combat).steps;
     const ifHit = () => steps().find(s => s.kind === "ifHit");
     const chip = id => hq(`.fp-step[data-step="${id}"]`);
     const chipWords = id => chip(id)?.querySelector(".fp-step-label")?.textContent ?? "";
