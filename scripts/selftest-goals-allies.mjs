@@ -790,6 +790,41 @@ export async function allySteps(t, h, g) {
     }
   });
 
+  await h.layoutStep("Creatures window: a rogue's row says Sneak Attack works while the fighter stands next to the goblin, and not after it steps away", async () => {
+    // asserts: (30E build fills these: the reason line in creatureView and rowHtml)
+    const was = { fx: ft._source.x / SQ, fy: ft._source.y / SQ };
+    let rogue = null, combatants = [];
+    const wasReasons = game.settings.get(MODULE_ID, "coachReasons");
+    const line2 = id => creatureRow(id)?.querySelector(".fp-cline2")?.textContent ?? "";
+    const why = "Sneak Attack works: Test Fighter is next to it";
+    try {
+      await h.fresh();
+      await game.settings.set(MODULE_ID, "coachReasons", "always");
+      const rogueActor = await t.actor({ name: "Test Rogue", type: "character" });
+      await rogueActor.createEmbeddedDocuments("Item", [
+        { type: "weapon", name: "Rapier", system: { type: { value: "martialM", baseItem: "rapier" }, properties: ["fin"], damage: { base: { number: 1, denomination: 8, types: ["piercing"] } }, equipped: true } },
+        { type: "feat", name: "Sneak Attack", system: { type: { value: "class" } } }
+      ]);
+      rogue = await t.token(rogueActor, { x: 6 * SQ, y: 8 * SQ });
+      combatants = await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: rogue.id, sceneId: rogue.parent.id, actorId: rogue.actorId, initiative: 1 }]);
+      await place(ft, 9, 8); // next to the goblin at 10,8
+      await openCreatures({ gm: false, eyes: [rogue] });
+      await until(() => line2(gt.id).includes(why), () => `fighter next to it: rogue's goblin row line 2 "${line2(gt.id)}" (fighter ${t.where(ft)}, goblin ${t.where(gt)})`);
+      await openCreatures({ gm: true });
+      await until(() => /of \d+ HP/.test(creatureRow(gt.id)?.textContent ?? ""), () => `the GM's window: "${creatureRow(gt.id)?.textContent}"`);
+      t.ok(!line2(gt.id).includes("Sneak Attack"), `fighter still next to it, the GM's rows carry no reasons: "${line2(gt.id)}"`);
+      await place(ft, 2, 2);
+      await openCreatures({ gm: false, eyes: [rogue] });
+      await until(() => creatureRow(gt.id) && !/of \d+ HP/.test(creatureRow(gt.id).textContent) && !line2(gt.id).includes("Sneak Attack"), () => `fighter away: line 2 "${line2(gt.id)}" (fighter ${t.where(ft)})`);
+    } finally {
+      await closeCreatures();
+      await game.settings.set(MODULE_ID, "coachReasons", wasReasons);
+      await place(ft, was.fx, was.fy);
+      await h.combat.deleteEmbeddedDocuments("Combatant", combatants.map(c => c.id));
+      await rogue?.delete();
+    }
+  });
+
   await h.layoutStep("Creatures window: the crosshair targets one creature and Apply releases it", async () => {
     // asserts: scripts/fp-targets.mjs:10, scripts/planner.mjs:113 (releaseTargets on Apply)
     const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);

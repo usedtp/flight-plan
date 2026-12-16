@@ -253,3 +253,11 @@ export function conditionWords(statuses, { concealed, exhaustion } = {}) {
 }
 
 export const conditionLines = (statuses, o) => conditionKeys(statuses, o).map(k => CONDITION_LINES[k]);
+
+/* ---- 05f 30.14 (30E): target reasons for players. Bodies throw until the build (acceptance tests: tests/reasons.test.mjs). ---- */
+
+/** Up to two reasons this viewer has to pick this target, in order mark, sneak, conc, weak, resists, type: [{ kind, text }]. */
+export function reasonsFor(viewer, target, view = {}) { throw new Error("30E reasonsFor: not built yet"); }
+
+/** Whether a reason with this key shows, under world setting coachReasons (always, ownTurn, hints) and the per player menu. */
+export function reasonShown(key, state = {}) { throw new Error("30E reasonShown: not built yet"); }
