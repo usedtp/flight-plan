@@ -789,7 +789,7 @@ export async function allySteps(t, h, g) {
 
   await h.layoutStep("Creatures window: the crosshair targets one creature and Apply releases it", async () => {
     // asserts: scripts/fp-targets.mjs:10, scripts/planner.mjs:113 (releaseTargets on Apply)
-    const made = await t.items(fighter, "dnd5e.items", ["Longsword"]);
+    const made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
     try {
       for (const i of made) await i.update({ "system.equipped": true });
       await h.fresh();
