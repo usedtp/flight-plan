@@ -391,7 +391,7 @@ test("self-test steps never index a list of two or more new items: item order is
     const lines = readFileSync(new URL(file, dir), "utf8").split("\n");
     let many = null;
     lines.forEach((line, i) => {
-      const made = line.match(/const (\w+) = await t\.items\([^\[]*\[([^\]]*)\]/);
+      const made = line.match(/const (\w+) = await t\.items\([^[]*\[([^\]]*)\]/);
       if (made) many = made[2].includes(",") ? made[1] : null;
       else if (/(layoutStep|t\.step|Step)\(["`]/.test(line)) many = null;
       if (many && new RegExp(`\\b${many}\\[\\d`).test(line)) bad.push(`${file}:${i + 1}`);
