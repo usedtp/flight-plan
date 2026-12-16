@@ -24,7 +24,7 @@ import { refreshView } from "./familiar-view.mjs";
 import { attackCount } from "./attacks.mjs";
 import { readiedBar } from "./ready-panel.mjs";
 import { turnRow, wireTurn } from "./turn-panel.mjs";
-import { creatureListOn } from "./creatures.mjs";
+import { cardBox, creatureListOn, fillCard } from "./creatures.mjs";
 
 let el = null;
 
@@ -101,6 +101,7 @@ const drawPanel = () => log().guard("panel", () => {
   el.innerHTML = `
     ${strip}
     ${turnRow(t, { planning })}
+    ${cardBox(t, { planning })}
     ${readied.top}
     ${legendary}
     ${picker}
@@ -114,6 +115,8 @@ const drawPanel = () => log().guard("panel", () => {
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
   wireBar(el, { t, plan, allWaypoints, holds, rider, layout, status, left });
   wireTurn(el, t);
+  const bar = el;
+  log().guard("creature card", () => fillCard(bar, t), { notify: false });
 }, { notify: false });
 setDrawer(drawPanel);
 

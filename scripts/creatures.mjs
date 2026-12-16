@@ -1,6 +1,6 @@
 /**
  * The creature list on the documents (05f 30.6 to 30.10, B67 30B): who sees whom, what each character remembers and has
- * learned, the Creatures window and targeting from a row. The words are creatures-core.mjs.
+ * learned, the Creatures window, the bar card and tracker rows (30.11) and targeting from a row. The words are creatures-core.mjs.
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID, sendToGM } from "./movement-log.mjs";
@@ -13,13 +13,14 @@ import { summaryFor } from "./goal-scene.mjs";
 import { coachLeft, hintState, learnHints } from "./coach.mjs";
 import { CONDITION_LINES, conditionKeys, hintShown } from "./coach-core.mjs";
 import { releaseTargets, setFocus, targetedByPlan, targetOnly, untargetOne } from "./fp-targets.mjs";
-import { allyLine2, allyRows, hurtWord, listFor, memoryNext, reachLine, rowLine2, traitKey, traitsFrom } from "./creatures-core.mjs";
+import { allyLine2, allyRows, cardRows, hurtWord, listFor, memoryNext, reachLine, rowLine2, trackerText, traitKey, traitsFrom } from "./creatures-core.mjs";
 
 const WIDTH = 340;
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const setting = (key, fallback) => { try { return game.settings.get(MODULE_ID, key) ?? fallback; } catch { return fallback; } };
 
-export const creatureListOn = () => setting("creatureList", "window") === "window";
+export const creaturePlace = () => setting("creatureList", "window");
+export const creatureListOn = () => creaturePlace() === "window";
 
 /* ---- who sees whom ---- */
 
@@ -76,7 +77,14 @@ function traitsOf(rows, eyes, gm) {
 
 const memoryOf = eyes => eyes[0]?.actor.getFlag(MODULE_ID, "seen") ?? {};
 
-async function remember(eyes, combat, seenRecords, traits) {
+let writing = Promise.resolve();
+/** One write at a time: the bar, the tracker and the window can ask at once. */
+function remember(...args) {
+  writing = writing.catch(() => {}).then(() => rememberNow(...args));
+  return writing;
+}
+
+async function rememberNow(eyes, combat, seenRecords, traits) {
   const actor = eyes[0]?.actor;
   if (!actor?.isOwner) return memoryOf(eyes);
   const was = memoryOf(eyes);
@@ -191,7 +199,7 @@ export function tickTarget(id, max) {
 
 /* ---- the window ---- */
 
-let view = {}; // what the window was opened with: {gm, eyes}
+let view = {}; // who the list is drawn for: {gm, eyes}; the default is this user
 
 function rowHtml(r, data) {
   const tag = r.tokenId === data.now ? "now" : r.tokenId === data.next ? "next" : null;
@@ -219,10 +227,10 @@ function onCrosshair(id, add) {
 }
 
 /** The row's words: the bar becomes about your character with this creature picked. */
-async function onWords(id) {
+async function onWords(id, self = null) {
   const combat = activeCombat();
   const mine = view.eyes ?? (game.user.isGM ? [combat?.combatant?.token].filter(Boolean) : eyesFor(game.user, combat));
-  const t = mine.find(e => isTurnOf(e)) ?? mine[0] ?? null;
+  const t = (self?.isOwner ? self : null) ?? mine.find(e => isTurnOf(e)) ?? mine[0] ?? null;
   const target = tokenOf(id);
   if (!target) return;
   setFocus(id);
@@ -247,7 +255,7 @@ function onFace(id, type) {
   if (type === "mouseout") o._onHoverOut?.({});
 }
 
-function wire(element) {
+function wire(element, self = null) {
   const at = ev => ev.target.closest?.("[data-fp]");
   for (const type of ["click", "dblclick", "mouseover", "mouseout"]) {
     element.addEventListener(type, ev => log().guard("creatures", async () => {
@@ -257,7 +265,8 @@ function wire(element) {
       if (fp === "cface") onFace(token, type);
       else if (type !== "click") return;
       else if (fp === "ctarget") onCrosshair(token, ev.shiftKey);
-      else if (fp === "cwords") await onWords(token);
+      else if (fp === "cwords") await onWords(token, self);
+      else if (fp === "cmore") await openCreatures(view);
     }, { notify: false }));
   }
 }
@@ -303,7 +312,7 @@ function savePosition(p) {
 
 /** Open (or redraw) the window. {gm, eyes} is who it is drawn for; the default is this user. */
 export async function openCreatures(who = {}) {
-  if (!creatureListOn() || !foundry.applications?.api?.ApplicationV2) return null;
+  if (creaturePlace() === "tracker" || !foundry.applications?.api?.ApplicationV2) return null;
   view = who;
   Window ??= windowClass();
   const fresh = !app?.rendered;
@@ -332,10 +341,109 @@ export async function toggleCreatures() {
   return openCreatures();
 }
 
-/** Redraw the open window; a player with it closed still keeps their memory up to date. */
+/* ---- 30.11: the card on the bar ---- */
+
+let card = { key: null, html: "" }; // the last card drawn, shown again at once so a redraw does not blink
+const cardKey = t => `${activeCombat()?.id}|${t.id}|${view.gm ?? game.user.isGM}`;
+
+/** The card's place in the bar. It folds away while a goal is open: the goal's Who or Targets step has the rows. */
+export function cardBox(t, { planning = false } = {}) {
+  if (creaturePlace() !== "card" || planning || !activeCombat()?.started) return "";
+  return `<div class="fp-creatures fp-ccard" data-fp="ccard">${card.key === cardKey(t) ? card.html : ""}</div>`;
+}
+
+export async function fillCard(el, t) {
+  if (creaturePlace() !== "card") return;
+  const box = el.querySelector('[data-fp="ccard"]');
+  if (!box) return;
+  wire(box, t);
+  const data = await creatureView(view);
+  if (!data) return;
+  const distance = id => { const d = tokenOf(id); return d ? tokenDistance(t, d) : Infinity; };
+  const { rows, more } = cardRows(data, { self: t.id, distance });
+  const html = `<div class="fp-cgroup">Creatures</div>${rows.map(r => rowHtml(r, data)).join("")}`
+    + (more ? `<button type="button" class="fp-cmore" data-fp="cmore">+${more} more</button>` : "");
+  card = { key: cardKey(t), html };
+  box.innerHTML = html;
+}
+
+/* ---- 30.11: the rows of the combat tracker ---- */
+
+const TRACK_CLASSES = ["fp-tracked", "fp-danger-row", "fp-urgent-row"];
+
+function trackLine(text, row) {
+  const box = document.createElement("div");
+  box.className = "fp-track";
+  box.innerHTML = `<small>${esc(text)}</small>`
+    + (row?.enemy && row.live ? `<button type="button" class="fp-ctarget" data-fp="ctarget" data-token="${esc(row.tokenId)}" title="Target ${esc(row.name)} (shift-click adds)" aria-label="Target ${esc(row.name)}"><i class="fa-solid fa-crosshairs"></i></button>` : "");
+  for (const type of ["click", "dblclick"]) {
+    box.addEventListener(type, ev => {
+      const b = ev.target.closest?.('[data-fp="ctarget"]');
+      if (!b) return; // the rest of the line acts like the row
+      ev.stopPropagation();
+      ev.preventDefault();
+      if (type === "click") log().guard("creatures tracker", () => onCrosshair(b.dataset.token, ev.shiftKey), { notify: false });
+    });
+  }
+  return box;
+}
+
+/** renderCombatTracker: what this user knows about each creature, under its row. */
+export async function decorateTracker(app, element) {
+  if (creaturePlace() !== "tracker") return;
+  const root = element?.querySelectorAll ? element : element?.[0];
+  if (!root) return;
+  const data = await creatureView(view);
+  if (!data) return;
+  for (const li of root.querySelectorAll("li[data-combatant-id]")) {
+    li.querySelector(".fp-track")?.remove(); // after the wait, so two copies listening leave one line
+    li.classList.remove(...TRACK_CLASSES);
+    const c = data.combat.combatants.get(li.dataset.combatantId); // the tracker may show another combat
+    if (!c?.token?.actor) continue;
+    const { text, row } = trackerText(data, c.tokenId);
+    if (row?.danger) li.classList.add(row.urgent ? "fp-urgent-row" : "fp-danger-row");
+    if (!text && !(row?.enemy && row.live)) continue;
+    li.classList.add("fp-tracked");
+    li.append(trackLine(text, row));
+  }
+}
+
+/* ---- redrawing ---- */
+
+let drawn = null; // what the card or tracker last showed
+const barRedraw = async () => (await import("./panel-state.mjs")).renderPanel();
+
+/** Redraw what shows the list; a player with nothing open still keeps their memory up to date. */
 export async function refreshCreatures() {
-  if (app?.rendered) return void await app.render();
-  if (!game.user.isGM && activeCombat()?.started) await creatureView();
+  const place = creaturePlace();
+  if (app?.rendered) await app.render();
+  if (place === "window") {
+    if (!app?.rendered && !game.user.isGM && activeCombat()?.started) await creatureView();
+    return;
+  }
+  const data = await creatureView(view);
+  const spots = Array.from(data?.combat.turns ?? [], c => [c.token?._source.x, c.token?._source.y]);
+  const now = JSON.stringify([place, data && [data.danger, data.rows, data.now, data.next], spots]);
+  if (now === drawn) return;
+  drawn = now;
+  if (place === "card") await barRedraw();
+  else await ui.combat?.render();
+}
+
+/** Draw the list for someone else (the self-test's player view). */
+export async function viewAs(who = {}) {
+  view = who;
+  drawn = null;
+  await refreshCreatures();
+}
+
+/** The GM moved the list: close the window, and redraw the bar and the tracker with or without it. */
+async function placeChanged() {
+  drawn = null;
+  if (creaturePlace() !== "window") await app?.close({ silent: true });
+  await barRedraw();
+  await ui.combat?.render();
+  await refreshCreatures();
 }
 
 let timer = null;
@@ -391,7 +499,8 @@ export async function onActivity(activity) {
 export function registerCreatureSettings() {
   game.settings.register(MODULE_ID, "creatureList", {
     name: "Creature list", hint: "Where the list of creatures in the fight is shown.", scope: "world", config: true, type: String,
-    default: "window", choices: { window: "Creatures window" }, onChange: () => soon()
+    default: "window", choices: { window: "Creatures window", card: "Card on the bar", tracker: "Combat tracker" },
+    onChange: () => log().guard("creatures place", placeChanged, { notify: false })
   });
   game.settings.register(MODULE_ID, "creaturesClosed", { scope: "client", config: false, type: String, default: "" });
   game.settings.register(MODULE_ID, "creaturesPosition", { scope: "client", config: false, type: Object, default: {} });
@@ -401,6 +510,7 @@ export function registerCreatureSettings() {
 export function registerCreatureHooks() {
   const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args), { notify: false }));
   hook("combatStart", combat => setTimeout(() => log().guard("creatures open", () => autoOpenCreatures(combat)), 200));
+  hook("renderCombatTracker", decorateTracker);
   hook("dnd5e.calculateDamage", onDamageCalculated);
   hook("dnd5e.applyDamage", onDamageApplied);
   hook("dnd5e.postUseActivity", onActivity);

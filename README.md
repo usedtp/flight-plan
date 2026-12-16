@@ -231,6 +231,7 @@ With usedtp Test Bench active, the GM can walk 11 Flight Plan scenarios (about 2
 | Setting | Default | Effect |
 |---|---|---|
 | Enable Flight Plan | On | Turns plan capture on or off |
+| Creature list (GM) | Creatures window | Where the list of creatures in the fight shows: the window, a card on the bar, or lines in the combat tracker |
 | GM can propose paths | On | GM paths for player characters go to the player to accept |
 | Player routes need GM approval | On | A player's route waits for the GM to approve, change or refuse it. Off: routes run at once |
 | Track Reactions | On | One Reaction per round |

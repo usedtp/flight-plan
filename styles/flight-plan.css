@@ -122,3 +122,16 @@
 .fp-creatures .fp-cwords small { display: block; opacity: 0.8; }
 .fp-creatures .fp-tag { font-size: 11px; }
 .fp-creatures .fp-ctarget { width: 26px; flex: none; }
+
+/* 05f 30.11: the creature card on the bar, and the lines under the combat tracker's rows. */
+#flight-plan-panel .fp-ccard { max-height: 34vh; margin-top: 4px; padding-bottom: 4px; border-bottom: 1px solid #444a55; }
+#flight-plan-panel .fp-ccard .fp-crow button { margin: 0; width: auto; }
+#flight-plan-panel .fp-ccard .fp-crow .fp-cface { width: 34px; }
+#flight-plan-panel .fp-ccard .fp-crow .fp-cwords { flex: 1; height: auto; text-align: left; }
+#flight-plan-panel .fp-ccard .fp-crow .fp-ctarget { width: 26px; }
+#combat li.combatant.fp-tracked, #combat-popout li.combatant.fp-tracked { flex-wrap: wrap; height: auto; }
+.fp-track { display: flex; flex-basis: 100%; gap: 4px; align-items: center; }
+.fp-track small { flex: 1; white-space: normal; line-height: 1.3; }
+.fp-track .fp-ctarget { width: 26px; height: 22px; flex: none; margin-left: auto; padding: 0; }
+li.combatant.fp-danger-row { outline: 1px solid #c0392b; outline-offset: -1px; }
+li.combatant.fp-urgent-row { outline: 2px solid #c0392b; outline-offset: -2px; }

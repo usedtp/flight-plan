@@ -337,3 +337,46 @@ test("30.9 damage traits a character saw, from the damage parts", () => {
 test("30.7 a learned trait is kept under a key Foundry will not split at its dots", () => {
   assert.equal(L.traitKey("Scene.a.Token.b.Actor.c"), "Scene_a_Token_b_Actor_c");
 });
+
+/* ---- 30C: the creature list on a bar card and in the combat tracker (05f 30.11) ---- */
+
+const viewRow = (tokenId, more = {}) => ({ tokenId, name: tokenId, line1: tokenId, line2: null, live: true, danger: false, ...more });
+
+test("30.11 card rows: Allies in danger first, then nearest first, six at most, never the bar's own creature", () => {
+  const danger = [viewRow("cleric", { danger: true })];
+  const rows = ["me", "g8", "g7", "g6", "g5", "g4", "g3", "g2", "g1"].map(id => viewRow(id));
+  const out = L.cardRows({ danger, rows }, { self: "me", distance: id => Number(id.slice(1)) * 5 });
+  assert.deepEqual(out.rows.map(r => r.tokenId), ["cleric", "g1", "g2", "g3", "g4", "g5"]);
+  assert.equal(out.more, 3);
+  assert.equal(L.cardRows({ danger: [], rows: rows.slice(0, 3) }, { self: "me", distance: () => 0 }).more, 0);
+  const gone = [viewRow("gone", { live: false }), viewRow("g1")];
+  assert.deepEqual(L.cardRows({ danger: [], rows: gone }, { distance: id => (id === "gone" ? 0 : 30) }).rows.map(r => r.tokenId), ["g1", "gone"], "out of sight goes last");
+});
+
+test("30.11 tracker text: words without the name, last seen, not seen", () => {
+  const data = {
+    danger: [viewRow("cleric", { name: "Test Cleric", line1: "Test Cleric: Near death", line2: "Healing Word: in range", danger: true, urgent: true })],
+    rows: [viewRow("g", { name: "Test Goblin", line1: "Test Goblin: 1 of 7 HP · Near death", line2: "in reach" }),
+      viewRow("old", { name: "Test Orc", line1: "Test Orc: Hurt", line2: "last seen 2 rounds ago", live: false }),
+      viewRow("well", { name: "Test Ally", line1: "Test Ally" })]
+  };
+  assert.deepEqual(L.trackerText(data, "cleric"), { text: "Near death · Healing Word: in range", row: data.danger[0] });
+  assert.equal(L.trackerText(data, "g").text, "1 of 7 HP · Near death · in reach");
+  assert.equal(L.trackerText(data, "old").text, "last seen 2 rounds ago");
+  assert.equal(L.trackerText(data, "well").text, "");
+  assert.deepEqual(L.trackerText(data, "unknown"), { text: "not seen", row: null });
+});
+
+test("30.11 the GM can put the list in the window, on a bar card or in the combat tracker", async () => {
+  const R = await import("../scripts/creatures.mjs");
+  const seen = {};
+  const was = game.settings;
+  game.settings = { register: (m, key, data) => { seen[key] = data; }, get: () => "card" };
+  try {
+    R.registerCreatureSettings();
+    assert.deepEqual(Object.keys(seen.creatureList.choices), ["window", "card", "tracker"]);
+    assert.equal(seen.creatureList.default, "window");
+    assert.equal(R.creaturePlace(), "card");
+    assert.equal(R.creatureListOn(), false, "no window button or auto open");
+  } finally { game.settings = was; }
+});

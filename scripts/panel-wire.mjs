@@ -165,7 +165,7 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   on("plan", () => startPlanning(t, () => renderPanel()));
   on("undo", () => undoPoint());
   on("creatures", () => toggleCreatures());
-  for (const b of el.querySelectorAll("[data-fp=ctarget]")) b.addEventListener("click", ev => log().guard("panel.ctarget", () => crosshair(b.dataset.token, ev.shiftKey)));
+  for (const b of Array.from(el.querySelectorAll("[data-fp=ctarget]")).filter(b => !b.closest("[data-fp=ccard]"))) b.addEventListener("click", ev => log().guard("panel.ctarget", () => crosshair(b.dataset.token, ev.shiftKey)));
   for (const b of el.querySelectorAll("[data-fp=ctick]")) b.addEventListener("click", () => log().guard("panel.ctick", async () => { tickTarget(b.dataset.token, Number(b.dataset.max) || null); await renderPanel(); }));
   on("leg", () => newLeg());
   on("wipe", () => clearAll());
