@@ -4,6 +4,7 @@
   "scripts/approval.mjs": 92,
   "scripts/area-core.mjs": 92,
   "scripts/areas.mjs": 98,
+  "scripts/attacks.mjs": 100,
   "scripts/avoid-core.mjs": 100,
   "scripts/avoid.mjs": 78,
   "scripts/away-core.mjs": 100,

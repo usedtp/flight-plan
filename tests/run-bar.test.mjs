@@ -363,3 +363,109 @@ await test("17i bar names: With, Target and Dash each have one place", () => {
   assert.deepEqual(lay.rows.map(r => r.id), ["what", "target", "finish"]);
 });
 
+
+/* ---- 05 29.1 and 29.2 (B68 release 29A): the With row, Attack 1 of N and the next attack on the bar ---- */
+await test("29A bar: mastery words on the weapon row, Attack 1 of 2, and after Apply an Attack 2 of 2 row until the turn passes", async () => {
+  const P = await import("../scripts/panel.mjs");
+  const PL = await import("../scripts/planner.mjs");
+  const { log } = await import("../scripts/diag.mjs");
+  const lg = log();
+  const saved = { guard: lg.guard, doc: globalThis.document, controlled: canvas.tokens, scene: canvas.scene.tokens, combatant: combat.combatant, get: game.settings.get };
+  // The GM plans for a player's token here: with "GM can propose paths" on, Apply only suggests.
+  game.settings.get = (m, k) => (k === "gmProposals" ? false : saved.get(m, k));
+  const errors = [];
+  lg.guard = async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } };
+  let html = "";
+  const element = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, querySelector: () => ({ hidden: true, addEventListener() {}, setAttribute() {}, contains: () => false, querySelector: () => null }), querySelectorAll: () => [],
+    append() {}, appendChild() {}, prepend() {}, addEventListener() {}, setAttribute() {}, remove() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
+    set innerHTML(v) { if (v.includes("fp-main")) html = v; } });
+  const noop = () => new Proxy(function () {}, { set: () => true, get: (o, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : k === "children" ? [] : noop()), apply: () => noop(), construct: () => noop() });
+  try {
+    globalThis.document = { createElement: element, body: element(), getElementById: () => null, addEventListener() {}, removeEventListener() {} };
+    Object.assign(canvas, { app: { view: noop() }, interface: noop(), stage: noop() });
+    globalThis.PIXI = noop();
+    window.removeEventListener ??= () => {};
+    scene.tokens.length = 0; combat.combatants.length = 0;
+    canvas.scene.tokens = scene.tokens; canvas.tokens = { controlled: [] };
+    await P.renderPanel();
+    const weapon = (id, name, mastery) => ({ id, name, type: "weapon", system: { equipped: true, mastery, type: { value: "martialM", baseItem: name.toLowerCase() }, properties: [], range: { reach: 5 }, activities: [{ type: "attack", attack: { type: { value: "melee" } } }] } });
+    const items = [weapon("wh", "Warhammer", "push"), weapon("cl", "Club", "slow"), { id: "ea", name: "Extra Attack", type: "feat", system: {} }];
+    const pc = add(makeToken({ id: "pc29", x: 0, y: 0, weapons: items }));
+    const gob = add(makeToken({ id: "gob29", x: 100, y: 0, disposition: -1, owner: false }));
+    gob.name = "Test Goblin";
+    pc.isOwner = true;
+    pc.actor.system.traits = { weaponProf: { mastery: { value: new Set(["warhammer"]) } } };
+    scene.tokens.get = id => scene.tokens.find(x => x.id === id);
+    canvas.scene.tokens = scene.tokens;
+    canvas.tokens = { controlled: [{ document: pc }] };
+    store.barHidden = null;
+    combat.combatant = { tokenId: pc.id, token: pc };
+    const flat = () => html.replace(/\s+/g, " ");
+    const useRow = id => new RegExp(`<button[^>]*data-use="${id}"[\\s\\S]*?</button>`).exec(flat())?.[0] ?? "";
+    const open = async () => { PL.startPlanning(pc, () => {}); PL.setGoal("attack"); await P.renderPanel(); };
+
+    await open();
+    assert.deepEqual(errors, []);
+    assert.ok(useRow("wh").includes('<small class="fp-l3">Push: hit, push it up to 10 ft away (Large or smaller)</small>'), useRow("wh"));
+    assert.ok(useRow("cl") && !useRow("cl").includes("fp-l3"), `not mastered, no third line: ${useRow("cl")}`);
+    assert.ok(flat().includes('<span class="fp-pill">With what · Attack 1 of 2</span>'), flat().slice(flat().indexOf('data-row="what"'), 400 + flat().indexOf('data-row="what"')));
+
+    // Esc saves the path but is not an attack.
+    PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
+    await PL.stopPlanning(true);
+    await P.renderPanel();
+    assert.ok(!flat().includes('data-fp="nextattack"'), "no row without Apply");
+
+    await open();
+    PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
+    await PL.stopPlanning(true, { applied: true });
+    await P.renderPanel();
+    assert.deepEqual(errors, []);
+    assert.match(flat(), /data-fp="nextattack"[^>]*>Attack 2 of 2: Test Goblin</);
+
+    // Pressing it opens Attack again with the same weapon and target, and the pill counts on.
+    const W = await import("../scripts/panel-wire.mjs");
+    await W.openNextAttack(pc);
+    assert.equal(PL.session.goal, "attack");
+    assert.equal(PL.session.pick.use, "wh");
+    assert.equal(PL.session.pick.target, gob.id);
+    await P.renderPanel();
+    assert.ok(flat().includes("With what · Attack 2 of 2"), "the second attack");
+    await PL.stopPlanning(true, { applied: true });
+    await P.renderPanel();
+    assert.ok(!flat().includes('data-fp="nextattack"'), "both attacks made");
+    await open();
+    assert.ok(flat().includes("With what · Attack 1 of 2"), "another Attack action starts at 1");
+
+    // A new round: the row and the count start over.
+    PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
+    await PL.stopPlanning(true, { applied: true });
+    combat.round = 2;
+    await P.renderPanel();
+    assert.ok(!flat().includes('data-fp="nextattack"'), "cleared at the next turn");
+
+    // Planned on another creature's turn: nothing counted.
+    combat.combatant = { tokenId: gob.id, token: gob };
+    await open();
+    PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
+    await PL.stopPlanning(true, { applied: true });
+    combat.combatant = { tokenId: pc.id, token: pc };
+    await P.renderPanel();
+    assert.ok(!flat().includes('data-fp="nextattack"'), "not on its turn");
+
+    // One attack: no count, no row.
+    items.splice(2, 1);
+    await open();
+    assert.ok(!flat().includes("Attack 1 of"), "no pill with one attack");
+    PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
+    await PL.stopPlanning(true, { applied: true });
+    await P.renderPanel();
+    assert.ok(!flat().includes('data-fp="nextattack"'));
+    assert.deepEqual(errors, []);
+  } finally {
+    await PL.stopPlanning(false);
+    combat.round = 1; combat.combatant = saved.combatant; game.settings.get = saved.get; delete scene.tokens.get;
+    delete globalThis.PIXI; delete canvas.app; delete canvas.interface; delete canvas.stage; lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene;
+  }
+});

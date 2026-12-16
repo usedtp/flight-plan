@@ -7,6 +7,7 @@
  * This file starts and ends a session. The parts: planner-state (the session; imports nothing), -measure (leg prices),
  * -view (what the goal shows), -draw (the canvas), -goals, -edit, -reach (the bar's and the board's changes), -input (clicks).
  */
+import { recordAttack } from "./attacks.mjs";
 import { writeLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
 import { record } from "./movement-log.mjs";
@@ -119,6 +120,8 @@ export async function stopPlanning(save = true, { applied = false } = {}) {
     if (drag) requestDrag(s.tokenDoc, drag);
     // 18.11: only Apply (the button or Enter) is a use; Esc and switching creature save without counting.
     if (applied && !s.asProposal) await countUse(s.tokenDoc.actor, s.goal, activeCombat());
+    // 05 29.2: an applied Attack is one of the Attack action's attacks. A readied one is a single attack.
+    if (applied && !s.asProposal && !hold && s.goal === "attack") await recordAttack(s.tokenDoc, s.pick);
     if (look) await writeLook(s.tokenDoc);
     if (hold?.ready) await castReadied(s.tokenDoc, hold.ready);
     record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });

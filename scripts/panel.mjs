@@ -20,6 +20,7 @@ import { goalCards } from "./panel-cards.mjs";
 import { barItems } from "./panel-items.mjs";
 import { wireBar } from "./panel-wire.mjs";
 import { refreshView } from "./familiar-view.mjs";
+import { attackCount } from "./attacks.mjs";
 import { readiedBar } from "./ready-panel.mjs";
 
 let el = null;
@@ -50,6 +51,10 @@ const drawPanel = () => log().guard("panel", () => {
   if (!planning) items.push(...goalItems(tree));
   const goal = planning ? goalById(session?.goal) : null;
   const layout = layoutBar(items, { gm, planning, fixOpen: menus.fix, moreOpen: menus.more });
+  // 05 29.2: with Extra Attack, the With row's heading says which attack this is.
+  const count = goal?.id === "attack" ? attackCount(t, goalState()?.pick.use) : null;
+  const heading = r => (r.id === "what" && count?.n > 1 ? `<span class="fp-pill">With what · Attack ${count.k} of ${count.n}</span>`
+    : r.label ? `<span class="fp-k">${esc(r.label)}</span>` : "");
   const itemHtml = i => i.html ?? `<button type="button" data-fp="${i.fp}" title="${esc(`Plan with this goal: ${i.label}. ${stepsFor(i.goal)[0]?.label ?? ""}`)}">${esc(i.label)}</button>`;
   const toggle = id => {
     const [icon, text, title] = TOGGLES[id];
@@ -61,7 +66,7 @@ const drawPanel = () => log().guard("panel", () => {
   // 05 22.6: the heading above the goals.
   const askLine = r => (r === goalRows[0] ? `<div class="fp-ask" data-fp-ask>What do you want to do?</div>` : "");
   const rowHtml = r => `<div class="fp-row" data-row="${r.id}"${r.menu ? ` data-fp-menu="${r.menu}"` : ""}${r.hidden ? " hidden" : ""}>`
-    + `${r.label ? `<span class="fp-k">${esc(r.label)}</span>` : ""}${r.items.map(itemHtml).join("")}`
+    + `${heading(r)}${r.items.map(itemHtml).join("")}`
     + `${r.id === toggleRow && layout.toggles.length ? `<span class="fp-right">${layout.toggles.map(toggle).join("")}</span>` : ""}</div>`;
   let rows = layout.rows.map(r => askLine(r) + rowHtml(r)).join("");
   if (layout.toggles.length && !layout.rows.some(r => r.id === toggleRow)) rows += `<div class="fp-row"><span class="fp-right">${layout.toggles.map(toggle).join("")}</span></div>`;

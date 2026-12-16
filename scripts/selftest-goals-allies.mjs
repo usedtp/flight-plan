@@ -3,7 +3,7 @@
  * Run by goalSteps (selftest-goal-steps.mjs) with `g`, the shared goal context. Split from selftest-bar.mjs (FP-6).
  */
 import { MODULE_ID } from "./movement-log.mjs";
-import { stopPlanning } from "./planner.mjs";
+import { isPlanning, stopPlanning } from "./planner.mjs";
 import { getPlan } from "./plan.mjs";
 import { usesFor } from "./goals.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
@@ -225,6 +225,43 @@ export async function allySteps(t, h, g) {
       await until(() => JSON.stringify(getPlan(ft)?.goal) === want, () => `goal saved with the plan: ${JSON.stringify(getPlan(ft))}`);
       t.equal(getPlan(ft)?.legs?.[0]?.waypoints?.at(-1)?.x, 8 * SQ, "the clicked square is the plan's last point");
     } finally { for (const i of made) await i.delete(); }
+  }, { proposals: false });
+
+  await h.layoutStep("Goals bar: the mastered weapon row says its mastery; with Extra Attack it counts Attack 1 of 2 and offers Attack 2", async () => {
+    // asserts: scripts/panel-items.mjs:155 (fp-l3), :258 (nextattack), scripts/panel.mjs:56 (With pill), scripts/attacks.mjs:28 (recordAttack), :37 (pendingAttack)
+    const before = [...(fighter.system.traits?.weaponProf?.mastery?.value ?? [])];
+    const made = [...await equip(fighter, ["Warhammer", "Club"]), ...await t.items(fighter, "dnd5e.classes24", ["Extra Attack"])];
+    try {
+      await h.fresh();
+      await fighter.update({ "system.traits.weaponProf.mastery.value": ["warhammer"] });
+      await ft.unsetFlag("flight-plan", "nextAttack");
+      await h.selectToken(ft); // the bar does not redraw when an item is added
+      await press(t, "goal-attack");
+      await until(() => document.querySelector(`${BAR} [data-fp="use"]`), () => `With row on the bar (bar shows: ${shown()})`);
+      const row = name => hq(`[data-fp="use"][data-use="${useId(name).id}"]`);
+      const words = "Push: hit, push it up to 10 ft away (Large or smaller)";
+      t.ok(row("Warhammer")?.textContent.includes(words) && row("Warhammer").querySelector(".fp-l3")?.offsetParent, `Warhammer row: "${row("Warhammer")?.textContent}"`);
+      const l3 = row("Warhammer").querySelector(".fp-l3").getBoundingClientRect(), whole = row("Warhammer").getBoundingClientRect();
+      t.ok(l3.top >= whole.top + 10, `the words are on their own line: ${Math.round(l3.top - whole.top)} px below the row's top`);
+      t.ok(row("Club") && !row("Club").querySelector(".fp-l3") && !row("Club").textContent.includes(":"), `Club is not mastered: "${row("Club")?.textContent}"`);
+      t.equal(hq(".fp-row[data-row=\"what\"] .fp-pill")?.textContent, "With what · Attack 1 of 2", "the With pill");
+      await press(t, "use", `[data-fp="use"][data-use="${useId("Warhammer").id}"]`);
+      await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+      await press(t, "apply");
+      await until(() => hq('[data-fp="nextattack"]'), () => `the next attack on the bar (bar shows: ${shown()})`);
+      t.equal(hq('[data-fp="nextattack"]').textContent, "Attack 2 of 2: Test Goblin", "next attack row");
+      await press(t, "nextattack");
+      await until(() => hq(".fp-row[data-row=\"what\"] .fp-pill")?.textContent === "With what · Attack 2 of 2", () => `Attack again (bar shows: ${shown()})`);
+      t.equal(row("Warhammer")?.getAttribute("aria-pressed"), "true", "the same weapon is picked");
+      t.equal(hq(`[data-fp="aim"][data-token="${gt.id}"]`)?.getAttribute("aria-pressed"), "true", "the same target is picked");
+      await press(t, "apply");
+      await until(() => !hq('[data-fp="apply"]') && !hq('[data-fp="nextattack"]'), () => `both attacks made, no row (bar shows: ${shown()})`);
+    } finally {
+      if (isPlanning()) await stopPlanning(false); // a failed step leaves the planner open
+      await ft.unsetFlag("flight-plan", "nextAttack");
+      await fighter.update({ "system.traits.weaponProf.mastery.value": before });
+      for (const i of made) await i.delete();
+    }
   }, { proposals: false });
 
   await h.layoutStep("Goals bar: Bonus Action attack with a second Light weapon lists only Light weapons and lights squares", async () => {

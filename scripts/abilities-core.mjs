@@ -1,7 +1,8 @@
 /**
  * B68: class, species and weapon mastery abilities as goal rows (2024 PHB). Pure: names in, rows out.
  * A row has the shape goal-tree.mjs uses for gear: { name, kind: "gear", magic: false, tags, scopes, action, line2 }.
- * Abilities that only change an attack you already make (Vex, Graze, Cleave, Nick, Sneak Attack) are not goals and stay out.
+ * Abilities that only change an attack you already make (Vex, Graze, Cleave, Nick, Sneak Attack) are not goals and stay out;
+ * their words show on the weapon's row (05 29.1). Extra Attack counts the attacks of one Attack action (05 29.2).
  */
 
 const norm = s => String(s ?? "").trim().toLowerCase().replace(/’/g, "'");
@@ -37,13 +38,34 @@ const CLERIC_CHANNEL = [
   row("Divine Spark", "healing", "Action", "Magic action, Channel Divinity: a creature within 30 ft regains 1d8 plus your Wisdom modifier")
 ];
 
-/** Weapon masteries that hinder the target (2024 PHB). Vex, Graze, Cleave and Nick only change your own attack. */
-const MASTERY = {
-  topple: ["control", "On a hit: Constitution save or Prone"],
-  push: ["control", "On a hit: Large or smaller is pushed up to 10 ft away"],
-  sap: ["debuff", "On a hit: Disadvantage on its next attack roll before your next turn"],
-  slow: ["debuff", "On a hit that deals damage: Speed -10 ft until your next turn"]
+/** What each mastery does, in plain words (2024 PHB p276). Shown on the weapon's row and on the goal rows. */
+export const MASTERY_WORDS = {
+  cleave: "hit, one more attack on a creature within 5 ft of it, once per turn",
+  graze: "on a miss, damage equal to your ability modifier",
+  nick: "the Light extra attack is part of the Attack action, once per turn",
+  push: "hit, push it up to 10 ft away (Large or smaller)",
+  sap: "hit, Disadvantage on its next attack roll",
+  slow: "hit and deal damage, Speed -10 ft until your next turn",
+  topple: "hit, Constitution save or Prone",
+  vex: "hit and deal damage, Advantage on your next attack on it"
 };
+
+/** The masteries that are goals because they hinder the target. Vex, Graze, Cleave and Nick only change your own attack. */
+const MASTERY = { topple: "control", push: "control", sap: "debuff", slow: "debuff" };
+
+const cap = s => s.replace(/^./, c => c.toUpperCase());
+
+/** Whether the creature knows this weapon's mastery: known lists base weapons (a weapon with no base item: its name). */
+export function mastered(weapon, known = []) {
+  const have = new Set([...known].map(norm));
+  return have.has(norm(weapon?.baseItem)) || have.has(norm(weapon?.name));
+}
+
+/** "Push: hit, ..." for a mastered weapon { name, mastery, baseItem }; null when it has no mastery the creature knows. */
+export function masteryLine(weapon, known = []) {
+  const m = norm(weapon?.mastery);
+  return MASTERY_WORDS[m] && mastered(weapon, known) ? `${cap(m)}: ${MASTERY_WORDS[m]}` : null;
+}
 
 /** The base name of a feature: "Maneuver: Trip Attack" and "Trip Attack (Battle Master)" are "trip attack". */
 const base = name => norm(name).replace(/^maneuvers?:\s*/, "").replace(/\s*\(.*\)$/, "");
@@ -61,17 +83,33 @@ export function featureAbilities(features = [], classes = []) {
  * has mastered (dnd5e: system.traits.weaponProf.mastery.value). A weapon with no base item counts only if its name matches.
  */
 export function masteryAbilities(weapons = [], known = []) {
-  const mastered = new Set([...known].map(norm));
   const seen = new Set();
   const out = [];
   for (const w of weapons) {
-    const m = MASTERY[norm(w.mastery)];
-    if (!m) continue;
-    if (!mastered.has(norm(w.baseItem)) && !mastered.has(norm(w.name))) continue;
-    const name = `${w.name} (${norm(w.mastery).replace(/^./, c => c.toUpperCase())})`;
+    const m = norm(w.mastery);
+    if (!MASTERY[m] || !mastered(w, known)) continue;
+    const name = `${w.name} (${cap(m)})`;
     if (seen.has(name)) continue;
     seen.add(name);
-    out.push(row(name, m[0], "Action", `Weapon mastery. ${m[1]}`));
+    out.push(row(name, MASTERY[m], "Action", `Weapon mastery. ${cap(MASTERY_WORDS[m])}`));
   }
   return out;
+}
+
+/** Attacks one Attack action gives, by feature name (2024 PHB). The highest wins; they do not add up. */
+const EXTRA_ATTACK = { "extra attack": 2, "two extra attacks": 3, "three extra attacks": 4 };
+/** Warlock invocations: the pact weapon only. */
+const PACT_EXTRA_ATTACK = { "thirsting blade": 2, "devouring blade": 3 };
+
+/** The weapon bonded by Pact of the Blade: its enchantment, or the name that enchantment gives. */
+export function isPactWeapon(item) {
+  return /\(pact weapon\)/i.test(item?.name ?? "")
+    || Array.from(item?.effects ?? []).some(e => e.type === "enchantment" && !e.disabled && norm(e.name) === "pact weapon");
+}
+
+/** Attacks per Attack action for a summary with feature names, attacking with this weapon item (null: none picked). */
+export function attacksPerAction(summary, weapon = null) {
+  const names = (summary?.features ?? []).map(base);
+  const table = isPactWeapon(weapon) ? { ...EXTRA_ATTACK, ...PACT_EXTRA_ATTACK } : EXTRA_ATTACK;
+  return Math.max(1, ...names.map(n => table[n] ?? 1));
 }
