@@ -241,6 +241,8 @@ export async function allySteps(t, h, g) {
       const row = name => hq(`[data-fp="use"][data-use="${useId(name).id}"]`);
       const words = "Push: hit, push it up to 10 ft away (Large or smaller)";
       t.ok(row("Warhammer")?.textContent.includes(words) && row("Warhammer").querySelector(".fp-l3")?.offsetParent, `Warhammer row: "${row("Warhammer")?.textContent}"`);
+      const l3 = row("Warhammer").querySelector(".fp-l3").getBoundingClientRect(), whole = row("Warhammer").getBoundingClientRect();
+      t.ok(l3.top >= whole.top + 10, `the words are on their own line: ${Math.round(l3.top - whole.top)} px below the row's top`);
       t.ok(row("Club") && !row("Club").querySelector(".fp-l3") && !row("Club").textContent.includes(":"), `Club is not mastered: "${row("Club")?.textContent}"`);
       t.equal(hq(".fp-row[data-row=\"what\"] .fp-pill")?.textContent, "With what · Attack 1 of 2", "the With pill");
       await press(t, "use", `[data-fp="use"][data-use="${useId("Warhammer").id}"]`);

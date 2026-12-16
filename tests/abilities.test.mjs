@@ -124,6 +124,13 @@ test("29.2 attacks per Attack action: the highest Extra Attack wins; the pact in
   assert.equal(n(["Extra Attack"], null), 2, "no weapon picked yet");
 });
 
+test("29.1 the mastery words are a line of their own under the weapon's name, not beside it", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../styles/flight-plan.css", import.meta.url), "utf8");
+  assert.match(css, /#flight-plan-panel button:has\(> \.fp-l3\) \{[^}]*flex-wrap: wrap;[^}]*height: auto;/, "the button may wrap and grow");
+  assert.match(css, /#flight-plan-panel \.fp-l3 \{[^}]*flex-basis: 100%;/, "the words take a whole line");
+});
+
 test("29.2 pact weapon: known by Pact of the Blade's enchantment or the name it gives", () => {
   assert.equal(isPactWeapon({ name: "Longsword (Pact Weapon)" }), true);
   assert.equal(isPactWeapon({ name: "Fang", effects: [{ type: "enchantment", name: "Pact Weapon", disabled: false }] }), true);
