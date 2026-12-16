@@ -11,7 +11,7 @@ import { summaryFor } from "./goal-scene.mjs";
 import { setMaster } from "./selftest-master.mjs";
 import { turnFor } from "./turn-core.mjs";
 import { preEndTurn } from "./coach.mjs";
-import { closeCreatures, openCreatures, viewAs } from "./creatures.mjs";
+import { closeCreatures, decorateTracker, openCreatures, viewAs } from "./creatures.mjs";
 import { traitKey } from "./creatures-core.mjs";
 
 export async function allySteps(t, h, g) {
@@ -838,7 +838,7 @@ export async function allySteps(t, h, g) {
   /* ---- 05f 30.11 (30C): the list on a bar card and in the combat tracker ---- */
 
   await h.layoutStep("Creature card: six rows, the rest in the window, folded away while Attack is open", async () => {
-    // asserts: scripts/creatures.mjs fillCard, scripts/creatures-core.mjs cardRows, scripts/panel.mjs (no card while planning)
+    // asserts: scripts/creatures.mjs:350 (cardBox), scripts/creatures.mjs:363 (fillCard), scripts/creatures-core.mjs:101 (nearest first)
     const was = game.settings.get(MODULE_ID, "creatureList");
     const card = () => document.querySelector(`${BAR} [data-fp="ccard"]`);
     const cardRowCount = () => card()?.querySelectorAll("[data-fp-row]").length ?? 0;
@@ -853,11 +853,27 @@ export async function allySteps(t, h, g) {
         tokens.push(await t.token(actor, { x: (2 + n) * SQ, y: 8 * SQ }));
       }
       joined = await h.combat.createEmbeddedDocuments("Combatant", tokens.map(d => ({ tokenId: d.id, sceneId: d.parent.id, actorId: d.actorId, initiative: 1 })));
+      const [fx, fy] = [ft._source.x / SQ, ft._source.y / SQ];
+      await place(gt, fx, fy + 3);
+      await place(tokens[0], fx + 1, fy);
       await game.settings.set(MODULE_ID, "creatureList", "card");
       await h.selectToken(ft);
       const others = Array.from(h.combat.combatants).filter(c => c.tokenId !== ft.id && c.token?.actor).length; // the GM lists hidden ones too
       await until(() => cardRowCount() === 6, () => `six rows on the card: ${cardRowCount()} (bar shows: ${shown()})`);
       t.ok(card().offsetParent, "the card is on screen");
+      const order = () => Array.from(card().querySelectorAll("[data-fp-row]"), e => e.dataset.fpRow);
+      await until(() => order().indexOf(tokens[0].id) === 0 && order().indexOf(gt.id) > 0, () => `nearest first: ${order()} (near ${tokens[0].id}, farther ${gt.id})`);
+      const onCard = (fp, id) => card().querySelector(`[data-fp="${fp}"][data-token="${id}"]`);
+      untargetAll();
+      t.ok(onCard("ctarget", tokens[0].id)?.offsetParent, "the card's crosshair is on screen");
+      onCard("ctarget", tokens[0].id).click();
+      await h.waitIs(t, "the card's crosshair targets that goblin", () => Array.from(game.user.targets, x => x.document.id), [tokens[0].id]);
+      untargetAll();
+      onCard("cwords", gt.id).click();
+      await h.waitIs(t, "the card's words target that goblin", () => Array.from(game.user.targets, x => x.document.id), [gt.id]);
+      untargetAll();
+      await h.selectToken(ft);
+      await until(() => cardRowCount() === 6, () => `the card again: ${cardRowCount()} (bar shows: ${shown()})`);
       t.equal(card().querySelector('[data-fp="cmore"]')?.textContent.trim(), `+${others - 6} more`, `the rest of ${others}`);
       t.ok(!win(), "no window opened by the card");
       card().querySelector('[data-fp="cmore"]').click();
@@ -866,6 +882,9 @@ export async function allySteps(t, h, g) {
       await press(t, "goal-attack");
       await until(() => !card() && hq(`[data-fp="aim"][data-token="${gt.id}"]`), () => `no card with Attack open, the Target rows are there (bar shows: ${shown()})`);
       t.ok(hq(`[data-fp="ctarget"][data-token="${gt.id}"]`), "the Target row has the crosshair");
+      await h.fresh();
+      await h.selectToken(ft);
+      await until(() => cardRowCount() === 6, () => `Attack closed, the card is back: ${cardRowCount()} (bar shows: ${shown()})`);
     } finally {
       await game.settings.set(MODULE_ID, "creatureList", was);
       await closeCreatures();
@@ -878,15 +897,20 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Creature list in the combat tracker: not seen, then Bloodied with a crosshair", async () => {
-    // asserts: scripts/creatures.mjs decorateTracker (renderCombatTracker), scripts/creatures-core.mjs trackerText
+    // asserts: scripts/creatures.mjs:403 (trackerText), scripts/creatures.mjs:404 (red outline), scripts/creatures-core.mjs:108
     const was = game.settings.get(MODULE_ID, "creatureList");
     const hp = { value: gt.actor.system.attributes.hp.value, max: gt.actor.system.attributes.hp.max };
     const entry = Array.from(h.combat.combatants).find(c => c.tokenId === gt.id);
     const row = () => ui.combat?.element?.querySelector?.(`[data-combatant-id="${entry.id}"]`);
     const words = () => row()?.querySelector(".fp-track")?.textContent ?? "";
+    const allyHp = h.ally.actor.system.attributes.hp.value;
+    const tab = ui.sidebar.tabGroups?.primary;
     let wall = null;
+    await withAlly(async () => {
     try {
       await h.fresh();
+      await h.ally.actor.update({ "system.attributes.hp.value": Math.floor(h.ally.actor.system.attributes.hp.max / 4) });
+      const allyRow = () => ui.combat?.element?.querySelector?.(`[data-combatant-id="${Array.from(h.combat.combatants).find(c => c.tokenId === h.ally.id)?.id}"]`);
       await gt.actor.update({ "system.attributes.hp.max": 7, "system.attributes.hp.value": 3 });
       await place(gt, 7, 5);
       wall = await sightWallAt([4, 0, 4, 12]);
@@ -894,12 +918,19 @@ export async function allySteps(t, h, g) {
       await game.settings.set(MODULE_ID, "creatureList", "tracker");
       await viewAs({ gm: false, eyes: [ft] });
       h.view();
+      ui.sidebar.changeTab("combat", "primary");
+      ui.sidebar.expand();
       await ui.combat.render(true);
       await until(() => words().includes("not seen"), () => `behind the wall: "${row()?.textContent}"`);
       t.ok(!row().querySelector('[data-fp="ctarget"]'), "no crosshair on a creature not seen");
+      t.ok(row().querySelector(".fp-track").offsetParent, "the line is on screen");
+      await until(() => allyRow()?.classList.contains("fp-urgent-row"), () => `the ally Near death has the red outline: "${allyRow()?.className}"`);
+      t.ok(!row().classList.contains("fp-urgent-row") && !row().classList.contains("fp-danger-row"), `no outline on the goblin: ${row().className}`);
       await wall.delete(); wall = null;
       await until(() => words().includes("Bloodied") && row().querySelector('[data-fp="ctarget"]'), () => `seen: "${row()?.textContent}"`);
-      t.equal(row().querySelectorAll(".fp-track").length, 1, "one line, even with two copies listening");
+      await Promise.all([decorateTracker(ui.combat, ui.combat.element), decorateTracker(ui.combat, ui.combat.element)]);
+      t.equal(row().querySelectorAll(".fp-track").length, 1, "one line after two draws at once");
+      t.ok(row().querySelector('[data-fp="ctarget"]').offsetParent, "the crosshair is on screen");
       untargetAll();
       row().querySelector('[data-fp="ctarget"]').click();
       await h.waitIs(t, "the goblin is targeted from the tracker", () => Array.from(game.user.targets, x => x.document.id), [gt.id]);
@@ -909,7 +940,10 @@ export async function allySteps(t, h, g) {
       await closeCreatures();
       await gt.actor.update({ "system.attributes.hp.max": hp.max, "system.attributes.hp.value": hp.value });
       await fighter.unsetFlag(MODULE_ID, "seen");
+      await h.ally.actor.update({ "system.attributes.hp.value": allyHp });
+      if (tab) ui.sidebar.changeTab(tab, "primary");
       await wall?.delete();
     }
+    });
   });
 }

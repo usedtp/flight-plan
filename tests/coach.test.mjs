@@ -349,6 +349,8 @@ test("30.11 card rows: Allies in danger first, then nearest first, six at most, 
   assert.deepEqual(out.rows.map(r => r.tokenId), ["cleric", "g1", "g2", "g3", "g4", "g5"]);
   assert.equal(out.more, 3);
   assert.equal(L.cardRows({ danger: [], rows: rows.slice(0, 3) }, { self: "me", distance: () => 0 }).more, 0);
+  const gone = [viewRow("gone", { live: false }), viewRow("g1")];
+  assert.deepEqual(L.cardRows({ danger: [], rows: gone }, { distance: id => (id === "gone" ? 0 : 30) }).rows.map(r => r.tokenId), ["g1", "gone"], "out of sight goes last");
 });
 
 test("30.11 tracker text: words without the name, last seen, not seen", () => {
