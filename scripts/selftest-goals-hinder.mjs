@@ -108,7 +108,7 @@ export async function hinderSteps(t, h, g) {
       t.ok(!grappleTargetsFor(ft).some(c => c.id === gt.id), `10 ft away is no target: ${JSON.stringify(grappleTargetsFor(ft).map(c => c.name))}`);
       await place(gt, 6, 5);
       await fullMove();
-      const activity = Array.from(made[0].system.activities).find(a => a.target?.template?.type);
+      const activity = Array.from(made.find(i => i.name === "Burning Hands").system.activities).find(a => a.target?.template?.type);
       // Only the player's map clicks are replaced: dnd5e builds the Region from the activity as a cast does (M12).
       Placement.place = async () => [{ type: "circle", x: 10.5 * SQ, y: 5.5 * SQ, radius: 2.5 * SQ, rotation: 0 }];
       created = await Placement.fromActivity(activity) ?? [];
