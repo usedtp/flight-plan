@@ -442,3 +442,17 @@ await test("FP-11: the GM's page going away writes the buffer", async () => {
   } finally { Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse }); }
 });
 
+
+await test("a move that starts right beside a spell wall still posts the card that lets it pass", async () => {
+  scene.tokens.length = 0; combat.combatants.length = 0;
+  const pc = add(makeToken({ id: "pcw", x: 0, y: 0 }));
+  scene.regions = [{ id: "w1", name: "Prismatic Wall", flags: {}, polygonTree: { testPoint: p => p.x >= 100 && p.x < 200 } }];
+  const before = chat.length;
+  try {
+    await E.executePlan({ tokenUuid: pc.uuid, waypoints: [{ x: 300, y: 0 }], from: "player" });
+  } finally { delete scene.regions; }
+  assert.equal(pc._source.x, 0, "it does not move");
+  const card = chat.slice(before).find(c => c.flags?.["flight-plan"]?.kind === "barrier");
+  assert.ok(card, "the Prismatic Wall card is posted");
+  assert.equal(card.flags["flight-plan"].regionId, "w1");
+});
