@@ -20,7 +20,7 @@ export const PICK_TYPES = ["celestial", "elemental", "fey", "fiend", "undead"];
 
 const flagsOf = region => region.flags?.[MODULE_ID] ?? {};
 /** The spell a Region came from: the item's name when Flight Plan saw the cast, else the Region's own. */
-const spellName = region => {
+export const spellName = region => {
   const uuid = flagsOf(region).area?.itemUuid ?? flagsOf(region).cast?.itemUuid;
   return (uuid ? fromUuidSync(uuid)?.name : null) ?? region.name;
 };

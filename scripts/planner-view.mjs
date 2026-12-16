@@ -17,6 +17,7 @@ import { hinderInfo, isHinder } from "./hinder.mjs";
 import { assistInfo, isAssist } from "./help.mjs";
 import { awayInfo, isAway } from "./away.mjs";
 import { exploreInfo, isExplore } from "./explore.mjs";
+import { aimOf } from "./unseen.mjs";
 import { lockedPoints, session } from "./planner-state.mjs";
 import { startingAt } from "./planner-measure.mjs";
 
@@ -47,7 +48,8 @@ export function goalState() {
   return {
     id: session.goal, rule, choice: session.choice ?? null, mode: modeOf(session.goal, use),
     uses: rule?.use ? usesFor(t, session.goal, session.choice) : [],
-    targets: rule?.target ? targetsFor(t, session.goal) : [],
+    targets: rule?.target && !(session.unseen && !session.unseen.npc) ? targetsFor(t, session.goal) : [],
+    unseen: session.unseen ? { ...session.unseen, kind: aimOf(t, session)?.kind ?? null, token: t, target: t.parent?.tokens.get(session.unseen.target) } : null,
     pick: { ...session.pick },
     when: session.when,
     proposal: session.asProposal,
@@ -75,7 +77,7 @@ function castFrom(s) {
 
 /** The Targets card for the picked spell: {spell, rows, picked}, or null when this goal has none. */
 function sightNow(t, s = session) {
-  if (!s || !SPELL_GOALS.includes(s.goal) || !["single", "multiple"].includes(s.choice) || !s.pick.card) return null;
+  if (!s || (s.unseen && !s.unseen.npc) || !SPELL_GOALS.includes(s.goal) || !["single", "multiple"].includes(s.choice) || !s.pick.card) return null;
   const spell = summaryFor(t).spells.find(x => x.name === s.pick.card);
   if (!spell) return null;
   const from = castFrom(s);
@@ -105,7 +107,7 @@ export function goalWords(s) {
 
 /** The picked area spell's steps and spots; null when the goal is not an AoE spell. */
 export function areaNow(t) {
-  if (session.choice !== "aoe" || !session.pick.card) return null;
+  if (session.choice !== "aoe" || !session.pick.card || (session.unseen && !session.unseen.npc)) return null;
   const summary = summaryFor(t);
   const spell = summary.spells.find(x => x.name === session.pick.card);
   return aoeInfo(t, session.goal, spell, session.aoe, summary);

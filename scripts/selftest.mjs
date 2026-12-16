@@ -270,7 +270,7 @@ async function suiteSteps(t) {
   // Start a token's turn.
   const turnOf = async token => {
     let advanced = false;
-    for (let i = 0; i < 4 && combat.combatant?.tokenId !== token.id; i++) { await combat.nextTurn(); view(); advanced = true; }
+    for (let i = 0; i < combat.turns.length && combat.combatant?.tokenId !== token.id; i++) { await combat.nextTurn(); view(); advanced = true; }
     await t.until(() => game.combat?.combatant?.tokenId === token.id, () => `${token.name}'s turn`);
     // The turn start clears the movement history a moment later: a move sent before that can run out of movement.
     if (advanced) await t.until(() => usedThisTurn(token) === 0, () => `${token.name}'s movement is back at its turn start`);

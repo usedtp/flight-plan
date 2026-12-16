@@ -4,6 +4,7 @@
 import { stillLevel2, stillLevel3 } from "./coach-core.mjs";
 import { GROUPS, level3, readyAllowed, readyWarnings, stepsFor, whenOpen, whenRows, RETREAT_TOGGLES } from "./goal-tree.mjs";
 import { esc } from "./panel-state.mjs";
+import { unseenLevel2, unseenRows } from "./unseen.mjs";
 
 /**
  * The goal's cards (05b 18.0): finished levels fold into one line, then level 2 and level 3 as cards. Each card has a
@@ -12,7 +13,11 @@ import { esc } from "./panel-state.mjs";
  */
 export function goalCards(goal, summary, state, left = null) {
   const group = GROUPS.find(g => g.id === goal.group);
-  const choices = summary ? stillLevel2(goal.id, summary, left) : [];
+  // 05f 30.12: a creature you can't see (an NPC's pick keeps the usual cards).
+  const gone = state?.unseen && !state.unseen.npc ? state.unseen : null;
+  const rowsFor = id => stillLevel3(goal.id, id, summary, left);
+  const all = summary ? stillLevel2(goal.id, summary, left) : [];
+  const choices = gone ? unseenLevel2(gone.token, gone.target, all, rowsFor) : all;
   const pickedChoice = choices.find(c => c.id === state?.choice) ?? null;
   // 05 22.7: a level card shows only while it has no pick. Retreat's two toggles keep their card (05 22.4).
   const toggles = goal.id === "retreat" && (!state?.choice || state.choice === "disengageDash" || RETREAT_TOGGLES.includes(state.choice));
@@ -24,7 +29,7 @@ export function goalCards(goal, summary, state, left = null) {
   let cards = "";
   if (choices.length && (!pickedChoice || toggles)) cards += `<div class="fp-card"><span class="fp-pill">${esc(goal.label)}</span>${choices.map(c => row("choice", `data-choice="${esc(c.id)}"`, c, isOn(c.id))).join("")}</div>`;
   if (pickedChoice && !["baAttack", "special"].includes(goal.id) && !state?.pick?.card) {
-    const rows = stillLevel3(goal.id, pickedChoice.id, summary, left);
+    const rows = gone ? unseenRows(gone.token, gone.target, pickedChoice.id, rowsFor(pickedChoice.id)) : rowsFor(pickedChoice.id);
     if (rows.length) {
       let when = "";
       const body = rows.map(r => { const head = r.when !== when ? `<div class="fp-when">${esc(r.when)}</div>` : ""; when = r.when; return head + row("card", `data-card="${esc(r.name)}"`, r, r.name === state?.pick?.card); }).join("");
@@ -32,6 +37,7 @@ export function goalCards(goal, summary, state, left = null) {
     }
   }
   const spell = summary?.spells.find(x => x.name === state?.pick?.card) ?? null;
+  if (state?.unseen?.kind) cards += squareCard(state.unseen);
   if (state?.area) cards += aoeCard(state.area, row);
   if (state?.sight && state.when !== "ready") cards += sightCard(state.sight, row);
   if (state?.hinder) cards += hinderCard(state.hinder, row);
@@ -41,11 +47,20 @@ export function goalCards(goal, summary, state, left = null) {
   if (goal.id === "help" && summary?.tagTeam?.length) {
     cards += `<div class="fp-card"><span class="fp-pill">Tag Team: swap places</span>${summary.tagTeam.map(a => row("tagteam", `data-token="${esc(a.id)}"`, { name: a.name, line2: "Swap places, no Opportunity Attack" }, false)).join("")}</div>`;
   }
-  cards += whenCard(goal, summary, state, choices.length > 0 && !pickedChoice, row);
+  if (!gone) cards += whenCard(goal, summary, state, choices.length > 0 && !pickedChoice, row);
   let steps = stepsFor(goal.id, state?.choice ?? null, spell, { ...summary, flank: !!state?.flank });
-  if (state?.when === "ready") steps = steps.filter(x => x.id !== "who" && x.id !== "targets");
+  if (state?.when === "ready" || gone) steps = steps.filter(x => x.id !== "who" && x.id !== "targets");
   const next = choices.length && !pickedChoice && steps[0]?.id === "targets" ? null : nextStep(steps, state); // the open card is the next thing
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><button type="button" class="fp-fold" data-fp="reopen" title="Open this goal again.">${fold}</button>${cards}${next ? `<div class="fp-next">Next: ${esc(next.label)}</div>` : ""}</div>`;
+}
+
+/** 05f 30.12: the square attacked, or the centre of an area, on a creature you can't see. */
+function squareCard({ kind, guess }) {
+  const card = (title, body) => `<div class="fp-card"><span class="fp-pill">${title}</span>${body}</div>`;
+  if (kind === "hear") return card("Hearing", '<div class="fp-warn">Apply to cast it at what you hear.</div>');
+  const [fp, title, hint] = kind === "area" ? ["aoe-spot", "Area centre", "column, row. Click the map to move it."]
+    : ["guess", "Square to attack", "column, row. Drawn dashed. Click any lit square to change it."];
+  return card(title, `<div class="fp-opt fp-on"><span class="fp-l1" data-fp="${fp}">${esc(guess)}</span><small class="fp-l2">${hint}</small></div>`);
 }
 
 /** 05 23.1: after the last pick, Now or Ready; Ready asks for the trigger. */

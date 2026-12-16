@@ -15,6 +15,8 @@ import { SPELL_GOALS } from "./planner-view.mjs";
 import { redraw } from "./planner-draw.mjs";
 import { focusedCreature } from "./fp-targets.mjs";
 import { targetsFor } from "./goals.mjs";
+import { firstGuess, focusedUnseen } from "./unseen.mjs";
+import { canSee } from "./sight.mjs";
 
 /* ---- 17i goals with lit squares (0.26.0) ---- */
 
@@ -33,6 +35,10 @@ export function setGoal(id) {
   const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
   if (uses.length === 1) session.pick.use = uses[0].id;
   if (litGoal(id)?.target) session.pick.target = focusTarget(id);
+  // 05f 30.12: the goal is about a creature out of sight: no creature is picked, a square is.
+  const gone = focusedUnseen(session.tokenDoc);
+  session.unseen = gone ? { target: gone.target.id, guess: firstGuess(session.tokenDoc, gone.target) } : null;
+  if (gone) session.pick.target = null;
   session.litKey = "";
   // 05b 18.7: Disengage, Dash and the Fey steed's Teleport are goals of their own: they set how the path is travelled.
   const how = { disengage: "disengageMove", dash: "dash", teleport: "teleport" }[session.goal];
@@ -190,8 +196,18 @@ export function setAssist(kind, value) {
 function pickGoal(change) {
   if (!session) return;
   Object.assign(session.pick, change);
+  if ("target" in change) npcUnseen(change.target);
   record("planner.goalPick", { token: session.tokenDoc.uuid, goal: session.goal, ...session.pick });
   redraw(); session.onChange?.();
+}
+
+/** 05f 30.12: the GM's NPC picks a character it can't see: the same square attack, first guess its square. */
+function npcUnseen(id) {
+  if (session.unseen && !session.unseen.npc) return;
+  const t = session.tokenDoc;
+  const target = id ? t.parent?.tokens.get(id) : null;
+  const gone = game.user.isGM && t.actor?.type === "npc" && target?.actor?.type === "character" && canSee(t, target) === false;
+  session.unseen = gone ? { target: id, guess: firstGuess(t, target), npc: true } : null;
 }
 
 /** A press on a creature in the Targets card. */

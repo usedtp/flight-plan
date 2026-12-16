@@ -128,7 +128,7 @@ function targetStep(steps, add) {
 const picks = add => ({
   goal: add.goal, goalLabel: add.goalLabel, use: add.use ?? null, useId: add.useId ?? null, target: add.target ?? null,
   targetName: add.targetName ?? null, choice: add.choice ?? null, card: add.card ?? null, reach: add.reach ?? null,
-  range: add.range ?? null, light: !!add.light
+  range: add.range ?? null, light: !!add.light, ...(add.unseen ? { unseen: add.unseen } : {})
 });
 
 /** A step for each attack of one Attack action, and the If you hit step after the first. */

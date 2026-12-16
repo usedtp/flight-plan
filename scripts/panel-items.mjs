@@ -1,5 +1,7 @@
 /** The bar's buttons for the creature shown: which ones, their labels and the status line. */
 import { aimInfo } from "./creatures.mjs";
+import { NPC_LINE2 } from "./unseen.mjs";
+import { canSee } from "./sight.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { activeCombat, extraMoveOf, isTurnOf, label, ledger, remainingFor, speedFor, actionsOf } from "./tokens.mjs";
 
@@ -160,6 +162,8 @@ export function barItems(t) {
       for (const tk of g.when === "ready" ? [] : g.targets) { // 05 23.1: the trigger picks the creature
         const on = g.pick.target === tk.id;
         const info = aimInfo(t, tk.id, { goal: g.id, useId: g.pick.use });
+        // 05f 30.12: a character the GM's NPC can't see is still offered.
+        if (game.user.isGM && t.actor?.type === "npc" && tk.actor?.type === "character" && canSee(t, tk) === false) info.line2 = [info.line2, NPC_LINE2].filter(Boolean).join(" · ");
         items.push({ fp: "aim", html: `<span class="fp-aim"><button type="button" class="${on ? "fp-on" : ""}" data-fp="aim" data-token="${tk.id}" aria-pressed="${on}" title="${esc(`The goal is about ${tk.name}.`)}">${info.img ? `<img src="${esc(info.img)}" alt="">` : ""}${esc(tk.name)}</button>`
           + `<button type="button" class="fp-ctarget" data-fp="ctarget" data-token="${tk.id}" title="Target ${esc(tk.name)} (shift-click adds)" aria-label="Target ${esc(tk.name)}"><i class="fa-solid fa-crosshairs"></i></button>`
           + `${info.line2 ? `<small class="fp-l3">${esc(info.line2)}</small>` : ""}</span>` });
@@ -167,6 +171,7 @@ export function barItems(t) {
       let ask = "";
       if (g.rule.use && !g.uses.length) ask = g.id === "next" ? "No melee weapon or touch spell to use. " : "No ranged weapon or spell to use. ";
       else if (g.rule.use && !g.pick.use) ask = "Pick the weapon or spell (With). ";
+      else if (g.unseen && !g.unseen.npc) ask = "Click a lit square to attack it, then Apply. ";
       else if (g.rule.target && !g.pick.target && g.when !== "ready") ask = g.targets.length ? "Pick the creature (Target). " : "No creature you can see in the combat. ";
       status = `${ask || `${litText(g.lit)} `}${status}`;
     } else if (g?.id === "healing" && g.lit) status = `${litText(g.lit)} ${status}`; // 0.48.0: squares in reach of the ally
