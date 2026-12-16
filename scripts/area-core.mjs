@@ -281,6 +281,9 @@ export const BARRIERS = [
 export const areaRuleFor = name => byName(AREA_RULES, name);
 export const barrierFor = name => byName(BARRIERS, name);
 
+/** Did an area raise the price itself? Then the movement history must be told: Foundry records the plain price. */
+export const repriced = areas => areas.some(a => a.pays && !!(a.rule.perFoot || a.rule.enemiesOnly || a.rule.perCreature) && a.inside.some(Boolean));
+
 /** Cumulative costs with each step inside costing perFoot per foot: Difficult Terrain already in it is not added on top. */
 export function areaExtra(costs, distances, inside, perFoot) {
   let added = 0;

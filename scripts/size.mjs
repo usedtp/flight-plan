@@ -1,10 +1,11 @@
 /*
- * Token size follows the creature's size (05e 28.3c): Large Form, Enlarge/Reduce, Polymorph, Wild Shape and the rest.
- * The active GM's browser resizes the tokens on the viewed scene when a size changes while it is watching.
+ * Token size (05e 28.3c): Large Form, Enlarge/Reduce, Polymorph, Wild Shape and the rest. dnd5e resizes the token
+ * itself; Flight Plan checks the room, moves it to a spot that fits, or says there is none. With dnd5e's size sync off
+ * it resizes too. The active GM's browser does it on the viewed scene, for changes seen while it is watching.
  */
 import { MODULE_ID, record } from "./movement-log.mjs";
 import { postCard } from "./cards.mjs";
-import { findFootprint, noRoomText } from "./size-core.mjs";
+import { noRoomLines, sizeSpot } from "./size-core.mjs";
 import { footprint, creatureAt, displace, wallBetween } from "./forced.mjs";
 import { label } from "./tokens.mjs";
 
@@ -35,30 +36,34 @@ function blocked(tokenDoc, spot) {
   return !!creatureAt(tokenDoc, spot);
 }
 
-async function resizeToken(tokenDoc, actor) {
+/** dnd5e (tokenSizeSync) resizes the token itself, a moment after the effect. Wait for it before judging. */
+async function settled(tokenDoc, width) {
+  for (let i = 0; i < 15 && tokenDoc._source.width !== width; i++) await new Promise(r => setTimeout(r, 100));
+  return tokenDoc._source.width === width;
+}
+
+async function resizeToken(tokenDoc, actor, before) {
   const want = widthOf(sizeOf(actor));
-  const old = footprint(tokenDoc);
-  if (old.w === want && old.h === want) return;
+  const was = widthOf(before);
+  if (was === want) return;
   const name = effectName(actor);
-  if (want < old.w) {
+  const synced = await settled(tokenDoc, want);
+  if (want < was) {
     // Giant Stature makes a bigger wearer no smaller.
-    if (name && /giant stature/i.test(name)) return;
-    await tokenDoc.update({ width: want, height: want });
-    await tokenDoc.unsetFlag(MODULE_ID, "sizeFrom");
+    if (!synced && !(name && /giant stature/i.test(name))) await tokenDoc.update({ width: want, height: want });
     return record("size", { token: tokenDoc.uuid, width: want });
   }
-  const spot = findFootprint(old, want, s => blocked(tokenDoc, s));
+  const at = footprint(tokenDoc);
+  const spot = sizeSpot(at, was, want, s => blocked(tokenDoc, s));
   if (!spot) {
-    const fails = /large form|giant stature/i.test(name ?? "") ? "The feature fails: undo it on the sheet." : "Its token stays as it is.";
     return postCard({
       kind: "noroom", whisper: game.users.filter(u => u.isGM || tokenDoc.testUserPermission(u, "OWNER")).map(u => u.id),
-      title: name ?? "Size", lines: [noRoomText(name ?? "the new size"), `${label(tokenDoc)}: ${fails}`], flags: { tokenUuid: tokenDoc.uuid }
+      title: name ?? "Size", lines: noRoomLines(name ?? "the new size", label(tokenDoc)), flags: { tokenUuid: tokenDoc.uuid }
     });
   }
-  if (!tokenDoc.getFlag(MODULE_ID, "sizeFrom")) await tokenDoc.setFlag(MODULE_ID, "sizeFrom", { width: old.w, height: old.h });
   // Width first, then the place: both in one update kept the old place.
-  await tokenDoc.update({ width: want, height: want });
-  if (spot.x !== old.x || spot.y !== old.y) await displace(tokenDoc, [spot]);
+  if (!synced) await tokenDoc.update({ width: want, height: want });
+  if (spot.x !== at.x || spot.y !== at.y) await displace(tokenDoc, [spot]);
   record("size", { token: tokenDoc.uuid, width: want, x: spot.x, y: spot.y });
 }
 
@@ -71,7 +76,7 @@ export async function onSizeMaybe(actor) {
   known.set(actor.uuid, size);
   if (!before || before === size) return;
   for (const tokenDoc of Array.from(canvas?.scene?.tokens ?? [])) {
-    if (tokenDoc.actor?.uuid === actor.uuid) await resizeToken(tokenDoc, actor);
+    if (tokenDoc.actor?.uuid === actor.uuid) await resizeToken(tokenDoc, actor, before);
   }
 }
 

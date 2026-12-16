@@ -16,3 +16,9 @@ export function findFootprint(old, n, blocked) {
 }
 
 export const noRoomText = name => `No room for ${name} here`;
+
+/** Where a token that was oldWidth squares wide at pos can stand at the new width, or null. */
+export const sizeSpot = (pos, oldWidth, width, blocked) => findFootprint({ x: pos.x, y: pos.y, w: oldWidth, h: oldWidth }, width, blocked);
+
+/** The card's lines. dnd5e has already grown the token: Flight Plan only says so. */
+export const noRoomLines = (name, who) => [noRoomText(name), `${who}: its token grew anyway (dnd5e). Undo ${name} on the sheet.`];

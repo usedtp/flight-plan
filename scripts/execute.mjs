@@ -17,6 +17,7 @@ import { awaiting, reactionUsed } from "./reaction.mjs";
 import { consumeOverride, countAs, getOverride } from "./override.mjs";
 import { applyAlacrity, cantOpportunityAttack, effectsOn, oaDisadvantage } from "./blocks.mjs";
 import { pricePlan } from "./pricing.mjs";
+import { repriced } from "./area-core.mjs";
 import { barrierCard, enterArea, postAreaDamage, saveStops } from "./spell-areas.mjs";
 import { draggedBy } from "./grapple.mjs";
 import { midJump } from "./jump.mjs";
@@ -216,7 +217,7 @@ export async function executePlan(msg) {
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
         if (override?.free || x) await countAs(tokenDoc, id, 0);
         // Core records the price without the drag surcharge (or with terrain being ignored).
-        else if (override?.terrain || plan.zephyr || plan.drag || plan.gust || plan.jumps.length || plan.teleports.length || walls) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
+        else if (override?.terrain || plan.zephyr || plan.drag || plan.gust || plan.jumps.length || plan.teleports.length || walls || repriced(areasIn)) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
         if (!done) {
           recordMove("plan.stopped", { planId, at: seg.to });
           log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
