@@ -32,7 +32,8 @@ export const conditionsOf = c => conditionKeys(c.statuses, { concealed: c.concea
 export function memoryNext(memory = {}, seen = [], round = 1, combat = null, traits = {}) {
   const tokens = { ...(memory.combat === combat ? memory.tokens : {}) };
   for (const c of seen) tokens[c.tokenId] = { name: c.name, img: c.img ?? null, words: wordsOf(c, traits[c.tokenId]), x: c.x ?? null, y: c.y ?? null, round };
-  return { combat, tokens };
+  const casts = memory.combat === combat ? memory.casts : null;
+  return { combat, tokens, ...(casts ? { casts } : {}) };
 }
 
 const ago = n => (n <= 0 ? "last seen this round" : `last seen ${n} round${n === 1 ? "" : "s"} ago`);

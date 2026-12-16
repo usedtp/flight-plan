@@ -10,8 +10,8 @@ import { familiarOf, familiarSightMode } from "./familiar-sight.mjs";
 import { usesFor } from "./goals.mjs";
 import { level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
-import { coachLeft, hintState, learnHints } from "./coach.mjs";
-import { CONDITION_LINES, conditionKeys, hintShown } from "./coach-core.mjs";
+import { coachLeft, hintState, learnHints, learnReasons } from "./coach.mjs";
+import { CONDITION_LINES, castsNext, conditionKeys, hintShown, reasonShown, reasonsFor } from "./coach-core.mjs";
 import { releaseTargets, setFocus, targetedByPlan, targetOnly, untargetOne } from "./fp-targets.mjs";
 import { session } from "./planner-state.mjs";
 import { clearUnseen, focusedUnseen, setUnseen } from "./unseen.mjs";
@@ -126,6 +126,53 @@ function meaning(conditions, state) {
   return conditions.filter(k => hintShown(`cond:${k}`, state)).map(k => CONDITION_LINES[k]);
 }
 
+/* ---- 05f 30.14: target reasons ---- */
+
+const list = v => (Array.isArray(v) ? v : Array.from(v?.values?.() ?? Object.values(v ?? {})));
+
+/** What reasonsFor needs about the viewer: feature and spell names, weapons and spells with their damage types. */
+function reasonViewer(t) {
+  const actor = t.actor;
+  const items = Array.from(actor?.items ?? []);
+  const features = items.filter(i => i.type === "feat" || i.type === "spell").flatMap(i => [i.name, ...list(i.system?.activities).map(a => a.name)]).filter(Boolean);
+  const damage = i => [...new Set([...list(i.system?.damage?.base?.types), ...list(i.system?.activities).flatMap(a => list(a.damage?.parts).flatMap(p => list(p.types)))])];
+  const uses = items.filter(i => i.type === "weapon" && i.system?.equipped).map(i => ({
+    name: i.name, kind: "weapon", finesse: list(i.system?.properties).includes("fin"), ranged: /R$/.test(i.system?.type?.value ?? ""), damage: damage(i)
+  })).concat(items.filter(i => i.type === "spell").map(i => ({ name: i.name, kind: "spell", damage: damage(i) })));
+  return { actorId: actor?.id, name: t.name, features, uses, statuses: Array.from(actor?.statuses ?? []) };
+}
+
+const incapacitated = actor => !!actor?.statuses?.has("incapacitated") || Number(actor?.system?.attributes?.hp?.value) <= 0;
+
+/** What reasonsFor needs about one target, as this viewer's eyes know it. */
+function reasonTarget(viewer, target, { eyes, combat, traits }) {
+  const actor = target.actor;
+  const mine = viewer.actor?.uuid;
+  const concealed = concealedOf(actor);
+  const conc = Array.from(actor?.concentration?.effects ?? [])[0];
+  const alliesNear = Array.from(combat?.combatants ?? [], c => (c.hidden ? null : c.token))
+    .filter(a => a?.actor && !a.hidden && a.id !== viewer.id && a.id !== target.id && (a.disposition === 1 || a.actor.hasPlayerOwner)
+      && tokenDistance(a, target) <= 5 && seenBy(eyes, a))
+    .map(a => ({ name: a.name, incapacitated: incapacitated(a.actor) }));
+  return {
+    tokenId: target.id, name: target.name, statuses: Array.from(actor?.statuses ?? []), concealed: Array.from(concealed),
+    effects: Array.from(actor?.appliedEffects ?? []).filter(e => !e.isConcealed).map(e => ({ name: e.name, origin: mine && e.origin?.startsWith(`${mine}.`) ? viewer.actor.id : e.origin })),
+    concentrating: conc && !concealed.has("concentrating") ? String(conc.name).replace(/^concentrating:\s*/i, "") : null,
+    type: actor?.system?.details?.type?.value ?? null,
+    traits: traits ?? Object.assign({}, ...eyes.map(e => e.actor.getFlag(MODULE_ID, "traits")?.[traitKey(actor.uuid)] ?? {})),
+    alliesNear
+  };
+}
+
+/** The reasons this viewer is shown about this target now: [{ kind, text }]. Players only. */
+function reasonsShown(viewer, target, { eyes, combat, traits, memory = memoryOf(eyes) }) {
+  if (!viewer?.actor || !target?.actor) return [];
+  const state = { ...hintState(viewer, combat), mode: setting("coachReasons", "always") };
+  const casts = memory.combat === combat?.id ? memory.casts : {};
+  return reasonsFor(reasonViewer(viewer), reasonTarget(viewer, target, { eyes, combat, traits }), { casts })
+    .filter(r => reasonShown(`why:${r.kind}`, state));
+}
+
 /**
  * What a viewer sees: {combat, danger, rows, now, next}. view: {gm, eyes}. Null when not in combat.
  */
@@ -157,6 +204,9 @@ export async function creatureView({ gm = game.user.isGM, eyes = null } = {}) {
     } else if (row.live && state) extra.push(...meaning(row.conditions, state));
     if (row.live && viewer && !row.friendly && !gm) extra.push(reachLine({ reach: reachOf(viewer), distance: tokenDistance(viewer, c.doc), feet: feetLeft(viewer) }));
     row.line2 = [row.line2, ...extra].filter(Boolean).join(" · ") || null;
+    // 30.14: kept apart from line2, which the combat tracker also shows.
+    row.why = row.live && viewer && !row.friendly && !gm
+      ? reasonsShown(viewer, c.doc, { eyes: mine, combat, traits: traits[c.tokenId], memory }).map(r => r.text).join(" · ") || null : null;
     row.enemy = !row.friendly;
     row.urgent = inDanger.has(row.tokenId) && !["Bloodied", "Stable"].includes(danger.find(d => d.tokenId === row.tokenId).hurt);
     row.danger = inDanger.has(row.tokenId);
@@ -179,7 +229,11 @@ export function aimInfo(t, targetId, { goal = null, useId = null } = {}) {
   const enemy = target.disposition !== 1 && !target.actor.hasPlayerOwner;
   const state = game.user.isGM ? null : hintState(t);
   const extra = state ? meaning(conditionKeys(Array.from(target.actor.statuses ?? []), { concealed: concealedOf(target.actor) }), state) : [];
-  if (enemy && !game.user.isGM) extra.push(reachLine({ reach: reachOf(t), distance: tokenDistance(t, target), feet: feetLeft(t) }));
+  if (enemy && !game.user.isGM) {
+    extra.push(reachLine({ reach: reachOf(t), distance: tokenDistance(t, target), feet: feetLeft(t) }));
+    const eyes = eyesFor(game.user);
+    extra.push(...reasonsShown(t, target, { eyes: eyes.length ? eyes : [t], combat: activeCombat() }).map(r => r.text));
+  }
   const weapon = useId ? usesFor(t, goal).find(u => u.id === useId) ?? null : null;
   const hp = target.actor.system?.attributes?.hp ?? {};
   const knock = rowLine2({ hurt: hurtWord({ hp: Number(hp.value), max: Number(hp.effectiveMax ?? hp.max), npc: target.actor.type === "npc" }), goal, weapon });
@@ -209,7 +263,7 @@ function rowHtml(r, data) {
   return `<div class="${cls}" data-fp-row="${esc(r.tokenId)}">`
     + `<button type="button" class="fp-cface" data-fp="cface" data-token="${esc(r.tokenId)}" title="${esc(r.name)}">${r.img ? `<img src="${esc(r.img)}" alt="">` : ""}</button>`
     + `<button type="button" class="fp-cwords" data-fp="cwords" data-token="${esc(r.tokenId)}" title="What you can still do about ${esc(r.name)}"><span class="fp-cline1">${esc(r.line1)}</span>`
-    + `${r.line2 ? `<small class="fp-cline2">${esc(r.line2)}</small>` : ""}</button>`
+    + `${r.line2 || r.why ? `<small class="fp-cline2">${esc([r.line2, r.why].filter(Boolean).join(" · "))}</small>` : ""}</button>`
     + `${tag ? `<span class="fp-tag">${tag}</span>` : ""}`
     + `${r.enemy && r.live ? `<button type="button" class="fp-ctarget" data-fp="ctarget" data-token="${esc(r.tokenId)}" title="Target ${esc(r.name)} (shift-click adds)" aria-label="Target ${esc(r.name)}"><i class="fa-solid fa-crosshairs"></i></button>` : ""}`
     + `</div>`;
@@ -494,11 +548,48 @@ export async function onTraits(msg) {
   await actor.setFlag(MODULE_ID, "traits", { [key]: { ...all[key], ...msg.traits } });
 }
 
+/* ---- 30.14: spells a character saw cast ---- */
+
+/** createChatMessage, in each player's browser: a public Concentration card of a creature an eye sees goes in the seen flag. */
+export async function onUsageCard(message) {
+  const combat = activeCombat();
+  if (game.user.isGM || message?.type !== "usage" || !combat?.started) return;
+  const activity = message.getAssociatedActivity?.();
+  const caster = combat.combatants.find?.(c => c.tokenId === message.speaker?.token)?.token;
+  const eyes = eyesFor(game.user, combat);
+  const actor = eyes[0]?.actor;
+  if (!activity || !caster || !actor?.isOwner) return;
+  writing = writing.catch(() => {}).then(async () => {
+    const was = memoryOf(eyes);
+    const casts = was.combat === combat.id ? was.casts ?? {} : {};
+    const next = castsNext(casts, {
+      tokenId: caster.id, spell: activity.item?.name, concentration: !!activity.duration?.concentration,
+      public: !message.whisper?.length && !message.blind, seen: seenBy(eyes, caster)
+    });
+    if (next === casts) return;
+    await actor.setFlag(MODULE_ID, "seen", { combat: combat.id, tokens: was.combat === combat.id ? was.tokens ?? {} : {}, casts: next });
+  });
+  await writing;
+  soon();
+}
+
 /* ---- releasing and learning ---- */
+
+/** The learning keys of the reasons this creature's targets' rows show. */
+function shownKinds(actor) {
+  const combat = activeCombat();
+  const viewer = Array.from(combat?.combatants ?? [], c => c.token).find(t => t?.actor?.id === actor.id);
+  if (!viewer) return [];
+  const eyes = eyesFor(game.user, combat);
+  const seen = eyes.length ? eyes : [viewer];
+  return [...new Set(Array.from(game.user.targets, o => o.document).flatMap(t => reasonsShown(viewer, t, { eyes: seen, combat }).map(r => `why:${r.kind}`)))];
+}
 
 /** A card or an attack roll of the creature: release what Flight Plan targeted; a learned condition hint counts. */
 export async function onActivity(activity) {
   if (!activity?.actor?.isOwner) return;
+  // 30.14: read the targets and their reasons before anything releases them.
+  const why = game.user.isGM || (activity.type !== "attack" && activity.item?.type !== "spell") ? [] : shownKinds(activity.actor);
   if (activity.type === "attack" && !game.user.isGM) {
     const targets = Array.from(game.user.targets, o => o.actor);
     const keys = [...new Set(targets.flatMap(a => conditionKeys(Array.from(a?.statuses ?? []))))].map(k => `cond:${k}`);
@@ -506,6 +597,7 @@ export async function onActivity(activity) {
     if (near && activity.attack?.type?.value === "melee") keys.push("knockout");
     if (keys.length) await learnHints(activity.actor, keys);
   }
+  await learnReasons(activity.actor, why);
   if (targetedByPlan() && activity.type !== "attack") releaseTargets();
 }
 
@@ -532,6 +624,7 @@ export function registerCreatureHooks() {
   hook("dnd5e.calculateDamage", onDamageCalculated);
   hook("dnd5e.applyDamage", onDamageApplied);
   hook("dnd5e.postUseActivity", onActivity);
+  hook("createChatMessage", onUsageCard);
   hook("dnd5e.rollAttackV2", () => releaseTargets());
   for (const name of ["updateCombat", "updateToken", "updateActor", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "sightRefresh"]) hook(name, soon);
   hook("deleteCombat", async combat => {

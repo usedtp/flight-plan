@@ -254,13 +254,63 @@ export function conditionWords(statuses, { concealed, exhaustion } = {}) {
 
 export const conditionLines = (statuses, o) => conditionKeys(statuses, o).map(k => CONDITION_LINES[k]);
 
-/* ---- 05f 30.14 (30E): target reasons for players. Bodies throw until the build (acceptance tests: tests/reasons.test.mjs). ---- */
+/* ---- 05f 30.14 (30E): target reasons for players ---- */
+
+const ADVANTAGE = ["blinded", "paralyzed", "restrained", "stunned", "unconscious"];
+const cap = s => String(s ?? "").replace(/^./, c => c.toUpperCase());
+const MARKS = { "hunter's mark": "Hunter's Mark", hex: "Hex" };
+/** Hex's effect on the target is named "Hexed <ability>"; Hunter's Mark keeps its name (curly apostrophe in some books). */
+const markOf = name => { const n = norm(name).replace(/\u2019/g, "'"); return /^hexed\b/.test(n) ? "Hex" : MARKS[n] ?? null; };
 
 /** Up to two reasons this viewer has to pick this target, in order mark, sneak, conc, weak, resists, type: [{ kind, text }]. */
-export function reasonsFor(viewer, target, view = {}) { throw new Error("30E reasonsFor: not built yet"); }
+export function reasonsFor(viewer, target, view = {}) {
+  const out = [];
+  const add = (kind, text) => out.push({ kind, text });
+  const has = featureSet(viewer);
+  const uses = viewer.uses ?? [];
+  const seen = new Set((target.statuses ?? []).filter(s => !(target.concealed ?? []).includes(s)));
+
+  const marks = new Set((target.effects ?? []).filter(e => e.origin === viewer.actorId).map(e => markOf(e.name)).filter(Boolean));
+  for (const m of marks) add("mark", `Your ${m} is on it: +1d6`);
+
+  const disadvantaged = ["poisoned", "blinded"].some(s => (viewer.statuses ?? []).includes(s));
+  if (has.has("sneak attack") && !disadvantaged && uses.some(u => u.kind === "weapon" && (u.finesse || u.ranged))) {
+    const ally = (target.alliesNear ?? []).find(a => !a.incapacitated);
+    const condition = ADVANTAGE.find(s => seen.has(s));
+    if (ally) add("sneak", `Sneak Attack works: ${ally.name} is next to it`);
+    else if (condition) add("sneak", `Sneak Attack works: Advantage (${cap(condition)})`);
+  }
+
+  const cast = view.casts?.[target.tokenId];
+  if (cast && target.concentrating && norm(cast) === norm(target.concentrating)) add("conc", `Concentrating on ${cast}: damage can end it`);
+
+  const traits = target.traits ?? {};
+  for (const [type, kind] of Object.entries(traits)) {
+    const row = kind === "vulnerability" ? uses.find(u => (u.damage ?? []).includes(type)) : null;
+    if (row) add("weak", `Weak to ${cap(type)}: your ${row.name}`);
+  }
+  const weapon = uses.find(u => u.kind === "weapon");
+  for (const type of weapon?.damage ?? []) {
+    if (["resistance", "immunity"].includes(traits[type])) add("resists", `Resists ${cap(type)}: your ${weapon.name}`);
+  }
+
+  const type = norm(target.type);
+  if ((type === "undead" || type === "fiend") && has.has("divine smite")) add("type", `${cap(type)}: Divine Smite +1d8`);
+  if (type === "undead" && has.has("turn undead")) add("type", "Undead: Turn Undead works");
+  return out.slice(0, 2);
+}
 
 /** Whether a reason with this key shows, under world setting coachReasons (always, ownTurn, hints) and the per player menu. */
-export function reasonShown(key, state = {}) { throw new Error("30E reasonShown: not built yet"); }
+export function reasonShown(key, state = {}) {
+  const { mode = "always", userMode = "Auto", fadeCount = 3 } = state;
+  if (userMode === "Off") return false;
+  if (mode === "hints") return hintShown(key, state);
+  if (mode === "ownTurn") return (learnedOf(state, key).n ?? 0) < fadeCount;
+  return true;
+}
 
 /** The seen flag's casts after a usage card: { [tokenId]: spell } for public Concentration cards whose speaker an eye sees now. */
-export function castsNext(casts = {}, card = {}) { throw new Error("30E castsNext: not built yet"); }
+export function castsNext(casts = {}, card = {}) {
+  const { tokenId, spell, concentration, public: open, seen } = card;
+  return tokenId && spell && concentration && open && seen ? { ...casts, [tokenId]: spell } : casts;
+}
