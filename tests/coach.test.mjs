@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { flightWorld } from "./support/world.mjs";
 
-flightWorld();
+const env = flightWorld();
 const GT = await import("../scripts/goal-tree.mjs");
 const C = await import("../scripts/coach-core.mjs");
 const T = await import("../scripts/turn-core.mjs");
@@ -151,7 +151,7 @@ test("30.3 end box: planned mode needs a step or a saved plan before the turn; n
 test("30.3 end box rows: the Action and Bonus Action rows still free, at most three", () => {
   const f = fighter();
   assert.deepEqual(C.endRows(f, left({ action: false })), ["Healing (Second Wind)"]);
-  assert.equal(C.endRows(f, left()).length, 3);
+  assert.deepEqual(C.endRows(f, left()), ["Healing (Second Wind)", "Attack", "Grapple"], "spells and items by name; a lore row is not named");
   assert.deepEqual(C.endRows(f, left({ action: false, bonus: false })), []);
 });
 
@@ -164,7 +164,8 @@ test("30.5 recharge: not listed with no use left; listed under Special action wh
   const npc = v => GT.summarise({ type: "npc", name: "Test Dragon", items: [breath(v)], system: {} });
   const rows = s => GT.level2("special", s).map(c => c.label);
   assert.ok(!all(GT.goalTree(npc(0))).some(g => g.id === "special"));
-  assert.ok(!JSON.stringify(C.stillTree(GT.goalTree(npc(0)), left(), npc(0))).includes("Fire Breath"));
+  assert.ok(!all(C.stillTree(GT.goalTree(npc(0)), left(), npc(0))).some(g => g.id === "special"), "spent: no Special action goal");
+  assert.ok(all(C.stillTree(GT.goalTree(npc(1)), left(), npc(1))).some(g => g.id === "special"), "recharged: it is there");
   assert.deepEqual(rows(npc(0)), []);
   assert.ok(goals(GT.goalTree(npc(1)), "hurt").includes("special"));
   assert.deepEqual(rows(npc(1)), ["Fire Breath"]);
@@ -181,12 +182,47 @@ test("30.5 legendary rows: other creatures' turns, value left, not Incapacitated
   assert.deepEqual(C.legendaryRows([{ ...npc, isNPC: false }], "f"), []);
 });
 
-test("30.3 and 30.5: the GM is never asked and a player sees no Legendary rows", async () => {
+/** A combat whose turn is a player's fighter with a free Second Wind, so the end box is due. */
+const dueCombat = () => ({
+  id: "c", round: 1, turn: 0, nextTurn: async () => {},
+  combatant: { token: { id: "t", isOwner: true, uuid: "Scene.s.Token.t", parent: { tokens: [], walls: [], regions: [] }, getFlag: () => undefined, _source: { x: 0, y: 0 },
+    actor: { id: "a", type: "character", name: "Test Fighter", items: [feat("Second Wind")], statuses: new Set(), effects: [], system: {} } } }
+});
+
+test("30.3 the end box holds a player's turn change, never the GM's, another user's or a change that is not a turn", async () => {
   const M = await import("../scripts/coach.mjs");
-  const combat = { id: "c", turn: 0, round: 1, combatant: { token: { isOwner: true } } };
+  M.registerCoachSettings(() => {});
+  env.setSetting("coachEndBox", "always");
+  const combat = dueCombat();
+  assert.equal(M.preEndTurn(combat, { turn: 1 }, game.user.id, { gm: false }), false, "due: held");
+  assert.equal(M.preEndTurn(combat, { round: 2 }, game.user.id, { gm: false }), false);
   assert.equal(M.preEndTurn(combat, { turn: 1 }, game.user.id, { gm: true }), true);
   assert.equal(M.preEndTurn(combat, { turn: 1 }, "someone-else", { gm: false }), true);
   assert.equal(M.preEndTurn(combat, { sort: 1 }, game.user.id, { gm: false }), true, "not a turn change");
+  env.setSetting("coachEndBox", "off");
+  assert.equal(M.preEndTurn(combat, { turn: 1 }, game.user.id, { gm: false }), true, "off");
+});
+
+test("30.3 the registered preUpdateCombat hook holds the player's own end of turn", async () => {
+  const M = await import("../scripts/coach.mjs");
+  env.setSetting("coachEndBox", "always");
+  const hooks = {};
+  const was = globalThis.Hooks;
+  const user = game.user;
+  globalThis.Hooks = { ...was, on: (name, fn) => { hooks[name] = fn; } };
+  try {
+    M.registerCoachHooks(async () => {});
+    game.user = { id: "p1", isGM: false, getFlag: () => undefined, setFlag: async () => {} };
+    assert.equal(hooks.preUpdateCombat(dueCombat(), { turn: 1 }, {}, "p1"), false);
+  } finally { globalThis.Hooks = was; game.user = user; env.setSetting("coachEndBox", "off"); }
+});
+
+test("30.5 the GM's bar lists a Legendary creature; a player's has none", async () => {
+  const M = await import("../scripts/coach.mjs");
+  const token = { id: "d", name: "Test Dragon", actor: { type: "npc", statuses: new Set(), items: [{ name: "Tail", system: { activities: [{ activation: { type: "legendary" } }] } }],
+    system: { resources: { legact: { max: 3, value: 2 } }, attributes: { hp: { value: 50 } } } } };
+  const combat = { combatants: [{ token }], combatant: { token: { id: "f" } } };
+  assert.deepEqual(M.legendaryFor(combat).map(r => r.line2), ["2 of 3 left: Tail"]);
   const user = game.user;
   game.user = { id: "p1", isGM: false };
   try { assert.deepEqual(M.legendaryFor(combat), []); } finally { game.user = user; }
