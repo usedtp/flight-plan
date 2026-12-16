@@ -8,6 +8,7 @@ const env = flightWorld();
 const core = await import("../scripts/show-core.mjs");
 const S = await import("../scripts/show.mjs");
 const { registerFeatureSettings } = await import("../scripts/features.mjs");
+const { keepFrames } = await import("../scripts/selftest-show.mjs");
 
 test("N6 showPlan: what a click shows", () => {
   const plan = o => core.showPlan({ observer: true, visible: true, hidden: false, sameScene: true, isGM: true, ...o });
@@ -210,4 +211,36 @@ test("the live numbering step renames its creatures before they join the combat 
   const src = await (await import("node:fs/promises")).readFile(new URL("../scripts/selftest-show.mjs", import.meta.url), "utf8");
   const renamed = src.indexOf('await doc.update({ name: "Test Twin" });'), joined = src.indexOf('combat.createEmbeddedDocuments("Combatant"');
   assert.ok(renamed > 0 && joined > renamed, `renamed ${renamed}, joined ${joined}`);
+});
+
+// M76: a Browser pane that is not painting draws no frames; the live suite then drives the canvas itself.
+function rig() {
+  const r = { now: 1000, frames: [], ticks: [], tick: null, ended: false };
+  r.stop = keepFrames({
+    ticker: { update: t => r.ticks.push(t) }, now: () => r.now,
+    frame: fn => r.frames.push(fn),
+    clock: fn => { r.tick = fn; return () => { r.ended = true; }; }
+  });
+  r.draw = () => r.frames.splice(0).forEach(fn => fn());
+  return r;
+}
+
+test("M76: with no frame from the page the clock drives the canvas", () => {
+  const r = rig();
+  r.now += 300; r.tick();
+  assert.deepEqual(r.ticks, [1300]);
+});
+
+test("M76: while the page draws frames the clock stays out of the way", () => {
+  const r = rig();
+  r.now += 300; r.draw(); r.now += 100; r.tick();
+  assert.deepEqual(r.ticks, []);
+});
+
+test("M76: stop ends the clock and the frame loop", () => {
+  const r = rig();
+  r.stop();
+  assert.equal(r.ended, true);
+  r.draw();
+  assert.equal(r.frames.length, 0, "no new frame is asked for");
 });

@@ -29,7 +29,7 @@ import { hideBarStep, barDrawStep, trackerMarkStep, buttonSteps, cardSteps, plan
 import { goalSteps } from "./selftest-goal-steps.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
-import { showSteps } from "./selftest-show.mjs";
+import { showSteps, keepFrames } from "./selftest-show.mjs";
 import { jumpSteps, jumpUiSteps } from "./selftest-jumps.mjs";
 import { leapSteps } from "./selftest-leaps.mjs";
 import { teleportSteps, teleportUiSteps, bookMoveSteps } from "./selftest-teleports.mjs";
@@ -228,7 +228,8 @@ function leaveRareOut(t) {
 export async function suite(t) {
   // 26.5: older steps place several creatures of one name and assert it, so this run keeps names (L6 turns it back on).
   globalThis.flightPlanKeepNames = true;
-  try { await suiteSteps(t); } finally { delete globalThis.flightPlanKeepNames; }
+  const stopFrames = keepFrames();
+  try { await suiteSteps(t); } finally { stopFrames(); delete globalThis.flightPlanKeepNames; }
 }
 
 async function suiteSteps(t) {

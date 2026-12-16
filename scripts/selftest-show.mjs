@@ -3,6 +3,28 @@
  */
 import { MODULE_ID } from "./movement-log.mjs";
 
+/**
+ * A page that is not painting (a covered or hidden Browser pane) gets no animation frames, so pans, pings and
+ * sight checks never finish, even while it still reports "visible" (M76). While the live suite runs, a worker
+ * clock (not slowed in the background) drives the canvas whenever the page has stopped doing it.
+ */
+function workerClock(fn) {
+  const url = URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 50);"], { type: "text/javascript" }));
+  const worker = new Worker(url);
+  worker.onmessage = () => fn();
+  return () => { worker.terminate(); URL.revokeObjectURL(url); };
+}
+
+/** Returns the function that stops it. */
+export function keepFrames({ ticker = globalThis.canvas?.app?.ticker, now = () => performance.now(), frame = globalThis.requestAnimationFrame?.bind(globalThis), clock = workerClock } = {}) {
+  if (!frame) return () => {}; // no page (Node tests): nothing to drive
+  let last = now(), live = true;
+  const drawn = () => { last = now(); if (live) frame(drawn); };
+  frame(drawn);
+  const end = clock(() => { if (live && now() - last > 250) ticker?.update(now()); });
+  return () => { live = false; end(); };
+}
+
 export async function showSteps(t, h) {
   const { SQ, BAR, combat, goblin, gt, view, selectToken } = h;
   const row = tokenId => {
@@ -66,9 +88,11 @@ export async function showSteps(t, h) {
     await t.until(() => off() <= SQ, () => `the map is on the goblin, ${Math.round(off())} px off (clicks or keys in the tab: ${touched}, page ${document.visibilityState})`);
   };
 
-  await t.step("Show: the Foundry page is on screen (a hidden page does not move the map)", async () => {
-    // asserts: scripts/selftest-show.mjs:71 (run condition for the pan steps below, M76)
-    t.equal(document.visibilityState, "visible", "keep the Claude app in front with the Browser pane showing");
+  await t.step("Show: the map moves, drawn by the page or by the run's own clock", async () => {
+    // asserts: scripts/selftest-show.mjs:24 (M76: the pan steps below need the canvas drawn)
+    await lookAway();
+    canvas.animatePan({ ...centre(), duration: 250 });
+    await t.until(() => off() <= SQ, () => `the pan ends, ${Math.round(off())} px off, page ${document.visibilityState}`);
   });
 
   await t.step("Show: the tracker has one Show button on each row and leaves the name to Foundry", async () => {
