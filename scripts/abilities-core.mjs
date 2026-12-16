@@ -68,7 +68,7 @@ export function masteryLine(weapon, known = []) {
 }
 
 /** The base name of a feature: "Maneuver: Trip Attack" and "Trip Attack (Battle Master)" are "trip attack". */
-const base = name => norm(name).replace(/^maneuvers?:\s*/, "").replace(/\s*\(.*\)$/, "");
+export const base = name => norm(name).replace(/^maneuvers?:\s*/, "").replace(/\s*\(.*\)$/, "");
 
 /** Rows for the features a creature has (names), and its classes (names). */
 export function featureAbilities(features = [], classes = []) {

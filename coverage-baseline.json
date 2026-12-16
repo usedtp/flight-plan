@@ -97,7 +97,7 @@
   "scripts/selftest-bar.mjs": 18,
   "scripts/selftest-checks.mjs": 3,
   "scripts/selftest-goal-steps.mjs": 25,
-  "scripts/selftest-goals-allies.mjs": 2,
+  "scripts/selftest-goals-allies.mjs": 1,
   "scripts/selftest-goals-hinder.mjs": 2,
   "scripts/selftest-goals-views.mjs": 2,
   "scripts/selftest-goals.mjs": 2,

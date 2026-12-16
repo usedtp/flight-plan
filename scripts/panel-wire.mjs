@@ -6,7 +6,6 @@ import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
 import { changeElevation, clearAll, isPlanning, newLeg, nextLeg, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, openBringMenu, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, setSight, reopenGoal, setWhen, setTrigger, setTriggerText, goalState } from "./planner.mjs";
 import { openTeleportMenu } from "./teleport.mjs";
-import { pendingAttack } from "./attacks.mjs";
 import { openCompelMenu } from "./compel.mjs";
 import { postCheckCard } from "./checks.mjs";
 import { openReport } from "./report.mjs";
@@ -53,19 +52,6 @@ async function startGoal(tokenDoc, goal) {
   startPlanning(tokenDoc, () => renderPanel());
   setGoal(goal);
   record("goal", { token: tokenDoc.uuid, goal, who: game.user.name });
-  return renderPanel();
-}
-
-/** 05 29.2: the next attack of this turn: the Attack goal again, with the same weapon and target picked. */
-export async function openNextAttack(tokenDoc) {
-  const more = pendingAttack(tokenDoc);
-  if (!more) return;
-  startPlanning(tokenDoc, () => renderPanel());
-  setGoal("attack");
-  // The setters toggle: a weapon already picked for you stays picked.
-  if (more.use && goalState()?.pick.use !== more.use) setGoalUse(more.use);
-  if (more.target) setGoalTarget(more.target);
-  record("goal", { token: tokenDoc.uuid, goal: "attack", who: game.user.name });
   return renderPanel();
 }
 
@@ -174,7 +160,6 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   }
   on("goaldash", () => toggleGoalDash());
   on("plan", () => startPlanning(t, () => renderPanel()));
-  on("nextattack", () => openNextAttack(t));
   on("undo", () => undoPoint());
   on("leg", () => newLeg());
   on("wipe", () => clearAll());
@@ -223,14 +208,14 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
     drop: () => ask("dropProne", "Drop prone"), standUp: () => ask("standUp", "Stand up"), mount: () => mountNow(t), dismount: () => dismountNow(rider ?? t)
   };
   for (const b of el.querySelectorAll("[data-fp=wact]")) b.addEventListener("click", () => log().guard("panel.wact", async () => {
-    if (isPlanning()) await stopPlanning(true);
+    if (isPlanning()) await stopPlanning(true, { finished: true });
     return act[b.dataset.act]?.(b);
   }));
   for (const b of el.querySelectorAll("[data-fp=xwho]")) b.addEventListener("click", () => log().guard("panel.xwho", () => setExplore("who", b.dataset.token)));
   for (const b of el.querySelectorAll("[data-fp=xspot]")) b.addEventListener("click", () => log().guard("panel.xspot", () => setExplore("spot", b.dataset.spot)));
   for (const b of el.querySelectorAll("[data-fp=xact]")) b.addEventListener("click", () => log().guard("panel.xact", async () => {
     const { act: what, skill, target, how } = b.dataset;
-    if (isPlanning()) await stopPlanning(true);
+    if (isPlanning()) await stopPlanning(true, { finished: true });
     return what === "urge" ? requestUrge(t, target, how) : t.actor.rollSkill({ skill });
   }));
   on("lower", () => changeElevation(-canvas.grid.distance));

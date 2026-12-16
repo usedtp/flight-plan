@@ -9,6 +9,7 @@ import { usesFor } from "./goals.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { setMaster } from "./selftest-master.mjs";
+import { turnFor } from "./turn-core.mjs";
 
 export async function allySteps(t, h, g) {
   const { BAR, SQ, cleanStep, clickMap, fighter, ft, goblin, gt, place, press, shown, until, pressKey, equip, useId, idsIn, rowText, status, get, fullMove, hq, square } = g;
@@ -227,14 +228,14 @@ export async function allySteps(t, h, g) {
     } finally { for (const i of made) await i.delete(); }
   }, { proposals: false });
 
-  await h.layoutStep("Goals bar: the mastered weapon row says its mastery; with Extra Attack it counts Attack 1 of 2 and offers Attack 2", async () => {
-    // asserts: scripts/panel-items.mjs:155 (fp-l3), :258 (nextattack), scripts/panel.mjs:56 (With pill), scripts/attacks.mjs:28 (recordAttack), :37 (pendingAttack)
+  await h.layoutStep("Goals bar: the mastered weapon row says its mastery; with Extra Attack it counts Attack 1 of 2, and the turn row lists the turn", async () => {
+    // asserts: scripts/panel-items.mjs:154, scripts/panel.mjs:57, scripts/panel.mjs:92, scripts/attacks.mjs:13, scripts/turn.mjs:82, scripts/turn.mjs:110, scripts/turn.mjs:139, scripts/turn-panel.mjs:25, scripts/turn-panel.mjs:66
     const before = [...(fighter.system.traits?.weaponProf?.mastery?.value ?? [])];
     const made = [...await equip(fighter, ["Warhammer", "Club"]), ...await t.items(fighter, "dnd5e.classes24", ["Extra Attack"])];
     try {
       await h.fresh();
       await fighter.update({ "system.traits.weaponProf.mastery.value": ["warhammer"] });
-      await ft.unsetFlag("flight-plan", "nextAttack");
+      await ft.unsetFlag("flight-plan", "turn");
       await h.selectToken(ft); // the bar does not redraw when an item is added
       await press(t, "goal-attack");
       await until(() => document.querySelector(`${BAR} [data-fp="use"]`), () => `With row on the bar (bar shows: ${shown()})`);
@@ -248,19 +249,137 @@ export async function allySteps(t, h, g) {
       await press(t, "use", `[data-fp="use"][data-use="${useId("Warhammer").id}"]`);
       await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
       await press(t, "apply");
-      await until(() => hq('[data-fp="nextattack"]'), () => `the next attack on the bar (bar shows: ${shown()})`);
-      t.equal(hq('[data-fp="nextattack"]').textContent, "Attack 2 of 2: Test Goblin", "next attack row");
-      await press(t, "nextattack");
+      const labels = () => [...document.querySelectorAll(`${BAR} .fp-step-label`)].map(x => x.textContent);
+      const want = ["Attack 1 of 2, Test Goblin", "Next: If you hit: Push 10 ft", "Attack 2 of 2, Test Goblin"];
+      await h.waitIs(t, "the turn row after Apply", labels, want);
+      const row0 = hq('[data-fp="turnrow"]');
+      t.ok(row0.offsetParent && (row0.compareDocumentPosition(hq("[data-fp-ask]")) & Node.DOCUMENT_POSITION_FOLLOWING), "the turn row is above What do you want to do?");
+      const chips = () => [...document.querySelectorAll(`${BAR} .fp-step`)];
+      t.ok(chips()[0].querySelector(".fa-check") && !chips()[0].querySelector('[data-fp="stepx"]'), "the made attack has a check and no x");
+      t.ok(chips()[1].querySelector('[data-fp="stepx"]')?.offsetParent && chips()[2].querySelector('[data-fp="stepx"]')?.offsetParent, "steps still to do have an x");
+      // A drop that breaks a rule slides back with one line.
+      const data = new DataTransfer();
+      chips()[1].dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: data }));
+      chips()[0].dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+      await h.waitIs(t, "the drag rule's line", () => hq("[data-fp-refused]")?.textContent ?? "", "If you hit: Push 10 ft needs Attack 1 of 2 before it.");
+      t.equal(labels().join(" | "), want.join(" | "), "nothing moved");
+      // Pressing a step still to do opens its goal with the picks kept.
+      await press(t, "step", `[data-fp="step"][data-step="${chips()[2].dataset.step}"]`);
       await until(() => hq(".fp-row[data-row=\"what\"] .fp-pill")?.textContent === "With what · Attack 2 of 2", () => `Attack again (bar shows: ${shown()})`);
+      t.ok(!hq('[data-fp="turnrow"]'), "no turn row while planning");
       t.equal(row("Warhammer")?.getAttribute("aria-pressed"), "true", "the same weapon is picked");
       t.equal(hq(`[data-fp="aim"][data-token="${gt.id}"]`)?.getAttribute("aria-pressed"), "true", "the same target is picked");
       await press(t, "apply");
-      await until(() => !hq('[data-fp="apply"]') && !hq('[data-fp="nextattack"]'), () => `both attacks made, no row (bar shows: ${shown()})`);
+      await until(() => chips().length === 3 && chips()[2].querySelector(".fa-check"), () => `the second attack made (bar shows: ${shown()})`);
     } finally {
       if (isPlanning()) await stopPlanning(false); // a failed step leaves the planner open
-      await ft.unsetFlag("flight-plan", "nextAttack");
+      await ft.unsetFlag("flight-plan", "turn");
       await fighter.update({ "system.traits.weaponProf.mastery.value": before });
       for (const i of made) await i.delete();
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Turn row: the roll fills hit or miss, asks with no target, redraws when the target moves or is Prone, x removes", async () => {
+    // asserts: scripts/turn.mjs:146, scripts/turn.mjs:179, scripts/turn.mjs:135, scripts/turn.mjs:134, scripts/turn-core.mjs:221, scripts/turn-core.mjs:254, scripts/turn-core.mjs:205, scripts/turn-core.mjs:294, scripts/turn-panel.mjs:17, scripts/turn-panel.mjs:25
+    const before = { mastery: [...(fighter.system.traits?.weaponProf?.mastery?.value ?? [])], str: fighter.system.abilities.str.value, ac: foundry.utils.deepClone(goblin._source.system.attributes.ac) };
+    const made = [...await equip(fighter, ["Warhammer", "Greatsword"]), ...await t.items(fighter, "dnd5e.classes24", ["Extra Attack"])];
+    // This turn's steps only: after a new turn the flag keeps the old row until the next goal is written, and a wait
+    // on the raw flag passes on it at once (batch D d2f5c87: the roll ran before the row was there).
+    const steps = () => turnFor(ft, game.combat).steps;
+    const ifHit = () => steps().find(s => s.kind === "ifHit");
+    const chip = id => hq(`.fp-step[data-step="${id}"]`);
+    const chipWords = id => chip(id)?.querySelector(".fp-step-label")?.textContent ?? "";
+    const goblinAc = flat => goblin.update({ "system.attributes.ac": { calc: "flat", flat } });
+    // Table Check asks first when there is no target or it is out of reach: rollAttack returns at once and rolls on Continue.
+    // WM5E asks which way to push after a hit: closed here, the step moves the goblin itself.
+    const roll = async (name, die) => {
+      t.fixDice(die);
+      const activity = fighter.items.get(useId(name).id).system.activities.contents.find(a => a.type === "attack");
+      let fired = false;
+      const hook = Hooks.once("dnd5e.rollAttackV2", () => { fired = true; });
+      const done = activity.rollAttack({}, { configure: false });
+      try {
+        for (let i = 0; i < 50 && !fired; i++) {
+          for (const app of foundry.applications.instances.values()) {
+            if (app.title !== "Check your targets") continue;
+            [...app.element?.querySelectorAll("button[data-action]") ?? []].find(b => b.textContent.trim() === "Continue")?.click();
+          }
+          await new Promise(r => setTimeout(r, 200));
+        }
+        await done;
+        t.ok(fired, `${name} attack rolled`);
+      } finally { Hooks.off("dnd5e.rollAttackV2", hook); }
+      await new Promise(r => setTimeout(r, 1500));
+      for (const app of foundry.applications.instances.values()) if (/: direction$/.test(app.title ?? "")) await app.close();
+    };
+    const attack = async name => {
+      await h.selectToken(ft);
+      await press(t, "goal-attack");
+      await until(() => hq('[data-fp="use"]'), () => `With row on the bar (bar shows: ${shown()})`);
+      await press(t, "use", `[data-fp="use"][data-use="${useId(name).id}"]`);
+      await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+    };
+    try {
+      await h.fresh();
+      await fighter.update({ "system.traits.weaponProf.mastery.value": ["warhammer", "greatsword"], "system.abilities.str.value": 16 });
+      await goblinAc(15);
+      // 15 ft apart: Attack with a move to the square beside it.
+      await place(gt, 4, 5);
+      await attack("Warhammer");
+      await clickMap(3, 5);
+      await press(t, "apply");
+      await until(() => steps().length === 4, () => `Move, Attack, If you hit, Attack: ${JSON.stringify(steps())}`);
+      t.equal(steps().map(s => s.kind).join(" "), "move attack ifHit attack", "the steps of the turn");
+      const [move, first, hit, second] = steps().map(s => s.id);
+      await h.waitIs(t, "the planned move", () => chipWords(move), "Next: Move 10 ft");
+      gt.object.setTarget(true, { releaseOthers: true });
+      await roll("Warhammer", 0.22);
+      await until(() => steps().find(s => s.id === first)?.result === "hit", () => `attack 1 is a hit: ${JSON.stringify(steps())}`);
+      await h.waitIs(t, "If you hit, until the push lands", () => chipWords(hit), "Push 10 ft (WM5E)");
+      await place(gt, 6, 5);
+      await until(() => ifHit()?.done, () => `the push landed when the goblin moved: ${JSON.stringify(ifHit())}`);
+      await h.waitIs(t, "the move follows the goblin, 5 ft short of it", () => chipWords(move), "Next: Move 20 ft");
+      t.ok(!chip(second).textContent.includes("Out of reach"), `no Out of reach with the move planned: "${chip(second).textContent}"`);
+      await gt.actor.toggleStatusEffect("prone", { active: true });
+      await h.waitIs(t, "the Prone line", () => chip(second)?.querySelector(".fp-step-note")?.textContent ?? "", "Prone: Advantage within 5 ft, Disadvantage farther");
+      await gt.actor.toggleStatusEffect("prone", { active: false });
+      await h.waitIs(t, "the Prone line goes", () => (chip(second) ? chip(second).querySelector(".fp-step-note")?.textContent ?? "" : "no chip"), "");
+      await press(t, "stepx", `[data-fp="stepx"][data-step="${move}"]`);
+      await until(() => !steps().some(s => s.kind === "move") && !chip(move), () => `the move is gone: ${JSON.stringify(steps())}`);
+      await h.waitIs(t, "no move left: out of reach", () => chip(second)?.querySelector(".fp-step-red")?.textContent ?? "", "Out of reach: move first");
+
+      // A new turn clears the row. A miss with a Graze weapon.
+      await h.fresh();
+      await h.selectToken(ft);
+      await until(() => hq('[data-fp="turnrow"]') && !hq(".fp-step"), () => `the row is empty at the turn start (bar shows: ${shown()})`);
+      await goblinAc(16);
+      await attack("Greatsword");
+      await press(t, "apply");
+      await until(() => ifHit(), () => `the Graze step: ${JSON.stringify(steps())}`);
+      gt.object.setTarget(true, { releaseOthers: true });
+      await roll("Greatsword", 0.53);
+      await h.waitIs(t, "the miss", () => chipWords(ifHit().id), "Missed. Graze: 3 damage");
+      t.ok(!steps().at(-1).done, "the next attack is still to do");
+
+      // No target: the step asks.
+      await h.fresh();
+      await attack("Warhammer");
+      await press(t, "apply");
+      await until(() => ifHit(), () => `the If you hit step: ${JSON.stringify(steps())}`);
+      gt.object.setTarget(false, {});
+      await roll("Warhammer", 0.22);
+      await until(() => hq('[data-fp="ifhit-yes"]')?.offsetParent && hq('[data-fp="ifhit-no"]')?.offsetParent, () => `Hit and Missed buttons (bar shows: ${shown()})`);
+      await press(t, "ifhit-no");
+      await until(() => ifHit()?.result === "miss", () => `pressed Missed: ${JSON.stringify(ifHit())}`);
+    } finally {
+      if (isPlanning()) await stopPlanning(false);
+      gt.object?.setTarget(false, {});
+      await gt.actor.toggleStatusEffect("prone", { active: false });
+      await ft.unsetFlag("flight-plan", "turn");
+      await goblin.update({ "system.attributes.ac": before.ac, "system.attributes.hp.value": goblin.system.attributes.hp.max });
+      await fighter.update({ "system.traits.weaponProf.mastery.value": before.mastery, "system.abilities.str.value": before.str });
+      for (const i of made) await i.delete();
+      await h.fresh();
     }
   }, { proposals: false });
 

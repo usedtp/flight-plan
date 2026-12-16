@@ -17,7 +17,7 @@ export function goalContext(t, h) {
   const pressKey = h.key;
   const key = s => `${s.x / SQ},${s.y / SQ}`;
   // The planner's own wall and creature constraint, so these steps run the path the bar runs (reviewer, M14).
-  const lit = (goal, o = {}) => litSquares(ft, { goal, budget: remainingFor(ft, ["walk"]) + (o.dash ? 30 : 0), gm: false, constrain: plannerConstrain(ft), ...o });
+  const lit = (goal, o = {}) => litSquares(ft, { goal, budget: remainingFor(ft, ["walk"]) + (o.dash ? 30 : 0), gm: false, constrain: plannerConstrain(ft), timeBudget: 60000, ...o });
   const keys = l => l.map(key).sort().join(" ");
   const shadeAt = (l, col, row) => l.find(s => key(s) === `${col},${row}`)?.shade ?? "none";
   const around = (c, r) => [-1, 0, 1].flatMap(dx => [-1, 0, 1].map(dy => [c + dx, r + dy])).filter(([x, y]) => x !== c || y !== r).map(([x, y]) => `${x},${y}`).sort().join(" ");
