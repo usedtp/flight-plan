@@ -25,6 +25,8 @@ test("30.15 style from the stat block: Mindless, Pack, Cunning, Instinct, Leader
   assert.equal(N.styleOf({ ...goblin, sameName: 3 }), "pack", "three or more of the same name in the fight");
   assert.equal(N.styleOf({ ...captain, helpsAllies: true }), "leader", "an activity that targets allies");
   assert.equal(N.styleOf({ ...zombie, type: "beast" }), "instinct", "Int 3 beast is not mindless");
+  assert.equal(N.styleOf({ ...zombie, helpsAllies: true }), "mindless", "Mindless comes before Leader");
+  assert.equal(N.styleOf({ ...wolf, helpsAllies: true }), "leader", "Leader comes before Pack");
 });
 
 test("30.15 the GM's style for a kind wins over the guess, and only for that kind", () => {
@@ -43,6 +45,8 @@ test("30.16 flee by the DMG 2024 Fight or Flight rule, Wisdom 7 or less waits fo
   assert.equal(N.fleeCheck({ ...base, hurt: "Hurt", frightened: true }), false, "not Bloodied");
   assert.equal(N.fleeCheck({ ...base, hurt: "Near death" }), true, "Near death counts as Bloodied");
   assert.equal(N.fleeCheck({ ...base, wis: 6 }), false, "Wis 6: not yet");
+  assert.equal(N.fleeCheck({ ...base, wis: 7 }), false, "Wis 7 is still 7 or less");
+  assert.equal(N.fleeCheck({ ...base, wis: 8 }), true, "Wis 8 knows when to flee");
   assert.equal(N.fleeCheck({ ...base, wis: 6, hurt: "Near death" }), true, "Wis 6: at Near death");
   assert.equal(N.fleeCheck({ ...base, style: "mindless", hurt: "Near death", frightened: true }), false, "Mindless never");
 });
@@ -53,6 +57,7 @@ test("30.16 goal: Retreat when fleeing, a ready save feature on 2 or more, a Lea
   assert.equal(N.suggestGoal({ style: "instinct", flee: false, special: { ready: true, best: 1 } }), "attack", "one target: not worth it");
   assert.equal(N.suggestGoal({ style: "instinct", flee: false, special: { ready: false, best: 4 } }), "attack", "not recharged");
   assert.equal(N.suggestGoal({ style: "leader", flee: false, allyRow: "row:Leadership" }), "row:Leadership");
+  assert.equal(N.suggestGoal({ style: "leader", flee: true, allyRow: "row:Leadership" }), "retreat", "fleeing comes first, also for a Leader");
   assert.equal(N.suggestGoal({ style: "cunning", flee: false, allyRow: "row:Leadership" }), "attack", "only a Leader puts allies first");
 });
 
@@ -82,6 +87,7 @@ test("30.16 target: Mindless and low-Wisdom Instinct take the nearest; Wisdom 12
   const lone = enemy("Cleric", { distance: 10, alone: true });
   assert.deepEqual(N.suggestTarget({ style: "mindless", wis: 6 }, [hurt, near]), { tokenId: "fighter", reason: "nearest" });
   assert.deepEqual(N.suggestTarget({ style: "instinct", wis: 7 }, [hurt, near]), { tokenId: "fighter", reason: "nearest" });
+  assert.deepEqual(N.suggestTarget({ style: "instinct", wis: 11 }, [hurt, near]), { tokenId: "fighter", reason: "nearest" }, "Wis 11 is still 11 or less");
   assert.deepEqual(N.suggestTarget({ style: "instinct", wis: 12 }, [near, lone, hurt]), { tokenId: "rogue", reason: "Bloodied" });
   assert.deepEqual(N.suggestTarget({ style: "instinct", wis: 12 }, [near, lone]), { tokenId: "cleric", reason: "alone" });
 });
@@ -97,15 +103,18 @@ test("30.16 style line on the suggested goal row", () => {
   assert.equal(N.styleLine("mindless", { int: 3, wis: 6 }), "Mindless style: Int 3, Wis 6");
 });
 
-test("30.15 settings: npcStyles (world object) and npcSuggest (on by default) are registered", async () => {
+test("30.15 settings: npcStyles (world object) and npcSuggest (on by default) are registered, through add() or a plain register", async () => {
   const fs = await import("node:fs");
   const src = fs.readdirSync(new URL("../scripts/", import.meta.url)).filter(f => f.endsWith(".mjs"))
     .map(f => fs.readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8")).join("\n");
-  const styles = src.match(/register\(MODULE_ID, "npcStyles", \{[\s\S]*?\}\);/);
-  assert.ok(styles, "npcStyles registered");
-  assert.match(styles[0], /scope: "world"/);
-  assert.match(styles[0], /type: Object/);
-  const suggest = src.match(/register\(MODULE_ID, "npcSuggest", \{[\s\S]*?\}\);/);
-  assert.ok(suggest, "npcSuggest registered");
-  assert.match(suggest[0], /default: true/);
+  const call = key => {
+    const at = src.search(new RegExp(`(?:register\\(MODULE_ID, |add\\()"${key}", \\{`));
+    assert.ok(at >= 0, `${key} registered`);
+    return src.slice(at, src.indexOf("});", at) + 3);
+  };
+  const styles = call("npcStyles");
+  assert.match(styles, /type: Object/, styles);
+  assert.match(styles, /default: \{\}/, styles);
+  assert.ok(!/scope: "client"/.test(styles), `world scope (add() gives world): ${styles}`);
+  assert.match(call("npcSuggest"), /default: true/);
 });

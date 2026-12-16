@@ -639,22 +639,27 @@ export async function allySteps(t, h, g) {
   });
 
   /* ---- 05f 30.15, 30.16 (30F): the GM's NPC style and suggestion ---- */
-  /** A wolf pair: Test Wolf (Int 3, Wis 12, Bite, Pack Tactics) 10 ft from the fighter, Test Wolf 2 next to the fighter. */
+  /** Wolves: Test Wolf (Int 3, Wis 12, Speed 40, Bite, Pack Tactics) 15 ft from the fighter, Test Wolf 2 (another kind) next to it, and
+   *  a second token of Test Wolf's own actor (same kind) far off. The wolves' enemies are the friendly tokens in the combat: only the fighter
+   *  (h.ally is not in the combat; Test Goblin is hostile like the wolves). */
   const withWolves = async fn => {
     const made = [], joined = [];
     const styles = foundry.utils.deepClone(game.settings.get(MODULE_ID, "npcStyles") ?? {});
     try {
-      for (const [name, x] of [["Test Wolf", 5], ["Test Wolf 2", 3]]) {
-        const actor = await t.actor({ name, type: "npc", system: { abilities: { int: { value: 3 }, wis: { value: 12 } }, details: { type: { value: "beast" } }, attributes: { hp: { value: 11, max: 11 } } } });
-        await actor.createEmbeddedDocuments("Item", [
-          { type: "weapon", name: "Bite", system: { type: { value: "natural" }, damage: { base: { number: 1, denomination: 6, types: ["piercing"] } }, equipped: true } },
-          { type: "feat", name: "Pack Tactics", system: { type: { value: "monster" } } }
-        ]);
-        made.push(await t.token(actor, { x: x * SQ, y: 2 * SQ }));
-      }
+      await h.fresh();
+      const sys = { abilities: { int: { value: 3 }, wis: { value: 12 } }, details: { type: { value: "beast" } }, attributes: { hp: { value: 11, max: 11 }, movement: { walk: 40 } } };
+      const items = [
+        { type: "weapon", name: "Bite", system: { type: { value: "natural" }, damage: { base: { number: 1, denomination: 6, types: ["piercing"] } }, equipped: true } },
+        { type: "feat", name: "Pack Tactics", system: { type: { value: "monster" } } }
+      ];
+      const wolfActor = await t.actor({ name: "Test Wolf", type: "npc", system: sys });
+      const wolf2Actor = await t.actor({ name: "Test Wolf 2", type: "npc", system: sys });
+      for (const a of [wolfActor, wolf2Actor]) await a.createEmbeddedDocuments("Item", items);
+      made.push(await t.token(wolfActor, { x: 5 * SQ, y: 2 * SQ }), await t.token(wolf2Actor, { x: 3 * SQ, y: 2 * SQ }), await t.token(wolfActor, { x: 12 * SQ, y: 12 * SQ }));
       joined.push(...await h.combat.createEmbeddedDocuments("Combatant", made.map(d => ({ tokenId: d.id, sceneId: d.parent.id, actorId: d.actorId, initiative: 2 }))));
-      await place(ft, 2, 2); // Test Wolf 2 at 3,2 is next to it; Test Wolf at 5,2 is 15 ft away
-      await fn(made[0], made[1]);
+      await place(ft, 2, 2); // Test Wolf 2 at 3,2 is next to it; Test Wolf at 5,2 is 15 ft away, in reach after a 40 ft move
+      t.ok(!Array.from(h.combat.combatants).some(c => c.tokenId === h.ally.id), "the test ally is not in the combat");
+      await fn(made[0], made[1], made[2]);
     } finally {
       await game.settings.set(MODULE_ID, "npcStyles", styles);
       await h.combat.deleteEmbeddedDocuments("Combatant", joined.map(c => c.id));
@@ -686,20 +691,26 @@ export async function allySteps(t, h, g) {
     });
   });
 
-  await h.layoutStep("NPC suggestion: the GM picks Cunning for wolves from the style words, and every wolf follows", async () => {
+  await h.layoutStep("NPC suggestion: the GM picks Cunning for Test Wolf's kind from the style words; its other token follows, Test Wolf 2 keeps Pack", async () => {
     // asserts: (30F build fills these: the style menu and npcStyles)
-    await withWolves(async (wolf, wolf2) => {
+    const words = () => hq('[data-fp="npcstyle"]')?.textContent ?? "";
+    await withWolves(async (wolf, wolf2, wolfTwin) => {
       await h.turnOf(wolf);
       await h.selectToken(wolf);
-      await until(() => hq('[data-fp="npcstyle"]')?.offsetParent, () => `the style words (bar shows: ${shown()})`);
+      await until(() => hq('[data-fp="npcstyle"]')?.offsetParent && words().includes("Pack style"), () => `the style words "${words()}" (bar shows: ${shown()})`);
       hq('[data-fp="npcstyle"]').click();
       await until(() => hq('[data-fp="npcstyle-pick"][data-style="cunning"]')?.offsetParent, () => `the style menu (bar shows: ${shown()})`);
       t.equal(Array.from(document.querySelectorAll(`${BAR} [data-fp="npcstyle-pick"]`), b => b.dataset.style).join(","), "auto,mindless,instinct,pack,cunning,leader", "menu choices");
       hq('[data-fp="npcstyle-pick"][data-style="cunning"]').click();
       const kind = wolf.actor._stats?.compendiumSource ?? wolf.actor.name;
       await until(() => game.settings.get(MODULE_ID, "npcStyles")?.[kind] === "cunning", () => `npcStyles: ${JSON.stringify(game.settings.get(MODULE_ID, "npcStyles"))} (kind ${kind})`);
-      await until(() => hq('[data-fp="npcstyle"]')?.textContent.includes("Cunning style"), () => `style words: "${hq('[data-fp="npcstyle"]')?.textContent}"`);
-      t.notEqual(wolf2.actor.name, wolf.actor.name, "Test Wolf 2 is another kind: its own style stays");
+      await until(() => words().includes("Cunning style"), () => `style words after the pick: "${words()}"`);
+      await h.turnOf(wolfTwin);
+      await h.selectToken(wolfTwin);
+      await until(() => words().includes("Cunning style"), () => `the same kind's other token: "${words()}" (bar shows: ${shown()})`);
+      await h.turnOf(wolf2);
+      await h.selectToken(wolf2);
+      await until(() => words().includes("Pack style"), () => `Test Wolf 2, another kind, keeps Pack: "${words()}" (bar shows: ${shown()})`);
     });
   });
 
