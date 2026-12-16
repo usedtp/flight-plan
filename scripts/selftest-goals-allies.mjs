@@ -855,8 +855,9 @@ export async function allySteps(t, h, g) {
       joined = await h.combat.createEmbeddedDocuments("Combatant", tokens.map(d => ({ tokenId: d.id, sceneId: d.parent.id, actorId: d.actorId, initiative: 1 })));
       await game.settings.set(MODULE_ID, "creatureList", "card");
       await h.selectToken(ft);
-      const others = Array.from(h.combat.combatants).filter(c => c.tokenId !== ft.id && !c.hidden).length;
+      const others = Array.from(h.combat.combatants).filter(c => c.tokenId !== ft.id && c.token?.actor).length; // the GM lists hidden ones too
       await until(() => cardRowCount() === 6, () => `six rows on the card: ${cardRowCount()} (bar shows: ${shown()})`);
+      t.ok(card().offsetParent, "the card is on screen");
       t.equal(card().querySelector('[data-fp="cmore"]')?.textContent.trim(), `+${others - 6} more`, `the rest of ${others}`);
       t.ok(!win(), "no window opened by the card");
       card().querySelector('[data-fp="cmore"]').click();
@@ -888,7 +889,7 @@ export async function allySteps(t, h, g) {
       await h.fresh();
       await gt.actor.update({ "system.attributes.hp.max": 7, "system.attributes.hp.value": 3 });
       await place(gt, 7, 5);
-      wall = await sightWallAt([4, 0, 4, 10]);
+      wall = await sightWallAt([4, 0, 4, 12]);
       await fighter.unsetFlag(MODULE_ID, "seen");
       await game.settings.set(MODULE_ID, "creatureList", "tracker");
       await viewAs({ gm: false, eyes: [ft] });
