@@ -175,6 +175,8 @@ const NO_BOX = ["movement", "hazard", "retreat", "cover", "prone", "standUp", "m
 
 /** The first row of this goal that takes the Action or Bonus Action and is free, or null when it has no rows. */
 export function itemRowFor(goal, summary, left) {
+  // Only spells, items and a stat block's actions have a row to name; a lore or a how is not a thing to use.
+  if (!SPELL_GOALS.includes(goal) && goal !== "special") return null;
   for (const c of level2(goal, summary)) {
     const row = (goal === "special" ? [c] : level3(goal, c.id, summary)).find(r => (r.when === "Action" || r.when === "Bonus Action") && pays(r.when, left));
     if (row) return row;
