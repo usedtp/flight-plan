@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { flightWorld } from "./support/world.mjs";
+import { settle } from "./support/settle.mjs";
 
 const env = flightWorld();
 const GT = await import("../scripts/goal-tree.mjs");
@@ -201,6 +202,23 @@ test("30.3 the end box holds a player's turn change, never the GM's, another use
   assert.equal(M.preEndTurn(combat, { sort: 1 }, game.user.id, { gm: false }), true, "not a turn change");
   env.setSetting("coachEndBox", "off");
   assert.equal(M.preEndTurn(combat, { turn: 1 }, game.user.id, { gm: false }), true, "off");
+});
+
+test("30.3 End turn in the box moves the turn without asking again", async () => {
+  const M = await import("../scripts/coach.mjs");
+  env.setSetting("coachEndBox", "always");
+  const was = foundry.applications.api.DialogV2;
+  foundry.applications.api.DialogV2 = { wait: async () => "end" };
+  const combat = dueCombat();
+  let second;
+  combat.nextTurn = async () => { second ??= M.preEndTurn(combat, { turn: 1 }, game.user.id, { gm: false }); };
+  try {
+    assert.equal(M.preEndTurn(combat, { turn: 1 }, game.user.id, { gm: false }), false, "asks first");
+    await settle();
+    assert.equal(second, true, "its own nextTurn passes");
+    assert.equal(M.preEndTurn(combat, { turn: 1 }, game.user.id, { gm: false }), false, "the next turn asks again");
+    await settle();
+  } finally { foundry.applications.api.DialogV2 = was; env.setSetting("coachEndBox", "off"); }
 });
 
 test("30.3 the registered preUpdateCombat hook holds the player's own end of turn", async () => {
