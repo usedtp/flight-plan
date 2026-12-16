@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.57.0
+- **Spell areas:** Plant Growth and Wall of Thorns cost 4 ft a foot. Entering an area that asks for a save (Moonbeam, Web, Grease and others) stops the move on its first square, once a turn. Spike Growth counts the damage dice. Difficult Terrain is added when the spell's data lacks it. Clouds move away from the caster, auras move with them.
+- **Spell walls:** Wall of Force, Stone and Ice, Prismatic and Wind Wall, Forcecage, Resilient Sphere, Antilife Shell, Tiny Hut, Magic Circle and Hallow stop the creatures they block, forced moves too.
+- **Token size:** when a creature's size changes (Large Form, Enlarge/Reduce and the like) Flight Plan checks the room: it moves the grown token to a spot that fits, or says there is none.
+
 ## 0.56.0
 - **Teleports:** Portal Jumper, Portal Jump, Boots of the Winding Path, Djinni's Escape, Inspired Eclipse, Shadow of the New Moon, Bloodthirst, Ingenious Movement, Greater Mark of Passage, Safe Haven and Dueling Ground. Some cost movement or work once a turn. Antimagic areas stop teleports.
 - **Swaps:** Benign Transposition, Fiendish Swap, Vigilant Guardian and Tag Team.

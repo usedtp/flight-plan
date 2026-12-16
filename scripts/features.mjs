@@ -2,6 +2,8 @@
  * Wiring for Reaction tracking, check cards, GM overrides and house rules.
  * Kept in one place so main.mjs and a pre-release dry run connect the same things.
  */
+import { chooseForArea, letPass, registerSpellAreaHooks } from "./spell-areas.mjs";
+import { registerSizeHooks } from "./size.mjs";
 import { deleted } from "./compat.mjs";
 import { addShowControls, onCombatantCreated } from "./show.mjs";
 import { FAMILIAR_SIGHT_CHOICES } from "./familiar-sight-core.mjs";
@@ -402,6 +404,8 @@ export function registerFeatureButtons() {
   handlers["fp-check-accept"] = m => accept(m);
   handlers["fp-check-resolve"] = gmOnly(m => resolveNow(m));
   handlers["fp-hit"] = gmOnly(m => confirmHit(m));
+  handlers["fp-area-choose"] = gmOnly(m => chooseForArea(m));
+  handlers["fp-barrier-pass"] = gmOnly(m => letPass(m));
   handlers["fp-aura"] = gmOnly(async m => {
     const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
     if (t) await chooseDesignated(t);
@@ -615,4 +619,7 @@ export function registerFeatureHooks(rerender = () => {}) {
     await Promise.all(tokens.map(async t => { await clearOverride(t); await clearEffects(t); }));
     await dropFlags(tokens, COMBAT_FLAGS);
   });
+  // Last: tests and the hooks above keep their order.
+  registerSpellAreaHooks(hook);
+  registerSizeHooks(hook);
 }

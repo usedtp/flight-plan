@@ -23,8 +23,8 @@
     "rare": true
   },
   "spells": {
-    "files": ["scripts/selftest-spells.mjs", "scripts/spells.mjs", "scripts/spell-core.mjs", "scripts/extra.mjs", "scripts/ready-core.mjs", "scripts/compel.mjs", "scripts/constraints.mjs", "scripts/fear.mjs", "scripts/sources.mjs", "scripts/companions.mjs", "scripts/companion-core.mjs", "scripts/areas.mjs", "scripts/game-clock.mjs", "scripts/class-features.mjs", "scripts/class-features-core.mjs"],
-    "node": ["tests/spells.test.mjs", "tests/companions.test.mjs", "tests/game-clock.test.mjs", "tests/features.test.mjs", "tests/teleport.test.mjs"],
+    "files": ["scripts/selftest-spells.mjs", "scripts/spells.mjs", "scripts/spell-core.mjs", "scripts/extra.mjs", "scripts/ready-core.mjs", "scripts/compel.mjs", "scripts/constraints.mjs", "scripts/fear.mjs", "scripts/sources.mjs", "scripts/companions.mjs", "scripts/companion-core.mjs", "scripts/areas.mjs", "scripts/game-clock.mjs", "scripts/area-core.mjs", "scripts/spell-areas.mjs", "scripts/size.mjs", "scripts/size-core.mjs", "scripts/class-features.mjs", "scripts/class-features-core.mjs"],
+    "node": ["tests/b43-release3.test.mjs", "tests/spells.test.mjs", "tests/companions.test.mjs", "tests/game-clock.test.mjs", "tests/features.test.mjs", "tests/teleport.test.mjs"],
     "live": "spells"
   },
   "holds": {

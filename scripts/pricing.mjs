@@ -21,6 +21,7 @@ import { gustExtra, levitating } from "./spells.mjs";
 import { levitateViolation } from "./spell-core.mjs";
 import { compelViolation } from "./movement-core.mjs";
 import { analyzeWalls, hasClimbSpeed, waterWalker } from "./walls.mjs";
+import { areaCosts, areaNotes, areasOn, barrierCut } from "./spell-areas.mjs";
 import { climbCost } from "./walls-core.mjs";
 import { distancesTo } from "./constraints.mjs";
 import { hasFalling, isFalling } from "./compat.mjs";
@@ -193,6 +194,9 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
     wall = !!walls.stop;
     cutAt(walls.length);
   }
+  // Spell walls stop the move at their edge (05e 28.3b).
+  const barrier = override?.free ? null : barrierCut(tokenDoc, steps);
+  if (barrier) { wall = true; cutAt(barrier.index); }
   if (constrain) {
     const passAt = [...new Set(walls?.passes.map(x => x.step) ?? [])].filter(i => i < steps.length);
     // Blade of Disaster passes walls and Wall of Force (05e 28.2d).
@@ -230,6 +234,10 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   // Climbing and Difficult Terrain beyond a wall.
   let climbed = [];
   if (walls) ({ costs, climbed } = wallCosts(tokenDoc, steps, costs, distances, walls, { override, zephyr }));
+
+  // Spell areas that cost more to move through (05e 28.3a).
+  const areasIn = override?.free ? [] : areasOn(tokenDoc, steps);
+  if (!override?.terrain && !zephyr) costs = areaCosts(costs, distances, areasIn);
 
   // Planned teleports expend no movement (2024 PHB).
   const planned = steps.map((s, i) => (i && s.action === "blink" ? expanded[segments[i]]?.fpTeleport ?? null : null));
@@ -345,6 +353,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const spent = costs[end] ?? 0;
   const under = current && !wall && !x ? underUseNote(tokenDoc, { spent, available: left[end] ?? 0, end, steps }) : null;
   if (under) amber.push(under);
+  if (current) amber.push(...areaNotes(tokenDoc, steps, distances, areasIn, end));
 
   // Labels at each clicked point.
   const marks = [];
@@ -368,6 +377,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const falls = fallsFrom(tokenDoc, last, { prone: prone.endsProne, action: last.action });
   return {
     points, steps, allSteps, costs, distances, speedAt, left, end, why, occupied, wall, wallAsk, walls, falls, amber, marks, stoppedIn,
+    areas: areasIn, barrier,
     events: eventsInReach, jumps, teleports, drag, gust, zephyr, extraMove: x, standCost, startProne, endsProne: prone.endsProne,
     turnEnds: willing && check.stopAt !== null && end >= check.stopAt,
     cost: costs.at(-1) ?? 0, distance: distances.at(-1) ?? 0,

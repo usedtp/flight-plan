@@ -10,7 +10,7 @@ import { PRESETS } from "./hold-core.mjs";
 import { answerWhispers, onCommandMessage, onCompelSpell, setCompelled } from "./compel.mjs";
 import { checkPath, compelledOf } from "./constraints.mjs";
 import { setDisengaged } from "./disengage.mjs";
-import { executePlan } from "./execute.mjs";
+import { executePlan, resolvePause, running } from "./execute.mjs";
 import { offerExtra, onReadiedMessage, onReadyMessage, readyEntries, readyOf } from "./extra.mjs";
 import { cantReact } from "./blocks.mjs";
 import { getOverride } from "./override.mjs";
@@ -22,7 +22,7 @@ import { pricePlan } from "./pricing.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { featherCasters, featureMovesOn, onDashMessage, onFeatherMessage } from "./spells.mjs";
 import { guardiansOf } from "./strikes.mjs";
-import { canReact, extraMoveOf, isTurnOf, ledger, origin, remainingFor, speedFor, speeds, tokenDistance } from "./tokens.mjs";
+import { canReact, extraMoveOf, isTurnOf, ledger, origin, remainingFor, speedFor, speeds, tokenDistance, usedThisTurn } from "./tokens.mjs";
 import { fallSettled } from "./compat.mjs";
 
 /** Speed effects, Freedom of Movement, Spirit Guardians. */
@@ -519,6 +519,165 @@ export async function areaSteps(t, h) {
     t.equal(regionIds().filter(id => !before.includes(id)).length, 0, "no Region left");
     t.ok(!token || !scene.tokens.get(token.id), "no extra token left");
   });
+  /* ---- What areas and spell walls do to a move, and token size (05e 28.3). ---- */
+
+  const { cardButton, clear, east, effectOn, ids, newCard, run, setSpeeds, sits } = h;
+  // Each step deletes its areas, walls, effects and cards, and puts Speed and turn order back.
+  const mapStep = (name, fn) => t.step(name, async () => {
+    const before = regionIds();
+    const walls = new Set(Array.from(scene.walls, w => w.id));
+    const messages = ids();
+    await clear();
+    try { await fn(); }
+    finally {
+      for (const planId of running.keys()) resolvePause(planId, "stop");
+      await t.dropEffects(fighter, e => e.name === "Large Form");
+      for (const id of regionIds().filter(id => !before.includes(id))) await scene.regions.get(id)?.delete();
+      const made = Array.from(scene.walls, w => w.id).filter(id => !walls.has(id));
+      if (made.length) await scene.deleteEmbeddedDocuments("Wall", made);
+      const posted = game.messages.contents.filter(m => !messages.has(m.id) && m.flags?.["flight-plan"]).map(m => m.id);
+      if (posted.length) await ChatMessage.deleteDocuments(posted);
+      await savePlan(ft, []);
+      await savePlan(gt, []);
+      view();
+    }
+  });
+  // A hand-made area named after the spell, over whole columns of one row.
+  const region = async (name, col, row = 5, cols = 1, rows = 1) => {
+    const [r] = await scene.createEmbeddedDocuments("Region", [{
+      name, shapes: [{ type: "rectangle", x: col * SQ, y: row * SQ, width: cols * SQ, height: rows * SQ }]
+    }]);
+    await t.until(() => r.polygonTree?.testPoint({ x: (col + 0.5) * SQ, y: (row + 0.5) * SQ }), () => `${name} covers column ${col}`, { timeout: 5000 });
+    return r;
+  };
+  const where = doc => `${doc.name} at ${doc._source.x / SQ},${doc._source.y / SQ}, ${doc._source.width} wide`;
+
+  // asserts: scripts/pricing.mjs:240
+  await mapStep("Area: a cast Plant Growth costs 4 ft a foot (10 ft inside is 40)", async () => {
+    const item = await spell(fighter, "Plant Growth");
+    const placing = Placement().place;
+    // Covers the centres of columns 2 and 3 only.
+    Placement().place = async () => [{ type: "circle", x: 3 * SQ, y: 5.5 * SQ, radius: 1.2 * SQ, rotation: 0 }];
+    try {
+      const [cast] = await Placement().fromActivity(areaActivity(item)) ?? [];
+      t.equal(cast?.documentName, "Region", "Plant Growth makes a Region");
+      await stored(cast);
+      await setSpeeds(fighter, { walk: 60 });
+      await t.until(() => remainingFor(ft, ["walk"]) === 60, () => `${remainingFor(ft, ["walk"])} ft left`);
+      t.equal(pricePlan(ft, [east(3)]).cost, 40, `cost: ${JSON.stringify(pricePlan(ft, [east(3)]).costs)}; ${state(cast.id)}`);
+      await run([east(3)]);
+      await sits(ft, 3, 5);
+      await t.until(() => usedThisTurn(ft) === 40, () => `${usedThisTurn(ft)} ft used`, { timeout: 10000 });
+    } finally {
+      Placement().place = placing;
+      await setSpeeds(fighter, { walk: 30 });
+      await fighter.items.get(item.id)?.delete();
+    }
+  });
+
+  // asserts: scripts/spell-areas.mjs:294
+  await mapStep("Area: a cast Grease is Difficult Terrain", async () => {
+    const item = await spell(fighter, "Grease");
+    try {
+      const cast = await place(item, ft);
+      await stored(cast);
+      await t.until(() => Array.from(scene.regions.get(cast.id)?.behaviors ?? []).some(b => b.type === "dnd5e.difficultTerrain"),
+        () => `behaviours: ${Array.from(scene.regions.get(cast.id)?.behaviors ?? [], b => b.type)}`, { timeout: 5000 });
+    } finally { await fighter.items.get(item.id)?.delete(); }
+  });
+
+  // asserts: scripts/spell-areas.mjs:385
+  await mapStep("Area: Cloudkill moves 10 ft away at its caster's turn start", async () => {
+    const [cloud] = await scene.createEmbeddedDocuments("Region", [{
+      name: "Cloudkill", flags: { dnd5e: { origin: gt.uuid } },
+      shapes: [{ type: "rectangle", x: 12 * SQ, y: 2 * SQ, width: SQ, height: SQ }]
+    }]);
+    await t.until(() => scene.regions.get(cloud.id)?.flags?.["flight-plan"]?.casterAt, () => state(cloud.id), { timeout: 5000 });
+    await turnOf(gt);
+    // The goblin is straight south of it, so it goes 2 squares north.
+    await t.until(() => scene.regions.get(cloud.id)?.shapes[0].y === 0,
+      () => `shape ${JSON.stringify(scene.regions.get(cloud.id)?.shapes[0])}; goblin ${where(gt)}`, { timeout: 10000 });
+    t.equal(scene.regions.get(cloud.id).shapes[0].x, 12 * SQ, "no sideways move");
+  });
+
+  // asserts: scripts/execute.mjs:182 scripts/execute.mjs:246 scripts/spell-areas.mjs:214
+  await mapStep("Area: a move into Moonbeam stops on its first square for the save, then goes on", async () => {
+    const moon = await region("Moonbeam", 10, 8);
+    await turnOf(gt);
+    t.equal(pricePlan(gt, [east(8, 8)]).amber.includes("Enters Moonbeam: Con save"), true, `notes: ${pricePlan(gt, [east(8, 8)]).amber}`);
+    const before = ids();
+    const done = run([east(8, 8)], { tokenUuid: gt.uuid });
+    const pause = await newCard(before, "areapause");
+    await sits(gt, 10, 8);
+    const save = await t.until(() => game.messages.contents.find(m => !before.has(m.id) && m.getFlag(MODULE_ID, "check")?.data?.regionId === moon.id),
+      () => `no save card; ${where(gt)}`, { timeout: 10000 });
+    t.equal(save.getFlag(MODULE_ID, "check").roll.key, "con", "a Constitution save");
+    await cardButton(t, pause, "fp-continue");
+    await done;
+    await sits(gt, 8, 8);
+  });
+
+  // asserts: scripts/pricing.mjs:198 scripts/spell-areas.mjs:75
+  await mapStep("Wall of Force cuts the plan and the move at its edge", async () => {
+    await region("Wall of Force", 3);
+    const plan = pricePlan(ft, [east(5)]);
+    t.equal(plan.barrier?.name, "Wall of Force", `barrier: ${JSON.stringify(plan.barrier)}, end ${plan.end}, cost ${plan.cost}`);
+    await run([east(5)]);
+    await sits(ft, 2, 5);
+  });
+
+  // asserts: scripts/pricing.mjs:198 scripts/spell-areas.mjs:75
+  await mapStep("Antilife Shell stops the goblin, not an Undead one", async () => {
+    await region("Antilife Shell", 3, 5, 2);
+    await gt.update({ x: 8 * SQ, y: 5 * SQ }, { animate: false });
+    await sits(gt, 8, 5);
+    await turnOf(gt);
+    t.equal(pricePlan(gt, [east(3)]).barrier?.name, "Antilife Shell", `type ${goblin.system.details.type.value}`);
+    const was = goblin.system.details.type.value;
+    try {
+      await goblin.update({ "system.details.type.value": "undead" });
+      t.equal(pricePlan(gt, [east(3)]).barrier, null, "an Undead passes");
+    } finally { await goblin.update({ "system.details.type.value": was }); }
+  });
+
+  // asserts: scripts/execute.mjs:164
+  await mapStep("Prismatic Wall: a move from right beside it still posts the pass card", async () => {
+    await region("Prismatic Wall", 2);
+    const before = ids();
+    await run([east(3)]);
+    const card = await newCard(before, "barrier");
+    t.ok(card.content.includes("Prismatic Wall"), card.content); // M13 ok: card is the new card the wait returned
+    await sits(ft, 1, 5);
+  });
+
+  const large = () => effectOn(fighter, { name: "Large Form", system: { changes: [{ key: "system.traits.size", type: "override", value: "lg" }] } });
+  const widthIs = width => t.until(() => ft._source.width === width && ft._source.height === width, () => `width ${width}; ${where(ft)}, size ${fighter.system.traits.size}`, { timeout: 10000 });
+
+  // asserts: scripts/size.mjs:66
+  await mapStep("Large Form makes the token 2 by 2, and it shrinks back in place", async () => {
+    // A wall on the fighter's right: the only fit is one square to the left.
+    await scene.createEmbeddedDocuments("Wall", [{ c: [2 * SQ, 3 * SQ, 2 * SQ, 8 * SQ] }]);
+    const y = ft._source.y;
+    const effect = await large();
+    t.equal(fighter.system.traits.size, "lg", "the sheet says Large");
+    await widthIs(2);
+    await t.until(() => ft._source.x === 0 && ft._source.y === y, () => `moved off the wall: ${where(ft)}`, { timeout: 10000 });
+    await effect.delete();
+    await widthIs(1);
+    t.equal(`${ft._source.x},${ft._source.y}`, `0,${y}`, "the same top-left corner");
+  });
+
+  // asserts: scripts/size.mjs:59
+  await mapStep("Large Form with no room leaves the token and says so", async () => {
+    await scene.createEmbeddedDocuments("Wall", [1, 2].map(line => ({ c: [line * SQ, 3 * SQ, line * SQ, 8 * SQ] })));
+    const before = ids();
+    await large();
+    const msg = await newCard(before, "noroom");
+    t.ok(msg.content.includes("No room for Large Form here"), msg.content); // M13 ok: msg is the new card the wait returned
+    t.ok(msg.content.includes("grew anyway"), msg.content); // M13 ok: the same new card
+    await widthIs(2);
+  });
+
 }
 
 /** Spells, features and companions through the bar, cards and windows. */

@@ -17,6 +17,8 @@ import { awaiting, reactionUsed } from "./reaction.mjs";
 import { consumeOverride, countAs, getOverride } from "./override.mjs";
 import { applyAlacrity, cantOpportunityAttack, effectsOn, oaDisadvantage } from "./blocks.mjs";
 import { pricePlan } from "./pricing.mjs";
+import { repriced } from "./area-core.mjs";
+import { barrierCard, enterArea, postAreaDamage, saveStops } from "./spell-areas.mjs";
 import { draggedBy } from "./grapple.mjs";
 import { midJump } from "./jump.mjs";
 import { SPRING } from "./jump-core.mjs";
@@ -85,6 +87,7 @@ export async function executePlan(msg) {
     const x = plan.extraMove;
     record.extraMove = x?.id;
     const { steps, allSteps, costs, distances, distance, events, walls, wallAsk } = plan;
+    const areasIn = plan.areas;
     const waypoints = plan.points;
     const actions = actionsOf(waypoints).filter(a => a !== "blink");
     const cost = plan.cost;
@@ -157,6 +160,8 @@ export async function executePlan(msg) {
     }
     if (end === 0 && !events.length && !strikeAt.size && !readyAt.size && !oas.some(o => o.index === 0)) {
       if (atWall && !msg.fromPlan) await savePlan(tokenDoc, [{ waypoints: leftover }, ...laterLegs]);
+      // A spell wall right beside the creature: nothing moves, but the card that lets it pass still comes.
+      if (plan.barrier?.index <= 1) await barrierCard(tokenDoc, plan.barrier);
       if (!over) return;
       if (x) {
         ui.notifications.warn(`Flight Plan: ${label(tokenDoc)} can't make that move (${plan.why === "movement" ? "too far" : plan.why}).`);
@@ -176,7 +181,9 @@ export async function executePlan(msg) {
     const spotAt = noPause ? new Map() : spotStops(tokenDoc, steps, end);
     // A Long Jump that lands in Difficult Terrain: DC 10 Acrobatics or Prone.
     const landings = new Map(plan.jumps.filter(j => j.difficult && j.to <= end && !override?.free).map(j => [j.to, j]));
-    const stops = [...new Set([...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...readyAt.keys(), ...landings.keys(),
+    // The first square inside a spell area that asks for a save (05e 28.3a).
+    const saveAt = override?.free ? new Map() : saveStops(tokenDoc, areasIn, end);
+    const stops = [...new Set([...saveAt.keys(), ...oaAt.keys(), ...spotAt.keys(), ...strikeAt.keys(), ...readyAt.keys(), ...landings.keys(),
       // A step through an answered wall is moved on its own.
       ...(walls?.passes.flatMap(p => [p.step - 1, p.step]) ?? []),
       // A teleport is moved on its own.
@@ -212,7 +219,7 @@ export async function executePlan(msg) {
         if (id && !record.movementIds.includes(id)) record.movementIds.push(id);
         if (override?.free || x) await countAs(tokenDoc, id, 0);
         // Core records the price without the drag surcharge (or with terrain being ignored).
-        else if (override?.terrain || plan.zephyr || plan.drag || plan.gust || plan.jumps.length || plan.teleports.length || walls) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
+        else if (override?.terrain || plan.zephyr || plan.drag || plan.gust || plan.jumps.length || plan.teleports.length || walls || repriced(areasIn)) await countAs(tokenDoc, id, costs[seg.to] - costs[seg.from]);
         if (!done) {
           recordMove("plan.stopped", { planId, at: seg.to });
           log().warn("movement stopped before the end of a piece", { planId, at: seg.to });
@@ -232,6 +239,23 @@ export async function executePlan(msg) {
         else await postSpotCard(tokenDoc, spotters);
       }
       const wasProne = !!tokenDoc.actor?.statuses?.has("prone");
+      const wasHeld = !!tokenDoc.actor?.statuses?.has("restrained");
+      if (seg.to > seg.from && saveAt.has(seg.to)) {
+        const entered = saveAt.get(seg.to);
+        saveAt.delete(seg.to);
+        let decision = "continue";
+        for (const area of entered) {
+          const answered = seg.pause ? new Promise(resolve => running.set(planId, resolve)) : null;
+          await enterArea(tokenDoc, area, { planId, wait: seg.pause });
+          if (answered) decision = await answered;
+        }
+        if (interrupted(tokenDoc, record, allSteps, seg.to, decision, wasProne, walls)) break;
+        if (!wasHeld && tokenDoc.actor?.statuses?.has("restrained")) {
+          record.halted = true;
+          record.rest = remainder(allSteps, seg.to, walls);
+          break;
+        }
+      }
       if (seg.to > seg.from && landings.has(seg.to)) {
         landings.delete(seg.to);
         await landingCheck(tokenDoc, planId, seg.pause);
@@ -273,6 +297,12 @@ export async function executePlan(msg) {
       }
       await applyEvents(seg.to);
     }
+    if (record.movementIds.length) {
+      await postAreaDamage(tokenDoc, distances, areasIn, reached);
+      // A wall the GM or a save let through is let through once.
+      if (tokenDoc.getFlag(MODULE_ID, "barrierPass")) await tokenDoc.unsetFlag(MODULE_ID, "barrierPass");
+    }
+    if (plan.barrier && !record.stoppedByGM && reached >= plan.barrier.index - 1) await barrierCard(tokenDoc, plan.barrier);
     if (plan.turnEnds && !record.stoppedByGM && !record.becameProne && !record.halted) await updateLedger(tokenDoc, { ended: true, note: "Turn ended by the spell" });
 
     // The 10 ft jump (Boots, Jump spell) is once a turn.

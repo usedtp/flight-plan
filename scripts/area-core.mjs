@@ -212,3 +212,163 @@ export function aoeSpots({ area, self = false, range = 0, caster, speed = 0, cre
   }
   return list.slice(0, limit).map(s => ({ stand: s.stand, origin: s.origin, direction: s.direction, squares: s.squares ?? absolute(s), enemies: s.enemies, allies: s.allies, moved: s.moved }));
 }
+
+/* -------------------------------------------- */
+/*  Spell areas and walls (05e 28.3)            */
+/* -------------------------------------------- */
+
+/** "Wall of Force [user]" or "Sleet Storm (Upcast)" -> "wall of force": a Region's or item's name without its tags. */
+const plainName = name => String(name ?? "").replace(/\s*(\[[^\]]*\]|\([^)]*\))\s*$/g, "").trim().toLowerCase().replace(/\u2019/g, "'");
+const byName = (table, name) => {
+  const plain = plainName(name);
+  return table.find(r => r.names.some(n => plain === n)) ?? null;
+};
+const row = (names, data) => ({ id: names[0].replace(/[^a-z]+/g, "-"), names: [...names], ...data });
+
+/**
+ * What a spell's area does to movement and saves (2024 book text, rulebooks/packs).
+ * perFoot: feet of movement per foot. damage: dice per 5 ft moved inside. difficult: Flight Plan adds Difficult Terrain
+ * when the data lacks it. enemiesOnly, perCreature: only those creatures pay. save: the ability. onEnter: entering stops
+ * the move for the save. turn: the turn the save also comes on. fail, saved: a condition. move: with the caster, or away.
+ */
+export const AREA_RULES = [
+  row(["plant growth"], { perFoot: 4 }),
+  row(["wall of thorns"], { perFoot: 4, save: "dex", onEnter: true, turn: "end" }),
+  row(["spike growth"], { damage: "2d4", difficult: true }),
+  row(["grease"], { difficult: true, save: "dex", onEnter: true, turn: "end", fail: "prone" }),
+  row(["hunger of hadar"], { difficult: true }),
+  row(["earthquake"], { difficult: true, save: "dex", onEnter: true, fail: "prone" }),
+  row(["sleet storm"], { difficult: true, save: "dex", onEnter: true, turn: "start", fail: "prone", endsConcentration: true }),
+  row(["web"], { difficult: true, save: "dex", onEnter: true, turn: "start", fail: "restrained" }),
+  row(["evard's black tentacles", "black tentacles"], { difficult: true, save: "str", onEnter: true, turn: "end", fail: "restrained" }),
+  row(["moonbeam"], { save: "con", onEnter: true, turn: "end" }),
+  row(["cloudkill"], { save: "con", onEnter: true, turn: "end", move: "away" }),
+  // The book saves only at a turn start: entering does not stop the move.
+  row(["stinking cloud"], { save: "con", turn: "start" }),
+  row(["wall of fire"], { save: "dex", onEnter: true, turn: "end" }),
+  row(["blade barrier"], { difficult: true, save: "dex", onEnter: true, turn: "end" }),
+  row(["insect plague"], { difficult: true, save: "con", onEnter: true, turn: "end" }),
+  row(["incendiary cloud"], { save: "dex", onEnter: true, turn: "end", move: "away" }),
+  row(["doomtide"], { save: "wis", onEnter: true, turn: "end", move: "away" }),
+  row(["spellfire storm"], { save: "con", onEnter: true, turn: "end" }),
+  row(["lightning ring"], { save: "con", onEnter: true, turn: "end", move: "caster" }),
+  row(["cacophonic shield"], { save: "con", onEnter: true, turn: "end", move: "caster" }),
+  row(["dirge"], { save: "con", onEnter: true, turn: "end", move: "caster", fail: "prone", saved: "half" }),
+  row(["grave ground"], { difficult: true, enemiesOnly: true, save: "str", onEnter: true, turn: "end" }),
+  row(["distorted distance"], { difficult: true, perCreature: true }),
+  row(["conjure minor elementals"], { difficult: true, enemiesOnly: true, move: "caster" }),
+  row(["dissuader"], { save: "wis", onEnter: true, turn: "end", move: "caster", fail: "frightened" })
+];
+
+/**
+ * Walls and barriers. blocks: "all", {chosen: true} (types picked on the cast card), {notTypes} or {smallFliers: true}.
+ * from: "both" or "outside". teleport: "blocked" when a teleport can't pass either.
+ */
+export const BARRIERS = [
+  row(["wall of force"], { blocks: "all", from: "both" }),
+  row(["wall of stone"], { blocks: "all", from: "both" }),
+  row(["wall of ice"], { blocks: "all", from: "both" }),
+  row(["prismatic wall"], { blocks: "all", from: "both", pass: "Prismatic Wall: a save per layer" }),
+  row(["wind wall"], { blocks: { smallFliers: true }, from: "both" }),
+  row(["forcecage"], { blocks: "all", from: "both", teleport: "blocked", save: "cha" }),
+  row(["otiluke's resilient sphere", "resilient sphere"], { blocks: "all", from: "both", teleport: "blocked" }),
+  row(["antilife shell"], { blocks: { notTypes: ["construct", "undead"] }, from: "outside", move: "caster" }),
+  row(["leomund's tiny hut", "tiny hut"], { blocks: "all", from: "outside", insiders: true }),
+  row(["magic circle"], { blocks: { chosen: true }, from: "outside" }),
+  row(["hallow"], { blocks: { chosen: true }, from: "outside" })
+];
+
+export const areaRuleFor = name => byName(AREA_RULES, name);
+export const barrierFor = name => byName(BARRIERS, name);
+
+/** Did an area raise the price itself? Then the movement history must be told: Foundry records the plain price. */
+export const repriced = areas => areas.some(a => a.pays && !!(a.rule.perFoot || a.rule.enemiesOnly || a.rule.perCreature) && a.inside.some(Boolean));
+
+/** Cumulative costs with each step inside costing perFoot per foot: Difficult Terrain already in it is not added on top. */
+export function areaExtra(costs, distances, inside, perFoot) {
+  let added = 0;
+  return costs.map((cost, i) => {
+    if (i && inside[i]) added += Math.max(0, (distances[i] - distances[i - 1]) * perFoot - (cost - costs[i - 1]));
+    return cost + added;
+  });
+}
+
+/** How many times 5 ft was moved inside: the damage dice to roll. */
+export function damageCount(distances, inside) {
+  let feet = 0;
+  for (let i = 1; i < distances.length; i++) if (inside[i]) feet += distances[i] - distances[i - 1];
+  return Math.floor(feet / FEET + EPS);
+}
+
+/** Does this creature pay the area's movement cost? enemy: of the caster; ticked: picked on the cast card. */
+export const countsFor = (rule, { enemy = false, ticked = false } = {}) => (rule.perCreature ? ticked : rule.enemiesOnly ? enemy : true);
+
+/**
+ * Where a route stops for a save: step index -> ids of the areas entered there.
+ * @param {{id:string, rule:object, inside:boolean[]}[]} areas  inside[i]: is step i in the area
+ * @param {Set<string>} saved  areas already saved against this turn
+ */
+export function entryStops(areas, saved) {
+  const stops = new Map();
+  for (const { id, rule, inside } of areas) {
+    if (!rule.onEnter || saved.has(id)) continue;
+    const at = inside.findIndex((here, i) => i && here && !inside[i - 1]);
+    if (at > 0) stops.set(at, [...(stops.get(at) ?? []), id]);
+  }
+  return new Map([...stops].sort((a, b) => a[0] - b[0]));
+}
+
+const ABILITY = { str: "Str", dex: "Dex", con: "Con", int: "Int", wis: "Wis", cha: "Cha" };
+export const entryText = (name, ability) => `Enters ${name}: ${ABILITY[ability] ?? ability} save`;
+
+/** The damage types an item's activities deal. */
+export function damageTypesOf(activities) {
+  const out = new Set();
+  for (const a of activities ?? []) for (const part of a?.damage?.parts ?? []) for (const type of part.types ?? []) out.add(type);
+  return [...out];
+}
+
+/** Does this barrier stop this creature? mover: {type, size, flying}; types: the ones picked on the cast card. */
+export function blocksMover(barrier, mover, types = []) {
+  const b = barrier.blocks;
+  if (b === "all") return true;
+  if (b.smallFliers) return !!mover.flying && ["tiny", "sm"].includes(mover.size);
+  if (b.notTypes) return !b.notTypes.includes(mover.type);
+  return types.includes(mover.type);
+}
+
+/**
+ * The first step a barrier stops, or null.
+ * @param {boolean[][]} along  along[0]: [is the start inside]; along[i]: points along step i, true when inside
+ * @param {object} [p]  types: picked creature types; insider: was inside at the cast (or is the caster)
+ */
+export function barrierStop(along, barrier, mover, { types = [], insider = false } = {}) {
+  if (!blocksMover(barrier, mover, types) || (barrier.insiders && insider)) return null;
+  let inside = !!along[0]?.at(-1);
+  for (let i = 1; i < along.length; i++) {
+    for (const here of along[i]) {
+      if (here !== inside && (barrier.from === "both" || here)) return i;
+      inside = here;
+    }
+  }
+  return null;
+}
+
+/** How far an area moves, straight away from the caster. */
+export function awayShift(caster, area, feet) {
+  const dx = area.x - caster.x, dy = area.y - caster.y;
+  const length = Math.hypot(dx, dy);
+  return length ? { x: (dx / length) * feet, y: (dy / length) * feet } : { x: feet, y: 0 };
+}
+
+/** A Region's shapes moved by dx, dy. */
+export function shiftShapes(shapes, dx, dy) {
+  return shapes.map(shape => {
+    const out = { ...shape };
+    if (Array.isArray(shape.points)) out.points = shape.points.map((v, i) => v + (i % 2 ? dy : dx));
+    if (typeof shape.x === "number") out.x = shape.x + dx;
+    if (typeof shape.y === "number") out.y = shape.y + dy;
+    if (shape.base) out.base = { ...shape.base, x: shape.base.x + dx, y: shape.base.y + dy };
+    return out;
+  });
+}
