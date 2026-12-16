@@ -1,0 +1,218 @@
+/**
+ * "You can still" and the coaching hints (05f 30.1 to 30.5, B67 30A). Pure: names and numbers in, lists out.
+ * The documents are coach.mjs. Nothing is ever greyed or disabled: what cannot be paid for is not in the result.
+ */
+import { goalTree, level2, level3 } from "./goal-tree.mjs";
+import { attacksPerAction } from "./abilities-core.mjs";
+import { standUpCost } from "./geometry.mjs";
+
+const norm = s => String(s ?? "").trim().toLowerCase();
+
+/** What gives a resource back (05f 30.2), matched by item name. The GM can add more later. */
+export const GRANTS = [
+  { match: "action surge", label: "Action Surge: one more Action", gives: { action: 1 } },
+  { match: "dash", gives: { dash: 1 } }
+];
+export const grantOf = name => GRANTS.find(g => g.match === norm(name)) ?? null;
+
+/**
+ * What is left this turn.
+ * @param {object} o  steps: the turn flag's steps; uses: names used (grants); grants: { action, dash };
+ *   speed: the whole Speed now; base: the walking Speed a Dash adds; attacks: attacks left of the Attack action
+ */
+export function leftOf({ steps = [], uses = [], grants = {}, speed = 0, base = speed, moved = 0, planned = 0, reaction = false, attacks = null, hasted = false } = {}) {
+  const given = { action: grants.action ?? 0, dash: grants.dash ?? 0 };
+  for (const n of uses) for (const [k, v] of Object.entries(grantOf(n)?.gives ?? {})) given[k] += v;
+  const has = cost => steps.some(s => s.cost === cost);
+  const used = steps.filter(s => s.cost === "action").length;
+  const action = used < 1 + given.action;
+  return {
+    used: steps.length > 0 || moved > 0,
+    action,
+    bonus: !has("bonus"),
+    reaction: !reaction && !has("reaction"),
+    feet: Math.max(0, speed + given.dash * base - moved - planned),
+    attacks: attacks ?? steps.filter(s => s.kind === "attack" && !s.done && !s.cleave).length,
+    haste: !!hasted && !action && used < 2 + given.action
+  };
+}
+
+/** A row's "when" can it be paid for. */
+const pays = (when, left) => (when === "Bonus Action" ? left.bonus : when === "Reaction" ? left.reaction : left.action);
+
+const featureSet = s => new Set((s?.features ?? []).map(norm));
+/** Dash, Disengage and Hide with the Action or Haste, or as a Bonus Action with these features. */
+const dashOk = (left, s) => left.action || left.haste || (left.bonus && featureSet(s).has("cunning action"));
+const disengageOk = (left, s) => dashOk(left, s) || (left.bonus && featureSet(s).has("nimble escape"));
+const quickHide = s => featureSet(s).has("cunning action") || featureSet(s).has("nimble escape");
+
+/** Level 2 rows of a how, a hide or a cover: which of them can still be done. */
+function howPays(goal, id, left, s) {
+  if (goal === "movement" || goal === "hazard" || goal === "retreat") {
+    if (id === "dash") return dashOk(left, s);
+    if (id === "disengageMove") return disengageOk(left, s);
+    if (id === "teleport") return left.bonus || left.action;
+    return left.feet > 0;
+  }
+  if (goal === "sneakAway") {
+    if (id === "both") return left.bonus && disengageOk(left, s);
+    if (id === "moveHide") return left.action || left.haste || (left.bonus && quickHide(s));
+    return disengageOk(left, s);
+  }
+  if (goal === "hide") return id === "bonus" ? left.bonus : left.action || left.haste;
+  if (goal === "cover") return id === "prone" || left.feet > 0;
+  return null;
+}
+
+const SPELL_GOALS = ["spellDamage", "healing", "buff", "control", "debuff", "illusion", "endCondition", "summon"];
+const HOW_GOALS = ["movement", "hazard", "retreat", "sneakAway", "hide", "cover"];
+
+/** The level 2 choices that can still be paid for. */
+export function stillLevel2(goal, summary, left) {
+  const choices = level2(goal, summary);
+  if (!left?.used) return choices;
+  if (goal === "special") return choices.filter(c => pays(c.when, left));
+  if (SPELL_GOALS.includes(goal)) return choices.filter(c => level3(goal, c.id, summary).some(r => pays(r.when, left)));
+  if (HOW_GOALS.includes(goal)) return choices.filter(c => howPays(goal, c.id, left, summary) !== false);
+  return choices;
+}
+
+export function stillLevel3(goal, choice, summary, left) {
+  const rows = level3(goal, choice, summary);
+  return left?.used ? rows.filter(r => pays(r.when, left)) : rows;
+}
+
+/** Can this goal still be done? */
+function canStill(id, left, s) {
+  if (id === "attack") return left.action || left.attacks > 0 || left.haste;
+  if (id === "grapple" || id === "shove") return left.action || left.attacks > 0;
+  if (id === "baAttack") return left.bonus;
+  if (id === "prone") return true;
+  if (["standUp", "mount", "dismount"].includes(id)) return left.feet >= (standUpCost(s.speeds?.walk ?? 30, false) ?? Infinity);
+  if (id === "protect") return left.feet > 0;
+  if (id === "movement" || id === "hazard") return left.feet > 0 || dashOk(left, s);
+  if (id === "retreat") return left.feet > 0 || disengageOk(left, s) || dashOk(left, s);
+  if (id === "cover") return stillLevel2(id, s, left).length > 0;
+  if (id === "sneakAway" || id === "hide") return stillLevel2(id, s, left).length > 0;
+  if (id === "study") return left.action || (left.bonus && featureSet(s).has("keen mind"));
+  if (id === "utilize") return left.action || left.haste;
+  if (id === "dash") return dashOk(left, s);
+  if (id === "disengage") return disengageOk(left, s);
+  if (id === "teleport") return left.bonus || left.action;
+  if (id === "seeThrough") return left.bonus;
+  if (id === "special" || SPELL_GOALS.includes(id)) {
+    const choices = level2(id, s);
+    return choices.length ? stillLevel2(id, s, left).length > 0 : left.action;
+  }
+  return left.action;
+}
+
+/** The second line under a goal: which attack is next, or that only Haste pays for it. */
+function line2Of(id, left, s) {
+  if (id !== "attack") return null;
+  if (!left.action && left.attacks > 0) {
+    const n = Math.max(attacksPerAction(s), left.attacks + 1);
+    return `Attack ${n - left.attacks + 1} of ${n}`;
+  }
+  return !left.action && left.haste ? "one weapon attack" : null;
+}
+
+/** The rows that give a resource back, while it is spent and there is a use left. */
+function moreRows(left, s) {
+  return (s.grants ?? []).filter(g => g.uses !== 0 && g.gives?.action && !left.action)
+    .map(g => ({ id: `grant:${g.name}`, label: g.label, grant: g.name, group: "more", line2: g.uses === null || g.uses === undefined ? null : `${g.uses} use${g.uses === 1 ? "" : "s"} left` }));
+}
+
+export const HEADING = { fresh: "What do you want to do?", still: "You can still:" };
+
+/** goalTree's groups with only what can still be paid for. Before anything is used the list is today's. */
+export function stillTree(tree, left, summary) {
+  if (!left?.used) return { ...tree, heading: HEADING.fresh };
+  const groups = tree.groups.map(g => ({ ...g, goals: g.goals.filter(x => canStill(x.id, left, summary)).map(x => {
+    const line2 = line2Of(x.id, left, summary);
+    return line2 ? { ...x, line2 } : x;
+  }) })).filter(g => g.goals.length);
+  const more = moreRows(left, summary);
+  return { ...tree, heading: HEADING.still, groups: more.length ? [{ id: "more", label: "Get more this turn", goals: more }, ...groups] : groups };
+}
+
+/* ---- 30.3, 30.4 hints ---- */
+
+const learnedOf = (state, key) => state.learned?.[key] ?? { n: 0, combats: [] };
+
+/** Whether the hint for this key is on screen now. */
+export function hintShown(key, state = {}) {
+  const { fade = "uses", fadeCount = 3, when = "waiting", ownTurn = false, timer = 30, turnStart = 0, now = Date.now(), userMode = "Auto" } = state;
+  if (fade === "off") return false;
+  if (when === "waiting" && ownTurn) return false;
+  if (when === "timer" && ownTurn && now - turnStart >= timer * 1000) return false;
+  const seen = learnedOf(state, key);
+  if (fade === "never") return true;
+  if (fade === "combats") return (seen.combats ?? []).filter(c => c !== state.combat).length < fadeCount;
+  if (fade === "perPlayer") return userMode !== "Off";
+  if (fade === "usesOverride" && userMode !== "Auto") return userMode === "Full";
+  return (seen.n ?? 0) < fadeCount;
+}
+
+/** A use of the thing by the player: counts when its hint was not on screen, at most once per turn. */
+export function learn(learned = {}, key, { shown = false, turn = null } = {}) {
+  const seen = learned[key] ?? { n: 0, combats: [] };
+  if (shown || (turn && seen.last === turn)) return learned;
+  return { ...learned, [key]: { ...seen, n: (seen.n ?? 0) + 1, last: turn } };
+}
+
+/** The hint was on screen in this combat. */
+export function learnCombat(learned = {}, key, combatId) {
+  const seen = learned[key] ?? { n: 0, combats: [] };
+  if (!combatId || (seen.combats ?? []).includes(combatId)) return learned;
+  return { ...learned, [key]: { ...seen, combats: [...(seen.combats ?? []), combatId] } };
+}
+
+/* ---- 30.3 the end-turn box ---- */
+
+/** Goals that are moving or placing yourself: never a reason to stop the turn ending. */
+const NO_BOX = ["movement", "hazard", "retreat", "cover", "prone", "standUp", "mount", "dismount", "sneakAway", "protect"];
+
+/** The first row of this goal that takes the Action or Bonus Action and is free, or null when it has no rows. */
+export function itemRowFor(goal, summary, left) {
+  for (const c of level2(goal, summary)) {
+    const row = (goal === "special" ? [c] : level3(goal, c.id, summary)).find(r => (r.when === "Action" || r.when === "Bonus Action") && pays(r.when, left));
+    if (row) return row;
+  }
+  return null;
+}
+
+/** Up to three "Goal (row)" names still free; rows with a spell or item first. */
+export function endRows(summary, left, tree) {
+  const goals = (tree ?? stillTree(goalTree(summary), left, summary)).groups.flatMap(g => g.goals).filter(x => !x.grant && !NO_BOX.includes(x.id));
+  const named = [];
+  const plain = [];
+  for (const g of goals) {
+    const row = itemRowFor(g.id, summary, left);
+    if (row) named.push(`${g.label} (${row.name ?? row.label})`);
+    else if (canStill(g.id, left, summary) && (left.action || (g.id === "baAttack" && left.bonus))) plain.push(g.label);
+  }
+  return [...named, ...plain].slice(0, 3);
+}
+
+/** mode: off, planned, always. planned: a turn row step or a saved plan before the turn started. */
+export function endBoxNeeded({ mode = "off", gm = false, planned = false, rows = [] } = {}) {
+  return mode !== "off" && !gm && rows.length > 0 && (mode === "always" || planned);
+}
+
+export const endBoxText = rows => `You can still: ${rows.join(", ")}. End your turn?`;
+
+/* ---- 30.5 Legendary Actions ---- */
+
+const list = c => (Array.isArray(c) ? c : Array.from(c?.values?.() ?? []));
+export const legendaryNames = items => list(items)
+  .filter(i => list(i.system?.activities).some(a => a.activation?.type === "legendary")).map(i => i.name).slice(0, 3);
+
+/** npcs: { name, tokenId, isNPC, legact: {max, value}, incapacitated, items }; current: the token whose turn it is. */
+export function legendaryRows(npcs = [], current = null) {
+  return npcs.filter(c => c.isNPC && c.tokenId !== current && !c.incapacitated && Number(c.legact?.value) > 0).map(c => ({
+    tokenId: c.tokenId,
+    text: `${c.name} can still: Legendary Action`,
+    line2: `${c.legact.value} of ${c.legact.max} left: ${legendaryNames(c.items).join(", ")}`
+  }));
+}

@@ -159,6 +159,8 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
     b.addEventListener("click", () => log().guard("panel.pick", () => pickCreature(b.dataset.token)));
   }
   on("goaldash", () => toggleGoalDash());
+  onEach("grant", b => Array.from(t.actor?.items ?? []).find(i => i.name === b.dataset.item)?.system?.activities?.contents?.[0]?.use());
+  onEach("legendary", b => pickCreature(b.dataset.token));
   on("plan", () => startPlanning(t, () => renderPanel()));
   on("undo", () => undoPoint());
   on("leg", () => newLeg());

@@ -180,3 +180,14 @@ test("30.5 legendary rows: other creatures' turns, value left, not Incapacitated
   assert.deepEqual(C.legendaryRows([{ ...npc, legact: { max: 3, value: 0 } }], "f"), []);
   assert.deepEqual(C.legendaryRows([{ ...npc, isNPC: false }], "f"), []);
 });
+
+test("30.3 and 30.5: the GM is never asked and a player sees no Legendary rows", async () => {
+  const M = await import("../scripts/coach.mjs");
+  const combat = { id: "c", turn: 0, round: 1, combatant: { token: { isOwner: true } } };
+  assert.equal(M.preEndTurn(combat, { turn: 1 }, game.user.id, { gm: true }), true);
+  assert.equal(M.preEndTurn(combat, { turn: 1 }, "someone-else", { gm: false }), true);
+  assert.equal(M.preEndTurn(combat, { sort: 1 }, game.user.id, { gm: false }), true, "not a turn change");
+  const user = game.user;
+  game.user = { id: "p1", isGM: false };
+  try { assert.deepEqual(M.legendaryFor(combat), []); } finally { game.user = user; }
+});

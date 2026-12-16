@@ -524,6 +524,7 @@ export async function layoutSteps(t, h) {
     const before = game.settings.get(MODULE_ID, "gmProposals");
     if (proposals !== null) await game.settings.set(MODULE_ID, "gmProposals", proposals);
     await closeMenus();
+    await ft.unsetFlag(MODULE_ID, "turn"); // 05f 30.1: a row left by an earlier step would filter the goal list
     try { await fn(); } finally {
       await closeMenus();
       if (proposals !== null) await game.settings.set(MODULE_ID, "gmProposals", before);

@@ -27,6 +27,7 @@ import { featureAbilities, mastered, masteryAbilities } from "./abilities-core.m
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
   { id: "used", label: "Most used" }, // 18.11: filled by withMostUsed, never by goalTree
+  { id: "more", label: "Get more this turn" }, // 05f 30.2: filled by coach-core stillTree
   { id: "hurt", label: "Hurt enemies" },
   { id: "hinder", label: "Hinder enemies" },
   { id: "help", label: "Help allies" },
@@ -45,6 +46,7 @@ const GOAL_LIST = [
   { id: "attack", label: "Attack", group: "hurt", when: () => true },
   { id: "baAttack", label: "Bonus Action attack", group: "hurt", when: s => (s.bonusAttacks ?? []).length > 0 },
   { id: "spellDamage", label: "Spell damage", group: "hurt", when: s => has(s, "damage") },
+  { id: "special", label: "Special action", group: "hurt", when: s => (s.special ?? []).length > 0 },
   { id: "grapple", label: "Grapple", group: "hinder", when: () => true },
   { id: "shove", label: "Shove", group: "hinder", when: () => true },
   { id: "control", label: "Control", group: "hinder", when: s => has(s, "control") },
@@ -235,7 +237,10 @@ export function withMostUsed(tree, ids = []) {
 }
 
 /** Bar items for the layout (one button per goal, placed in its group's row). */
-export const goalItems = tree => tree.groups.flatMap(g => g.goals.map(x => ({ fp: `goal-${x.id}`, goal: x.id, label: x.label, place: `g-${g.id}` })));
+export const goalItems = tree => tree.groups.flatMap(g => g.goals.map(x => ({
+  fp: x.grant ? "grant" : `goal-${x.id}`, ...(x.grant ? { grant: x.grant } : { goal: x.id }), label: x.label, place: `g-${g.id}`,
+  ...(x.line2 ? { line2: x.line2 } : {})
+})));
 
 /* ---- level 2 and 3 ---- */
 
@@ -425,6 +430,7 @@ function usualLevel2(goal, summary) {
     ...((summary.features ?? []).includes("Improved Duplicity") ? [{ id: "sharedDistraction", label: "Shared Distraction",
       line2: "while your Invoke Duplicity illusion is up: you and allies have Advantage on attacks against a creature within 5 ft of it; Bonus Action to move it up to 30 ft" }] : [])];
   if (goal === "summon") return summonKinds(summary);
+  if (goal === "special") return (summary.special ?? []).map(x => ({ id: x.name, label: x.name, line2: `${x.when}, recharge`, when: x.when }));
   if (!TAG_OF[goal]) return [];
   const out = SCOPES.filter(c => { const r = sources(goal, c.id, summary); return r.spells.length + r.items.length > 0; });
   if (goal === "healing" && summary.downAlly) out.push({ id: "stabilize", label: "Stabilize" });
@@ -643,6 +649,14 @@ const LONG = ["minute", "hour", "day", "week", "month", "year"];
 const isLong = item => LONG.includes(item.system?.activation?.type ?? arr(item.system?.activities).map(a => a.activation?.type).find(Boolean));
 const actionOf = item => ACTION[arr(item.system?.activities).map(a => a.activation?.type).find(Boolean) ?? item.system?.activation?.type] ?? "Action";
 
+/** A stat block action that recharges and still has a use (05f 30.5): Fire Breath and the like. It hurts or asks a save. */
+function isReadyRecharge(item) {
+  const uses = item.system?.uses ?? {};
+  if (item.type !== "feat" || !arr(uses.recovery).some(r => r.period === "recharge")) return false;
+  if (Number(uses.max) > 0 && Number(uses.spent ?? 0) >= Number(uses.max)) return false;
+  return arr(item.system?.activities).some(a => a.type === "save" || arr(a.damage?.parts).length);
+}
+
 const speedsOf = actor => {
   const movement = actor?.system?.attributes?.movement ?? {};
   const from = movement.speeds ?? movement;
@@ -689,6 +703,7 @@ export function summarise(actor, ctx = {}) {
     };
   });
   const features = all.filter(i => i.type === "feat").map(i => i.name);
+  const special = actor?.type === "npc" ? all.filter(isReadyRecharge).map(i => ({ name: i.name, when: actionOf(i) })) : [];
   // 18.4 healing that is not a spell or magic item. The Healer feat's Battle Medic spends a use of a Healer's Kit (PHB).
   const kit = all.find(i => norm(i.name) === "healer's kit");
   if (kit) {
@@ -722,7 +737,7 @@ export function summarise(actor, ctx = {}) {
     steed: ctx.helper === "controlledMount" ? steedOf(all, actor?.system?.details?.type?.value) : null,
     name: actor?.name ?? "", kind: actor?.type ?? "npc",
     conditions: arr(actor?.statuses).map(norm), concentratingOn: effect ? String(effect.name).replace(/^concentrating:\s*/i, "") || null : null,
-    spells, items, features, bonusAttacks, grappleAttacks, nick,
+    spells, items, features, bonusAttacks, grappleAttacks, nick, special,
     utility: all.filter(i => ["consumable", "loot", "tool", "equipment", "weapon"].includes(i.type) && !arr(i.system?.properties).includes("mgc")
       && Object.values(GEAR).some(use => use[norm(i.name)])).map(i => i.name),
     creatures: ctx.creatures ?? [], illusions: ctx.illusions ?? [], inMaze: !!ctx.inMaze, doorNear: !!ctx.doorNear,

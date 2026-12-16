@@ -13,7 +13,8 @@ import { describeOverride } from "./override.mjs";
 import { allMessages, waitingList } from "./approval.mjs";
 import { layoutBar, pickerRows } from "./layout.mjs";
 import { goalById, goalItems, stepsFor } from "./goal-tree.mjs";
-import { barOpened, barTree } from "./most-used.mjs";
+import { barOpened } from "./most-used.mjs";
+import { coachView, legendaryFor } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { enabled, esc, menus, pickerEntries, setDrawer, subject, TOGGLES } from "./panel-state.mjs";
 import { goalCards } from "./panel-cards.mjs";
@@ -46,7 +47,8 @@ const drawPanel = () => log().guard("panel", () => {
   const gm = game.user.isGM;
   // 05b 18.1: level 1, the goals this creature has now, grouped by intent; level 2 and 3 are cards under the picked goal.
   const mine = t.actor ? summaryFor(t) : null;
-  const tree = mine ? barTree(t.actor, mine) : { concentration: null, groups: [] };
+  const coach = mine ? coachView(t, mine) : { tree: { concentration: null, groups: [] }, left: null, hinted: new Set() };
+  const tree = coach.tree;
   // 18.11: the bar has just opened for this creature.
   if (mine && barFor !== t.id) { barFor = t.id; log().guard("mostUsed", () => barOpened(t, mine, activeCombat())); }
   if (!planning) items.push(...goalItems(tree));
@@ -56,7 +58,13 @@ const drawPanel = () => log().guard("panel", () => {
   const count = goal?.id === "attack" ? attackCount(t, goalState()?.pick.use) : null;
   const heading = r => (r.id === "what" && count?.n > 1 ? `<span class="fp-pill">With what · Attack ${count.k} of ${count.n}</span>`
     : r.label ? `<span class="fp-k">${esc(r.label)}</span>` : "");
-  const itemHtml = i => i.html ?? `<button type="button" data-fp="${i.fp}" title="${esc(`Plan with this goal: ${i.label}. ${stepsFor(i.goal)[0]?.label ?? ""}`)}">${esc(i.label)}</button>`;
+  const goalHtml = i => {
+    const marked = coach.hinted.has(i.goal);
+    const sub = [i.line2, marked ? "not used yet" : null].filter(Boolean).join(", ");
+    const title = i.grant ? `Use ${i.grant}.` : `Plan with this goal: ${i.label}. ${stepsFor(i.goal)[0]?.label ?? ""}`;
+    return `<button type="button" data-fp="${i.fp}"${i.grant ? ` data-item="${esc(i.grant)}"` : ""}${marked ? ' class="fp-hint"' : ""} title="${esc(title)}">${esc(i.label)}${sub ? `<small class="fp-l3">${esc(sub)}</small>` : ""}</button>`;
+  };
+  const itemHtml = i => i.html ?? goalHtml(i);
   const toggle = id => {
     const [icon, text, title] = TOGGLES[id];
     return `<button type="button" class="fp-toggle${menus[id] ? " fp-on" : ""}" data-fp="${id}" aria-expanded="${!!menus[id]}" title="${esc(title)}"><i class="${icon}"></i> ${esc(text)}</button>`;
@@ -65,7 +73,7 @@ const drawPanel = () => log().guard("panel", () => {
   const goalRows = layout.rows.filter(r => r.id.startsWith("g-"));
   const toggleRow = goalRows.at(-1)?.id ?? null;
   // 05 22.6: the heading above the goals.
-  const askLine = r => (r === goalRows[0] ? `<div class="fp-ask" data-fp-ask>What do you want to do?</div>` : "");
+  const askLine = r => (r === goalRows[0] ? `<div class="fp-ask" data-fp-ask>${esc(tree.heading ?? "What do you want to do?")}</div>` : "");
   const rowHtml = r => `<div class="fp-row" data-row="${r.id}"${r.menu ? ` data-fp-menu="${r.menu}"` : ""}${r.hidden ? " hidden" : ""}>`
     + `${heading(r)}${r.items.map(itemHtml).join("")}`
     + `${r.id === toggleRow && layout.toggles.length ? `<span class="fp-right">${layout.toggles.map(toggle).join("")}</span>` : ""}</div>`;
@@ -78,7 +86,8 @@ const drawPanel = () => log().guard("panel", () => {
   // 17b.2 and 05 25: on the GM's bar, the open requests and what creatures have readied, above everything else;
   // under the name, this creature's own readied action.
   const readied = readiedBar(t, { gm, planning, waiting: gm ? waitingList(allMessages()) : [] });
-  const goalBox = goal ? goalCards(goal, mine, goalState()) : "";
+  const goalBox = goal ? goalCards(goal, mine, goalState(), coach.left) : "";
+  const legendary = planning ? "" : legendaryFor().map(r => `<div class="fp-row" data-row="legendary"><button type="button" data-fp="legendary" data-token="${esc(r.tokenId)}">${esc(r.text)}<small class="fp-l3">${esc(r.line2)}</small></button></div>`).join("");
   const concentration = !planning && tree.concentration ? `<div class="fp-conc" data-fp-conc>${esc(tree.concentration)}</div>` : "";
 
   // Title strip like a Foundry window: title at the left, menu and close at the right, drag by the strip.
@@ -91,6 +100,7 @@ const drawPanel = () => log().guard("panel", () => {
     ${strip}
     ${turnRow(t, { planning })}
     ${readied.top}
+    ${legendary}
     ${picker}
     <div class="fp-main">
       <span class="fp-name" role="button" tabindex="0" data-fp="who" data-token="${esc(t.id)}" title="Open the sheet and show the token">${esc(label(t))}</span>

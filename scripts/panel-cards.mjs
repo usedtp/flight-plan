@@ -1,7 +1,8 @@
 /** The goal's cards on the bar (05b 18.0): HTML only, no listeners. */
 
 
-import { GROUPS, level2, level3, readyAllowed, readyWarnings, stepsFor, whenOpen, whenRows, RETREAT_TOGGLES } from "./goal-tree.mjs";
+import { stillLevel2, stillLevel3 } from "./coach-core.mjs";
+import { GROUPS, level3, readyAllowed, readyWarnings, stepsFor, whenOpen, whenRows, RETREAT_TOGGLES } from "./goal-tree.mjs";
 import { esc } from "./panel-state.mjs";
 
 /**
@@ -9,9 +10,9 @@ import { esc } from "./panel-state.mjs";
  * blue pill heading; choices are full-width rows (name, then a small grey line 2); one picked choice per level has a
  * yellow outline; magic items have a blue outline; nothing is greyed. The steps follow.
  */
-export function goalCards(goal, summary, state) {
+export function goalCards(goal, summary, state, left = null) {
   const group = GROUPS.find(g => g.id === goal.group);
-  const choices = summary ? level2(goal.id, summary) : [];
+  const choices = summary ? stillLevel2(goal.id, summary, left) : [];
   const pickedChoice = choices.find(c => c.id === state?.choice) ?? null;
   // 05 22.7: a level card shows only while it has no pick. Retreat's two toggles keep their card (05 22.4).
   const toggles = goal.id === "retreat" && (!state?.choice || state.choice === "disengageDash" || RETREAT_TOGGLES.includes(state.choice));
@@ -22,8 +23,8 @@ export function goalCards(goal, summary, state) {
     + `<span class="fp-l1">${esc(r.label ?? r.name)}</span>${r.line2 ? `<small class="fp-l2">${esc(r.line2)}</small>` : ""}</button>${on && r.warning ? `<div class="fp-warn">${esc(r.warning)}</div>` : ""}`;
   let cards = "";
   if (choices.length && (!pickedChoice || toggles)) cards += `<div class="fp-card"><span class="fp-pill">${esc(goal.label)}</span>${choices.map(c => row("choice", `data-choice="${esc(c.id)}"`, c, isOn(c.id))).join("")}</div>`;
-  if (pickedChoice && goal.id !== "baAttack" && !state?.pick?.card) {
-    const rows = level3(goal.id, pickedChoice.id, summary);
+  if (pickedChoice && !["baAttack", "special"].includes(goal.id) && !state?.pick?.card) {
+    const rows = stillLevel3(goal.id, pickedChoice.id, summary, left);
     if (rows.length) {
       let when = "";
       const body = rows.map(r => { const head = r.when !== when ? `<div class="fp-when">${esc(r.when)}</div>` : ""; when = r.when; return head + row("card", `data-card="${esc(r.name)}"`, r, r.name === state?.pick?.card); }).join("");
