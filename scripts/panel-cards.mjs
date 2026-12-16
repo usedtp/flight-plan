@@ -50,7 +50,9 @@ export function goalCards(goal, summary, state, left = null) {
   if (!gone) cards += whenCard(goal, summary, state, choices.length > 0 && !pickedChoice, row);
   let steps = stepsFor(goal.id, state?.choice ?? null, spell, { ...summary, flank: !!state?.flank });
   if (state?.when === "ready" || gone) steps = steps.filter(x => x.id !== "who" && x.id !== "targets");
-  const next = choices.length && !pickedChoice && steps[0]?.id === "targets" ? null : nextStep(steps, state); // the open card is the next thing
+  // 05f 30.12: once the weapon or spell is picked for a creature you can't see, the square (or Apply) is all there is.
+  const aimed = gone && (state.pick?.card || state.pick?.use);
+  const next = aimed || (choices.length && !pickedChoice && steps[0]?.id === "targets") ? null : nextStep(steps, state); // the open card is the next thing
   return `<div class="fp-goal" data-goal="${esc(goal.id)}"><button type="button" class="fp-fold" data-fp="reopen" title="Open this goal again.">${fold}</button>${cards}${next ? `<div class="fp-next">Next: ${esc(next.label)}</div>` : ""}</div>`;
 }
 
