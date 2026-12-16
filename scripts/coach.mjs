@@ -25,6 +25,7 @@ const featNames = actor => items(actor).filter(i => i.type === "feat").map(i => 
 const WHEN = { waiting: "Only while others take their turns", timer: "While waiting, and the first seconds of their own turn", always: "Always" };
 const END = { off: "Never", planned: "When they planned before their turn", always: "Always" };
 const FADE = { uses: "After their own uses", combats: "After combats", perPlayer: "Set per player", usesOverride: "After own uses, with a per-player override", never: "Never fade", off: "No hints" };
+const REASONS = { always: "Always", ownTurn: "While waiting and on their own turn, fading after their own uses", hints: "Like the other hints" };
 const USER_MODES = ["Auto", "Full", "Off"];
 
 const setting = (key, fallback) => { try { return game.settings.get(MODULE_ID, key) ?? fallback; } catch { return fallback; } };
@@ -36,6 +37,7 @@ export function registerCoachSettings(rerender) {
   add("coachEndBox", { name: "Ask before a player ends their turn with something left", type: String, default: "off", choices: END });
   add("coachFade", { name: "When hints fade", type: String, default: "uses", choices: FADE });
   add("coachFadeCount", { name: "Uses or combats before a hint fades", type: Number, default: 3 });
+  add("coachReasons", { name: "Target reasons for players", hint: "Why a creature is worth targeting, on its row (Sneak Attack, a weakness, your Hex).", type: String, default: "always", choices: REASONS });
   add("coachUsers", { name: "Coaching per player", config: false, type: Object, default: {} });
   const Base = globalThis.foundry?.applications?.api?.ApplicationV2;
   if (Base) {
@@ -138,6 +140,15 @@ export function coachView(t, summary) {
   const left = coachLeft(t);
   const tree = stillTree(barTree(t.actor, summary), left, summary);
   return { tree, left, hinted: hintedGoals(t, summary, left, tree) };
+}
+
+/** 05f 30.14: a use against a creature whose row showed a reason. Counts although the line was on screen, once per turn. */
+export async function learnReasons(actor, keys) {
+  const combat = activeCombat();
+  if (!combat || game.user.isGM || !keys.length) return;
+  let learned = learnedFor(actor);
+  for (const key of keys.map(safeKey)) learned = learn(learned, key, { turn: turnKey(combat) });
+  await saveLearned(actor, learned);
 }
 
 /* ---- sheet uses ---- */

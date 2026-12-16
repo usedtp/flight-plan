@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.64.0
+- Target reasons for players: an enemy's row in the Creatures window, the bar card and the Targets step says why it is worth targeting (your Hex or Hunter's Mark, Sneak Attack, a Concentration spell you saw cast, a weakness or resistance you learned, Divine Smite or Turn Undead). At most two.
+- New setting (GM): Target reasons for players, always shown (default), fading after their own uses, or like the other hints.
+
 ## 0.63.0
 - Can't see it now: press the words of a creature you remember but can't see. The bar shows what still reaches it: weapons and attack spells aimed at a square you choose (with Disadvantage), areas, and Vicious Mockery if you can hear it. No target mark is put on the creature.
 - A wrong square shows the player Miss only; the GM gets a card that says why.
