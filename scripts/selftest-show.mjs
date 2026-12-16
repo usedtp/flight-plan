@@ -20,6 +20,10 @@ export async function showSteps(t, h) {
     t.ok(node?.offsetParent, `${what} is on screen`);
     node?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   };
+  // Someone clicking, scrolling or typing in the tab during a run moves the map (M76): a failure says so.
+  let touched = 0;
+  const TOUCHES = ["pointerdown", "wheel", "keydown"];
+  const touch = e => { if (e.isTrusted) touched++; };
   /** Runs fn with the tracker setting set, the sheet closed and every ping this GM sends counted. */
   const watched = async (mode, fn) => {
     const was = game.settings.get(MODULE_ID, "trackerShow");
@@ -32,12 +36,15 @@ export async function showSteps(t, h) {
       if (activity?.ping) pings.push(activity.ping);
       return send.call(this, activity, ...rest);
     };
+    touched = 0;
+    for (const type of TOUCHES) window.addEventListener(type, touch, true);
     try {
       await game.settings.set(MODULE_ID, "trackerShow", mode);
       await gt.actor.sheet.close();
       await drawn();
       await fn(pings, local);
     } finally {
+      for (const type of TOUCHES) window.removeEventListener(type, touch, true);
       delete game.user.broadcastActivity;
       delete canvas.controls.drawPing;
       if (tab) ui.sidebar.changeTab(tab, "primary");
@@ -56,7 +63,7 @@ export async function showSteps(t, h) {
   };
   const shown = async () => {
     await t.until(() => gt.actor.sheet.rendered, "the goblin's sheet is open");
-    await t.until(() => off() <= SQ, () => `the map is on the goblin, ${Math.round(off())} px off`);
+    await t.until(() => off() <= SQ, () => `the map is on the goblin, ${Math.round(off())} px off (clicks or keys in the tab: ${touched}, page ${document.visibilityState})`);
   };
 
   await t.step("Show: the tracker has one Show button on each row and leaves the name to Foundry", async () => {
