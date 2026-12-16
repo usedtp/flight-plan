@@ -1023,6 +1023,15 @@ export async function allySteps(t, h, g) {
       t.equal(game.user.targets.size, 0, "no target mark on a creature not seen");
       t.ok(get("goal-attack")?.offsetParent, `Attack offered (bar shows: ${shown()})`);
       t.ok(!get("goal-dodge"), `Stay safe goals left out (bar shows: ${shown()})`);
+      // Found in the full run (B67 30D): the words' own restart finished late and shut down a goal pressed right after.
+      // Both clicks in one go, so the goal is always there first. No plan is open when the words are pressed.
+      t.ok(!isPlanning(), "no goal open before the words are pressed again");
+      creatureRow(gt.id).querySelector('[data-fp="cwords"]').click();
+      get("goal-attack").click();
+      t.ok(isPlanning(), "the goal pressed right after the words starts planning");
+      await t.pause(500);
+      t.ok(isPlanning(), `and it stays open (bar shows: ${shown()})`);
+      await stopPlanning(true);
       await closeCreatures();
       await wall.delete(); wall = null;
       await playerView();
