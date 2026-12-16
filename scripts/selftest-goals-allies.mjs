@@ -793,7 +793,7 @@ export async function allySteps(t, h, g) {
   await h.layoutStep("Creatures window: a rogue's row says Sneak Attack works while the fighter stands next to the goblin, and not after it steps away", async () => {
     // asserts: scripts/creatures.mjs:168, scripts/creatures.mjs:208, scripts/creatures.mjs:266, scripts/coach-core.mjs:280
     // Only coachReasons "always" runs live; ownTurn and hints are Node tests (tests/reasons.test.mjs).
-    const was = { fx: ft._source.x / SQ, fy: ft._source.y / SQ };
+    const was = { fx: ft._source.x / SQ, fy: ft._source.y / SQ, gx: gt._source.x / SQ, gy: gt._source.y / SQ };
     let rogue = null, combatants = [];
     const wasReasons = game.settings.get(MODULE_ID, "coachReasons");
     const line2 = id => creatureRow(id)?.querySelector(".fp-cline2")?.textContent ?? "";
@@ -808,7 +808,8 @@ export async function allySteps(t, h, g) {
       ]);
       rogue = await t.token(rogueActor, { x: 6 * SQ, y: 8 * SQ });
       combatants = await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: rogue.id, sceneId: rogue.parent.id, actorId: rogue.actorId, initiative: 1 }]);
-      await place(ft, 9, 8); // next to the goblin at 10,8
+      await place(gt, 10, 8); // set here: run alone, the goblin is not where earlier steps leave it
+      await place(ft, 9, 8); // next to the goblin
       await openCreatures({ gm: false, eyes: [rogue] });
       await until(() => line2(gt.id).includes(why), () => `fighter next to it: rogue's goblin row line 2 "${line2(gt.id)}" (fighter ${t.where(ft)}, goblin ${t.where(gt)})`);
       await openCreatures({ gm: true });
@@ -821,6 +822,7 @@ export async function allySteps(t, h, g) {
       await closeCreatures();
       await game.settings.set(MODULE_ID, "coachReasons", wasReasons);
       await place(ft, was.fx, was.fy);
+      await place(gt, was.gx, was.gy);
       await h.combat.deleteEmbeddedDocuments("Combatant", combatants.map(c => c.id));
       await rogue?.delete();
     }
