@@ -11,7 +11,7 @@ import { summaryFor } from "./goal-scene.mjs";
 import { setMaster } from "./selftest-master.mjs";
 import { turnFor } from "./turn-core.mjs";
 import { preEndTurn } from "./coach.mjs";
-import { closeCreatures, openCreatures } from "./creatures.mjs";
+import { closeCreatures, openCreatures, viewAs } from "./creatures.mjs";
 import { traitKey } from "./creatures-core.mjs";
 
 export async function allySteps(t, h, g) {
@@ -832,6 +832,83 @@ export async function allySteps(t, h, g) {
       await closeCreatures();
       await h.combat.deleteEmbeddedDocuments("Combatant", joined.map(c => c.id));
       await extra?.delete();
+    }
+  });
+
+  /* ---- 05f 30.11 (30C): the list on a bar card and in the combat tracker ---- */
+
+  await h.layoutStep("Creature card: six rows, the rest in the window, folded away while Attack is open", async () => {
+    // asserts: scripts/creatures.mjs fillCard, scripts/creatures-core.mjs cardRows, scripts/panel.mjs (no card while planning)
+    const was = game.settings.get(MODULE_ID, "creatureList");
+    const card = () => document.querySelector(`${BAR} [data-fp="ccard"]`);
+    const cardRowCount = () => card()?.querySelectorAll("[data-fp-row]").length ?? 0;
+    const tokens = [];
+    let joined = [], made = [];
+    try {
+      await h.fresh();
+      made = await t.items(fighter, "dnd5e.equipment24", ["Longsword"]);
+      for (const i of made) await i.update({ "system.equipped": true });
+      for (let n = 0; n < 7; n++) {
+        const actor = await t.actor({ name: `Test Goblin ${n + 2}`, type: "npc", system: { attributes: { hp: { value: 7, max: 7 } } } });
+        tokens.push(await t.token(actor, { x: (2 + n) * SQ, y: 8 * SQ }));
+      }
+      joined = await h.combat.createEmbeddedDocuments("Combatant", tokens.map(d => ({ tokenId: d.id, sceneId: d.parent.id, actorId: d.actorId, initiative: 1 })));
+      await game.settings.set(MODULE_ID, "creatureList", "card");
+      await h.selectToken(ft);
+      const others = Array.from(h.combat.combatants).filter(c => c.tokenId !== ft.id && !c.hidden).length;
+      await until(() => cardRowCount() === 6, () => `six rows on the card: ${cardRowCount()} (bar shows: ${shown()})`);
+      t.equal(card().querySelector('[data-fp="cmore"]')?.textContent.trim(), `+${others - 6} more`, `the rest of ${others}`);
+      t.ok(!win(), "no window opened by the card");
+      card().querySelector('[data-fp="cmore"]').click();
+      await until(() => win()?.querySelectorAll("[data-fp-row]").length > 6, () => `+more opens the window: "${win()?.textContent}"`);
+      await closeCreatures();
+      await press(t, "goal-attack");
+      await until(() => !card() && hq(`[data-fp="aim"][data-token="${gt.id}"]`), () => `no card with Attack open, the Target rows are there (bar shows: ${shown()})`);
+      t.ok(hq(`[data-fp="ctarget"][data-token="${gt.id}"]`), "the Target row has the crosshair");
+    } finally {
+      await game.settings.set(MODULE_ID, "creatureList", was);
+      await closeCreatures();
+      await h.fresh();
+      await h.combat.deleteEmbeddedDocuments("Combatant", joined.map(c => c.id));
+      for (const d of tokens) await d.delete();
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      for (const i of made) await i.delete();
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Creature list in the combat tracker: not seen, then Bloodied with a crosshair", async () => {
+    // asserts: scripts/creatures.mjs decorateTracker (renderCombatTracker), scripts/creatures-core.mjs trackerText
+    const was = game.settings.get(MODULE_ID, "creatureList");
+    const hp = { value: gt.actor.system.attributes.hp.value, max: gt.actor.system.attributes.hp.max };
+    const entry = Array.from(h.combat.combatants).find(c => c.tokenId === gt.id);
+    const row = () => ui.combat?.element?.querySelector?.(`[data-combatant-id="${entry.id}"]`);
+    const words = () => row()?.querySelector(".fp-track")?.textContent ?? "";
+    let wall = null;
+    try {
+      await h.fresh();
+      await gt.actor.update({ "system.attributes.hp.max": 7, "system.attributes.hp.value": 3 });
+      await place(gt, 7, 5);
+      wall = await sightWallAt([4, 0, 4, 10]);
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await game.settings.set(MODULE_ID, "creatureList", "tracker");
+      await viewAs({ gm: false, eyes: [ft] });
+      h.view();
+      await ui.combat.render(true);
+      await until(() => words().includes("not seen"), () => `behind the wall: "${row()?.textContent}"`);
+      t.ok(!row().querySelector('[data-fp="ctarget"]'), "no crosshair on a creature not seen");
+      await wall.delete(); wall = null;
+      await until(() => words().includes("Bloodied") && row().querySelector('[data-fp="ctarget"]'), () => `seen: "${row()?.textContent}"`);
+      t.equal(row().querySelectorAll(".fp-track").length, 1, "one line, even with two copies listening");
+      untargetAll();
+      row().querySelector('[data-fp="ctarget"]').click();
+      await h.waitIs(t, "the goblin is targeted from the tracker", () => Array.from(game.user.targets, x => x.document.id), [gt.id]);
+    } finally {
+      untargetAll();
+      await game.settings.set(MODULE_ID, "creatureList", was);
+      await closeCreatures();
+      await gt.actor.update({ "system.attributes.hp.max": hp.max, "system.attributes.hp.value": hp.value });
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await wall?.delete();
     }
   });
 }
