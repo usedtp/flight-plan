@@ -123,3 +123,11 @@ await test("N5 room is judged from the old square even when dnd5e has already gr
   assert.equal(lines[0], "No room for Large Form here");
   assert.match(lines[1], /Test Fighter.*grew anyway.*undo/i);
 });
+
+await test("N5 a token Foundry left 1 px off the grid when it grew is put back on whole squares", () => {
+  // Foundry left the grown token at 99,499 on a 100 px grid.
+  assert.deepEqual(S.sizeSpot({ x: 0.99, y: 4.99 }, 1, 2, spot => spot.x > 0.5), { x: 0, y: 5, w: 2, h: 2 });
+  assert.deepEqual(S.sizeSpot({ x: 0.99, y: 4.99 }, 1, 2, () => false), { x: 1, y: 5, w: 2, h: 2 });
+  // A Tiny creature may stand on a half square.
+  assert.deepEqual(S.sizeSpot({ x: 2.5, y: 3 }, 0.5, 1, () => false), { x: 2.5, y: 3, w: 1, h: 1 });
+});
