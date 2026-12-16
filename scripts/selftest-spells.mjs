@@ -640,6 +640,16 @@ export async function areaSteps(t, h) {
     } finally { await goblin.update({ "system.details.type.value": was }); }
   });
 
+  // asserts: scripts/execute.mjs:164
+  await mapStep("Prismatic Wall: a move from right beside it still posts the pass card", async () => {
+    await region("Prismatic Wall", 2);
+    const before = ids();
+    await run([east(3)]);
+    const card = await newCard(before, "barrier");
+    t.ok(card.content.includes("Prismatic Wall"), card.content); // M13 ok: card is the new card the wait returned
+    await sits(ft, 1, 5);
+  });
+
   const large = () => effectOn(fighter, { name: "Large Form", system: { changes: [{ key: "system.traits.size", type: "override", value: "lg" }] } });
   const widthIs = width => t.until(() => ft._source.width === width && ft._source.height === width, () => `width ${width}; ${where(ft)}, size ${fighter.system.traits.size}`, { timeout: 10000 });
 
