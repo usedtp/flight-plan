@@ -98,11 +98,14 @@ export const rowLine2 = ({ hurt, goal, weapon }) => (hurt === "Near death" && ME
 
 const TRAITS = { immunity: "Immunity", resistance: "Resistance", vulnerability: "Vulnerability" };
 
+/** dnd5e nests the flags: active.type.resistance, active.all.immunity, a subtype one level deeper. */
+const marked = (o, key) => !!o && typeof o === "object" && (o[key] === true || Object.values(o).some(v => marked(v, key)));
+
 /** From dnd5e's damage summary: which types this damage showed. */
 export function traitsFrom(parts = []) {
   const out = {};
   for (const p of parts ?? []) {
-    const hit = Object.keys(TRAITS).find(k => p.active?.[k]);
+    const hit = Object.keys(TRAITS).find(k => marked(p.active, k));
     if (hit && p.type) out[p.type] = hit;
   }
   return out;

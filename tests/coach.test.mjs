@@ -328,7 +328,8 @@ test("30.9 knock-out hint: a melee attack on a Near death creature only", () => 
 });
 
 test("30.9 damage traits a character saw, from the damage parts", () => {
-  const parts = [{ type: "fire", active: { resistance: true } }, { type: "cold", active: {} }, { type: "poison", active: { immunity: true } }];
+  // dnd5e's shape (actor.mjs #setDamageActive): active.type.resistance, active.all.immunity, a subtype one level deeper.
+  const parts = [{ type: "fire", active: { type: { resistance: true }, multiplier: 0.5 } }, { type: "cold", active: { multiplier: 1 } }, { type: "poison", active: { special: { x: { immunity: true } } } }];
   assert.deepEqual(L.traitsFrom(parts), { fire: "resistance", poison: "immunity" });
   assert.equal(L.traitWords({ fire: "resistance" }), "Fire: Resistance");
 });
