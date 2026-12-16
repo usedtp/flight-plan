@@ -679,7 +679,7 @@ export async function allySteps(t, h, g) {
   const untargetAll = () => { for (const o of Array.from(game.user.targets)) o.setTarget(false, { releaseOthers: false }); };
 
   await h.layoutStep("Creatures window: a combat opens it, Allies in danger come first, then the turn order with now", async () => {
-    // asserts: scripts/creatures.mjs:402 (combatStart hook), scripts/creatures.mjs:322, scripts/creatures.mjs:136, scripts/creatures.mjs:210
+    // asserts: scripts/creatures.mjs:404 (combatStart hook), scripts/creatures.mjs:324, scripts/creatures.mjs:137, scripts/creatures.mjs:211
     const hp = h.ally.actor.system.attributes.hp;
     const was = hp.value;
     let cleric = null, joined = [];
@@ -725,7 +725,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("Creatures window: a familiar's sight counts for the player under the familiar sight rule, not without it", async () => {
-    // asserts: scripts/creatures.mjs:32 (seenBy), scripts/familiar-sight.mjs:25 (familiarOf)
+    // asserts: scripts/creatures.mjs:33 (seenBy), scripts/familiar-sight.mjs:25 (familiarOf)
     const rules = { homebrew: game.settings.get(MODULE_ID, "homebrew"), sight: game.settings.get(MODULE_ID, "familiarSight") };
     let owl = null, owlActor = null, wall = null;
     try {
@@ -757,7 +757,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("Creatures window: damage traits are learned only by a character who saw them", async () => {
-    // asserts: scripts/creatures.mjs:355, scripts/creatures.mjs:368
+    // asserts: scripts/creatures.mjs:357, scripts/creatures.mjs:370
     const was = { dr: Array.from(gt.actor.system.traits.dr.value), hp: gt.actor.system.attributes.hp.value };
     let rogue = null, wall = null, combatants = [];
     try {
@@ -816,7 +816,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Creatures window: shift-click adds a second target", async () => {
-    // asserts: scripts/fp-targets.mjs:10, scripts/creatures.mjs:216 (onCrosshair)
+    // asserts: scripts/fp-targets.mjs:10, scripts/creatures.mjs:217 (onCrosshair)
     let extra = null, joined = [];
     try {
       await h.fresh();
@@ -841,7 +841,7 @@ export async function allySteps(t, h, g) {
   /* ---- 05f 30.11 (30C): the list on a bar card and in the combat tracker ---- */
 
   await h.layoutStep("Creature card: six rows, the rest in the window, folded away while Attack is open", async () => {
-    // asserts: scripts/creatures.mjs:350 (cardBox), scripts/creatures.mjs:363 (fillCard), scripts/creatures-core.mjs:101 (nearest first)
+    // asserts: scripts/creatures.mjs:352 (cardBox), scripts/creatures.mjs:365 (fillCard), scripts/creatures-core.mjs:101 (nearest first)
     const was = game.settings.get(MODULE_ID, "creatureList");
     const card = () => document.querySelector(`${BAR} [data-fp="ccard"]`);
     const cardRowCount = () => card()?.querySelectorAll("[data-fp-row]").length ?? 0;
@@ -901,7 +901,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Creature list in the combat tracker: not seen, then Bloodied with a crosshair", async () => {
-    // asserts: scripts/creatures.mjs:403 (trackerText), scripts/creatures.mjs:404 (red outline), scripts/creatures-core.mjs:108
+    // asserts: scripts/creatures.mjs:405 (trackerText), scripts/creatures.mjs:406 (red outline), scripts/creatures-core.mjs:108
     const was = game.settings.get(MODULE_ID, "creatureList");
     const hp = { value: gt.actor.system.attributes.hp.value, max: gt.actor.system.attributes.hp.max };
     const entry = Array.from(h.combat.combatants).find(c => c.tokenId === gt.id);
@@ -1011,7 +1011,7 @@ export async function allySteps(t, h, g) {
   };
 
   await h.layoutStep("Can't see it now: pressing a creature out of sight opens the bar about it, with no target set", async () => {
-    // asserts: creatures.mjs:239, unseen.mjs:39, unseen.mjs:105, panel.mjs:56
+    // asserts: creatures.mjs:240, creatures.mjs:249, unseen.mjs:39, unseen.mjs:105, panel.mjs:56
     let wall = null;
     try {
       await h.fresh();

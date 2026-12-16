@@ -13,6 +13,7 @@ import { summaryFor } from "./goal-scene.mjs";
 import { coachLeft, hintState, learnHints } from "./coach.mjs";
 import { CONDITION_LINES, conditionKeys, hintShown } from "./coach-core.mjs";
 import { releaseTargets, setFocus, targetedByPlan, targetOnly, untargetOne } from "./fp-targets.mjs";
+import { session } from "./planner-state.mjs";
 import { clearUnseen, focusedUnseen, setUnseen } from "./unseen.mjs";
 import { allyLine2, allyRows, cardRows, hurtWord, listFor, memoryNext, reachLine, rowLine2, trackerText, traitKey, traitsFrom } from "./creatures-core.mjs";
 
@@ -243,8 +244,9 @@ async function onWords(id, self = null) {
   if (unseen) { releaseTargets(); setUnseen(t.id, id); }
   else if (target.disposition !== 1) targetOnly(target);
   if (unseen || was) {
-    const { isPlanning, stopPlanning } = await import("./planner.mjs");
-    if (isPlanning()) await stopPlanning(true);
+    // Only the plan open at the click is ended: a goal pressed while this loads starts its own, and stays.
+    const open = session, { stopPlanning } = await import("./planner.mjs");
+    if (open && session === open) await stopPlanning(true);
   }
   if (t?.object) t.object.control({ releaseOthers: true });
   await (await import("./panel.mjs")).showBar();
