@@ -15,7 +15,7 @@ await test("Table Rules: registered with allow key homebrew, its house rules, on
   F.registerHouseRules();
   assert.equal(hubCalls.length, 0);
   hub.active = true; F.registerHouseRules(); hub.active = false;
-  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking", "familiarSight", "frightenedTeleport", "hasteLethargy"]]);
+  assert.deepEqual([hubCalls[0][0], hubCalls[0][1].allowKey, hubCalls[0][1].rules.map(r => r.key)], ["flight-plan", "homebrew", ["unseenHearing", "diagonals", "areaSlow", "pamTrigger", "highJumpDescent", "highJumpRunUp", "proneMount", "multiRider", "mountAfterDismount", "choiceAllies", "flanking", "familiarSight", "frightenedTeleport", "hasteLethargy"]]);
   assert.deepEqual([game.settings.get("flight-plan", "flanking"), game.settings.get("flight-plan", "frightenedTeleport"), game.settings.get("flight-plan", "hasteLethargy"), game.settings.get("flight-plan", "familiarSight")], [false, "block", "manual", "both"], "defaults: Flanking off, Frightened block, Haste manual, familiar sight both");
 });
 await test("only a Reaction activity marks the Reaction", async () => {
@@ -751,7 +751,7 @@ await test("B85: in a dry run every bar layout step is not run; asked for layout
     // The nine goal bar steps use the same wrapper (not callable here without a world).
     // FP-6: the goal steps moved to selftest-goals*.mjs; the count is over every bar self-test file.
     const barFiles = ["selftest-bar.mjs", "selftest-goals.mjs", "selftest-goals-hinder.mjs", "selftest-goals-allies.mjs", "selftest-goals-views.mjs", "selftest-familiar-view.mjs"];
-    assert.equal(barFiles.map(read).join("\n").split("await h.layoutStep(").length - 1, 46, "the 46 goal bar steps are layout steps (B68 adds the mastery and Extra Attack step and the turn row step, B67 three coaching steps six creature window steps and the card and tracker steps)");
+    assert.equal(barFiles.map(read).join("\n").split("await h.layoutStep(").length - 1, 52, "the 52 goal bar steps are layout steps (B68 adds the mastery and Extra Attack step and the turn row step, B67 three coaching steps six creature window steps and the card and tracker steps, 30D six can't-see-it-now steps)");
     assert.equal(read("selftest-bar.mjs").split("assertOneBar(t);").length - 1, 2, "both installed-panel steps check there is one bar");
     assert.ok(read("selftest.mjs").includes("if (dry() && !t.layout && !document.querySelector"), "asked for layout, the picker is pressed: no select fallback");
   } finally { delete globalThis.flightPlanDryRun; delete globalThis.location; }

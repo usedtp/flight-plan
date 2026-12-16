@@ -16,6 +16,7 @@ import { legCosts } from "./planner-measure.mjs";
 import { hitResult } from "./blocks.mjs";
 import { tokenOfActor } from "./spells.mjs";
 import { session } from "./planner-state.mjs";
+import { aimOf } from "./unseen.mjs";
 import { setGoal, setGoalCard, setGoalChoice, setGoalTarget, setGoalUse, startPlanning } from "./planner.mjs";
 
 const MODULE_ID = "flight-plan";
@@ -114,7 +115,8 @@ export async function recordGoal(s, { ready = false } = {}) {
     n: attack ? attacksPerAction({ features: featNames(t) }, item) : 1,
     cost: nick ? "none" : costOf(t, s), light: !!use?.light, reach: use?.reach ?? 5,
     range: use ? Math.max(use.reach ?? 0, use.long ?? use.normal ?? 0) || 5 : 5,
-    things: (attack || s.goal === "baAttack") && item ? thingsFor(t, item) : [], moves
+    things: (attack || s.goal === "baAttack") && item ? thingsFor(t, item) : [], moves,
+    unseen: aimOf(t, s)?.kind === "square" ? s.unseen.guess : null
   };
   await write(t, turnSteps(turnView(t, combat).steps, add), combat);
   record("turn.step", { token: t.uuid, goal: s.goal, who: game.user.name });

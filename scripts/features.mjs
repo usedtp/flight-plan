@@ -244,6 +244,10 @@ export function registerHouseRules() {
   if (hub?.active) hub.api?.register(MODULE_ID, {
     title: "Flight Plan", allowKey: "homebrew",
     rules: [{
+      key: "unseenHearing", type: "choice", label: "Hearing a creature you can't see",
+      hint: "Vicious Mockery on a creature out of sight.", phb: "PHB: see or hear it. Flight Plan: heard unless hidden or in Silence.",
+      choices: { notHidden: "Works unless the creature is hidden (default)", gm: "The GM decides each time" }
+    }, {
       key: "diagonals", type: "choice", label: "Diagonal movement",
       hint: "Sets Foundry's grid diagonal rule. With house rules switched off, a 5 and 10 set here goes back to 5 ft.",
       phb: "PHB 2024: every diagonal square is 5 ft. DMG p47 optional rule: alternate 5 and 10.", choices: DIAGONAL_CHOICES

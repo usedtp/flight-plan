@@ -10,13 +10,14 @@
 import { releaseTargets } from "./fp-targets.mjs";
 import { writeLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
-import { record } from "./movement-log.mjs";
+import { record, sendToGM } from "./movement-log.mjs";
 import { activeCombat } from "./tokens.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
 import { getProposal, plansAsProposal, saveProposal } from "./proposals.mjs";
 import { WHEN_DEFAULT } from "./goal-tree.mjs";
 import { castReadied } from "./extra.mjs";
 import { countUse } from "./most-used.mjs";
+import { aimOf, clearUnseen, markApply } from "./unseen.mjs";
 import { freshAoe } from "./aoe.mjs";
 import { dragChange, freshHinder } from "./hinder.mjs";
 import { freshAssist } from "./help.mjs";
@@ -66,6 +67,7 @@ export function startPlanning(tokenDoc, onChange) {
     when: WHEN_DEFAULT, // 05 23.1: Now or Ready
     editing: null,      // 05 29.3: the turn row step being planned again
     trigger: null,      // {type: "reach"|"text", text}
+    unseen: null,       // 05f 30.12: {target, guess: "col,row", npc?} for a creature out of sight
     sightCache: null,  // the Targets card rows for the open spell (05d 20.3): {key, info}
     lit: null,         // lit squares for the goal, or null when the goal lights none or is not picked yet
     litKey: ""         // what the lit squares were computed for (recomputed only when it changes)
@@ -110,7 +112,9 @@ export async function stopPlanning(save = true, { applied = false, finished = fa
   const hold = applied && s.goal && isReady(s) ? readyPlan(s) : null;
   if (hold?.why) return ui.notifications.warn(`Flight Plan: ${hold.why}`);
   setSession(null);
-  if (applied) releaseTargets();
+  // 05f 30.12: before any await, so the very next attack roll finds its square.
+  const heard = applied && s.unseen && aimOf(s.tokenDoc, s)?.kind === "hear" ? s.pick.card : null;
+  if (applied) { releaseTargets(); markApply(s); clearUnseen(); }
   const view = canvas.app?.view;
   for (const [type, fn] of listeners.splice(0)) window.removeEventListener(type, fn, true);
   document.removeEventListener("keydown", onKey, true);
@@ -126,6 +130,7 @@ export async function stopPlanning(save = true, { applied = false, finished = fa
     if ((applied || finished) && !s.asProposal) await (await import("./turn.mjs")).recordGoal(s, { ready: !!hold });
     if (look) await writeLook(s.tokenDoc);
     if (hold?.ready) await castReadied(s.tokenDoc, hold.ready);
+    if (heard && sendToGM({ type: "unseenHear", tokenUuid: s.tokenDoc.uuid, target: s.unseen.target, spell: heard }) !== "sent") ui.notifications.warn("Flight Plan: no GM is online.");
     record("planner.save", { token: s.tokenDoc.uuid, legs: s.legs.map(l => l.waypoints.length) });
   }
   s.onChange?.();

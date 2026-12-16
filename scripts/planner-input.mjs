@@ -7,6 +7,7 @@ import { endSquare, lockedPoints, session } from "./planner-state.mjs";
 import { redraw } from "./planner-draw.mjs";
 import { actionFor, moveTeleport, nextElevation, setPoint, undoPoint } from "./planner-edit.mjs";
 import { openReachMenu, reachMenuClick } from "./planner-reach.mjs";
+import { pickCell } from "./unseen.mjs";
 
 let downAt = null;
 
@@ -60,6 +61,8 @@ export function onPointerUp(ev) {
   }
   // 05a 17j: the menu is open (a button picks, anywhere else closes it), or a player clicked a seen enemy (opens it).
   if (session.reachMenu) return reachMenuClick(p);
+  // 05f 30.12: a lit square (or an area centre) for a creature you can't see; a click elsewhere plans movement.
+  if (session.unseen && pickCell(session, p)) { redraw(); return session.onChange?.(); }
   const seen = enemyAt(t, p);
   if (seen) return openReachMenu(seen);
   const topLeft = { x: p.x - (t.width * size) / 2, y: p.y - (t.height * size) / 2 };

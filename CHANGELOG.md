@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.63.0
+- Can't see it now: press the words of a creature you remember but can't see. The bar shows what still reaches it: weapons and attack spells aimed at a square you choose (with Disadvantage), areas, and Vicious Mockery if you can hear it. No target mark is put on the creature.
+- A wrong square shows the player Miss only; the GM gets a card that says why.
+- New house rule: hearing a creature you can't see (works unless hidden, or the GM decides).
+
 ## 0.62.1
 - No change at the table: one self-test step (Second Wind) now finds its test items by name.
 

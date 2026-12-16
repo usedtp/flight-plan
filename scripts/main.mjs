@@ -17,6 +17,7 @@ import { renderPanel, onToggleKey, showBar } from "./panel.mjs";
 import { registerTurnHooks } from "./turn.mjs";
 import { registerCoachHooks, registerCoachSettings } from "./coach.mjs";
 import { onTraits, registerCreatureHooks, registerCreatureSettings } from "./creatures.mjs";
+import { answerHear, onUnseenAttack, onUnseenDamage, onUnseenHear, registerUnseenHooks, rollUnseenDamage } from "./unseen.mjs";
 import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
 import { label } from "./tokens.mjs";
 import { onProposalReply } from "./proposals.mjs";
@@ -126,6 +127,8 @@ registerTurnHooks(() => renderPanel());
 registerCoachHooks(() => renderPanel());
 // 05f 30.6 to 30.10: the creature list, its window and the damage traits seen.
 registerCreatureHooks();
+// 05f 30.12: attacks on a creature you can't see now.
+registerUnseenHooks();
 hook("updateCombat", () => { renderPanel(); drawPlans(); });
 hook("deleteCombat", () => renderPanel());
 hook("combatTurnChange", async (combat, prior, current) => {
@@ -163,7 +166,8 @@ hook("deleteChatMessage", onCard, QUIET);
 /** Messages main.mjs handles itself; features.mjs handles the rest (featureMessageTypes). */
 const GM_MESSAGES = {
   submit: msg => executePlan(msg), extraRequest: msg => onExtraRequest(msg), back: msg => onBack(msg),
-  proposalReply: msg => onProposalReply(msg), disengage: msg => onDisengage(msg), traits: msg => onTraits(msg)
+  proposalReply: msg => onProposalReply(msg), disengage: msg => onDisengage(msg), traits: msg => onTraits(msg),
+  unseenAttack: msg => onUnseenAttack(msg), unseenHear: msg => onUnseenHear(msg), unseenDamage: msg => onUnseenDamage(msg)
 };
 
 /**
@@ -191,6 +195,9 @@ function registerButtons() {
     record("reaction.use", { activity: uuid, planId: m.getFlag(MODULE_ID, "planId") });
     await activity.use();
   });
+  handlers["fp-unseen-damage"] = m => rollUnseenDamage(m);
+  handlers["fp-hear-yes"] = gmOnly(m => answerHear(m, true));
+  handlers["fp-hear-no"] = gmOnly(m => answerHear(m, false));
   handlers["fp-disengage"] = gmOnly(async m => {
     const t = await fromUuid(m.getFlag(MODULE_ID, "tokenUuid"));
     if (t) await setDisengaged(t, true, "Nimble Escape");

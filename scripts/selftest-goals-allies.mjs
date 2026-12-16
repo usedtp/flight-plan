@@ -11,6 +11,8 @@ import { summaryFor } from "./goal-scene.mjs";
 import { setMaster } from "./selftest-master.mjs";
 import { turnFor } from "./turn-core.mjs";
 import { preEndTurn } from "./coach.mjs";
+import { subject } from "./panel-state.mjs";
+import { isDismissed } from "./dismiss.mjs";
 import { closeCreatures, decorateTracker, openCreatures, viewAs } from "./creatures.mjs";
 import { traitKey } from "./creatures-core.mjs";
 
@@ -677,7 +679,7 @@ export async function allySteps(t, h, g) {
   const untargetAll = () => { for (const o of Array.from(game.user.targets)) o.setTarget(false, { releaseOthers: false }); };
 
   await h.layoutStep("Creatures window: a combat opens it, Allies in danger come first, then the turn order with now", async () => {
-    // asserts: scripts/creatures.mjs:402 (combatStart hook), scripts/creatures.mjs:322, scripts/creatures.mjs:136, scripts/creatures.mjs:210
+    // asserts: scripts/creatures.mjs:404 (combatStart hook), scripts/creatures.mjs:324, scripts/creatures.mjs:137, scripts/creatures.mjs:211
     const hp = h.ally.actor.system.attributes.hp;
     const was = hp.value;
     let cleric = null, joined = [];
@@ -723,7 +725,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("Creatures window: a familiar's sight counts for the player under the familiar sight rule, not without it", async () => {
-    // asserts: scripts/creatures.mjs:32 (seenBy), scripts/familiar-sight.mjs:25 (familiarOf)
+    // asserts: scripts/creatures.mjs:33 (seenBy), scripts/familiar-sight.mjs:25 (familiarOf)
     const rules = { homebrew: game.settings.get(MODULE_ID, "homebrew"), sight: game.settings.get(MODULE_ID, "familiarSight") };
     let owl = null, owlActor = null, wall = null;
     try {
@@ -755,7 +757,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("Creatures window: damage traits are learned only by a character who saw them", async () => {
-    // asserts: scripts/creatures.mjs:355, scripts/creatures.mjs:368
+    // asserts: scripts/creatures.mjs:357, scripts/creatures.mjs:370
     const was = { dr: Array.from(gt.actor.system.traits.dr.value), hp: gt.actor.system.attributes.hp.value };
     let rogue = null, wall = null, combatants = [];
     try {
@@ -814,7 +816,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Creatures window: shift-click adds a second target", async () => {
-    // asserts: scripts/fp-targets.mjs:10, scripts/creatures.mjs:216 (onCrosshair)
+    // asserts: scripts/fp-targets.mjs:10, scripts/creatures.mjs:217 (onCrosshair)
     let extra = null, joined = [];
     try {
       await h.fresh();
@@ -839,7 +841,7 @@ export async function allySteps(t, h, g) {
   /* ---- 05f 30.11 (30C): the list on a bar card and in the combat tracker ---- */
 
   await h.layoutStep("Creature card: six rows, the rest in the window, folded away while Attack is open", async () => {
-    // asserts: scripts/creatures.mjs:350 (cardBox), scripts/creatures.mjs:363 (fillCard), scripts/creatures-core.mjs:101 (nearest first)
+    // asserts: scripts/creatures.mjs:352 (cardBox), scripts/creatures.mjs:365 (fillCard), scripts/creatures-core.mjs:101 (nearest first)
     const was = game.settings.get(MODULE_ID, "creatureList");
     const card = () => document.querySelector(`${BAR} [data-fp="ccard"]`);
     const cardRowCount = () => card()?.querySelectorAll("[data-fp-row]").length ?? 0;
@@ -899,7 +901,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Creature list in the combat tracker: not seen, then Bloodied with a crosshair", async () => {
-    // asserts: scripts/creatures.mjs:403 (trackerText), scripts/creatures.mjs:404 (red outline), scripts/creatures-core.mjs:108
+    // asserts: scripts/creatures.mjs:405 (trackerText), scripts/creatures.mjs:406 (red outline), scripts/creatures-core.mjs:108
     const was = game.settings.get(MODULE_ID, "creatureList");
     const hp = { value: gt.actor.system.attributes.hp.value, max: gt.actor.system.attributes.hp.max };
     const entry = Array.from(h.combat.combatants).find(c => c.tokenId === gt.id);
@@ -947,5 +949,273 @@ export async function allySteps(t, h, g) {
       await wall?.delete();
     }
     });
+  });
+
+
+  /* ---- 05f 30.12 (30D): can't see it now. Written by the design (Opus, 2026-12-16), built in 30D (Sonnet). ---- */
+  // The new bar parts the build adds: [data-fp="unseen-line"] under "You can still:", [data-fp="guess"] (the square attacked,
+  // "col,row"), [data-fp="aoe-spot"] (the area centre, "col,row"); cards of kind "unseen-result" (the player's Hit or Miss),
+  // "unseen-truth" (GM only) and "unseen-hear" (GM only, house rule gm); card buttons fp-unseen-damage, fp-hear-yes, fp-hear-no; world setting unseenHearing.
+  const unseenLine = () => hq('[data-fp="unseen-line"]')?.textContent ?? "";
+  const guessAt = () => hq('[data-fp="guess"]')?.textContent ?? "";
+  /** The fighter sees the goblin once (it is remembered), then a sight wall comes between them. Returns the wall. */
+  const outOfSight = async (wallLine, x, y) => {
+    await place(gt, x, y);
+    await fighter.unsetFlag(MODULE_ID, "seen");
+    await playerView();
+    await until(() => creatureRow(gt.id) && !creatureRow(gt.id).classList.contains("fp-past"), () => `seen first (window: "${win()?.textContent}")`);
+    await closeCreatures();
+    const wall = await sightWallAt(wallLine);
+    await playerView();
+    await until(() => creatureRow(gt.id)?.classList.contains("fp-past"), () => `remembered, not seen (window: "${win()?.innerHTML}")`);
+    return wall;
+  };
+  const pressWords = async () => {
+    untargetAll();
+    creatureRow(gt.id).querySelector('[data-fp="cwords"]').click();
+    // The press starts "You can still" afresh: no goal open from before (05f 30.12 Trigger), so nothing stale is read.
+    await until(() => unseenLine() && get("goal-attack")?.offsetParent && !hq('[data-fp="card"]') && !hq('[data-fp="choice"]'),
+      () => `the can't-see line and the goal list, no goal open (bar shows: ${shown()})`);
+  };
+  /** Roll one attack of an item with no target, as the player would from the sheet; Table Check's box is continued. */
+  const rollAttack = async (item, die) => {
+    t.fixDice(die);
+    const activity = item.system.activities.contents.find(a => a.type === "attack");
+    let rolls = null;
+    const hook = Hooks.once("dnd5e.rollAttackV2", r => { rolls = r; });
+    const done = activity.rollAttack({}, { configure: false });
+    try {
+      for (let i = 0; i < 50 && !rolls; i++) {
+        for (const app of foundry.applications.instances.values()) {
+          if (app.title !== "Check your targets") continue;
+          [...app.element?.querySelectorAll(".form-footer button[data-action]") ?? []].find(b => b.textContent.trim() === "Continue")?.click();
+        }
+        await new Promise(r => setTimeout(r, 200));
+      }
+      await done;
+    } finally { Hooks.off("dnd5e.rollAttackV2", hook); t.fixDice(0.53); }
+    t.ok(rolls?.[0], `${item.name} attack rolled`);
+    return rolls[0];
+  };
+  /** Attack the goblin you can't see with the Longsword: words, Attack, the weapon, the guess square, Apply. */
+  const attackUnseen = async (sword, guess = null) => {
+    await pressWords();
+    await press(t, "goal-attack");
+    await h.pickUse(sword);
+    await until(() => guessAt(), () => `the square to attack (bar shows: ${shown()})`);
+    if (guess) {
+      await clickMap(...guess);
+      await h.waitIs(t, "the square picked", guessAt, guess.join(","));
+    }
+    await press(t, "apply");
+  };
+
+  await h.layoutStep("Can't see it now: pressing a creature out of sight opens the bar about it, with no target set", async () => {
+    // asserts: creatures.mjs:240, creatures.mjs:249, unseen.mjs:39, unseen.mjs:105, panel.mjs:56
+    let wall = null;
+    try {
+      await h.fresh();
+      await h.selectToken(ft);
+      t.ok(get("goal-dodge")?.offsetParent, `before: Dodge is offered on the normal bar (bar shows: ${shown()})`);
+      wall = await outOfSight([4, 0, 4, 12], 7, 5);
+      await pressWords();
+      t.equal(unseenLine(), "Test Goblin: can't see it now · last seen this round", "the line under You can still");
+      t.equal(game.user.targets.size, 0, "no target mark on a creature not seen");
+      t.ok(get("goal-attack")?.offsetParent, `Attack offered (bar shows: ${shown()})`);
+      t.ok(!get("goal-dodge"), `Stay safe goals left out (bar shows: ${shown()})`);
+      // Found in the full run (B67 30D): the words' own restart finished late and shut down a goal pressed right after.
+      // Both clicks in one go, so the goal is always there first. No plan is open when the words are pressed.
+      t.ok(!isPlanning(), "no goal open before the words are pressed again");
+      creatureRow(gt.id).querySelector('[data-fp="cwords"]').click();
+      get("goal-attack").click();
+      t.ok(isPlanning(), "the goal pressed right after the words starts planning");
+      await t.pause(500);
+      t.ok(isPlanning(), `and it stays open (bar shows: ${shown()})`);
+      await stopPlanning(true);
+      await closeCreatures();
+      await wall.delete(); wall = null;
+      await playerView();
+      await until(() => creatureRow(gt.id) && !creatureRow(gt.id).classList.contains("fp-past"), () => `seen again (window: "${win()?.textContent}")`);
+      creatureRow(gt.id).querySelector('[data-fp="cwords"]').click();
+      await h.waitIs(t, "a creature seen is targeted as before", () => Array.from(game.user.targets, x => x.document.id), [gt.id]);
+      await h.waitIs(t, "no can't-see line once seen", unseenLine, "");
+      await until(() => get("goal-dodge")?.offsetParent, () => `Dodge is back on the normal bar (bar shows: ${shown()})`);
+    } finally {
+      untargetAll();
+      await closeCreatures();
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await wall?.delete();
+    }
+  });
+
+  await h.layoutStep("Can't see it now: a Longsword at the wrong square shows the player Miss only, with Disadvantage; the GM's card says why", async () => {
+    // asserts: unseen.mjs:221, unseen.mjs:249, unseen-core.mjs:44
+    const made = await equip(fighter, ["Longsword"]);
+    const sword = made.find(i => i.name === "Longsword");
+    const hp = gt.actor.system.attributes.hp.value;
+    let wall = null;
+    try {
+      await h.fresh();
+      // Beside the fighter at 1,5, behind a sight-only wall: in reach, not seen.
+      wall = await outOfSight([2, 3, 2, 8], 2, 5);
+      await place(gt, 2, 6); // it moves after it was last seen
+      await attackUnseen(sword);
+      t.equal(guessAt(), "2,5", "the last seen square was the first guess");
+      const before = h.ids();
+      const roll = await rollAttack(sword, 0.12);
+      t.equal(roll.options.advantageMode, CONFIG.Dice.D20Roll.ADV_MODE.DISADVANTAGE, `Disadvantage: ${JSON.stringify(roll.options)}`);
+      t.equal(roll.dice[0]?.results?.length, 2, `two d20s rolled: ${roll.formula}`);
+      const result = await h.newCard(before, "unseen-result");
+      t.ok(/\bMiss\b/.test(result.content), `player card: ${result.content}`);
+      t.ok(!/nothing|empty|moved/i.test(result.content), `the player is not told the square was empty: ${result.content}`);
+      const truth = await h.newCard(before, "unseen-truth");
+      t.ok(truth.content.includes("Nothing on that square"), `GM card: ${truth.content}`);
+      t.equal(JSON.stringify([...truth.whisper].sort()), JSON.stringify(game.users.filter(u => u.isGM).map(u => u.id).sort()), "the GM card goes to the GM only");
+      t.equal(gt.actor.system.attributes.hp.value, hp, "the goblin is not hurt");
+    } finally {
+      untargetAll();
+      await closeCreatures();
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await ft.unsetFlag(MODULE_ID, "plan"); await ft.unsetFlag(MODULE_ID, "turn");
+      await wall?.delete();
+      for (const i of made) await i.delete();
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Can't see it now: a Longsword at the right square hits, and its damage lands on the goblin", async () => {
+    // asserts: unseen.mjs:261, unseen.mjs:267, unseen.mjs:277
+    const made = await equip(fighter, ["Longsword"]);
+    const sword = made.find(i => i.name === "Longsword");
+    const was = { hp: gt.actor.system.attributes.hp.value, max: gt.actor.system.attributes.hp.max, ac: foundry.utils.deepClone(goblin._source.system.attributes.ac) };
+    let wall = null;
+    try {
+      await h.fresh();
+      await gt.actor.update({ "system.attributes.hp.max": 40, "system.attributes.hp.value": 40, "system.attributes.ac": { calc: "flat", flat: 15 } });
+      wall = await outOfSight([2, 3, 2, 8], 2, 5);
+      await attackUnseen(sword);
+      const before = h.ids();
+      await rollAttack(sword, 0.12); // 18 on both d20s
+      const result = await h.newCard(before, "unseen-result");
+      t.ok(/\bHit\b/.test(result.content), `player card: ${result.content}`);
+      const truth = await h.newCard(before, "unseen-truth");
+      t.ok(truth.content.includes("Test Goblin was on that square: Hit (AC 15"), `GM card: ${truth.content}`);
+      let total = null;
+      const hook = Hooks.once("dnd5e.rollDamageV2", rolls => { total = rolls.reduce((n, r) => n + r.total, 0); });
+      try {
+        await h.cardButton(t, result, "fp-unseen-damage");
+        await until(() => total !== null, "the damage rolled");
+      } finally { Hooks.off("dnd5e.rollDamageV2", hook); }
+      await h.waitIs(t, "the goblin took the damage", () => gt.actor.system.attributes.hp.value, 40 - total);
+    } finally {
+      untargetAll();
+      await closeCreatures();
+      await gt.actor.update({ "system.attributes.hp.max": was.max, "system.attributes.hp.value": was.hp, "system.attributes.ac": was.ac });
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await ft.unsetFlag(MODULE_ID, "plan"); await ft.unsetFlag(MODULE_ID, "turn");
+      await wall?.delete();
+      for (const i of made) await i.delete();
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Can't see it now: Vicious Mockery is offered unless the goblin is hidden right now", async () => {
+    // asserts: unseen.mjs:87, unseen.mjs:67, unseen-core.mjs:35
+    const made = await t.items(fighter, "dnd5e.spells24", ["Vicious Mockery", "Fire Bolt"]);
+    const mock = () => hq('[data-fp="card"][data-card="Vicious Mockery"]');
+    const bolt = () => hq('[data-fp="card"][data-card="Fire Bolt"]');
+    let wall = null;
+    // Says what the bar was doing when Single target never came (B67 30D: failed once, only after the whole bar part).
+    const state = () => {
+      const s = subject();
+      return `planning ${isPlanning()}, dismissed ${isDismissed(game.combat)}, subject ${s?.name ?? s?.token?.name ?? (s ? "set" : "none")}`;
+    };
+    const open = async which => {
+      await pressWords();
+      const before = state();
+      await press(t, "goal-spellDamage");
+      const after = state();
+      let late = "not read";
+      await until(() => { late = state(); return hq('[data-fp="choice"][data-choice="single"]'); },
+        () => `Single target (${which}; before the press: ${before}; right after: ${after}; at the end: ${late}; bar shows: ${shown()})`);
+      await press(t, "choice", '[data-fp="choice"][data-choice="single"]');
+      await until(() => bolt(), () => `level 3 with Fire Bolt, which needs no sight (bar shows: ${shown()})`);
+    };
+    try {
+      await h.fresh();
+      wall = await outOfSight([4, 0, 4, 12], 7, 5);
+      await gt.actor.toggleStatusEffect("hiding", { active: true });
+      await open("goblin hidden");
+      t.ok(bolt().offsetParent, "the Single target list is drawn");
+      t.ok(!mock(), `hidden: no Vicious Mockery (level 3: ${hq(".fp-goal")?.textContent})`);
+      await gt.actor.toggleStatusEffect("hiding", { active: false });
+      await open("goblin not hidden"); // pressing the words again starts the bar afresh (no goal open), so the list is read anew
+      t.ok(mock()?.offsetParent, `not hidden: Vicious Mockery offered (level 3: ${hq(".fp-goal")?.textContent})`);
+    } finally {
+      await gt.actor.toggleStatusEffect("hiding", { active: false });
+      await closeCreatures();
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await wall?.delete();
+      for (const i of made) await i.delete();
+    }
+  });
+
+  await h.layoutStep("Can't see it now: with the house rule GM decides, Vicious Mockery asks the GM, and No tells the player", async () => {
+    // asserts: unseen.mjs:298, unseen.mjs:312
+    const rule = game.settings.get(MODULE_ID, "unseenHearing");
+    const made = await t.items(fighter, "dnd5e.spells24", ["Vicious Mockery"]);
+    let wall = null;
+    try {
+      await game.settings.set(MODULE_ID, "unseenHearing", "gm");
+      await h.fresh();
+      wall = await outOfSight([4, 0, 4, 12], 7, 5);
+      await gt.actor.toggleStatusEffect("hiding", { active: true }); // offered anyway: the GM decides
+      await pressWords();
+      await press(t, "goal-spellDamage");
+      await press(t, "choice", '[data-fp="choice"][data-choice="single"]');
+      await press(t, "card", '[data-fp="card"][data-card="Vicious Mockery"]');
+      const before = h.ids();
+      await press(t, "apply");
+      const ask = await h.newCard(before, "unseen-hear");
+      t.ok(ask.content.includes('data-action="fp-hear-yes"') && ask.content.includes('data-action="fp-hear-no"'), `GM card: ${ask.content}`);
+      t.ok(ask.content.includes("hear Test Goblin"), `the card names the goblin: ${ask.content}`);
+      const after = h.ids();
+      await h.cardButton(t, ask, "fp-hear-no");
+      const told = await h.newCard(after, "unseen-result");
+      t.ok(told.content.includes("You can't hear it"), `player card: ${told.content}`);
+    } finally {
+      await game.settings.set(MODULE_ID, "unseenHearing", rule ?? "notHidden");
+      await gt.actor.toggleStatusEffect("hiding", { active: false });
+      await closeCreatures();
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await ft.unsetFlag(MODULE_ID, "plan"); await ft.unsetFlag(MODULE_ID, "turn");
+      await wall?.delete();
+      for (const i of made) await i.delete();
+    }
+  }, { proposals: false });
+
+  await h.layoutStep("Can't see it now: Fireball starts on the last seen square and moves where the player clicks", async () => {
+    // asserts: planner-draw.mjs:184, unseen.mjs:186, panel-cards.mjs:60
+    const made = await t.items(fighter, "dnd5e.spells24", ["Fireball"]);
+    const slots = { value: fighter.system.spells.spell3.value, override: fighter.system.spells.spell3.override };
+    const spot = () => hq('[data-fp="aoe-spot"]')?.textContent ?? "";
+    let wall = null;
+    try {
+      await made.find(i => i.name === "Fireball").update({ "system.prepared": 1 });
+      await fighter.update({ "system.spells.spell3.value": 1, "system.spells.spell3.override": 1 });
+      await h.fresh();
+      wall = await outOfSight([4, 0, 4, 12], 8, 4);
+      await pressWords();
+      await press(t, "goal-spellDamage");
+      await press(t, "choice", '[data-fp="choice"][data-choice="aoe"]');
+      await press(t, "card", '[data-fp="card"][data-card="Fireball"]');
+      await h.waitIs(t, "the area starts on the last seen square", spot, "8,4");
+      await clickMap(9, 4);
+      await h.waitIs(t, "the area moved to the clicked square", spot, "9,4");
+    } finally {
+      await fighter.update({ "system.spells.spell3.value": slots.value, "system.spells.spell3.override": slots.override });
+      await closeCreatures();
+      await fighter.unsetFlag(MODULE_ID, "seen");
+      await wall?.delete();
+      for (const i of made) await i.delete();
+    }
   });
 }

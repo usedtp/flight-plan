@@ -12,7 +12,7 @@ import { isPlanning, session, stopPlanning, goalState } from "./planner.mjs";
 import { describeOverride } from "./override.mjs";
 import { allMessages, waitingList } from "./approval.mjs";
 import { layoutBar, pickerRows } from "./layout.mjs";
-import { goalById, goalItems, stepsFor } from "./goal-tree.mjs";
+import { goalById, goalItems, level3, stepsFor } from "./goal-tree.mjs";
 import { barOpened } from "./most-used.mjs";
 import { coachView, legendaryFor } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
@@ -25,6 +25,7 @@ import { attackCount } from "./attacks.mjs";
 import { readiedBar } from "./ready-panel.mjs";
 import { turnRow, wireTurn } from "./turn-panel.mjs";
 import { cardBox, creatureListOn, fillCard } from "./creatures.mjs";
+import { focusedUnseen, lineFor, unseenTree } from "./unseen.mjs";
 
 let el = null;
 
@@ -49,7 +50,10 @@ const drawPanel = () => log().guard("panel", () => {
   // 05b 18.1: level 1, the goals this creature has now, grouped by intent; level 2 and 3 are cards under the picked goal.
   const mine = t.actor ? summaryFor(t) : null;
   const coach = mine ? coachView(t, mine) : { tree: { concentration: null, groups: [] }, left: null, hinted: new Set() };
-  const tree = coach.tree;
+  // 05f 30.12: the creature picked from the list is out of sight: only what still reaches it.
+  const unseen = mine ? focusedUnseen(t) : null;
+  const tree = unseen ? unseenTree(coach.tree, t, unseen.target, (goal, scope) => level3(goal, scope, mine)) : coach.tree;
+  const unseenHtml = unseen ? `<div class="fp-ask" data-fp="unseen-line">${esc(lineFor(unseen))}</div>` : "";
   // 18.11: the bar has just opened for this creature.
   if (mine && barFor !== t.id) { barFor = t.id; log().guard("mostUsed", () => barOpened(t, mine, activeCombat())); }
   if (!planning) items.push(...goalItems(tree));
@@ -74,7 +78,7 @@ const drawPanel = () => log().guard("panel", () => {
   const goalRows = layout.rows.filter(r => r.id.startsWith("g-"));
   const toggleRow = goalRows.at(-1)?.id ?? null;
   // 05 22.6: the heading above the goals.
-  const askLine = r => (r === goalRows[0] ? `<div class="fp-ask" data-fp-ask>${esc(tree.heading ?? "What do you want to do?")}</div>` : "");
+  const askLine = r => (r === goalRows[0] ? `<div class="fp-ask" data-fp-ask>${esc(tree.heading ?? "What do you want to do?")}</div>${unseenHtml}` : "");
   const rowHtml = r => `<div class="fp-row" data-row="${r.id}"${r.menu ? ` data-fp-menu="${r.menu}"` : ""}${r.hidden ? " hidden" : ""}>`
     + `${heading(r)}${r.items.map(itemHtml).join("")}`
     + `${r.id === toggleRow && layout.toggles.length ? `<span class="fp-right">${layout.toggles.map(toggle).join("")}</span>` : ""}</div>`;
@@ -110,7 +114,7 @@ const drawPanel = () => log().guard("panel", () => {
       <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${dashes.length ? ` · Dashed${dashes.length > 1 ? ` x${dashes.length}` : ""}` : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}${readied.suffix}</span>
       <span class="fp-right fp-head">${head("reaction")}</span>
     </div>
-    ${readied.row}${concentration}${goalBox}
+    ${readied.row}${concentration}${planning ? unseenHtml : ""}${goalBox}
     <div class="fp-rows">${rows}</div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
   wireBar(el, { t, plan, allWaypoints, holds, rider, layout, status, left });

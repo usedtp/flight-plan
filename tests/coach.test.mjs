@@ -399,3 +399,31 @@ test("self-test steps never index a list of two or more new items: item order is
   }
   assert.deepEqual(bad, []);
 });
+
+/* ---- 30D (05f 30.12): the hearing house rule and the turn helper ---- */
+
+test("30.12 house rule: Vicious Mockery on a creature you can't see, works unless hidden (default) or the GM decides", async () => {
+  const R = await import("../scripts/creatures.mjs");
+  const seen = {};
+  const was = { settings: game.settings, modules: game.modules };
+  try {
+    for (const active of [true, false]) {
+      game.settings = { register: (m, key, data) => { seen[key] = data; }, get: () => "window" };
+      game.modules = { get: id => (id === "table-rules" ? { active } : was.modules?.get?.(id)) };
+      R.registerCreatureSettings();
+      assert.ok(seen.unseenHearing, `registered: ${Object.keys(seen)}`);
+      assert.deepEqual(Object.keys(seen.unseenHearing.choices), ["notHidden", "gm"]);
+      assert.equal(seen.unseenHearing.default, "notHidden");
+      assert.equal(seen.unseenHearing.scope, "world");
+      assert.equal(seen.unseenHearing.config, !active, `shown in Foundry's settings only without Table Rules (table-rules active ${active})`);
+    }
+  } finally { game.settings = was.settings; game.modules = was.modules; }
+});
+
+test("self-test turn helper goes through every turn of the combat, not 4 (reviews/B67-30C suggestion 2)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../scripts/selftest.mjs", import.meta.url), "utf8");
+  const loop = src.split("\n").find(l => l.includes("await combat.nextTurn()") && l.includes("combat.combatant?.tokenId !== token.id"));
+  assert.ok(loop, "turnOf's loop line");
+  assert.match(loop, /i < combat\.turns\.length && combat\.combatant\?\.tokenId !== token\.id/, loop);
+});

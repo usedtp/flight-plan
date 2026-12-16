@@ -11,6 +11,7 @@ import { exploreLit } from "./explore.mjs";
 import { menuLayout, reachRings, thoughtReach } from "./reach.mjs";
 import { AMBER, LIT, lockedPoints, OK, OVER, session } from "./planner-state.mjs";
 import { measureLeg, startingAt } from "./planner-measure.mjs";
+import { aimOf, areaShown, litForGuess } from "./unseen.mjs";
 import { aidNow, areaNow, exploreNow, heldNow, outNow, relight } from "./planner-view.mjs";
 
 let gfx = null;
@@ -97,14 +98,20 @@ function drawSegment(a, b, color, width, alpha, dashed, g = gfx) {
 }
 
 /** The end square: a dashed outline of the token's whole space. Its own drawing, so it is gone with the next redraw. */
-function drawEndSquare(w, h, point, color) {
+function drawEndSquare(w, h, point, color, name = "flight-plan-end") {
   const g = new PIXI.Graphics();
-  g.name = "flight-plan-end";
+  g.name = name;
   g.fpColor = color;
   const { x, y } = point;
   const corners = [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
   corners.forEach((a, i) => drawSegment(a, corners[(i + 1) % 4], color, 4, 1, true, g));
   labels.addChild(g);
+}
+
+/** The square being attacked: a dashed red outline. */
+function drawGuess(guess, size) {
+  const [col, row] = guess.split(",").map(Number);
+  drawEndSquare(size, size, { x: col * size, y: row * size }, OVER, "flight-plan-guess");
 }
 
 /** Planning ended: remove the path, labels and reach rings. */
@@ -165,8 +172,16 @@ export function redraw() {
     session.lit = exploreLit(session.found);
     session.litKey = "";
   }
+  // 05f 30.12: a creature you can't see: the squares to pick from, and the pick drawn dashed.
+  const aim = session.unseen ? aimOf(t, session) : null;
+  if (aim?.kind === "square") {
+    session.lit = litForGuess(t, aim, session.legs.at(-1)?.waypoints.at(-1) ?? t._source);
+    session.litKey = "";
+  }
   drawLit(size);
   drawReach(size);
+  if (aim?.kind === "square") drawGuess(session.unseen.guess, size);
+  if (aim?.kind === "area") drawArea(labels, areaShown(aim.item, t, session.unseen.guess), size, drawSegment);
   if (session.area) drawArea(labels, session.area, size, drawSegment);
   session.preview = [];
   session.legs.forEach((leg, li) => {

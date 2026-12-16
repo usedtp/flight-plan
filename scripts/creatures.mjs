@@ -13,6 +13,8 @@ import { summaryFor } from "./goal-scene.mjs";
 import { coachLeft, hintState, learnHints } from "./coach.mjs";
 import { CONDITION_LINES, conditionKeys, hintShown } from "./coach-core.mjs";
 import { releaseTargets, setFocus, targetedByPlan, targetOnly, untargetOne } from "./fp-targets.mjs";
+import { session } from "./planner-state.mjs";
+import { clearUnseen, focusedUnseen, setUnseen } from "./unseen.mjs";
 import { allyLine2, allyRows, cardRows, hurtWord, listFor, memoryNext, reachLine, rowLine2, trackerText, traitKey, traitsFrom } from "./creatures-core.mjs";
 
 const WIDTH = 340;
@@ -233,8 +235,19 @@ async function onWords(id, self = null) {
   const t = (self?.isOwner ? self : null) ?? mine.find(e => isTurnOf(e)) ?? mine[0] ?? null;
   const target = tokenOf(id);
   if (!target) return;
-  setFocus(id);
-  if (target.disposition !== 1) targetOnly(target);
+  // 05f 30.12: a remembered enemy gets no target (a target mark shows to every user); the bar starts afresh about it.
+  const gm = view.gm ?? game.user.isGM;
+  const unseen = !gm && !!t && target.disposition !== 1 && !seenBy(mine, target);
+  const was = !!focusedUnseen(t);
+  clearUnseen();
+  setFocus(unseen ? null : id);
+  if (unseen) { releaseTargets(); setUnseen(t.id, id); }
+  else if (target.disposition !== 1) targetOnly(target);
+  if (unseen || was) {
+    // Only the plan open at the click is ended: a goal pressed while this loads starts its own, and stays.
+    const open = session, { stopPlanning } = await import("./planner.mjs");
+    if (open && session === open) await stopPlanning(true);
+  }
   if (t?.object) t.object.control({ releaseOthers: true });
   await (await import("./panel.mjs")).showBar();
 }
@@ -501,6 +514,11 @@ export function registerCreatureSettings() {
     name: "Creature list", hint: "Where the list of creatures in the fight is shown.", scope: "world", config: true, type: String,
     default: "window", choices: { window: "Creatures window", card: "Card on the bar", tracker: "Combat tracker" },
     onChange: () => log().guard("creatures place", placeChanged, { notify: false })
+  });
+  game.settings.register(MODULE_ID, "unseenHearing", {
+    name: "Hearing a creature you can't see", hint: "For spells that need you to see or hear the target (Vicious Mockery).", scope: "world",
+    config: !game.modules.get("table-rules")?.active, type: String, default: "notHidden",
+    choices: { notHidden: "Works unless the creature is hidden", gm: "The GM decides each time" }
   });
   game.settings.register(MODULE_ID, "creaturesClosed", { scope: "client", config: false, type: String, default: "" });
   game.settings.register(MODULE_ID, "creaturesPosition", { scope: "client", config: false, type: Object, default: {} });
