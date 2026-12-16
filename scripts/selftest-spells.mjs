@@ -643,17 +643,18 @@ export async function areaSteps(t, h) {
   const large = () => effectOn(fighter, { name: "Large Form", system: { changes: [{ key: "system.traits.size", type: "override", value: "lg" }] } });
   const widthIs = width => t.until(() => ft._source.width === width && ft._source.height === width, () => `width ${width}; ${where(ft)}, size ${fighter.system.traits.size}`, { timeout: 10000 });
 
-  // asserts: scripts/size.mjs:65
+  // asserts: scripts/size.mjs:66
   await mapStep("Large Form makes the token 2 by 2, and it shrinks back in place", async () => {
-    const { x, y } = ft._source;
+    // A wall on the fighter's right: the only fit is one square to the left.
+    await scene.createEmbeddedDocuments("Wall", [{ c: [2 * SQ, 3 * SQ, 2 * SQ, 8 * SQ] }]);
+    const y = ft._source.y;
     const effect = await large();
     t.equal(fighter.system.traits.size, "lg", "the sheet says Large");
     await widthIs(2);
-    const at = { x: ft._source.x, y: ft._source.y };
+    await t.until(() => ft._source.x === 0 && ft._source.y === y, () => `moved off the wall: ${where(ft)}`, { timeout: 10000 });
     await effect.delete();
     await widthIs(1);
-    t.equal(`${ft._source.x},${ft._source.y}`, `${at.x},${at.y}`, "the same top-left corner");
-    t.ok(at.x <= x && at.y <= y && at.x > x - 2 * SQ && at.y > y - 2 * SQ, `grew around its square: ${at.x},${at.y} from ${x},${y}`);
+    t.equal(`${ft._source.x},${ft._source.y}`, `0,${y}`, "the same top-left corner");
   });
 
   // asserts: scripts/size.mjs:59
@@ -664,6 +665,7 @@ export async function areaSteps(t, h) {
     const msg = await newCard(before, "noroom");
     t.ok(msg.content.includes("No room for Large Form here"), msg.content); // M13 ok: msg is the new card the wait returned
     t.ok(msg.content.includes("grew anyway"), msg.content); // M13 ok: the same new card
+    await widthIs(2);
   });
 
 }
