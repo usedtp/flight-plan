@@ -228,7 +228,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Goals bar: the mastered weapon row says its mastery; with Extra Attack it counts Attack 1 of 2, and the turn row lists the turn", async () => {
-    // asserts: scripts/panel-items.mjs (fp-l3), scripts/panel.mjs (With pill, turnRow), scripts/attacks.mjs (attackCount), scripts/turn.mjs (recordGoal, openStep, moveInTurn), scripts/turn-panel.mjs (turnRow, wireTurn)
+    // asserts: scripts/panel-items.mjs:154, scripts/panel.mjs:57, scripts/panel.mjs:92, scripts/attacks.mjs:13, scripts/turn.mjs:82, scripts/turn.mjs:110, scripts/turn.mjs:139, scripts/turn-panel.mjs:25, scripts/turn-panel.mjs:66
     const before = [...(fighter.system.traits?.weaponProf?.mastery?.value ?? [])];
     const made = [...await equip(fighter, ["Warhammer", "Club"]), ...await t.items(fighter, "dnd5e.classes24", ["Extra Attack"])];
     try {
@@ -279,7 +279,7 @@ export async function allySteps(t, h, g) {
   }, { proposals: false });
 
   await h.layoutStep("Turn row: the roll fills hit or miss, asks with no target, redraws when the target moves or is Prone, x removes", async () => {
-    // asserts: scripts/turn.mjs (onTurnRoll, onTurnMoved, answerHit, removeFromTurn), scripts/turn-core.mjs (recordRoll, landed, attackNote), scripts/turn-panel.mjs (turnRow, stepWords)
+    // asserts: scripts/turn.mjs:146, scripts/turn.mjs:179, scripts/turn.mjs:135, scripts/turn.mjs:134, scripts/turn-core.mjs:221, scripts/turn-core.mjs:254, scripts/turn-core.mjs:205, scripts/turn-core.mjs:294, scripts/turn-panel.mjs:17, scripts/turn-panel.mjs:25
     const before = { mastery: [...(fighter.system.traits?.weaponProf?.mastery?.value ?? [])], str: fighter.system.abilities.str.value, ac: foundry.utils.deepClone(goblin._source.system.attributes.ac) };
     const made = [...await equip(fighter, ["Warhammer", "Greatsword"]), ...await t.items(fighter, "dnd5e.classes24", ["Extra Attack"])];
     const steps = () => ft.getFlag("flight-plan", "turn")?.steps ?? [];
@@ -287,20 +287,27 @@ export async function allySteps(t, h, g) {
     const chip = id => hq(`.fp-step[data-step="${id}"]`);
     const chipWords = id => chip(id)?.querySelector(".fp-step-label")?.textContent ?? "";
     const goblinAc = flat => goblin.update({ "system.attributes.ac": { calc: "flat", flat } });
-    // Table Check asks before an attack with no target; the roll waits for Continue.
+    // Table Check asks first when there is no target or it is out of reach: rollAttack returns at once and rolls on Continue.
+    // WM5E asks which way to push after a hit: closed here, the step moves the goblin itself.
     const roll = async (name, die) => {
       t.fixDice(die);
       const activity = fighter.items.get(useId(name).id).system.activities.contents.find(a => a.type === "attack");
-      let over = false;
-      const done = activity.rollAttack({}, { configure: false }).finally(() => { over = true; });
-      for (let i = 0; i < 50 && !over; i++) {
-        for (const app of foundry.applications.instances.values()) {
-          if (app.title !== "Check your targets") continue;
-          [...app.element?.querySelectorAll("button[data-action]") ?? []].find(b => b.textContent.trim() === "Continue")?.click();
+      let fired = false;
+      const hook = Hooks.once("dnd5e.rollAttackV2", () => { fired = true; });
+      const done = activity.rollAttack({}, { configure: false });
+      try {
+        for (let i = 0; i < 50 && !fired; i++) {
+          for (const app of foundry.applications.instances.values()) {
+            if (app.title !== "Check your targets") continue;
+            [...app.element?.querySelectorAll("button[data-action]") ?? []].find(b => b.textContent.trim() === "Continue")?.click();
+          }
+          await new Promise(r => setTimeout(r, 200));
         }
-        await new Promise(r => setTimeout(r, 200));
-      }
-      t.ok((await done)?.length, `${name} attack rolled`);
+        await done;
+        t.ok(fired, `${name} attack rolled`);
+      } finally { Hooks.off("dnd5e.rollAttackV2", hook); }
+      await new Promise(r => setTimeout(r, 1500));
+      for (const app of foundry.applications.instances.values()) if (/: direction$/.test(app.title ?? "")) await app.close();
     };
     const attack = async name => {
       await h.selectToken(ft);
@@ -333,7 +340,7 @@ export async function allySteps(t, h, g) {
       await gt.actor.toggleStatusEffect("prone", { active: true });
       await h.waitIs(t, "the Prone line", () => chip(second)?.querySelector(".fp-step-note")?.textContent ?? "", "Prone: Advantage within 5 ft, Disadvantage farther");
       await gt.actor.toggleStatusEffect("prone", { active: false });
-      await h.waitIs(t, "the Prone line goes", () => chip(second)?.querySelector(".fp-step-note")?.textContent ?? "", "");
+      await h.waitIs(t, "the Prone line goes", () => (chip(second) ? chip(second).querySelector(".fp-step-note")?.textContent ?? "" : "no chip"), "");
       await press(t, "stepx", `[data-fp="stepx"][data-step="${move}"]`);
       await until(() => !steps().some(s => s.kind === "move") && !chip(move), () => `the move is gone: ${JSON.stringify(steps())}`);
       await h.waitIs(t, "no move left: out of reach", () => chip(second)?.querySelector(".fp-step-red")?.textContent ?? "", "Out of reach: move first");
@@ -366,7 +373,7 @@ export async function allySteps(t, h, g) {
       gt.object?.setTarget(false, {});
       await gt.actor.toggleStatusEffect("prone", { active: false });
       await ft.unsetFlag("flight-plan", "turn");
-      await goblin.update({ "system.attributes.ac": before.ac });
+      await goblin.update({ "system.attributes.ac": before.ac, "system.attributes.hp.value": goblin.system.attributes.hp.max });
       await fighter.update({ "system.traits.weaponProf.mastery.value": before.mastery, "system.abilities.str.value": before.str });
       for (const i of made) await i.delete();
       await h.fresh();

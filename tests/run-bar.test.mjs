@@ -460,6 +460,16 @@ await test("29 bar: mastery words, Attack 1 of 2, and after Apply the turn row w
     await P.renderPanel();
     assert.deepEqual(chips(), ["Attack 1 of 2, Test Goblin", "Attack 2 of 2, Test Goblin"]);
 
+    // A player who does not own the creature gets no row for it (29: players see only their own).
+    const TP = await import("../scripts/turn-panel.mjs");
+    asPlayer(); pc.isOwner = false;
+    const theirs = TP.turnRow(pc);
+    pc.isOwner = true;
+    const own = TP.turnRow(pc);
+    game.user = gmUser;
+    assert.equal(theirs, "", "no row for a creature the viewer does not own");
+    assert.ok(own.includes('data-fp="turnrow"'), "the owner gets it");
+
     // A new round: the row and the count start over.
     combat.round = 2;
     await P.renderPanel();

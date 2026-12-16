@@ -125,6 +125,18 @@ test("29.4 hit and miss on the row", () => {
   assert.equal(T.chipLabel(T.recordRoll(graze, { useId: "gs", hit: false })[1]), "Missed. Graze: 3 damage");
 });
 
+test("29.4 a condition or a named effect on the target settles its If you hit", () => {
+  const hitWith = (weapon, known) => T.recordRoll(T.turnSteps([], attackAdd({ n: 1, use: weapon.name, useId: "w", things: T.onHitThings({ weapon, known, features: [] }) })), { useId: "w", hit: true });
+  const maul = hitWith({ name: "Maul", mastery: "topple", baseItem: "maul", type: "martialM", melee: true }, ["maul"]);
+  assert.equal(T.landed(maul, { on: "other", status: ["prone"] })[1].done, false, "someone else falls");
+  assert.equal(T.landed(maul, { on: "gob", status: ["stunned"] })[1].done, false, "another condition");
+  assert.equal(T.landed(maul, { on: "gob", status: ["prone"] })[1].done, true);
+  const mace = hitWith({ name: "Mace", mastery: "sap", baseItem: "mace", type: "simpleM", melee: true }, ["mace"]);
+  assert.equal(T.landed(mace, { on: "gob", effect: "Bless" })[1].done, false);
+  assert.equal(T.chipLabel(T.landed(mace, { on: "gob", effect: "Sap (Weapon Mastery)" })[1]), "Sap");
+  assert.equal(T.landed(mace, { on: "gob", effect: "Sap (Weapon Mastery)" })[1].done, true);
+});
+
 test("29.4 no single target: Hit or Missed is asked, and pressing one settles it", () => {
   const rolled = T.recordRoll(three(), { useId: "wh", hit: null });
   assert.equal(rolled[0].done, true);
