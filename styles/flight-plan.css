@@ -85,3 +85,21 @@
 #flight-plan-panel .fp-showname { cursor: pointer; font-weight: bold; }
 #flight-plan-panel .fp-showname:hover, #flight-plan-panel .fp-showname:focus-visible { text-decoration: underline; }
 .combat-tracker .combatant .fp-show { flex: 0 0 auto; align-self: center; margin-left: 4px; }
+/* 05 29.3: the turn row. */
+#flight-plan-panel .fp-turn { margin-top: 4px; padding-bottom: 4px; border-bottom: 1px solid #444a55; }
+#flight-plan-panel .fp-turn-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#flight-plan-panel .fp-budget { font-size: 11px; color: #cfd2d8; }
+#flight-plan-panel .fp-steps { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-start; margin-top: 4px; }
+#flight-plan-panel .fp-step { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 260px; padding: 0 4px; border: 1px solid #555b66; border-radius: 6px; }
+#flight-plan-panel .fp-step.fp-todo { cursor: grab; }
+#flight-plan-panel .fp-step.fp-done { color: #b9e2b9; }
+#flight-plan-panel .fp-step.fp-next { border: 2px solid #ff9f40; }
+#flight-plan-panel .fp-step button { width: auto; height: auto; min-height: 24px; line-height: 1.3; }
+#flight-plan-panel .fp-step .fp-step-btn { background: none; border: none; color: inherit; text-align: left; }
+#flight-plan-panel .fp-step-x { flex: none; font-size: 11px; }
+#flight-plan-panel .fp-step small, #flight-plan-panel .fp-step-ask { display: block; flex-basis: 100%; font-size: 10px; }
+#flight-plan-panel .fp-step-note { color: #7fb8f0; }
+#flight-plan-panel .fp-step-red { color: #ff7b72; font-size: 11px; }
+#flight-plan-panel .fp-step-ask button { margin-right: 4px; }
+#flight-plan-panel .fp-steps .fp-step-add { width: auto; }
+#flight-plan-panel .fp-outline { outline: 2px solid #ffd27f; }

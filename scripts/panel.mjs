@@ -22,6 +22,7 @@ import { wireBar } from "./panel-wire.mjs";
 import { refreshView } from "./familiar-view.mjs";
 import { attackCount } from "./attacks.mjs";
 import { readiedBar } from "./ready-panel.mjs";
+import { turnRow, wireTurn } from "./turn-panel.mjs";
 
 let el = null;
 
@@ -88,6 +89,7 @@ const drawPanel = () => log().guard("panel", () => {
     + `<button type="button" data-fp="reset-pos" title="Put the bar back in its default spot.">Reset bar position</button></div></div>`;
   el.innerHTML = `
     ${strip}
+    ${turnRow(t, { planning })}
     ${readied.top}
     ${picker}
     <div class="fp-main">
@@ -99,6 +101,7 @@ const drawPanel = () => log().guard("panel", () => {
     <div class="fp-rows">${rows}</div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
   wireBar(el, { t, plan, allWaypoints, holds, rider, layout, status, left });
+  wireTurn(el, t);
 }, { notify: false });
 setDrawer(drawPanel);
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.0
+- The turn row: on your turn the top of the bar shows your Action, Bonus Action, Reaction and movement, and the steps of the turn. Drag steps into order, press one to change it, x removes it.
+- If you hit: an attack step shows what a hit can do (weapon mastery or a feature). The hit or miss is read from the attack roll, or you press Hit or Missed.
+- The row follows the fight: a move follows its target, a Prone target shows what that means, and a target out of reach says so. The Attack 2 of 2 button of 0.58.0 is now a step of the row.
+
 ## 0.58.0
 - **Weapon mastery:** in Attack and Bonus Action attack, a weapon whose mastery the creature knows says what it does. With a mastered Nick weapon the second Light attack says it takes no Bonus Action.
 - **Extra Attack:** the Attack goal shows "Attack 1 of 2" (3, 4). After Apply on the creature's turn, a button offers the next attack with the same weapon and target.

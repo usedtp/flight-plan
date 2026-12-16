@@ -365,7 +365,7 @@ await test("17i bar names: With, Target and Dash each have one place", () => {
 
 
 /* ---- 05 29.1 and 29.2 (B68 release 29A): the With row, Attack 1 of N and the next attack on the bar ---- */
-await test("29A bar: mastery words on the weapon row, Attack 1 of 2, and after Apply an Attack 2 of 2 row until the turn passes", async () => {
+await test("29 bar: mastery words, Attack 1 of 2, and after Apply the turn row with If you hit and Attack 2 of 2 until the turn passes", async () => {
   const P = await import("../scripts/panel.mjs");
   const PL = await import("../scripts/planner.mjs");
   const { log } = await import("../scripts/diag.mjs");
@@ -411,22 +411,41 @@ await test("29A bar: mastery words on the weapon row, Attack 1 of 2, and after A
     assert.ok(useRow("cl") && !useRow("cl").includes("fp-l3"), `not mastered, no third line: ${useRow("cl")}`);
     assert.ok(flat().includes('<span class="fp-pill">With what · Attack 1 of 2</span>'), flat().slice(flat().indexOf('data-row="what"'), 400 + flat().indexOf('data-row="what"')));
 
+    const chips = () => [...flat().matchAll(/<span class="fp-step-label">([^<]*)<\/span>/g)].map(m => m[1]);
+    const rowAt = () => flat().indexOf('data-fp="turnrow"');
     // Esc saves the path but is not an attack.
     PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
     await PL.stopPlanning(true);
     await P.renderPanel();
-    assert.ok(!flat().includes('data-fp="nextattack"'), "no row without Apply");
+    assert.deepEqual(chips(), [], "no step without Apply");
+    // The row is there on the creature's turn, above the question, with nothing in it yet.
+    assert.ok(rowAt() >= 0 && rowAt() < flat().indexOf("data-fp-ask"), "turn row above What do you want to do?");
+    assert.ok(flat().includes("Action left · Bonus Action left · Reaction left ·"), "budget line");
 
     await open();
+    assert.ok(!flat().includes('data-fp="turnrow"'), "not drawn while planning");
     PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
+    // 29.5: the lit squares of an open step come from where the target is now.
+    const litFor = PL.session.litKey;
+    assert.ok(litFor, "lit squares worked out for the pick");
+    gob._source.x += 100;
+    PL.refreshPlanner();
+    assert.notEqual(PL.session.litKey, litFor, "worked out again after the target moved");
+    gob._source.x -= 100;
+    PL.refreshPlanner();
     await PL.stopPlanning(true, { applied: true });
     await P.renderPanel();
     assert.deepEqual(errors, []);
-    assert.match(flat(), /data-fp="nextattack"[^>]*>Attack 2 of 2: Test Goblin</);
+    assert.deepEqual(chips(), ["Attack 1 of 2, Test Goblin", "Next: If you hit: Push 10 ft", "Attack 2 of 2, Test Goblin"]);
+    assert.ok(!flat().includes('data-fp="nextattack"'), "the turn row replaces the 29A button");
+    const chip = n => flat().split('<div class="fp-step ')[n + 1];
+    assert.ok(chip(0).includes("fa-check") && !chip(0).includes('data-fp="stepx"'), "a done step has a check and no x");
+    assert.ok(chip(1).includes('data-fp="stepx"') && chip(2).includes('data-fp="stepx"'), "steps still to do can be removed");
 
-    // Pressing it opens Attack again with the same weapon and target, and the pill counts on.
-    const W = await import("../scripts/panel-wire.mjs");
-    await W.openNextAttack(pc);
+    // Pressing a step still to do opens its goal with the picks kept, and the pill counts on.
+    const TU = await import("../scripts/turn.mjs");
+    const third = TU.turnView(pc).steps[2];
+    await TU.openStep(pc, third.id);
     assert.equal(PL.session.goal, "attack");
     assert.equal(PL.session.pick.use, "wh");
     assert.equal(PL.session.pick.target, gob.id);
@@ -434,34 +453,38 @@ await test("29A bar: mastery words on the weapon row, Attack 1 of 2, and after A
     assert.ok(flat().includes("With what · Attack 2 of 2"), "the second attack");
     await PL.stopPlanning(true, { applied: true });
     await P.renderPanel();
-    assert.ok(!flat().includes('data-fp="nextattack"'), "both attacks made");
-    await open();
-    assert.ok(flat().includes("With what · Attack 1 of 2"), "another Attack action starts at 1");
+    assert.deepEqual(chips(), ["Attack 1 of 2, Test Goblin", "Next: If you hit: Push 10 ft", "Attack 2 of 2, Test Goblin"]);
+
+    // Removing the If you hit step.
+    await TU.removeFromTurn(pc, TU.turnView(pc).steps[1].id);
+    await P.renderPanel();
+    assert.deepEqual(chips(), ["Attack 1 of 2, Test Goblin", "Attack 2 of 2, Test Goblin"]);
 
     // A new round: the row and the count start over.
-    PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
-    await PL.stopPlanning(true, { applied: true });
     combat.round = 2;
     await P.renderPanel();
-    assert.ok(!flat().includes('data-fp="nextattack"'), "cleared at the next turn");
+    assert.deepEqual(chips(), [], "cleared at the next turn");
 
-    // Planned on another creature's turn: nothing counted.
+    // Another creature's turn: no row, nothing recorded.
     combat.combatant = { tokenId: gob.id, token: gob };
     await open();
     PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
     await PL.stopPlanning(true, { applied: true });
+    await P.renderPanel();
+    assert.ok(!flat().includes('data-fp="turnrow"'), "no row off turn");
     combat.combatant = { tokenId: pc.id, token: pc };
     await P.renderPanel();
-    assert.ok(!flat().includes('data-fp="nextattack"'), "not on its turn");
+    assert.deepEqual(chips(), [], "not on its turn");
 
     // One attack: no count, no row.
     items.splice(2, 1);
     await open();
     assert.ok(!flat().includes("Attack 1 of"), "no pill with one attack");
     PL.setGoalUse("wh"); PL.setGoalTarget(gob.id);
+    combat.round = 3;
     await PL.stopPlanning(true, { applied: true });
     await P.renderPanel();
-    assert.ok(!flat().includes('data-fp="nextattack"'));
+    assert.deepEqual(chips(), ["Attack, Test Goblin", "Next: If you hit: Push 10 ft"]);
     assert.deepEqual(errors, []);
   } finally {
     await PL.stopPlanning(false);

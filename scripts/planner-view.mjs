@@ -156,7 +156,8 @@ export function relight(t) {
   const heal = rule ? null : healUse(t);
   if (!rule && !heal) { session.lit = null; session.litKey = ""; return; }
   const placed = lockedPoints(session.legs[session.current]); // an end square does not move the goal's squares
-  const key = JSON.stringify([session.goal, session.choice, session.pick, session.current, placed.map(w => [w.x, w.y, w.elevation])]);
+  const aimed = t.parent?.tokens.get(session.pick.target)?._source; // 05 29.5: they follow the target
+  const key = JSON.stringify([session.goal, session.choice, session.pick, session.current, placed.map(w => [w.x, w.y, w.elevation]), aimed ? [aimed.x, aimed.y] : null]);
   if (key === session.litKey) return;
   session.litKey = key;
   const use = heal ?? (rule.use ? usesFor(t, session.goal, session.choice).find(u => u.id === session.pick.use) ?? null : null);

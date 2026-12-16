@@ -28,7 +28,6 @@ import { readyOf } from "./extra.mjs";
 import { triggerWords } from "./ready-core.mjs";
 import { readiedView } from "./ready-panel.mjs";
 import { masteryLine } from "./abilities-core.mjs";
-import { pendingAttack } from "./attacks.mjs";
 import { costOfHide, hiddenState, hideOn, isHidden } from "./hide.mjs";
 import { getProposal, plansAsProposal } from "./proposals.mjs";
 import { esc, speedsLeft } from "./panel-state.mjs";
@@ -253,9 +252,6 @@ export function barItems(t) {
     addButton("undash", "fa-solid fa-rotate-left", "Remove Dash", `Take back the last Dash (${dashes.at(-1).feet} ft).`);
   }
   if (!planning) {
-    // 05 29.2: the attack of this turn's Attack action still to make.
-    const more = pendingAttack(t);
-    if (more) items.push({ fp: "nextattack", html: `<button type="button" class="fp-primary" data-fp="nextattack" title="Open Attack again with the same weapon and target.">${esc(more.label)}</button>` });
     // With its own line (05 25.3) the line holds the Now button.
     if (ready && readiedView() === "mark") addButton("readied", "fa-solid fa-bolt", `Readied ${ready.label} now`, `Trigger: ${triggerWords(ready.trigger)}. Uses the Reaction.`, "fp-primary");
     if (x) addButton("skipextra", "fa-solid fa-ban", "Skip extra move");
