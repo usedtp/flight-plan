@@ -620,7 +620,7 @@ export async function allySteps(t, h, g) {
       await until(() => endBox()?.element, () => "the End your turn box");
       const box = endBox().element;
       t.equal(box.querySelector(".dialog-content")?.textContent.trim(), "You can still: Healing (Second Wind). End your turn?", `the box: ${box.textContent}`);
-      t.equal(Array.from(box.querySelectorAll("button[data-action]"), b => b.textContent.trim()).join(","), "End turn,Go back", `buttons: ${box.textContent}`);
+      t.equal(Array.from(box.querySelectorAll(".form-footer button[data-action]"), b => b.textContent.trim()).join(","), "End turn,Go back", `buttons: ${box.textContent}`);
       t.equal(`${combat.round}:${combat.turn}`, before, "the turn has not moved");
       box.querySelector('button[data-action="end"]').click();
       await until(() => `${combat.round}:${combat.turn}` !== before, () => `End turn moves the turn, still ${combat.round}:${combat.turn}`);
@@ -643,8 +643,10 @@ export async function allySteps(t, h, g) {
       await h.combat.createEmbeddedDocuments("Combatant", [{ tokenId: dragon.id, sceneId: dragon.parent.id, actorId: dragon.actorId, initiative: 1 }]);
       await h.fresh();
       await h.selectToken(ft);
+      // Set after the turn changes above: dnd5e gives Legendary Actions back on them.
+      await dragon.actor.update({ "system.resources.legact.spent": 1 });
       const row = () => hq('[data-fp="legendary"]');
-      await until(() => row()?.offsetParent, () => `the Legendary Action row (bar shows: ${shown()})`);
+      await until(() => row()?.offsetParent && row().textContent.includes("2 of 3 left"), () => `the Legendary Action row, 2 of 3: "${row()?.textContent}" (bar shows: ${shown()})`);
       t.ok(row().textContent.includes("Test Dragon can still: Legendary Action") && row().textContent.includes("2 of 3 left: Tail"), `row: "${row().textContent}"`);
       await h.turnOf(dragon);
       await h.selectToken(dragon);

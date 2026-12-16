@@ -1009,6 +1009,7 @@ export async function spellUiSteps(t, h) {
       await until(() => q(`[data-fp="when"]`), "the When card with a free Reaction");
       await press(t, "apply");
       await markReaction(ft, "Shield");
+      await ft.unsetFlag(MODULE_ID, "turn"); // the attack spent the Action: Attack is offered only with it free (30.1)
       await open();
       await until(() => q(`[data-fp="use"][data-use="${sword.id}"]`)?.getAttribute("aria-pressed") === "true", "Longsword marked");
       t.ok(!q(`[data-fp="when"]`), "no When card");
