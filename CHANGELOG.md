@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.62.1
-- No change at the table: two self-test steps now find their test items by name.
+- No change at the table: one self-test step (Second Wind) now finds its test items by name.
 
 ## 0.62.0
 - Creature list setting (GM): the list can be the Creatures window (default), a card on the bar, or lines in the combat tracker.
