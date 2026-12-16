@@ -15,7 +15,7 @@ import { SPELL_GOALS } from "./planner-view.mjs";
 import { redraw } from "./planner-draw.mjs";
 import { focusedCreature } from "./fp-targets.mjs";
 import { targetsFor } from "./goals.mjs";
-import { firstGuess, focusedUnseen } from "./unseen.mjs";
+import { firstGuess, focusedUnseen, squareUses } from "./unseen.mjs";
 import { canSee } from "./sight.mjs";
 
 /* ---- 17i goals with lit squares (0.26.0) ---- */
@@ -32,7 +32,8 @@ export function setGoal(id) {
   session.explore = freshExplore();
   session.when = WHEN_DEFAULT; session.trigger = null;
   session.pick = { use: null, target: null, dash: false, card: null }; // card: the level 3 spell or item picked (B60 builds on it)
-  const uses = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
+  const all = litGoal(id)?.use ? usesFor(session.tokenDoc, id) : [];
+  const uses = focusedUnseen(session.tokenDoc) ? squareUses(session.tokenDoc, all) : all;
   if (uses.length === 1) session.pick.use = uses[0].id;
   if (litGoal(id)?.target) session.pick.target = focusTarget(id);
   // 05f 30.12: the goal is about a creature out of sight: no creature is picked, a square is.
@@ -87,7 +88,8 @@ function chooseGoal(id) {
   if (SPELL_GOALS.includes(session.goal)) session.pick.target = null;
   // 0.48.0: a Bonus Action attack's weapons follow its pick (Martial Arts or a second Light weapon); one weapon is picked for you.
   if (session.goal === "baAttack") {
-    const uses = usesFor(session.tokenDoc, "baAttack", id);
+    const all = usesFor(session.tokenDoc, "baAttack", id);
+    const uses = session.unseen && !session.unseen.npc ? squareUses(session.tokenDoc, all) : all;
     session.pick.use = uses.length === 1 ? uses[0].id : uses.some(u => u.id === session.pick.use) ? session.pick.use : null;
   }
   session.assist = freshAssist();

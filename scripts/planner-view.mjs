@@ -17,7 +17,7 @@ import { hinderInfo, isHinder } from "./hinder.mjs";
 import { assistInfo, isAssist } from "./help.mjs";
 import { awayInfo, isAway } from "./away.mjs";
 import { exploreInfo, isExplore } from "./explore.mjs";
-import { aimOf } from "./unseen.mjs";
+import { aimOf, squareUses } from "./unseen.mjs";
 import { lockedPoints, session } from "./planner-state.mjs";
 import { startingAt } from "./planner-measure.mjs";
 
@@ -47,7 +47,7 @@ export function goalState() {
   const use = rule?.use ? usesFor(t, session.goal, session.choice).find(u => u.id === session.pick.use) ?? null : null;
   return {
     id: session.goal, rule, choice: session.choice ?? null, mode: modeOf(session.goal, use),
-    uses: rule?.use ? usesFor(t, session.goal, session.choice) : [],
+    uses: !rule?.use ? [] : session.unseen && !session.unseen.npc ? squareUses(t, usesFor(t, session.goal, session.choice)) : usesFor(t, session.goal, session.choice),
     targets: rule?.target && !(session.unseen && !session.unseen.npc) ? targetsFor(t, session.goal) : [],
     unseen: session.unseen ? { ...session.unseen, kind: aimOf(t, session)?.kind ?? null, token: t, target: t.parent?.tokens.get(session.unseen.target) } : null,
     pick: { ...session.pick },

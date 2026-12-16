@@ -80,6 +80,9 @@ export function needOf(item) {
 
 const itemNamed = (t, name) => Array.from(t.actor?.items ?? []).find(i => i.name === name);
 
+/** The With row's weapons and spells that can be aimed at a square (no sight, not a heard spell). */
+export const squareUses = (t, uses) => uses.filter(u => needOf(t.actor.items.get(u.id)) === "none");
+
 /** The level 3 rows left for this scope ("single" or "aoe"): names filtered, lines said for the square attack. */
 export function unseenRows(t, target, scope, rows) {
   const uses = rows.map(r => {
