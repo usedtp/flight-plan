@@ -1,0 +1,111 @@
+// B67 30F: NPC style and suggestion for the GM (05f 30.15, 30.16). Run: node --test --test-reporter=spec tests/npc.test.mjs
+// Shapes the build fills from the game, all plain data:
+//   npc = { kind, name, type, int, wis, items: [names], helpsAllies: bool (an activity targets allies), sameName: allies of the same name in the combat }
+//   enemy = { tokenId, name, distance (ft), reach: bool (reachable this turn), bloodied, alone, concentrating: spell or null, ac,
+//             npcAlliesNear: [{ name, incapacitated }] (the NPC's own side within 5 ft of it) }
+// Scores from the MM 2024 stat blocks (rulebooks/mm-2024.txt): Wolf 3719, Zombie 24973, Bandit Captain 6351, Ogre 18174, Goblin Warrior 12998.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+const N = await import("../scripts/npc-core.mjs");
+
+const wolf = { kind: "Compendium.dnd5e.monsters24.Actor.wolf", name: "Wolf", type: "beast", int: 3, wis: 12, items: ["Bite", "Pack Tactics"], helpsAllies: false, sameName: 1 };
+const zombie = { kind: "zombie", name: "Zombie", type: "undead", int: 3, wis: 6, items: ["Slam", "Undead Fortitude"], helpsAllies: false, sameName: 0 };
+const captain = { kind: "captain", name: "Bandit Captain", type: "humanoid", int: 14, wis: 11, items: ["Multiattack", "Scimitar", "Parry"], helpsAllies: false, sameName: 0 };
+const ogre = { kind: "ogre", name: "Ogre", type: "giant", int: 5, wis: 7, items: ["Greatclub"], helpsAllies: false, sameName: 0 };
+const goblin = { kind: "goblin", name: "Goblin Warrior", type: "fey", int: 10, wis: 8, items: ["Scimitar", "Shortbow", "Nimble Escape"], helpsAllies: false, sameName: 0 };
+const enemy = (name, extra = {}) => ({ tokenId: name.toLowerCase(), name, distance: 5, reach: true, bloodied: false, alone: false, concentrating: null, ac: 15, npcAlliesNear: [], ...extra });
+
+test("30.15 style from the stat block: Mindless, Pack, Cunning, Instinct, Leader", () => {
+  assert.equal(N.styleOf(zombie), "mindless", "Undead, Int 3");
+  assert.equal(N.styleOf(wolf), "pack", "Pack Tactics");
+  assert.equal(N.styleOf(captain), "cunning", "Int 14");
+  assert.equal(N.styleOf(ogre), "instinct", "Int 5");
+  assert.equal(N.styleOf(goblin), "instinct", "Int 10, no pack");
+  assert.equal(N.styleOf({ ...goblin, sameName: 3 }), "pack", "three or more of the same name in the fight");
+  assert.equal(N.styleOf({ ...captain, helpsAllies: true }), "leader", "an activity that targets allies");
+  assert.equal(N.styleOf({ ...zombie, type: "beast" }), "instinct", "Int 3 beast is not mindless");
+});
+
+test("30.15 the GM's style for a kind wins over the guess, and only for that kind", () => {
+  const over = { [wolf.kind]: "cunning" };
+  assert.equal(N.styleOf(wolf, over), "cunning");
+  assert.equal(N.styleOf(ogre, over), "instinct");
+  assert.equal(N.styleOf(wolf, { [wolf.kind]: "auto" }), "pack", "Auto goes back to the guess");
+});
+
+test("30.16 flee by the DMG 2024 Fight or Flight rule, Wisdom 7 or less waits for Near death, Mindless never", () => {
+  const base = { style: "instinct", wis: 10, hurt: "Bloodied", frightened: false, alliesDown: 3, alliesTotal: 4, enemiesDown: 0 };
+  assert.equal(N.fleeCheck(base), true, "Bloodied, 3 of 4 allies down, no enemy down");
+  assert.equal(N.fleeCheck({ ...base, enemiesDown: 1 }), false, "an enemy is down too");
+  assert.equal(N.fleeCheck({ ...base, alliesDown: 2 }), false, "half is not more than half");
+  assert.equal(N.fleeCheck({ ...base, alliesDown: 0, frightened: true }), true, "Bloodied and Frightened");
+  assert.equal(N.fleeCheck({ ...base, hurt: "Hurt", frightened: true }), false, "not Bloodied");
+  assert.equal(N.fleeCheck({ ...base, hurt: "Near death" }), true, "Near death counts as Bloodied");
+  assert.equal(N.fleeCheck({ ...base, wis: 6 }), false, "Wis 6: not yet");
+  assert.equal(N.fleeCheck({ ...base, wis: 6, hurt: "Near death" }), true, "Wis 6: at Near death");
+  assert.equal(N.fleeCheck({ ...base, style: "mindless", hurt: "Near death", frightened: true }), false, "Mindless never");
+});
+
+test("30.16 goal: Retreat when fleeing, a ready save feature on 2 or more, a Leader's ally feature, else Attack", () => {
+  assert.equal(N.suggestGoal({ style: "instinct", flee: true, special: { ready: true, best: 3 } }), "retreat");
+  assert.equal(N.suggestGoal({ style: "instinct", flee: false, special: { ready: true, best: 2 } }), "special");
+  assert.equal(N.suggestGoal({ style: "instinct", flee: false, special: { ready: true, best: 1 } }), "attack", "one target: not worth it");
+  assert.equal(N.suggestGoal({ style: "instinct", flee: false, special: { ready: false, best: 4 } }), "attack", "not recharged");
+  assert.equal(N.suggestGoal({ style: "leader", flee: false, allyRow: "row:Leadership" }), "row:Leadership");
+  assert.equal(N.suggestGoal({ style: "cunning", flee: false, allyRow: "row:Leadership" }), "attack", "only a Leader puts allies first");
+});
+
+test("30.16 target: Pack goes for the enemy with a packmate next to it, with the Pack Tactics reason", () => {
+  const rogue = enemy("Rogue", { distance: 10, npcAlliesNear: [{ name: "Wolf 2", incapacitated: false }] });
+  const fighter = enemy("Fighter", { distance: 5 });
+  assert.deepEqual(N.suggestTarget({ style: "pack", wis: 12, items: wolf.items }, [fighter, rogue]),
+    { tokenId: "rogue", reason: "Pack Tactics: Wolf 2 is next to it (Advantage)" });
+  assert.deepEqual(N.suggestTarget({ style: "pack", wis: 12, items: ["Bite"] }, [fighter, rogue]),
+    { tokenId: "rogue", reason: "Wolf 2 is next to it" }, "pack by numbers, no Pack Tactics");
+  const downMate = enemy("Rogue", { distance: 10, npcAlliesNear: [{ name: "Wolf 2", incapacitated: true }] });
+  assert.deepEqual(N.suggestTarget({ style: "pack", wis: 12, items: wolf.items }, [fighter, downMate]),
+    { tokenId: "fighter", reason: "nearest" }, "an Incapacitated packmate gives no Advantage");
+});
+
+test("30.16 target: Cunning scores concentrating 3, Bloodied 2, alone 1, lowest AC 1", () => {
+  const wizard = enemy("Wizard", { distance: 20, concentrating: "Web", ac: 12 });
+  const fighter = enemy("Fighter", { distance: 5, bloodied: true, ac: 18 });
+  assert.deepEqual(N.suggestTarget({ style: "cunning", wis: 11 }, [fighter, wizard]), { tokenId: "wizard", reason: "Concentrating on Web" });
+  const cleric = enemy("Cleric", { distance: 15, alone: true, ac: 19 }); // fighter 2 + lowest AC 1 = 3 against cleric alone 1
+  assert.deepEqual(N.suggestTarget({ style: "cunning", wis: 11 }, [fighter, cleric]), { tokenId: "fighter", reason: "Bloodied" });
+});
+
+test("30.16 target: Mindless and low-Wisdom Instinct take the nearest; Wisdom 12 or more picks Bloodied, then alone", () => {
+  const near = enemy("Fighter", { distance: 5 });
+  const hurt = enemy("Rogue", { distance: 15, bloodied: true });
+  const lone = enemy("Cleric", { distance: 10, alone: true });
+  assert.deepEqual(N.suggestTarget({ style: "mindless", wis: 6 }, [hurt, near]), { tokenId: "fighter", reason: "nearest" });
+  assert.deepEqual(N.suggestTarget({ style: "instinct", wis: 7 }, [hurt, near]), { tokenId: "fighter", reason: "nearest" });
+  assert.deepEqual(N.suggestTarget({ style: "instinct", wis: 12 }, [near, lone, hurt]), { tokenId: "rogue", reason: "Bloodied" });
+  assert.deepEqual(N.suggestTarget({ style: "instinct", wis: 12 }, [near, lone]), { tokenId: "cleric", reason: "alone" });
+});
+
+test("30.16 target: only enemies it can reach this turn; none: no mark", () => {
+  const far = enemy("Wizard", { distance: 90, reach: false, concentrating: "Web" });
+  assert.equal(N.suggestTarget({ style: "cunning", wis: 11 }, [far]), null);
+  assert.equal(N.suggestTarget({ style: "cunning", wis: 11 }, []), null);
+});
+
+test("30.16 style line on the suggested goal row", () => {
+  assert.equal(N.styleLine("pack", { int: 3, wis: 12 }), "Pack style: Int 3, Wis 12");
+  assert.equal(N.styleLine("mindless", { int: 3, wis: 6 }), "Mindless style: Int 3, Wis 6");
+});
+
+test("30.15 settings: npcStyles (world object) and npcSuggest (on by default) are registered", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readdirSync(new URL("../scripts/", import.meta.url)).filter(f => f.endsWith(".mjs"))
+    .map(f => fs.readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8")).join("\n");
+  const styles = src.match(/register\(MODULE_ID, "npcStyles", \{[\s\S]*?\}\);/);
+  assert.ok(styles, "npcStyles registered");
+  assert.match(styles[0], /scope: "world"/);
+  assert.match(styles[0], /type: Object/);
+  const suggest = src.match(/register\(MODULE_ID, "npcSuggest", \{[\s\S]*?\}\);/);
+  assert.ok(suggest, "npcSuggest registered");
+  assert.match(suggest[0], /default: true/);
+});
