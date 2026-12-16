@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.58.0
+- **Weapon mastery:** in Attack and Bonus Action attack, a weapon whose mastery the creature knows says what it does. With a mastered Nick weapon the second Light attack says it takes no Bonus Action.
+- **Extra Attack:** the Attack goal shows "Attack 1 of 2" (3, 4). After Apply on the creature's turn, a button offers the next attack with the same weapon and target.
+
 ## 0.57.0
 - **Spell areas:** Plant Growth and Wall of Thorns cost 4 ft a foot. Entering an area that asks for a save (Moonbeam, Web, Grease and others) stops the move on its first square, once a turn. Spike Growth counts the damage dice. Difficult Terrain is added when the spell's data lacks it. Clouds move away from the caster, auras move with them.
 - **Spell walls:** Wall of Force, Stone and Ice, Prismatic and Wind Wall, Forcecage, Resilient Sphere, Antilife Shell, Tiny Hut, Magic Circle and Hallow stop the creatures they block, forced moves too.

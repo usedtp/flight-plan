@@ -4,8 +4,9 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { activeCombat, label, actionsOf, updateLedger } from "./tokens.mjs";
 import { dismiss, isDismissed, restore } from "./dismiss.mjs";
 import { clearPlan, getPlan, savePlan, setArmed, submit } from "./plan.mjs";
-import { changeElevation, clearAll, isPlanning, newLeg, nextLeg, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, openBringMenu, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, setSight, reopenGoal, setWhen, setTrigger, setTriggerText } from "./planner.mjs";
+import { changeElevation, clearAll, isPlanning, newLeg, nextLeg, setAction, setProne, startPlanning, stopPlanning, summary, undoPoint, setPoint, openBringMenu, openNote, setAvoid, setAoe, setHinder, setAssist, setGoal, setGoalUse, setGoalTarget, toggleGoalDash, setSight, reopenGoal, setWhen, setTrigger, setTriggerText, goalState } from "./planner.mjs";
 import { openTeleportMenu } from "./teleport.mjs";
+import { pendingAttack } from "./attacks.mjs";
 import { openCompelMenu } from "./compel.mjs";
 import { postCheckCard } from "./checks.mjs";
 import { openReport } from "./report.mjs";
@@ -52,6 +53,19 @@ async function startGoal(tokenDoc, goal) {
   startPlanning(tokenDoc, () => renderPanel());
   setGoal(goal);
   record("goal", { token: tokenDoc.uuid, goal, who: game.user.name });
+  return renderPanel();
+}
+
+/** 05 29.2: the next attack of this turn: the Attack goal again, with the same weapon and target picked. */
+export async function openNextAttack(tokenDoc) {
+  const more = pendingAttack(tokenDoc);
+  if (!more) return;
+  startPlanning(tokenDoc, () => renderPanel());
+  setGoal("attack");
+  // The setters toggle: a weapon already picked for you stays picked.
+  if (more.use && goalState()?.pick.use !== more.use) setGoalUse(more.use);
+  if (more.target) setGoalTarget(more.target);
+  record("goal", { token: tokenDoc.uuid, goal: "attack", who: game.user.name });
   return renderPanel();
 }
 
@@ -160,6 +174,7 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   }
   on("goaldash", () => toggleGoalDash());
   on("plan", () => startPlanning(t, () => renderPanel()));
+  on("nextattack", () => openNextAttack(t));
   on("undo", () => undoPoint());
   on("leg", () => newLeg());
   on("wipe", () => clearAll());

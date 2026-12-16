@@ -27,6 +27,8 @@ import { lastPoint, mountable } from "./planner.mjs";
 import { readyOf } from "./extra.mjs";
 import { triggerWords } from "./ready-core.mjs";
 import { readiedView } from "./ready-panel.mjs";
+import { masteryLine } from "./abilities-core.mjs";
+import { pendingAttack } from "./attacks.mjs";
 import { costOfHide, hiddenState, hideOn, isHidden } from "./hide.mjs";
 import { getProposal, plansAsProposal } from "./proposals.mjs";
 import { esc, speedsLeft } from "./panel-state.mjs";
@@ -148,7 +150,9 @@ export function barItems(t) {
       for (const u of g.uses) {
         const on = g.pick.use === u.id;
         const range = u.line2 ?? (u.melee && g.id === "next" ? `${u.reach} ft reach` : u.normal ? `${u.normal}${u.long > u.normal ? `/${u.long}` : ""} ft` : "");
-        items.push({ fp: "use", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="use" data-use="${esc(u.id)}" aria-pressed="${on}" title="${esc(`Light the squares for ${u.name}${range ? ` (${range})` : ""}.`)}">${esc(u.name)}${range ? ` <small>${esc(range)}</small>` : ""}</button>` });
+        // 05 29.1: in the attack goals a mastered weapon says what its mastery does.
+        const line = g.id === "attack" || g.id === "baAttack" ? masteryOf(t.actor, u.id) : null;
+        items.push({ fp: "use", html: `<button type="button" class="${on ? "fp-on" : ""}" data-fp="use" data-use="${esc(u.id)}" aria-pressed="${on}" title="${esc(`Light the squares for ${u.name}${range ? ` (${range})` : ""}.`)}">${esc(u.name)}${range ? ` <small>${esc(range)}</small>` : ""}${line ? `<small class="fp-l3">${esc(line)}</small>` : ""}</button>` });
       }
       if (DASH_GOALS.includes(g.id)) {
         items.push({ fp: "goaldash", html: `<button type="button" class="${g.pick.dash ? "fp-on" : ""}" data-fp="goaldash" aria-pressed="${g.pick.dash}" title="Light squares you could reach with a Dash too. Take the Dash on its own button or the sheet.">Dash</button>` });
@@ -249,6 +253,9 @@ export function barItems(t) {
     addButton("undash", "fa-solid fa-rotate-left", "Remove Dash", `Take back the last Dash (${dashes.at(-1).feet} ft).`);
   }
   if (!planning) {
+    // 05 29.2: the attack of this turn's Attack action still to make.
+    const more = pendingAttack(t);
+    if (more) items.push({ fp: "nextattack", html: `<button type="button" class="fp-primary" data-fp="nextattack" title="Open Attack again with the same weapon and target.">${esc(more.label)}</button>` });
     // With its own line (05 25.3) the line holds the Now button.
     if (ready && readiedView() === "mark") addButton("readied", "fa-solid fa-bolt", `Readied ${ready.label} now`, `Trigger: ${triggerWords(ready.trigger)}. Uses the Reaction.`, "fp-primary");
     if (x) addButton("skipextra", "fa-solid fa-ban", "Skip extra move");
@@ -311,4 +318,11 @@ export function barItems(t) {
 
   addButton("dismiss", "fa-solid fa-xmark", "", "Hide this bar.", "fp-dismiss");
   return { plan, allWaypoints, left, prone, planning, disengaged, reaction, override, blocked, hiding, hideDc, dashes, status, items, rider, holds, bySpeed };
+}
+
+/** The mastery words for a weapon the creature has (05 29.1), or null. */
+function masteryOf(actor, id) {
+  const i = Array.from(actor?.items ?? []).find(x => x.id === id);
+  if (i?.type !== "weapon") return null;
+  return masteryLine({ name: i.name, mastery: i.system?.mastery, baseItem: i.system?.type?.baseItem }, actor.system?.traits?.weaponProf?.mastery?.value ?? []);
 }

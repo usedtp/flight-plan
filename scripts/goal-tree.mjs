@@ -22,7 +22,7 @@
  */
 
 import { standUpCost } from "./geometry.mjs";
-import { featureAbilities, masteryAbilities } from "./abilities-core.mjs";
+import { featureAbilities, mastered, masteryAbilities } from "./abilities-core.mjs";
 
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
@@ -410,7 +410,9 @@ export function level2(goal, summary = {}) {
 function usualLevel2(goal, summary) {
   const away = awayRows(goal, summary) ?? exploreRows(goal, summary);
   if (away) return away;
-  if (goal === "baAttack") return (summary.bonusAttacks ?? []).map(n => ({ id: n, label: n }));
+  // 05 29.1: with a mastered Nick weapon the Light extra attack takes no Bonus Action; the choice stays the same.
+  if (goal === "baAttack") return (summary.bonusAttacks ?? []).map(n => ({ id: n,
+    label: n === "Second Light weapon" && summary.nick ? "Light attack (Nick), no Bonus Action" : n }));
   if (goal === "grapple") return [{ id: "unarmed", label: "Unarmed Strike", line2: "One of your attacks, a free hand" },
     ...(summary.grappleAttacks ?? []).map(n => ({ id: n, label: n, line2: "Its grapple attack" }))];
   if (goal === "shove") return [{ id: "push", label: "Push 5 ft" }, { id: "prone", label: "Knock Prone" }];
@@ -711,6 +713,7 @@ export function summarise(actor, ctx = {}) {
     && arr(i.system?.activities).some(a => a.type === "attack")).map(i => i.name);
   const light = all.filter(i => i.type === "weapon" && i.system?.equipped && arr(i.system?.properties).includes("lgt"));
   const bonusAttacks = [...(features.some(n => norm(n) === "martial arts") ? ["Martial Arts"] : []), ...(light.length >= 2 ? ["Second Light weapon"] : [])];
+  const nick = light.some(i => norm(i.system?.mastery) === "nick" && mastered({ name: i.name, baseItem: i.system?.type?.baseItem }, known));
   const effect = arr(actor?.effects).find(e => arr(e.statuses).includes("concentrating") || /^concentrating:/i.test(e.name ?? ""));
   const owner = ctx.owner ? summarise(ctx.owner) : null;
   return {
@@ -719,7 +722,7 @@ export function summarise(actor, ctx = {}) {
     steed: ctx.helper === "controlledMount" ? steedOf(all, actor?.system?.details?.type?.value) : null,
     name: actor?.name ?? "", kind: actor?.type ?? "npc",
     conditions: arr(actor?.statuses).map(norm), concentratingOn: effect ? String(effect.name).replace(/^concentrating:\s*/i, "") || null : null,
-    spells, items, features, bonusAttacks, grappleAttacks,
+    spells, items, features, bonusAttacks, grappleAttacks, nick,
     utility: all.filter(i => ["consumable", "loot", "tool", "equipment", "weapon"].includes(i.type) && !arr(i.system?.properties).includes("mgc")
       && Object.values(GEAR).some(use => use[norm(i.name)])).map(i => i.name),
     creatures: ctx.creatures ?? [], illusions: ctx.illusions ?? [], inMaze: !!ctx.inMaze, doorNear: !!ctx.doorNear,

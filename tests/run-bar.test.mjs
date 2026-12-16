@@ -370,7 +370,9 @@ await test("29A bar: mastery words on the weapon row, Attack 1 of 2, and after A
   const PL = await import("../scripts/planner.mjs");
   const { log } = await import("../scripts/diag.mjs");
   const lg = log();
-  const saved = { guard: lg.guard, doc: globalThis.document, controlled: canvas.tokens, scene: canvas.scene.tokens, combatant: combat.combatant };
+  const saved = { guard: lg.guard, doc: globalThis.document, controlled: canvas.tokens, scene: canvas.scene.tokens, combatant: combat.combatant, get: game.settings.get };
+  // The GM plans for a player's token here: with "GM can propose paths" on, Apply only suggests.
+  game.settings.get = (m, k) => (k === "gmProposals" ? false : saved.get(m, k));
   const errors = [];
   lg.guard = async (label, fn) => { try { return await fn(); } catch (err) { errors.push([label, err.message]); } };
   let html = "";
@@ -394,7 +396,8 @@ await test("29A bar: mastery words on the weapon row, Attack 1 of 2, and after A
     gob.name = "Test Goblin";
     pc.isOwner = true;
     pc.actor.system.traits = { weaponProf: { mastery: { value: new Set(["warhammer"]) } } };
-    canvas.scene.tokens = Object.assign([...scene.tokens], { get: id => scene.tokens.find(x => x.id === id) });
+    scene.tokens.get = id => scene.tokens.find(x => x.id === id);
+    canvas.scene.tokens = scene.tokens;
     canvas.tokens = { controlled: [{ document: pc }] };
     store.barHidden = null;
     combat.combatant = { tokenId: pc.id, token: pc };
@@ -462,7 +465,7 @@ await test("29A bar: mastery words on the weapon row, Attack 1 of 2, and after A
     assert.deepEqual(errors, []);
   } finally {
     await PL.stopPlanning(false);
-    combat.round = 1; combat.combatant = saved.combatant;
+    combat.round = 1; combat.combatant = saved.combatant; game.settings.get = saved.get; delete scene.tokens.get;
     delete globalThis.PIXI; delete canvas.app; delete canvas.interface; delete canvas.stage; lg.guard = saved.guard; globalThis.document = saved.doc; canvas.tokens = saved.controlled; canvas.scene.tokens = saved.scene;
   }
 });

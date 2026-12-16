@@ -181,6 +181,7 @@ A wall on the map may be a wall, a cliff or a water's edge. When a path reaches 
 - **Gust of Wind:** draw a region over the Line with "Gust of Wind" in its name.
 - **Haste:** dnd5e does not apply the end of Haste by itself. Press **Apply Lethargy** on the spell.
 - **Abilities in the goals (0.49.0):** Control, Debuff, Buff, Healing and Spell damage also list class, species and weapon mastery abilities: Rage, Bardic Inspiration, Stunning Strike, Cunning Strike (Trip, Poison), Battle Master maneuvers (Trip, Pushing, Menacing, Disarming Attack, Rally), Turn Undead and Divine Spark (Cleric), Breath Weapon, Healing Hands, Adrenaline Rush, Hill's Tumble, Frost's Chill, Stone's Endurance, and Topple, Push, Sap and Slow on an equipped weapon the character has mastered. Found by name.
+- **Mastery words and Extra Attack (0.58.0):** in Attack and Bonus Action attack a mastered weapon says what its mastery does. With Extra Attack (or Thirsting or Devouring Blade on the pact weapon) the Attack goal shows "Attack 1 of N", and after Apply on your turn a button opens the next attack with the same weapon and target.
 - Limits: an extra move can't be undone with Undo last move. Features that dnd5e has no activity for are offered only if the item's activity or name matches.
 
 ## Companions
