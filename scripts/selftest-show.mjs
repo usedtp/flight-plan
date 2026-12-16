@@ -66,6 +66,11 @@ export async function showSteps(t, h) {
     await t.until(() => off() <= SQ, () => `the map is on the goblin, ${Math.round(off())} px off (clicks or keys in the tab: ${touched}, page ${document.visibilityState})`);
   };
 
+  await t.step("Show: the Foundry page is on screen (a hidden page does not move the map)", async () => {
+    // asserts: scripts/selftest-show.mjs:71 (run condition for the pan steps below, M76)
+    t.equal(document.visibilityState, "visible", "keep the Claude app in front with the Browser pane showing");
+  });
+
   await t.step("Show: the tracker has one Show button on each row and leaves the name to Foundry", async () => {
     // asserts: scripts/show.mjs:60 addShowControls (icon), scripts/show.mjs:43 the name is left alone
     await watched("icon", async pings => {
