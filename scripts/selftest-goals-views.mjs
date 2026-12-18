@@ -304,8 +304,7 @@ export async function viewSteps(t, h, g) {
         await h.selectToken(ft);
         await ft.unsetFlag(MODULE_ID, "turn");
         await retreatApply();
-        await h.pause(500);
-        t.equal(uses(), JSON.stringify({ retreat: 1 }), "second Apply the same turn, and Dodge never counted (Esc, switching creature)");
+        await t.never(() => uses() !== JSON.stringify({ retreat: 1 }), () => `second Apply the same turn, and Dodge never counted (Esc, switching creature): ${uses()}`, { ms: 500 });
       });
     });
   }, { proposals: false });

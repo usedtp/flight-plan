@@ -200,11 +200,13 @@ await test("a prepare that selects a creature shows the scenario's combat again 
     t: { until: async (fn, message) => {
       for (let i = 0; i < 20; i++) { if (fn()) return true; await settle(1); }
       throw new Error(`timed out waiting for ${typeof message === "function" ? message() : message}`);
-    } }
+    }, idle: async () => settle(1) }
   };
   // KIT-GAP: which combat Foundry shows (ui.combat), canvas.tokens, and the bar in the DOM; set here for this one case.
   const had = { combat: Object.getOwnPropertyDescriptor(game, "combat"), ui: globalThis.ui.combat, doc: globalThis.document,
-    tokens: globalThis.canvas.tokens, pan: globalThis.canvas.animatePan, ready: globalThis.canvas.ready };
+    tokens: globalThis.canvas.tokens, pan: globalThis.canvas.animatePan, ready: globalThis.canvas.ready, raf: globalThis.requestAnimationFrame };
+  // KIT-GAP: no drawn frames in Node; a frame here is one fake-timer tick.
+  globalThis.requestAnimationFrame = fn => setTimeout(fn, 16);
   Object.defineProperty(game, "combat", { configurable: true, get: () => shown });
   globalThis.ui.combat = { initialize: ({ combat }) => { shown = combat; } };
   globalThis.canvas.tokens = { activate() {}, releaseAll() {} };
@@ -227,5 +229,6 @@ await test("a prepare that selects a creature shows the scenario's combat again 
     if (had.combat) Object.defineProperty(game, "combat", had.combat); else delete game.combat;
     globalThis.ui.combat = had.ui; globalThis.document = had.doc;
     globalThis.canvas.tokens = had.tokens; globalThis.canvas.animatePan = had.pan; globalThis.canvas.ready = had.ready;
+    if (had.raf) globalThis.requestAnimationFrame = had.raf; else delete globalThis.requestAnimationFrame;
   }
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.64.1
+- Live self-test only: all 41 fixed-time waits in the self-test and the Test Bench scenarios are gone, the main reason a step passed on one run and failed on the next. Each step now waits for what it is about to check (the bar about the token, the turn changed, the map labels drawn, the canvas finished animating). A check that something does not happen now watches the whole time and fails the moment it does. Play is unchanged.
+- Needs usedtp Logger 1.17.0, whose test kit runs the self-test only once Foundry has loaded and its page is in view, keeps the screen on during the run, and can run each suite 3 times to find unsteady steps.
+
 ## 0.64.0
 - Target reasons for players: an enemy's row in the Creatures window, the bar card and the Targets step says why it is worth targeting (your Hex or Hunter's Mark, Sneak Attack, a Concentration spell you saw cast, a weakness or resistance you learned, Divine Smite or Turn Undead). At most two.
 - New setting (GM): Target reasons for players, always shown (default), fading after their own uses, or like the other hints.

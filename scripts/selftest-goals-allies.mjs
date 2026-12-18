@@ -297,25 +297,30 @@ export async function allySteps(t, h, g) {
     const goblinAc = flat => goblin.update({ "system.attributes.ac": { calc: "flat", flat } });
     // Table Check asks first when there is no target or it is out of reach: rollAttack returns at once and rolls on Continue.
     // WM5E asks which way to push after a hit: closed here, the step moves the goblin itself.
-    const roll = async (name, die) => {
+    const direction = () => [...foundry.applications.instances.values()].filter(app => /: direction$/.test(app.title ?? ""));
+    // push: a hit with a Push weapon, so WM5E (when active) opens its direction window.
+    const roll = async (name, die, { push = false } = {}) => {
       t.fixDice(die);
       const activity = fighter.items.get(useId(name).id).system.activities.contents.find(a => a.type === "attack");
       let fired = false;
       const hook = Hooks.once("dnd5e.rollAttackV2", () => { fired = true; });
       const done = activity.rollAttack({}, { configure: false });
       try {
-        for (let i = 0; i < 50 && !fired; i++) {
+        await t.until(() => {
           for (const app of foundry.applications.instances.values()) {
             if (app.title !== "Check your targets") continue;
             [...app.element?.querySelectorAll("button[data-action]") ?? []].find(b => b.textContent.trim() === "Continue")?.click();
           }
-          await new Promise(r => setTimeout(r, 200));
-        }
+          return fired;
+        }, `${name} attack rolled`, { timeout: 10000, interval: 200 });
         await done;
         t.ok(fired, `${name} attack rolled`);
       } finally { Hooks.off("dnd5e.rollAttackV2", hook); }
-      await new Promise(r => setTimeout(r, 1500));
-      for (const app of foundry.applications.instances.values()) if (/: direction$/.test(app.title ?? "")) await app.close();
+      // The window may not come (a WM5E setting): wait for it no longer than the old 1.5 s pause, then close it.
+      if (push && game.modules.get("wm5e-auto-masteries")?.active) {
+        await t.until(() => direction().length, "the WM5E push direction window", { timeout: 1500 }).catch(() => {});
+      } else await t.idle();
+      for (const app of direction()) await app.close();
     };
     const attack = async name => {
       await h.selectToken(ft);
@@ -338,7 +343,7 @@ export async function allySteps(t, h, g) {
       const [move, first, hit, second] = steps().map(s => s.id);
       await h.waitIs(t, "the planned move", () => chipWords(move), "Next: Move 10 ft");
       gt.object.setTarget(true, { releaseOthers: true });
-      await roll("Warhammer", 0.22);
+      await roll("Warhammer", 0.22, { push: true });
       await until(() => steps().find(s => s.id === first)?.result === "hit", () => `attack 1 is a hit: ${JSON.stringify(steps())}`);
       await h.waitIs(t, "If you hit, until the push lands", () => chipWords(hit), "Push 10 ft (WM5E)");
       await place(gt, 6, 5);
@@ -771,8 +776,8 @@ export async function allySteps(t, h, g) {
       await gt.actor.applyDamage([{ value: 10, type: "fire" }]);
       await until(() => fighter.getFlag(MODULE_ID, "traits")?.[traitKey(gt.actor.uuid)]?.fire === "resistance",
         () => `fighter: ${JSON.stringify(fighter.getFlag(MODULE_ID, "traits"))}`);
-      await new Promise(resolve => setTimeout(resolve, 1500)); // a wrong write for the rogue would be just behind
-      t.ok(!rogueActor.getFlag(MODULE_ID, "traits"), `behind the wall: ${JSON.stringify(rogueActor.getFlag(MODULE_ID, "traits"))}`);
+      // A wrong write for the rogue would be just behind.
+      await t.never(() => rogueActor.getFlag(MODULE_ID, "traits"), () => `behind the wall: ${JSON.stringify(rogueActor.getFlag(MODULE_ID, "traits"))}`, { ms: 1500 });
       await wall.delete(); wall = null;
       await gt.actor.update({ "system.attributes.hp.value": was.hp });
       await gt.actor.applyDamage([{ value: 1, type: "fire" }]);
@@ -1023,13 +1028,13 @@ export async function allySteps(t, h, g) {
     const hook = Hooks.once("dnd5e.rollAttackV2", r => { rolls = r; });
     const done = activity.rollAttack({}, { configure: false });
     try {
-      for (let i = 0; i < 50 && !rolls; i++) {
+      await t.until(() => {
         for (const app of foundry.applications.instances.values()) {
           if (app.title !== "Check your targets") continue;
           [...app.element?.querySelectorAll(".form-footer button[data-action]") ?? []].find(b => b.textContent.trim() === "Continue")?.click();
         }
-        await new Promise(r => setTimeout(r, 200));
-      }
+        return rolls;
+      }, `${item.name} attack rolled`, { timeout: 10000, interval: 200 });
       await done;
     } finally { Hooks.off("dnd5e.rollAttackV2", hook); t.fixDice(0.53); }
     t.ok(rolls?.[0], `${item.name} attack rolled`);
@@ -1067,8 +1072,7 @@ export async function allySteps(t, h, g) {
       creatureRow(gt.id).querySelector('[data-fp="cwords"]').click();
       get("goal-attack").click();
       t.ok(isPlanning(), "the goal pressed right after the words starts planning");
-      await t.pause(500);
-      t.ok(isPlanning(), `and it stays open (bar shows: ${shown()})`);
+      await t.never(() => !isPlanning(), () => `the goal closed again, it must stay open (bar shows: ${shown()})`, { ms: 500 });
       await stopPlanning(true);
       await closeCreatures();
       await wall.delete(); wall = null;

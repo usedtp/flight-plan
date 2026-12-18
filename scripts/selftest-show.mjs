@@ -102,9 +102,8 @@ export async function showSteps(t, h) {
       await t.until(() => ui.combat.element.querySelectorAll("button.fp-show").length === combat.combatants.size,
         () => `${ui.combat.element.querySelectorAll("button.fp-show").length} buttons for ${combat.combatants.size} rows`);
       press(row(gt.id).querySelector(".token-name"), "the goblin's name");
-      await new Promise(done => setTimeout(done, 500));
-      t.equal(gt.actor.sheet.rendered, false, "a click on the name opens nothing with the button setting");
-      t.equal(pings.length, 0, "and pings nothing");
+      await t.never(() => gt.actor.sheet.rendered || pings.length > 0,
+        () => `a click on the name opens nothing with the button setting (sheet open ${gt.actor.sheet.rendered}) and pings nothing (${pings.length} pings)`, { ms: 500 });
     });
   });
 
@@ -200,9 +199,8 @@ export async function showSteps(t, h) {
       await t.until(() => pair.every(d => row(d.id)?.textContent.includes(d.name)), () => `rows: ${pair.map(d => row(d.id)?.textContent.trim()).join(" | ")}`);
       await game.settings.set(MODULE_ID, "numberSameNames", false);
       const [third] = await add([12, 5]);
-      await new Promise(done => setTimeout(done, 1000));
-      t.equal(third.name, "Test Twin", "with the setting off a new one keeps its name");
-      t.equal(names(pair), want, "and the numbered two are unchanged");
+      await t.never(() => third.name !== "Test Twin" || names(pair) !== want,
+        () => `with the setting off a new one keeps its name (${third.name}) and the numbered two are unchanged (${names(pair)})`, { ms: 1000 });
     } finally {
       globalThis.flightPlanKeepNames = kept;
       await game.settings.set(MODULE_ID, "numberSameNames", was);

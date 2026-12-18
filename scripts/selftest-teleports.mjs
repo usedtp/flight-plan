@@ -60,7 +60,7 @@ export async function teleportSteps(t, h) {
 
 /** Teleporting through cards and the bar. */
 export async function teleportUiSteps(t, h) {
-  const { SQ, barStep, cardButton, clickMap, dialog, dropEffects, feat, fighter, ft, gt, ids, messages, newCard, pause, place, press, run, scene, selectToken: select, cleanStep: step, until, whereLeft: where } = h;
+  const { SQ, barStep, cardButton, clickMap, dialog, dropEffects, feat, fighter, ft, gt, ids, messages, newCard, place, press, run, scene, selectToken: select, cleanStep: step, until, whereLeft: where } = h;
   /* ---- Teleporting (0.15.0) ---- */
 
   await step("dnd5e's Teleport card button: refused past range, Allow anyway, then it moves with no movement used", async () => {
@@ -105,7 +105,7 @@ export async function teleportUiSteps(t, h) {
       await onTeleported({ tokenUuid: ft.uuid, traitId: "dimension-door", start, to: { x: 8 * SQ, y: 5 * SQ, elevation: 0 }, from: game.user.id });
       const card = await newCard(before, "passengers");
       await cardButton(t, card, "fp-bring");
-      await pause(300);
+      await t.idle(); // the button starts the pick-a-space click at once
       await clickMap(9, 5);
       await until(() => gt._source.x === 9 * SQ && gt._source.y === 5 * SQ, () => where(gt));
       await until(() => card.content.includes("Brought 1."), () => card.content);
@@ -117,7 +117,7 @@ export async function teleportUiSteps(t, h) {
     const to = { x: 5 * SQ, y: 5 * SQ, elevation: 0, action: "blink", explicit: true, fpTeleport: { id: "clouds-jaunt" } };
     try {
       await press(t, "teleport");
-      await pause(300);
+      await t.idle(); // the button starts the pick-a-space click at once
       await clickMap(4, 5);
       await until(() => ft._source.x === 4 * SQ, () => where(ft));
       await until(() => remainingFor(ft, ["walk"]) === 30, () => `no movement used: ${where(ft)}; counted ${JSON.stringify(ledger(ft).counted ?? null)}; moves ${JSON.stringify((ft.movementHistory ?? []).map(w => [w.movementId, w.action, w.cost]))}`);
@@ -157,7 +157,7 @@ export async function teleportUiSteps(t, h) {
 /** Book features that teleport, swap, take a creature away or give an extra move (B43 release 2). */
 export async function bookMoveSteps(t, h) {
   const { SQ, barStep, cardButton, cleanStep: step, clickMap, combat, dropEffects, effectOn, feat, fighter, ft, goblin, gt, ids, newCard, noPause,
-    parkAlly, pause, place, press, run, selectToken, spearFor, stab, turnOf, until, untarget, view, whereLeft: where } = h;
+    parkAlly, place, press, run, selectToken, spearFor, stab, turnOf, until, untarget, view, whereLeft: where } = h;
   const port = (col, id) => ({ x: col * SQ, y: 5 * SQ, elevation: 0, action: "blink", explicit: true, fpTeleport: { id } });
   const spot = d => `${d._source.x / SQ},${d._source.y / SQ}`;
   const named = name => ({ name, img: "icons/svg/aura.svg" });
@@ -186,7 +186,7 @@ export async function bookMoveSteps(t, h) {
       const card = await newCard(before, "boonteleport", mine(ft));
       await selectToken(ft);
       await cardButton(t, card, "fp-bm-tp");
-      await pause(300);
+      await t.idle(); // the button starts the pick-a-space click at once
       await clickMap(5, 5);
       await until(() => ft._source.x === 5 * SQ && ft._source.y === 5 * SQ, () => `fighter at ${spot(ft)}`);
       await until(() => reactionUsed(ft), "Reaction used");

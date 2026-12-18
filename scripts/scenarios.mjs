@@ -33,7 +33,8 @@ const BENCH = "usedtp-testbench";
 const SQ = 100; // one square is 5 ft
 const BAR = "#flight-plan-panel";
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+/** Wait for n drawn frames: lets the planner, the bar (drawn 16 ms after a change) and the canvas catch up. */
+export const frames = (n = 2) => new Promise(resolve => { const step = k => (k ? requestAnimationFrame(() => step(k - 1)) : resolve()); step(n); });
 const on = (...keys) => [{ key: "enabled", value: true }, { key: "barHidden", value: null }, ...keys.map(key => ({ key, value: true }))];
 const at = (col, row, extra = {}) => ({ x: col * SQ, y: row * SQ, action: "walk", explicit: true, ...extra });
 const result = (ok, detail) => ({ ok: !!ok, detail });
@@ -66,13 +67,13 @@ export async function mapClick(col, row, button = 0) {
   const data = { bubbles: true, cancelable: true, clientX: where.x, clientY: where.y, button, pointerId: 1, pointerType: "mouse", isPrimary: true };
   canvas.app.view.dispatchEvent(new PointerEvent("pointerdown", data));
   canvas.app.view.dispatchEvent(new PointerEvent("pointerup", data));
-  await sleep(100);
+  await frames(3);
 }
 
 /** A key as the planner hears it ([, ], Backspace, Enter, Escape). */
 export async function keyPress(key, init = {}) {
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
-  await sleep(100);
+  await frames(3);
 }
 
 /** A waypoint (05b 18.10): the first click sets the end square, the second locks it. */
@@ -202,11 +203,12 @@ async function focus(d, h, token) {
       if (i >= 3) throw err;
       keep(d);
       token.object?.release();
-      await sleep(150);
+      await h.t.until(() => !token.object?.controlled, `${token.name} released`, { timeout: 1500 });
+      await frames();
       h.control(token);
     }
   }
-  await sleep(150);
+  await h.t.idle();
 }
 
 /** Open the planner for a creature and click squares; leaves it open for the GM to look. */
@@ -1068,8 +1070,8 @@ const waiting = {
  * Put the scenario's combat on the wanted turn. An update, even to the same turn, makes Foundry show the world's other
  * started combat again, and the bar goes with it (B111, found live): update only when it differs, then show ours.
  */
-const turnTo = async (d, turn) => {
-  if (d.combat.turn !== turn) { await d.combat.update({ turn }, { turnEvents: false }); await sleep(300); }
+const turnTo = async (d, h, turn) => {
+  if (d.combat.turn !== turn) { await d.combat.update({ turn }, { turnEvents: false }); await h.t.until(() => d.combat.turn === turn, `combat on turn ${turn}`); await frames(); }
   keep(d);
 };
 
@@ -1081,7 +1083,8 @@ const barAbout = async (d, h, token, turn) => {
   for (let i = 0; i < 4 && !barName().startsWith(token.name); i++) {
     if (game.combat?.id !== d.combat.id) keep(d);
     token.object?.release();
-    await sleep(150);
+    await h.t.until(() => !token.object?.controlled, `${token.name} released`, { timeout: 1500 });
+    await frames();
     h.control(token);
     try { await h.t.until(() => barName().startsWith(token.name), `the bar is about ${token.name}`, { timeout: 1500 }); } catch { /* tried again, judged below */ }
   }
@@ -1123,21 +1126,21 @@ const playerSight = {
       id: "owl-on",
       instruction: "Look at the Targets card on Test Player's wizard A bar, for Debuff, Single target, Mind Spike.",
       expected: "A row for Walk Goblin A, 30 ft, with the line Through your familiar's eyes (house rule): your Bonus Action.",
-      prepare: async (d, h) => { await turnTo(d, 0); await focus(d, h, d.ft); },
+      prepare: async (d, h) => { await turnTo(d, h, 0); await focus(d, h, d.ft); },
       check: (d, h) => barAbout(d, h, d.ft, 0)
     },
     {
       id: "not-on-screen",
       instruction: "Look at the Targets card on wizard A's bar, for Debuff, Single target, Ray of Sickness.",
       expected: "No row for Walk Goblin A: it is in the dark and not on the player's screen.",
-      prepare: async (d, h) => { await turnTo(d, 0); await focus(d, h, d.ft); },
+      prepare: async (d, h) => { await turnTo(d, h, 0); await focus(d, h, d.ft); },
       check: (d, h) => barAbout(d, h, d.ft, 0)
     },
     {
       id: "owl-off",
       instruction: "Look at the Targets card on wizard B's bar (its owl's vision is off), for Debuff, Single target, Mind Spike.",
       expected: "No row for Walk Goblin B, even though the owl sees it.",
-      prepare: async (d, h) => { await turnTo(d, 1); await focus(d, h, d.token); },
+      prepare: async (d, h) => { await turnTo(d, h, 1); await focus(d, h, d.token); },
       check: (d, h) => barAbout(d, h, d.token, 1)
     }
   ]
