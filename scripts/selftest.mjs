@@ -16,7 +16,7 @@ import { stopPlanning } from "./planner.mjs";
 import { getProposal } from "./proposals.mjs";
 import { registerApprovalButtons, registerApprovalSetting } from "./approval.mjs";
 import { registerRequestButtons } from "./requests.mjs";
-import { applyPlan, barShows, barStatus, endScenario, fillWindow, keyPress, mapClick, mapTexts, mapWaypoint, pressBar, scenarios } from "./scenarios.mjs";
+import { applyPlan, barShows, barStatus, endScenario, fillWindow, frames, keyPress, mapClick, mapTexts, mapWaypoint, pressBar, scenarios } from "./scenarios.mjs";
 import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor, usedThisTurn } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep, diagonalSteps, diagonalRowStep } from "./selftest-movement.mjs";
@@ -380,7 +380,6 @@ async function suiteSteps(t) {
   // The map, the planner and cards (were in selftest-ui2.mjs). Kit helpers from usedtp Logger (t.*) where they fit.
   const scene = ft.parent;
   const until = (fn, message) => t.until(fn, message);
-  const pause = (ms = 200) => t.pause(ms);
   const whereLeft = d => `${t.where(d)}, ${remainingFor(d, ["walk"])} ft left`;
   const messages = () => game.messages.contents;
   const ids = () => t.messageIds();
@@ -405,7 +404,10 @@ async function suiteSteps(t) {
     canvas.tokens.activate();
     canvas.tokens.releaseAll();
     token.object.control({ releaseOthers: true });
-    await pause();
+    await until(() => token.object?.controlled, `${token.name} selected`);
+    // The bar redraws 16 ms after a select: let the canvas and a few frames pass.
+    await t.idle();
+    await frames();
   };
   /**
    * Click a bar button: visible and enabled only (M10). A button in a closed menu (Fix, Goals, More; 0.23.0) is reached
@@ -443,7 +445,7 @@ async function suiteSteps(t) {
   const key = keyPress;
   const shiftWheel = async deltaY => {
     canvas.app.view.dispatchEvent(new WheelEvent("wheel", { deltaY, shiftKey: true, bubbles: true, cancelable: true }));
-    await pause(100);
+    await frames(3);
   };
   const statusText = barStatus;
   const mapLabels = mapTexts;
@@ -462,7 +464,8 @@ async function suiteSteps(t) {
     el.value = value;
     t.equal(el.value, value, `picker has no "${value}": ${[...el.options].map(o => o.value).join(", ")}`);
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    await pause();
+    await t.idle();
+    await frames();
   };
   /** The GM's planner writes a suggestion for a player's token, else the plan. */
   const saved = () => (getProposal(ft) ?? getPlan(ft))?.legs ?? [];
@@ -476,8 +479,11 @@ async function suiteSteps(t) {
     await until(() => document.querySelector(`${BAR} [data-fp=leg]`), "planner open (New leg on the bar)");
   };
   const closePlanner = async () => {
-    if (document.querySelector(`${BAR} [data-fp=leg]`)) await key("Escape");
-    await pause();
+    if (document.querySelector(`${BAR} [data-fp=leg]`)) {
+      await key("Escape");
+      await until(() => !document.querySelector(`${BAR} [data-fp=leg]`), "planner closed (no New leg on the bar)");
+    }
+    await t.idle();
   };
 
   /** Each step starts on the fighter's turn with no leftovers. */
@@ -509,7 +515,7 @@ async function suiteSteps(t) {
     SQ, BAR, fighter, goblin, ft, gt, combat, view, run, atXY: at, card, turnOf, place, fresh, oaCards, arrives, noPause,
     feat, state, offered, checkFor, east, clear, effectOn, setSpeeds, upright, sits, grappled, held, drop, side,
     lastCard, wallAt, unhide, spearFor, stab, cardAbout, unhalt,
-    newest, cardWith, lastWith, left, pickUse, square, scene, until, pause, whereLeft, messages, ids, newCard, dropEffects,
+    newest, cardWith, lastWith, left, pickUse, square, scene, until, whereLeft, messages, ids, newCard, dropEffects,
     useActivity, untarget, unplan, selectToken, press, pickCreature, shown, cardButton, dialog, clientOf, clickMap, waypoint, apply, key, shiftWheel,
     statusText, mapLabels, picker, pick, saved, wipePlans, plan, closePlanner, cleanStep, barStep, parkAlly, turnOrder, safeAdvance, ally: null
   };

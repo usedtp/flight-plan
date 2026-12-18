@@ -387,7 +387,7 @@ export async function darkSteps(t, h) {
 
 /** Activities that take Disengage are detected, also when their name does not say so (B47: Patient Defense, Evasive Footwork). */
 export async function cunningActionStep(t, h) {
-  const { feat, fighter, fresh, ft, pause, until } = h;
+  const { feat, fighter, fresh, ft, until } = h;
   await t.step("Disengage: Cunning Action, Patient Defense and Evasive Footwork activities are detected", async () => {
     await fresh();
     const use = async (itemName, activityName, grants = true) => {
@@ -400,7 +400,7 @@ export async function cunningActionStep(t, h) {
         // The newest ledger note names this item, so a late Disengage left over from the use before cannot pass it.
         const note = `Disengage (${itemName})`;
         if (grants) await until(() => isDisengaged(ft) && ledger(ft).notes.at(-1) === note, () => `${itemName}: ${activityName} sets Disengaged with note "${note}", ledger: ${JSON.stringify(ledger(ft))}`);
-        else { await pause(1000); t.equal(isDisengaged(ft), false, `${itemName}: ${activityName} does not set Disengaged`); }
+        else await t.never(() => isDisengaged(ft), `${itemName}: ${activityName} does not set Disengaged`, { ms: 1000 });
       } finally {
         await setDisengaged(ft, false, "self-test");
         await item.delete();
@@ -416,7 +416,7 @@ export async function cunningActionStep(t, h) {
 
 /** Hiding, Sentinel and Opportunity Attack cards through the map and cards. */
 export async function hideUiSteps(t, h) {
-  const { SQ, ally: at, cardButton, east, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, place, run, cleanStep: step, unplan, untarget, until, view, wallAt, whereLeft: where } = h;
+  const { SQ, ally: at, cardButton, east, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, place, run, cleanStep: step, unplan, untarget, until, view, wallAt, whereLeft: where } = h;
   await step("GM drag of a hidden creature into sight: In sight card, Found ends hiding", async () => {
     await place(ft, 2, 2);
     await place(gt, 8, 2);
@@ -467,8 +467,7 @@ export async function hideUiSteps(t, h) {
     try {
       await setHidden(ft, 16);
       await miss();
-      await pause(1500);
-      t.ok(isHidden(ft), "still hidden after the miss");
+      await t.never(() => !isHidden(ft), "hiding ended after the miss (it must stay hidden)", { ms: 1500 });
       await skulker.delete();
       await miss();
       await until(() => !isHidden(ft), "hiding ended without Skulker");
@@ -549,8 +548,7 @@ export async function hideUiSteps(t, h) {
     try {
       let before = ids();
       await onStrikeMessage({ actorUuid: goblin.uuid, targets: [at.uuid], hit: false, from: game.user.id });
-      await pause(500);
-      t.ok(!messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "sentinel"), "no card on a miss");
+      await t.never(() => messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "sentinel"), "a Sentinel card on a miss", { ms: 500 });
       const [spear] = await t.items(goblin, "dnd5e.equipment24", ["Spear"]);
       try {
         before = ids();
@@ -587,7 +585,7 @@ export async function hideUiSteps(t, h) {
 
 /** Reactive Strike house rule 'own movement only'. */
 export async function reactiveStrikeRuleStep(t, h) {
-  const { SQ, feat, fighter, gt, ids, messages, newCard, pause, place, cleanStep: step, until, view, whereLeft: where } = h;
+  const { SQ, feat, fighter, gt, ids, messages, newCard, place, cleanStep: step, until, view, whereLeft: where } = h;
   await step("Reactive Strike house rule 'own movement only': a push into reach posts nothing", async () => {
     const master = await feat(fighter, "Polearm Master");
     const [spear] = await t.items(fighter, "dnd5e.equipment24", ["Spear"]);
@@ -602,8 +600,7 @@ export async function reactiveStrikeRuleStep(t, h) {
       view();
       await forcedMove(gt, { feet: 10, direction: "w", noAsk: true });
       await until(() => gt._source.x === 2 * SQ, () => where(gt));
-      await pause(800);
-      t.ok(!messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "pam"), "no card for a push");
+      await t.never(() => messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "pam"), "a Polearm Master card for a push", { ms: 800 });
       await game.settings.set(MODULE_ID, "pamTrigger", "raw");
       await place(gt, 4, 5);
       before = ids();

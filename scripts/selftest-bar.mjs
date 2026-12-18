@@ -384,7 +384,7 @@ export async function cardSteps(t, h) {
 
 /** Planner: clicks and keys. */
 export async function plannerSteps(t, h) {
-  const { SQ, ally: at, apply, barStep, clickMap, feat, fighter, ft, gt, key, mapLabels, pause, pick, picker, place, plan, press, saved, shiftWheel, statusText, until, waypoint } = h;
+  const { SQ, ally: at, apply, barStep, clickMap, feat, fighter, ft, gt, key, mapLabels, pick, picker, place, plan, press, saved, shiftWheel, statusText, until, waypoint } = h;
   /* ---- Planner: clicks and keys ---- */
 
   await barStep("Planner: a click sets the end square, clicking it again locks it; right-click and Backspace undo; Enter saves", async () => {
@@ -457,9 +457,7 @@ export async function plannerSteps(t, h) {
     try {
       await plan();
       await clickMap(3, 5);
-      await pause();
-      const texts = mapLabels();
-      t.ok(texts.some(s => s.includes("in sight of Test Goblin")), `map labels: ${texts.filter(s => s.includes("ft")).join(" / ")}`);
+      await until(() => mapLabels().some(s => s.includes("in sight of Test Goblin")), () => `map labels: ${mapLabels().filter(s => s.includes("ft")).join(" / ")}`);
       await press(t, "leg");
       await clickMap(4, 5);
       await apply();
@@ -831,7 +829,7 @@ export async function layoutSteps(t, h) {
  * Send to GM run in player browsers, so they are Node tests (tests/features.mjs "17b.1").
  */
 export async function approvalSteps(t, h) {
-  const { SQ, cardButton, cleanStep, east, fighter, ft, left, pause, until } = h;
+  const { SQ, cardButton, cleanStep, east, fighter, ft, left, until } = h;
   const at = () => `${ft._source.x / SQ},${ft._source.y / SQ}`;
   const request = (waypoints, requestId, how) => onRouteRequest({ type: "routeRequest", tokenUuid: ft.uuid, waypoints, fromPlan: true, requestId, from: game.user.id, how });
   const waiting = () => waitingList(allMessages());
@@ -949,7 +947,7 @@ export async function approvalSteps(t, h) {
     t.equal(left(ft), 60, "the same Dash from the sheet adds nothing");
     // A name that must not match: Disengage from the same item adds no Dash (checked by the exact list below).
     await onDashActivity({ name: "Disengage", item: { name: "Cunning Action" }, actor: fighter });
-    await pause(300);
+    await t.never(() => left(ft) !== 60 || ledger(ft).dashes?.length !== 1, () => `Disengage changed the Dashes: ${JSON.stringify(ledger(ft))}`, { ms: 300 });
     await onDashActivity(dash);
     await until(() => left(ft) === 90, () => `90 ft after a second Dash, got ${left(ft)}, ledger ${JSON.stringify(ledger(ft))}`);
     const dashes = () => JSON.stringify(ledger(ft).dashes);

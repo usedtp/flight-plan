@@ -202,8 +202,8 @@ export async function spellSteps(t, h) {
         await game.settings.set(MODULE_ID, "hasteLethargy", "auto");
         const potion = await effectOn(fighter, { name: "Hasted", origin: "Compendium.dnd5e.equipment24.Item.dmgPotionOfSpeed" });
         await potion.delete();
-        await new Promise(r => setTimeout(r, 600)); // M44 ok: the hook had time to fire
-        t.equal(lethargy().length, 0, "a Potion of Speed leaves no Lethargy");
+        // M44 ok: the hook has 600 ms to fire.
+        await t.never(() => lethargy().length !== 0, "a Potion of Speed leaves no Lethargy", { ms: 600 });
         const haste = await effectOn(fighter, { name: "Hasted", origin: "Compendium.dnd5e.spells24.Item.phbsplHaste00000" });
         await haste.delete(); // asserts: scripts/spells.mjs:111
         await t.until(() => lethargy().length === 1, () => `Lethargy after Haste ended: ${fighter.effects.map(e => e.name)}`);
@@ -509,8 +509,7 @@ export async function areaSteps(t, h) {
       t.equal(area.end, null, `no count: ${JSON.stringify(area)}`);
       t.equal(scene.regions.get(region.id).name, `${item.name} [${game.user.name}]`, "dnd5e's own name");
       await h.safeAdvance(t, 120, async () => {
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        t.ok(scene.regions.get(region.id), "the area stays");
+        await t.never(() => !scene.regions.get(region.id), "the area was removed (it must stay)", { ms: 1500 });
       });
     } finally {
       for (const id of regionIds().filter(id => !before.includes(id))) await scene.regions.get(id)?.delete();
@@ -682,7 +681,7 @@ export async function areaSteps(t, h) {
 
 /** Spells, features and companions through the bar, cards and windows. */
 export async function spellUiSteps(t, h) {
-  const { BAR, SQ, ally: at, barStep, cardButton, clickMap, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, pause, picker, pickCreature, pickUse, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, untarget, useActivity, view, whereLeft: where } = h;
+  const { BAR, SQ, ally: at, barStep, cardButton, clickMap, combat, dialog, dropEffects, east, effectOn, feat, fighter, ft, goblin, gt, ids, messages, newCard, parkAlly, picker, pickCreature, pickUse, place, plan, press, run, scene, selectToken: select, cleanStep: step, turnOf, until, untarget, useActivity, view, whereLeft: where } = h;
   /* ---- Spells and features (0.16.0) ---- */
 
   await barStep("Bar: Extra move menu, then the card's Skip", async () => {
@@ -705,9 +704,10 @@ export async function spellUiSteps(t, h) {
       // Using it marks the Reaction, so the GM's Allow anyway may be needed first.
       const before = ids();
       await item.system.activities.get("fptestinspire001").use({ subsequentActions: false, consume: false }, { configure: false });
-      let card = await newCard(before, "extramove", m => m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
-      await pause(500);
-      card = messages().findLast(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "extramove") ?? card;
+      await newCard(before, "extramove", m => m.getFlag(MODULE_ID, "tokenUuid") === ft.uuid);
+      // The newest card is the one to press: Allow anyway, or the Ally button once allowed.
+      const newestOffer = () => messages().findLast(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "extramove");
+      let card = await until(() => /fp-x-(allow|ally)/.test(newestOffer()?.content ?? "") && newestOffer(), () => `an Allow anyway or Ally button: ${newestOffer()?.content}`);
       if (card.content.includes("fp-x-allow")) {
         const middle = ids();
         await cardButton(t, card, "fp-x-allow");
@@ -735,9 +735,8 @@ export async function spellUiSteps(t, h) {
       t.target(gt);
       await item.system.activities.get("fptestforceful01").use({ subsequentActions: false, consume: false }, { configure: false });
       await until(() => extraMoveOf(ft)?.toward === gt.id, () => JSON.stringify(extraMoveOf(ft)));
-      await pause(500);
-      t.equal(pricePlan(ft, [east(3)]).why, null, "toward is allowed");
-      t.ok(/straight toward/.test(pricePlan(ft, [east(0)]).why ?? ""), `away is red: ${pricePlan(ft, [east(0)]).why}`);
+      await until(() => pricePlan(ft, [east(3)]).why === null, () => `toward is allowed: ${pricePlan(ft, [east(3)]).why}`);
+      await until(() => /straight toward/.test(pricePlan(ft, [east(0)]).why ?? ""), () => `away is red: ${pricePlan(ft, [east(0)]).why}`);
     } finally {
       if (ft.getFlag(MODULE_ID, "extraMove")) await ft.unsetFlag(MODULE_ID, "extraMove");
       await item.delete();
@@ -833,8 +832,7 @@ export async function spellUiSteps(t, h) {
       await ft.move([{ ...origin(ft), elevation: 10, action: "walk" }], { constrainOptions: { ignoreWalls: true, ignoreCost: true } });
       // dnd5e sets Falling (so a card would follow); levitating holds it back.
       if (!game.settings.get("dnd5e", "disableFalling")) await until(() => fighter.statuses.has("falling"), () => `Falling set: ${where(ft)}`);
-      await pause(800);
-      t.ok(!messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "fall"), "no fall card while levitating");
+      await t.never(() => messages().some(m => !before.has(m.id) && m.getFlag(MODULE_ID, "kind") === "fall"), "a fall card while levitating", { ms: 800 });
       await float.delete();
       await until(() => ft._source.elevation === 0, () => where(ft));
     } finally {
@@ -1095,8 +1093,7 @@ export async function spellUiSteps(t, h) {
     await readyWith("self-test");
     await press(t, "apply");
     await until(() => readyFlag()?.kind === "move", () => `held: ${JSON.stringify(readyFlag())}`);
-    await pause(500);
-    t.equal(ft._source.x, SQ, `not moved at Apply: ${where(ft)}`);
+    await t.never(() => ft._source.x !== SQ, () => `moved at Apply: ${where(ft)}`, { ms: 500 });
     const usedCards = () => messages().filter(m => !before.has(m.id) && m.content.includes(`${ft.name} uses the readied move.`));
     t.equal(usedCards().length, 0, "no used card at Apply");
     const view = game.settings.get(MODULE_ID, "playerReadiedView");
@@ -1211,8 +1208,7 @@ export async function spellUiSteps(t, h) {
     const order = () => combat.turns.map(c => `${c.token?.name} ${c.initiative}`).join(", ");
     try {
       await setCompanion(at, fighter.uuid, "own");
-      await pause(500);
-      t.ok(!after(), `own turn: not moved, ${order()}`);
+      await t.never(after, () => `own turn moved in the order (it must not): ${order()}`, { ms: 500 });
       await setCompanion(at, fighter.uuid, "summon");
       await until(after, () => `summon right after, ${order()}`);
       await setCompanion(at, fighter.uuid, "steed");
@@ -1278,8 +1274,7 @@ export async function classFeatureSteps(t, h) {
       const b0 = ids();
       await useActivity(made, "Steady Aim", "fptestaim0000001");
       await t.until(() => zero().length && remainingFor(ft, ["walk"]) === 0, () => `Speed 0; ${remainingFor(ft, ["walk"])} ft left`);
-      await h.pause(1000);
-      t.equal(game.messages.contents.filter(m => !b0.has(m.id) && m.getFlag(MODULE_ID, "kind") === "steadyaim").length, 0, "no warning: it had not moved");
+      await t.never(() => game.messages.contents.some(m => !b0.has(m.id) && m.getFlag(MODULE_ID, "kind") === "steadyaim"), "a warning, but it had not moved", { ms: 1000 });
       await dropEffects(fighter, e => !!e.getFlag(MODULE_ID, "speed"));
       await run([east(2)]);
       await t.until(() => remainingFor(ft, ["walk"]) === 25, "5 ft used");
@@ -1304,12 +1299,12 @@ export async function classFeatureSteps(t, h) {
       await turnOf(ft);
       await t.until(() => ledger(ft).bonus === 10 && flag() === true, () => `bonus ${ledger(ft).bonus}, ambushed ${flag()}`);
       await turnOf(gt);
-      // The turn start gives the Reaction back: once it has, the handler has run; the pause covers its later writes.
+      // The turn start gives the Reaction back: once it has, the handler has run; t.never covers its later writes.
       await markReaction(ft, "Test");
       await turnOf(ft);
       await t.until(() => !reactionUsed(ft), "second turn start handled");
-      await h.pause(1500);
-      t.equal(ledger(ft).bonus, 0, "no bonus the second time");
+      await t.until(() => ledger(ft).bonus === 0, () => `no bonus the second time: ${ledger(ft).bonus}`);
+      await t.never(() => ledger(ft).bonus !== 0, () => `a bonus the second time: ${ledger(ft).bonus}`, { ms: 1500 });
     } finally {
       await mine.unsetFlag(MODULE_ID, "ambushed");
       await clean();
@@ -1335,7 +1330,7 @@ export async function classFeatureSteps(t, h) {
       await t.until(() => reactionUsed(ft), "the Reaction is used");
       const third = ids();
       await cardButton(t, save, "fp-branches-pick");
-      await h.pause();
+      await t.idle(); // the button starts the pick-a-space click at once
       await clickMap((ft._source.x / SQ) + 1, ft._source.y / SQ);
       await newCard(third, "branchesstop");
       await sits(gt, ft._source.x / SQ + 1, ft._source.y / SQ);
@@ -1361,8 +1356,7 @@ export async function classFeatureSteps(t, h) {
       await cardButton(t, ask, "fp-hurl-failed");
       await t.until(() => gt.hidden && goblin.statuses.has("incapacitated") && gt.getFlag(MODULE_ID, "gone"), () => `hidden ${gt.hidden}, ${[...goblin.statuses]}`);
       await turnOf(gt);
-      await h.pause(1500);
-      t.ok(gt.hidden, "still gone: this turn of the warlock's was not the next one");
+      await t.never(() => !gt.hidden, "back too soon: this turn of the warlock's was not the next one", { ms: 1500 });
       await turnOf(ft);
       await turnOf(gt);
       await t.until(() => !gt.hidden && !gt.getFlag(MODULE_ID, "gone") && !goblin.statuses.has("incapacitated"), () => `hidden ${gt.hidden}, ${[...goblin.statuses]}`);

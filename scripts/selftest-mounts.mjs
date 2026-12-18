@@ -143,7 +143,7 @@ export async function mountSteps(t, h) {
 
 /** Mounts through the bar, cards and windows. */
 export async function mountUiSteps(t, h) {
-  const { SQ, ally: at, apply, barStep, cardButton, clickMap, combat, dialog, feat, fighter, ft, ids, key, newCard, pause, place, plan, press, saved, scene, selectToken: select, until, view, whereLeft: where } = h;
+  const { SQ, ally: at, apply, barStep, cardButton, clickMap, combat, dialog, feat, fighter, ft, ids, key, newCard, place, plan, press, saved, scene, selectToken: select, until, view, whereLeft: where } = h;
   /* ---- Mounts (0.18.0) ---- */
 
   if (mountsOn()) {
@@ -190,7 +190,7 @@ export async function mountUiSteps(t, h) {
       await until(() => ledger(hs).mountDash, "Mount Dash marked");
       await select(ft);
       await press(t, "dismount");
-      await pause(300);
+      await t.idle(); // the press starts the pick-a-space click at once
       await clickMap(4, 4);
       await until(() => !mountOf(ft) && ft._source.x === 4 * SQ, () => where(ft));
     });
