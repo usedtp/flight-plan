@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.64.2
+- Live self-test only: each step now closes the planner with the planner's own calls instead of pressing Escape. In the live 3-run of 2026-12-18, one Escape left the planner open (Escape first closes the reach menu) and every later step failed. If the planner still will not close, that step is the one failure and the steps after it are listed as blocked, not as 100 failures. Play is unchanged.
+- Needs usedtp Logger 1.17.2.
+
 ## 0.64.1
 - Live self-test only: all 41 fixed-time waits in the self-test and the Test Bench scenarios are gone, the main reason a step passed on one run and failed on the next. Each step now waits for what it is about to check (the bar about the token, the turn changed, the map labels drawn, the canvas finished animating). A check that something does not happen now watches the whole time and fails the moment it does. Play is unchanged.
 - Needs usedtp Logger 1.17.0, whose test kit runs the self-test only once Foundry has loaded and its page is in view, keeps the screen on during the run, and can run each suite 3 times to find unsteady steps.

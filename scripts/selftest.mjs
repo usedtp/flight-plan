@@ -12,7 +12,7 @@ import { holdsOn } from "./grapple.mjs";
 import { endHiding } from "./hide.mjs";
 import { MODULE_ID, flush, record, setLocalHandler } from "./movement-log.mjs";
 import { getPlan, savePlan } from "./plan.mjs";
-import { stopPlanning } from "./planner.mjs";
+import { closeReachMenu, isPlanning, stopPlanning } from "./planner.mjs";
 import { getProposal } from "./proposals.mjs";
 import { registerApprovalButtons, registerApprovalSetting } from "./approval.mjs";
 import { registerRequestButtons } from "./requests.mjs";
@@ -478,18 +478,27 @@ async function suiteSteps(t) {
     await press(t, "plan");
     await until(() => document.querySelector(`${BAR} [data-fp=leg]`), "planner open (New leg on the bar)");
   };
+  /**
+   * Close the planner with its own calls, not a key press: Escape first closes a reach menu, and goes to whatever has
+   * focus, so one Escape could leave the planner open for every later step (live 3-run, 2026-12-18: 101 steps).
+   * Saves the path as Escape does. Escape itself is checked in its own steps.
+   */
   const closePlanner = async () => {
-    if (document.querySelector(`${BAR} [data-fp=leg]`)) {
-      await key("Escape");
-      await until(() => !document.querySelector(`${BAR} [data-fp=leg]`), "planner closed (no New leg on the bar)");
+    const legOnBar = () => document.querySelector(`${BAR} [data-fp=leg]`);
+    if (isPlanning() || legOnBar()) {
+      closeReachMenu();
+      if (isPlanning()) await stopPlanning(true);
+      await renderPanel();
+      await until(() => !isPlanning() && !legOnBar(), () => `planner closed (no New leg on the bar); planning ${isPlanning()}, bar shows: ${barShows()}`);
     }
     await t.idle();
   };
 
   /** Each step starts on the fighter's turn with no leftovers. */
+  // A planner that will not close is one fault; the steps after it are blocked, not failed (usedtp Logger t.reset).
   const cleanStep = (name, fn, { on = true } = {}) => t.step(name, async () => {
     if (!on) return;
-    await closePlanner();
+    await t.reset(closePlanner);
     untarget();
     await clearEffects(ft);
     await clearEffects(gt);
@@ -499,7 +508,7 @@ async function suiteSteps(t) {
     await selectToken(ft);
     try { await fn(); }
     finally {
-      await closePlanner();
+      await t.reset(closePlanner);
       await unplan();
       untarget();
       await wipePlans();
