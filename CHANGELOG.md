@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.64.3
+- Live self-test only: the step that checks an area spell outside combat keeps no round count moves the world clock 2 minutes. When the next 2 minutes would change your world for good (pass sunrise, sunset or midnight, which gives uses back, or end a short effect), the step now uses the last 2 minutes instead: the clock goes back 2 minutes, then forward to the present, so it never passes the present. Only when both would change something is the step not run. In the live 3-run of 2026-12-19 it skipped run 1 and passed runs 2 and 3, so it was marked flaky. Play is unchanged.
+
 ## 0.64.2
 - Live self-test only: each step now closes the planner with the planner's own calls instead of pressing Escape. In the live 3-run of 2026-12-18, one Escape left the planner open (Escape first closes the reach menu) and every later step failed. If the planner still will not close, that step is the one failure and the steps after it are listed as blocked, not as 100 failures. Play is unchanged.
 - Needs usedtp Logger 1.17.2.

@@ -840,7 +840,7 @@ await test("B101: timeRisks lists a Dark Vision Check light that would burn out"
   assert.deepEqual(timeRisks(120, worldOf({ scenes: [listOf(tokens)] })), [], "Dark Vision Check only burns the active or viewed scene");
 });
 
-await test("B101: safeAdvance moves the clock and puts it back, or does not run the step", async () => {
+await test("B101: safeAdvance moves the clock and puts it back, uses the last minutes when the next ones would end something, or does not run the step", async () => {
   const { safeAdvance } = await import("../scripts/selftest.mjs");
   const moves = [], saved = { time: game.time, actors: game.actors, scenes: game.scenes, items: game.items };
   const world = worldOf();
@@ -856,11 +856,39 @@ await test("B101: safeAdvance moves the clock and puts it back, or does not run 
     await assert.rejects(safeAdvance(t, 120, async () => { throw new Error("boom"); }), /boom/);
     assert.deepEqual(moves, [120, -120], "put back after a failed body");
     moves.length = 0;
+    // 0.64.3: when the next 120 s would end something, the last 120 s are used: back, then forward to the present.
     game.actors = [holder("Hero", [timed("Haste", { value: 1, secondsRemaining: 60 })])];
-    let ran = false;
-    await assert.rejects(safeAdvance(t, 120, async () => { ran = true; }), /NOT RUN world time not advanced, it would end: Hero: Haste/);
-    assert.deepEqual([moves, ran], [[], false]);
+    seen = null;
+    await safeAdvance(t, 120, async () => { seen = game.time.worldTime; });
+    assert.deepEqual([moves, seen], [[-120, 120], NOON], "Haste is not ended: the clock never passes the present");
+    moves.length = 0;
     game.actors = [];
+    game.time.worldTime = 23 * 3600 + 59 * 60;
+    await safeAdvance(t, 120, async () => { seen = game.time.worldTime; });
+    assert.deepEqual([moves, seen], [[-120, 120], 23 * 3600 + 59 * 60], "a minute before midnight: the last 2 minutes, not past midnight");
+    moves.length = 0;
+    game.time.worldTime = 6 * 3600 + 60;
+    await safeAdvance(t, 120, async () => {});
+    assert.deepEqual(moves, [120, -120], "a minute after sunrise: forward as usual");
+    moves.length = 0;
+    game.time.worldTime = 6 * 3600 + 60;
+    game.actors = [holder("Hero", [timed("Ends on an event", {})])];
+    let ran = false;
+    await assert.rejects(safeAdvance(t, 120, async () => { ran = true; }), /NOT RUN world time not advanced, it would end: Hero: Ends on an event; going back first would end: Hero: Ends on an event/);
+    assert.deepEqual([moves, ran], [[], false]);
+    game.time.worldTime = 6 * 3600 + 60;
+    game.actors = [holder("Hero", [timed("Haste", { value: 1, secondsRemaining: 60 })])];
+    await assert.rejects(safeAdvance(t, 120, async () => {}), /going back first would end: the clock would pass sunrise/);
+    assert.deepEqual(moves, [], "a minute after sunrise with Haste ending: neither window, not run");
+    game.time.worldTime = 6 * 3600 + 60;
+    game.actors = [];
+    await assert.rejects(safeAdvance(t, 120, async () => { throw new Error("boom"); }), /boom/);
+    assert.equal(game.time.worldTime, 6 * 3600 + 60, "back where it was after a failed body");
+    game.time.worldTime = 5 * 3600 + 59 * 60;
+    moves.length = 0;
+    await assert.rejects(safeAdvance(t, 120, async () => { throw new Error("boom"); }), /boom/);
+    assert.deepEqual([moves, game.time.worldTime], [[-120, 120], 5 * 3600 + 59 * 60], "back path: at the present after a failed body");
+    moves.length = 0;
     for (const bad of [0, -60]) await assert.rejects(safeAdvance(t, bad, async () => {}), /forward/);
     assert.deepEqual(moves, []);
   } finally { Object.assign(game, saved); }
