@@ -107,19 +107,35 @@ export function timeRisks(seconds, world = game) {
 }
 
 /**
- * The only way a self-test moves the world clock (preflight M50): forward by `seconds`, run `body`, wind it back.
- * Anything it would end for good in Mick's world records the step as not run instead.
+ * The only way a self-test moves the world clock (preflight M50): `body` runs after the clock has moved forward by
+ * `seconds`, and the clock ends where it was. The window is the next `seconds` (forward, run, back) or, when that would
+ * end something for good, the last `seconds` (back, then forward to now, run), where nothing passes the present.
+ * Only when both would end something is the step recorded as not run. The live 3-run of 2026-12-19 skipped a step on
+ * its first run only, because the world clock then sat near a time that would have changed Mick's world (0.64.3).
  */
 export async function safeAdvance(t, seconds, body) {
   if (!(seconds > 0)) throw new Error(`safeAdvance only moves the clock forward, not ${seconds} s`);
-  const risks = timeRisks(seconds);
-  if (risks.length) t.notRun(`world time not advanced, it would end: ${risks.join(", ")}`);
   const was = game.time.worldTime;
-  await game.time.advance(seconds);
+  const ahead = timeRisks(seconds);
+  if (!ahead.length) {
+    await game.time.advance(seconds);
+    try {
+      await t.until(() => game.time.worldTime === was + seconds, () => `${seconds} s later`);
+      return await body();
+    } finally { await game.time.advance(-seconds); }
+  }
+  // Back first: the forward move then ends at the present, so it can end only what is already due.
+  const behind = timeRisks(0).concat(boundaries(seconds, { worldTime: was - seconds, calendar: game.time.calendar }).map(n => `the clock would pass ${n}`));
+  if (behind.length) t.notRun(`world time not advanced, it would end: ${ahead.join(", ")}; going back first would end: ${behind.join(", ")}`);
+  await game.time.advance(-seconds);
+  let back = true;
   try {
-    await t.until(() => game.time.worldTime === was + seconds, () => `${seconds} s later`);
+    await t.until(() => game.time.worldTime === was - seconds, () => `${seconds} s earlier`);
+    await game.time.advance(seconds);
+    back = false;
+    await t.until(() => game.time.worldTime === was, () => `${seconds} s later, back at the present`);
     return await body();
-  } finally { await game.time.advance(-seconds); }
+  } finally { if (back) await game.time.advance(seconds); }
 }
 
 /**
