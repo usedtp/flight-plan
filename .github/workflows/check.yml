@@ -7,8 +7,10 @@ on:
   workflow_call:
 permissions:
   contents: read
+  actions: read
+  issues: read
 jobs:
   check:
-    uses: usedtp/usedtp-logger/.github/workflows/check.yml@f352a54d49246cab286d89d3b18000a126f63f33
+    uses: usedtp/usedtp-logger/.github/workflows/check.yml@7de6660debad9c9ad5cf52f5131c62b1e27c6e49
     with:
-      ci-ref: f352a54d49246cab286d89d3b18000a126f63f33
+      ci-ref: 7de6660debad9c9ad5cf52f5131c62b1e27c6e49
