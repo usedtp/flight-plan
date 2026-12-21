@@ -10,7 +10,7 @@
 import { log } from "./diag.mjs";
 import { activeCombat } from "./tokens.mjs";
 import { isDismissed } from "./dismiss.mjs";
-import { enabled, esc, subject } from "./panel-state.mjs";
+import { afterDraw, enabled, esc, subject } from "./panel-state.mjs";
 import { hideBar, showBar } from "./panel-wire.mjs";
 
 /** An original drawing: a d20 with a feathered wing each side. Heavy strokes so it stays clear at button size. */
@@ -86,4 +86,10 @@ export function syncBarButtons() {
     b.setAttribute("data-tooltip", state.title);
     b.disabled = state.disabled;
   }
+}
+
+/** init (main.mjs): the button on every tracker render, and brought up to date after every bar draw. */
+export function registerBarButton() {
+  Hooks.on("renderCombatTracker", (app, element) => log().guard("tracker bar button", () => addBarButton(app, element), { notify: false }));
+  afterDraw(() => log().guard("bar button", syncBarButtons, { notify: false }));
 }

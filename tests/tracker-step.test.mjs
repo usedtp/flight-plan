@@ -12,6 +12,7 @@ const { trackerButtonStep } = await import("../scripts/selftest-bar.mjs");
 game.settings.register("flight-plan", "enabled", { scope: "world", config: true, type: Boolean, default: true });
 game.settings.register("flight-plan", "panelPos", { scope: "client", config: false, type: Object, default: null });
 registerDismissSetting();
+B.registerBarButton(); // as main.mjs does at init
 
 class NotRun extends Error {}
 /** The live kit's t: check runs each action, then each expectation; until polls in short event-loop waits. */

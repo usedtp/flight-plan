@@ -234,6 +234,7 @@ export function flightWorld(o = {}) {
       // controls: false is a header with none of Foundry's control groups: the button goes first in the tracker.
       querySelector: sel => (sel === ".encounter-controls .control-buttons.right" && controls ? host : host.querySelector(sel)),
       insertAdjacentHTML: (where, html) => host.insertAdjacentHTML(where, html),
+      addEventListener() {}, // Show's one click listener on the tracker (show.mjs)
       querySelectorAll: sel => host.kids.filter(k => sel === ".fp-bar-button" && k.classList.contains("fp-bar-button")),
       buttons: () => host.kids.filter(k => k.classList.contains("fp-bar-button"))
     };

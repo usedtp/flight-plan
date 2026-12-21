@@ -10,6 +10,7 @@ const { savePlan } = await import("../scripts/plan-store.mjs");
 
 game.settings.register("flight-plan", "enabled", { scope: "world", config: true, type: Boolean, default: true });
 registerDismissSetting();
+B.registerBarButton();
 
 /** A fight on the viewed scene: a player's 2024 Wolf and a GM's 2024 Goblin Warrior, the Goblin's turn. */
 function fight({ started = true } = {}) {
@@ -27,7 +28,8 @@ function fight({ started = true } = {}) {
   return { scene, wolf, goblin, combat };
 }
 
-const render = combat => { const root = env.trackerHeader(); B.addBarButton({ viewed: combat }, root); return root; };
+/** Foundry draws the tracker: every renderCombatTracker handler gets the app and its element. */
+const render = combat => { const root = env.trackerHeader(); Hooks.callAll("renderCombatTracker", { viewed: combat }, root); return root; };
 
 test("in a started combat the GM gets the winged d20 button in the tracker's header, pressed while the bar is open", () => {
   const { combat } = fight();
@@ -43,8 +45,8 @@ test("in a started combat the GM gets the winged d20 button in the tracker's hea
 test("a second render of the tracker leaves one button, not two", () => {
   const { combat } = fight();
   const root = env.trackerHeader();
-  B.addBarButton({ viewed: combat }, root);
-  B.addBarButton({ viewed: combat }, root);
+  Hooks.callAll("renderCombatTracker", { viewed: combat }, root);
+  Hooks.callAll("renderCombatTracker", { viewed: combat }, root);
   assert.equal(root.buttons().length, 1);
 });
 
@@ -137,7 +139,7 @@ test("the button goes last in Foundry's right-hand controls, or first in the tra
   const { combat } = fight();
   assert.equal(render(combat).buttons()[0].where, "beforeend", "after Foundry's own buttons");
   const bare = env.trackerHeader({ controls: false });
-  B.addBarButton({ viewed: combat }, bare);
+  Hooks.callAll("renderCombatTracker", { viewed: combat }, bare);
   assert.equal(bare.buttons()[0]?.where, "afterbegin", "at the top of the tracker");
 });
 
@@ -167,10 +169,16 @@ test("a press says what it did, and does nothing with Flight Plan switched off",
 
 test("each bar draw brings the tracker's buttons up to date", async () => {
   const { combat } = fight();
-  const { renderPanel } = await import("../scripts/panel.mjs");
+  const { renderPanel } = await import("../scripts/panel-state.mjs");
   const root = render(combat);
   env.onPage(root);
   env.setSetting("enabled", false);
   await renderPanel();
   assert.equal(root.buttons()[0].hidden, true, "the draw with Flight Plan off hid the button");
+});
+
+test("the creature picker lists no one with no combat running", async () => {
+  const { pickerEntries } = await import("../scripts/panel-state.mjs");
+  fight({ started: false });
+  assert.deepEqual(pickerEntries(), [], "a combat that has not started is no fight yet");
 });

@@ -27,7 +27,6 @@ import { turnRow, wireTurn } from "./turn-panel.mjs";
 import { cardBox, creatureListOn, fillCard } from "./creatures.mjs";
 import { focusedUnseen, lineFor, unseenTree } from "./unseen.mjs";
 import { goalMark, npcView, styleMenu, wireNpc } from "./npc.mjs";
-import { syncBarButtons } from "./tracker-button.mjs";
 
 let el = null;
 
@@ -36,7 +35,6 @@ let barFor = null; // the token the bar is about
 // A bar bug must not toast on every world update mid-combat (FP-9): logged, no notice.
 const drawPanel = () => log().guard("panel", () => {
   refreshView(); // 05d 24: what the screen shows follows the selection, the look and the Targets step
-  syncBarButtons(); // 0.73.0: the combat tracker's bar button follows every draw (shown, hidden, nobody to show)
   const t = enabled() ? subject() : null;
   if (!t || isDismissed(activeCombat())) {
     if (isPlanning()) stopPlanning(true);
