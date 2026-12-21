@@ -204,6 +204,8 @@ export function flightWorld(o = {}) {
    */
   env.trackerHeader = ({ controls = true } = {}) => {
     const host = { kids: [] };
+    const sidebar = () => globalThis.ui.sidebar;
+    const shown = () => !sidebar() || (sidebar().tabGroups.primary === "combat" && sidebar().expanded !== false);
     const element = html => {
       const open = html.slice(0, html.indexOf(">") + 1); // the button's own tag, not the svg inside it
       const attrs = Object.fromEntries([...open.matchAll(/\s([a-z-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
@@ -215,7 +217,8 @@ export function flightWorld(o = {}) {
         getAttribute: k => attrs[k] ?? null, setAttribute: (k, v) => { attrs[k] = String(v); },
         addEventListener(type, fn) { this.listeners[type] = fn; },
         // The drawn icon has the size its width and height attributes give it; the host is the header's controls.
-        querySelector: sel => (sel === "svg" && html.includes("<svg") ? { getBoundingClientRect: () => ({ width: 27, height: 18 }) } : null),
+        // A tab the sidebar does not show, or a collapsed sidebar, lays nothing out: 0 x 0, as in the browser.
+        querySelector: sel => (sel === "svg" && html.includes("<svg") ? { getBoundingClientRect: () => (shown() ? { width: 27, height: 18 } : { width: 0, height: 0 }) } : null),
         closest: sel => (sel.includes(".encounter-controls") ? host : null),
         remove() { host.kids = host.kids.filter(k => k !== el); },
         click() {
@@ -256,6 +259,11 @@ export function flightWorld(o = {}) {
     globalThis.document.addEventListener = () => {};
     globalThis.document.removeEventListener = () => {};
     globalThis.ui.combat.element = root;
+    // KIT-GAP: the sidebar's tabs, on Chat as during a self-test run (its whispers land there).
+    globalThis.ui.sidebar = {
+      tabGroups: { primary: "chat" }, expanded: true,
+      changeTab(name, group) { this.tabGroups[group] = name; }, expand() { this.expanded = true; }, collapse() { this.expanded = false; }
+    };
   };
 
   /**
