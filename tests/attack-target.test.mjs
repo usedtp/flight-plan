@@ -10,7 +10,9 @@ import { dnd5e2024 } from "usedtp-logger/test-kit";
 import { flightWorld, GRID } from "./support/world.mjs";
 
 const env = flightWorld();
-globalThis.document ??= { addEventListener() {}, removeEventListener() {} }; // KIT-GAP: the planner listens for keys
+// KIT-GAP: the planner listens for keys on document; kept here so a test can press one.
+const keys = [];
+globalThis.document = { addEventListener(type, fn) { keys.push([type, fn]); }, removeEventListener(type, fn) { const i = keys.findIndex(k => k[1] === fn); if (i >= 0) keys.splice(i, 1); } };
 // KIT-GAP: PIXI and the canvas layers the planner draws on; drawing is not what this test checks.
 const noop = () => new Proxy(function () {}, { set: () => true, get: (o, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : k === "children" ? [] : noop()), apply: () => noop(), construct: () => noop() });
 globalThis.PIXI = noop();
@@ -142,4 +144,41 @@ test("0.70.0 Apply still releases a target the goal did not pick (Get away, or A
   targetOnly(gob); // as the crosshair in the Creatures window does
   await P.stopPlanning(true, { applied: true });
   assert.deepEqual(targeted(), [], "released at Apply, as before");
+});
+
+test("the bar: the GM's NPC sees \"can't see it\" on a character it can't see in the Target row", async () => {
+  const { ft, gob } = fight();
+  gob.actor.statuses.add("unconscious");
+  P.startPlanning(gob, () => {});
+  P.setGoal("attack");
+  const aim = barItems(gob).items.find(i => i.fp === "aim" && i.html.includes(`data-token="${ft.id}"`));
+  assert.ok(aim?.html.includes("see it: attack a square you choose"), aim?.html);
+  await P.stopPlanning(false);
+  gob.actor.statuses.delete("unconscious");
+});
+
+test("the player's bar while planning has New leg; on their turn with no plan there is no Go button, with a plan there is", async () => {
+  const { ft } = fight();
+  globalThis.game.user = globalThis.game.users.get("p1"); // the fighter's owner
+  try {
+    P.startPlanning(ft, () => {});
+    assert.ok(barItems(ft).items.some(i => i.fp === "leg"), "New leg while planning");
+    await P.stopPlanning(false);
+    assert.ok(!barItems(ft).items.some(i => i.fp === "go"), "no plan: no Go");
+    await ft.setFlag("flight-plan", "plan", { legs: [{ waypoints: [{ x: 3 * GRID, y: 2 * GRID, action: "walk" }] }] });
+    assert.ok(barItems(ft).items.some(i => i.fp === "go"), "a plan on your turn: Go");
+    await ft.unsetFlag("flight-plan", "plan");
+  } finally { globalThis.game.user = globalThis.game.users.get("gm"); }
+});
+
+test("Escape while planning saves and closes, and the key goes no further (Foundry's own Escape does not also run)", async () => {
+  const { ft } = fight();
+  P.startPlanning(ft, () => {});
+  const onKey = keys.find(k => k[0] === "keydown")?.[1];
+  assert.ok(onKey, "the planner listens for keys");
+  const ev = { key: "Escape", stopped: false, prevented: false, stopPropagation() { this.stopped = true; }, preventDefault() { this.prevented = true; } };
+  onKey(ev);
+  assert.ok(ev.stopped && ev.prevented, "stopped");
+  await env.settle();
+  assert.equal(P.isPlanning(), false, "closed");
 });
