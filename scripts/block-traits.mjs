@@ -12,7 +12,9 @@ export const NO_REACTIONS = [
   { effect: "Confusion", why: "Confusion" },
   { effect: "Arms of Hadar", why: "Arms of Hadar" },
   { effect: "No Reactions", why: "No Reactions" },
-  { effect: "Extinguished", why: "Extinguish Undead" }
+  { effect: "Extinguished", why: "Extinguish Undead" },
+  // Slowing Breath (copper dragons): dnd5e's effect halves Speed; the stat block also takes Reactions away.
+  { effect: "1/2 Speed | Action Restrictions", why: "Slowing Breath" }
 ];
 
 /** Why a list of effects ({name, changes: [{key}]}) stops Reactions, or null. Matched by base name. */

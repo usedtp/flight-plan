@@ -239,7 +239,33 @@ export const PRESETS = [
   { id: "force-demolisher-toward", label: "Force Demolisher: pull 10 ft", mode: "toward", feet: 10, smallerThanSource: true },
   { id: "guardian-pull", label: "Guardian Armor: pull 25 ft (Huge or smaller)", mode: "toward", feet: 25, maxSize: "huge" },
   { id: "repulsion-shield", label: "Repulsion Shield: push 15 ft (Large or smaller)", mode: "away", feet: 15, maxSize: "lg" },
-  { id: "force-ballista", label: "Force Ballista: push 5 ft from the cannon", mode: "away", feet: 5, origin: "pick" }
+  { id: "force-ballista", label: "Force Ballista: push 5 ft from the cannon", mode: "away", feet: 5, origin: "pick" },
+  // 2024 Monster Manual pushes and pulls (0.69.0). The creature using it is the source; sizes as its stat block says.
+  { id: "mm-repulsion-30", label: "Repulsion Breath (Bronze Dragon Wyrmling): push 30 ft and Prone", mode: "away", feet: 30, prone: true },
+  { id: "mm-repulsion-40", label: "Repulsion Breath (Young Bronze Dragon): push 40 ft and Prone", mode: "away", feet: 40, prone: true },
+  { id: "mm-repulsion-60", label: "Repulsion Breath (adult and ancient bronze dragons): push 60 ft and Prone", mode: "away", feet: 60, prone: true },
+  { id: "mm-cold-gale", label: "Cold Gale: push 30 ft", mode: "away", feet: 30 },
+  { id: "mm-whirlwind", label: "Whirlwind (Air Elemental): push 20 ft and Prone", mode: "away", feet: 20, prone: true },
+  { id: "mm-water-jet", label: "Water Jet (Marid): push 20 ft and Prone (Huge or smaller)", mode: "away", feet: 20, prone: true, maxSize: "huge" },
+  { id: "mm-brutal-gore", label: "Brutal Gore (Goristro): push 20 ft and Prone (Huge or smaller)", mode: "away", feet: 20, prone: true, maxSize: "huge" },
+  { id: "mm-colossus-slam", label: "Slam (Colossus): push 20 ft", mode: "away", feet: 20 },
+  { id: "mm-hammer-throw", label: "Hammer Throw (Fire Giant): push 15 ft", mode: "away", feet: 15 },
+  { id: "mm-poltergeist", label: "Telekinetic Thrust (Poltergeist): push 30 ft", mode: "away", feet: 30 },
+  { id: "mm-watery-rebuke", label: "Watery Rebuke (Merfolk Wavebender): push 30 ft (Large or smaller)", mode: "away", feet: 30, maxSize: "lg" },
+  { id: "mm-warhammer", label: "Warhammer (Tough Boss): push 10 ft (Large or smaller)", mode: "away", feet: 10, maxSize: "lg" },
+  { id: "mm-satyr-hooves", label: "Hooves (Satyr): push 10 ft (Medium or smaller)", mode: "away", feet: 10, maxSize: "med" },
+  { id: "mm-flame-whip", label: "Flame Whip (Balor): pull 25 ft and Prone (Huge or smaller)", mode: "toward", feet: 25, prone: true, maxSize: "huge" },
+  { id: "mm-reel-roper", label: "Reel (Roper): pull 30 ft", mode: "toward", feet: 30 },
+  { id: "mm-reel-ettercap", label: "Reel (Ettercap): pull 25 ft", mode: "toward", feet: 25 },
+  { id: "mm-infernal-chain", label: "Conjure Infernal Chain (Chain Devil): pull 30 ft (Large or smaller)", mode: "toward", feet: 30, maxSize: "lg" },
+  { id: "mm-harpoon", label: "Harpoon (Merrow): pull 15 ft (Large or smaller)", mode: "toward", feet: 15, maxSize: "lg" },
+  { id: "mm-grasping-root", label: "Grasping Root (Tree Blight): pull 10 ft and Grappled", mode: "toward", feet: 10, grapple: { dc: 16 } },
+  { id: "mm-squid", label: "Tentacle (Giant Squid): pull 10 ft (Huge or smaller)", mode: "toward", feet: 10, maxSize: "huge" },
+  { id: "mm-charged-tendril", label: "Charged Tendril (Shambling Mound): pull 5 ft (Medium or smaller)", mode: "toward", feet: 5, maxSize: "med" },
+  { id: "mm-hook-toward", label: "Hook (Hook Horror): pull 5 ft (Large or smaller)", mode: "toward", feet: 5, maxSize: "lg" },
+  { id: "mm-hook-away", label: "Hook (Hook Horror): push 5 ft (Large or smaller)", mode: "away", feet: 5, maxSize: "lg" },
+  { id: "mm-elemental-claw-toward", label: "Elemental Claw (cultist): pull 10 ft (Medium or smaller)", mode: "toward", feet: 10, maxSize: "med" },
+  { id: "mm-elemental-claw-away", label: "Elemental Claw (cultist): push 10 ft (Medium or smaller)", mode: "away", feet: 10, maxSize: "med" }
 ];
 
 const SIZE_ORDER = ["tiny", "sm", "med", "lg", "huge", "grg"];

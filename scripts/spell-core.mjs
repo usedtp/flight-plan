@@ -68,3 +68,9 @@ export function straightEnd(steps) {
   while (i > 0 && dir(steps[i - 1], steps[i]) === want) i--;
   return { from: steps[i], to: steps.at(-1), index: i };
 }
+
+/** A monster attack's charge rider: "moved 20+ feet straight toward it immediately before the hit" gives 20, else null. */
+export function chargeNeed(text) {
+  const m = /moved\s+(\d+)\+?\s*(?:feet|ft)\s+straight toward/i.exec(String(text ?? ""));
+  return m ? Number(m[1]) : null;
+}
