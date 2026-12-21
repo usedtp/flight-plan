@@ -325,3 +325,25 @@ test("a turn row step still to do opens its goal again with its choice, weapon a
   assert.deepEqual(targeted(), [], "no target mark from reopening the plan");
   if (P.isPlanning()) await P.stopPlanning(false);
 });
+
+test("0.72.0 the attack's card names the picked creature: dnd5e copied the targets into the message config before the hook", async () => {
+  const { ft, gob } = fight();
+  P.startPlanning(ft, () => {});
+  P.setGoal("attack");
+  P.setGoalUse(sword(ft).id);
+  P.setGoalTarget(gob.id);
+  await P.stopPlanning(true, { applied: true });
+  // dnd5e's message config as its pre-use and pre-roll hooks get it, targets copied from the map (none here).
+  const config = (targets = []) => ({ data: { system: { targets } } });
+  const message = config();
+  globalThis.Hooks.call("dnd5e.preUseActivity", attackOf(ft), {}, {}, message);
+  assert.deepEqual(message.data.system.targets.map(d => [d.token, d.actor, d.name]), [[gob.uuid, gob.actor.uuid, gob.name]]);
+  const roll = config();
+  globalThis.game.user.updateTokenTargets([]);
+  C.aimAtUse(attackOf(ft), roll);
+  assert.equal(roll.data.system.targets[0]?.token, gob.uuid, "the attack roll's message too");
+  const mine = config([{ token: "picked by hand" }]);
+  globalThis.game.user.updateTokenTargets([]);
+  C.aimAtUse(attackOf(ft), mine);
+  assert.equal(mine.data.system.targets[0].token, "picked by hand", "a target already on the card stays");
+});

@@ -107,13 +107,18 @@ export async function showSteps(t, h) {
     });
   });
 
+  /** A hidden token: the ping is drawn here (it did happen) and none is sent to the players. */
+  const localOnly = async (pings, local) => {
+    await t.until(() => local.length === 1, () => `one ping drawn on this screen, got ${local.length}`);
+    t.equal(pings.length, 0, `no ping sent to players: ${JSON.stringify(pings)}`);
+  };
   await t.step("Show: the button opens the sheet, moves the map and pings the goblin", async () => {
     // asserts: scripts/show.mjs:17 sheet, scripts/show.mjs:21 map, scripts/show.mjs:24 ping
-    await watched("icon", async pings => {
+    await watched("icon", async (pings, local) => {
       await lookAway();
       press(row(gt.id).querySelector("button.fp-show"), "the goblin's Show button");
       await shown();
-      await t.until(() => pings.length === 1, () => `one ping, got ${pings.length}`);
+      await localOnly(pings, local); // 0.71.0: the GM's Show pings on the GM's screen only
     });
   });
 
@@ -126,11 +131,7 @@ export async function showSteps(t, h) {
       await gt.update({ hidden: false });
     }
   };
-  /** A hidden token: the ping is drawn here (it did happen) and none is sent to the players. */
-  const localOnly = async (pings, local) => {
-    await t.until(() => local.length === 1, () => `one ping drawn on this screen, got ${local.length}`);
-    t.equal(pings.length, 0, `no ping sent to players: ${JSON.stringify(pings)}`);
-  };
+
 
   await t.step("Show: a hidden goblin is pinged on the GM's screen only, from the tracker", async () => {
     // asserts: scripts/show.mjs:23 the local ping of a hidden token
@@ -158,7 +159,7 @@ export async function showSteps(t, h) {
 
   await t.step("Show: with 'a click on the name' there is no button and the name shows the goblin", async () => {
     // asserts: scripts/show.mjs:42 the name click, scripts/show.mjs:50 control
-    await watched("name", async pings => {
+    await watched("name", async (pings, local) => {
       await t.until(() => !ui.combat.element.querySelector("button.fp-show"), "no Show button");
       await lookAway();
       canvas.tokens.activate();
@@ -166,7 +167,7 @@ export async function showSteps(t, h) {
       press(row(gt.id).querySelector(".token-name"), "the goblin's name");
       await shown();
       t.equal(gt.object.controlled, true, "and the goblin is controlled");
-      await t.until(() => pings.length === 1, () => `one ping, got ${pings.length}`);
+      await localOnly(pings, local); // 0.71.0: the GM's Show pings on the GM's screen only
     });
   });
 
