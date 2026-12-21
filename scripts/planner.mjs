@@ -105,6 +105,9 @@ export function startPlanning(tokenDoc, onChange) {
 export async function stopPlanning(save = true, { applied = false, finished = false } = {}) {
   if (!session) return;
   const s = session;
+  // A token deleted while its path was planned (the GM removed it): close, write nothing to it (0.65.1).
+  const onScene = s.tokenDoc?.parent?.tokens;
+  if (typeof onScene?.has === "function" && !onScene.has(s.tokenDoc.id)) save = false;
   if (save) s.legs.forEach(lock);
   const drag = save && !s.asProposal ? dragChange(s.goal, s.pick.target, s.hinder, s.held) : null;
   const look = save && !s.asProposal && !!lookRow(s);

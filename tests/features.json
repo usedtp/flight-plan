@@ -1,7 +1,7 @@
 {
   "movement": {
     "files": ["scripts/selftest-movement.mjs", "scripts/selftest-master.mjs", "scripts/execute.mjs", "scripts/pricing.mjs", "scripts/override.mjs", "scripts/plan.mjs", "scripts/plan-store.mjs", "scripts/surface.mjs", "scripts/compat.mjs", "scripts/planner.mjs", "scripts/planner-state.mjs", "scripts/planner-measure.mjs", "scripts/planner-view.mjs", "scripts/planner-draw.mjs", "scripts/planner-goals.mjs", "scripts/planner-edit.mjs", "scripts/planner-reach.mjs", "scripts/planner-input.mjs", "scripts/proposals.mjs", "scripts/movement-core.mjs", "scripts/movement-traits.mjs", "scripts/movement-log.mjs", "scripts/gm-messages.mjs", "scripts/geometry.mjs", "scripts/tokens.mjs", "scripts/spaces.mjs", "scripts/falls.mjs", "scripts/diagonals.mjs", "scripts/diag.mjs"],
-    "node": ["tests/run-moves.test.mjs", "tests/planner.test.mjs", "tests/movement.test.mjs", "tests/drag.test.mjs", "tests/features.test.mjs", "tests/compat.test.mjs"],
+    "node": ["tests/run-moves.test.mjs", "tests/planner.test.mjs", "tests/planner-gone.test.mjs", "tests/movement.test.mjs", "tests/drag.test.mjs", "tests/features.test.mjs", "tests/compat.test.mjs"],
     "live": "movement",
     "rare": true
   },

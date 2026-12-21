@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.65.1
+- Fix: deleting a creature while its path was being planned left the planner trying to save to a token that no longer exists ("does not exist in the EmbeddedCollection collection"), so the bar could not close the planner. The planner now closes and writes nothing to a deleted token. Found by the NPC suggestion self-test step in the live run of 0.65.0, whose clean-up removed its wolves while the wolf's planner was open. (why: no test checked it)
+
 ## 0.65.0
 - NPC suggestions for the GM: on an NPC's turn (and after its Legendary row is pressed), the GM bar marks one goal as "suggested", with the NPC's style and its Intelligence and Wisdom under it. Players never see it.
 - The goal: Retreat when the 2024 DMG Fight or Flight rule says it is likely to flee (Bloodied, and Frightened or with more than half its allies down while no enemy is; Wisdom 7 or less waits until Near death; Mindless never flees). Else its ready recharge feature when its best spot catches 2 or more enemies, a Leader's ally feature, or Attack.
