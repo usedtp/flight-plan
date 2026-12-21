@@ -4,6 +4,7 @@
  * and pauses before each Opportunity Attack for the GM.
  */
 import { log } from "./diag.mjs";
+import { acting } from "./copy.mjs";
 import { MODULE_ID, record, receiveLog, flush, registerLogFlush } from "./movement-log.mjs";
 import { knownTypes, notifyOwners, registerMessages, setLocalHandler } from "./gm-messages.mjs";
 import { onPreMoveToken, drawPlans, getPlan } from "./plan.mjs";
@@ -111,7 +112,8 @@ const QUIET = { notify: false };
 registerFeatureHooks(() => renderPanel());
 registerCompanionHooks();
 registerAreaHooks();
-hook("dnd5e.postUseActivity", onActivityUsed);
+// A dry run registers its own: only the acting copy (copy.mjs).
+hook("dnd5e.postUseActivity", (...args) => (acting() ? onActivityUsed(...args) : undefined));
 hook("canvasReady", () => { resetView(); drawPlans(); renderPanel(); });
 hook("drawToken", token => patchToken(token), QUIET);
 hook("updateToken", (doc, change) => {

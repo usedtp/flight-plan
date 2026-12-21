@@ -9,6 +9,7 @@ import { addShowControls, onCombatantCreated } from "./show.mjs";
 import { FAMILIAR_SIGHT_CHOICES } from "./familiar-sight-core.mjs";
 import { clearLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
+import { acting } from "./copy.mjs";
 import { cloakTurnEnd, hasSurge, onClassFeatureMessage, openSurgeMenu, onTurnStartFeatures, registerClassButtons, registerClassHooks, returnGone } from "./class-features.mjs";
 import { onBookAttack, onBookEffect, onBookEffectGone, onBookHp, onBookMessage, onBookMove, onBookPreHp, onBookTurnEnd, onBookUse, openReverseGravity, registerBookButtons } from "./book-moves.mjs";
 import { keepAloft, onDismountMessage, onInfluenceMessage, onMountDashMessage, onMountEffect, onMountCombatStart, onMountForced, onMountMessage, onMountMove, onTokenGone, onTokenHud, registerMountButtons } from "./mounts.mjs";
@@ -68,6 +69,11 @@ export function registerFeatureSettings(rerender = () => {}) {
     if (game.settings.settings?.has?.(`${MODULE_ID}.${key}`)) return;
     game.settings.register(MODULE_ID, key, data);
   };
+  add("selfTestEveryPart", {
+    name: "Self-test: run every part next time",
+    hint: "The run after a release leaves out parts that rarely change. Tick this and the next self-test run (after an update, or from usedtp Logger's run macro) takes every part; it unticks itself when that run starts.",
+    scope: "world", config: true, type: Boolean, default: false
+  });
   add("trackReactions", {
     name: "Track Reactions",
     hint: "One Reaction per round (2024 PHB). A creature that used its Reaction is not offered an Opportunity Attack until its next turn.",
@@ -478,9 +484,12 @@ export function registerFeatureButtons() {
 
 export function registerFeatureHooks(rerender = () => {}) {
   ensureHaltStatus();
-  const hook = (name, fn, options) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args), options));
+  // A hook that writes runs only in the acting copy (copy.mjs); one marked redraw runs in both, for the installed bar.
+  const hook = (name, fn, options) => Hooks.on(name, (...args) => (options?.redraw || acting() ? log().guard(name, () => fn(...args), options) : undefined));
+  const only = (name, fn) => Hooks.on(name, (...args) => (acting() ? fn(...args) : undefined));
   // Hot hooks that only redraw: an error is logged, with no "failed" notice each time.
   const QUIET = { notify: false };
+  const REDRAW = { notify: false, redraw: true };
   registerReadyQuery();
   // Book data check: at the active GM's ready, and when an actor gets an item.
   hook("createItem", onItemAdded, QUIET);
@@ -506,7 +515,7 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("dnd5e.rollAttackV2", onExtraAttack);
   hook("dnd5e.rollAttackV2", onChargeAttack);
   // dnd5e.teleport can cancel the move, so it must answer at once and can't use the async guard.
-  Hooks.on("dnd5e.teleport", (activity, plans) => onDnd5eTeleport(activity, plans));
+  only("dnd5e.teleport", (activity, plans) => onDnd5eTeleport(activity, plans));
   hook("dnd5e.postTeleport", onDnd5ePostTeleport);
   hook("createActiveEffect", async effect => {
     if (!game.user.isActiveGM) return;
@@ -522,10 +531,10 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) await onEffectGone(effect); });
   hook("createActiveEffect", async effect => { if (game.user.isActiveGM) await onWaterWalk(effect); });
   // Mounts: a creature carried by its mount is not falling (must answer at once), and Prone may unseat a rider.
-  Hooks.on("preCreateActiveEffect", effect => keepAloft(effect));
+  only("preCreateActiveEffect", effect => keepAloft(effect));
   hook("createActiveEffect", onMountEffect);
   hook("deleteToken", onTokenGone);
-  hook("renderTokenHUD", onTokenHud, QUIET);
+  hook("renderTokenHUD", onTokenHud, REDRAW);
   afterForced.fn = onMountForced;
   swapBlink.fn = blink;
   surge.has = hasSurge;
@@ -534,7 +543,7 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("dnd5e.postUseActivity", onBookUse);
   hook("dnd5e.rollAttackV2", onBookAttack);
   // Must answer at once: keeps the old Hit Points for the update hook.
-  Hooks.on("preUpdateActor", onBookPreHp);
+  only("preUpdateActor", onBookPreHp);
   hook("updateActor", onBookHp, QUIET);
   hook("createActiveEffect", onBookEffect);
   hook("deleteActiveEffect", onBookEffectGone);
@@ -542,26 +551,26 @@ export function registerFeatureHooks(rerender = () => {}) {
   Hooks.on("dnd5e.determineOccupiedGridSpaceBlocking", dropLinked);
   Hooks.on("dnd5e.determineOccupiedGridSpaceDifficult", dropLinked);
   hook("deleteActiveEffect", async effect => { if (game.user.isActiveGM) { await onWaterWalk(effect); await onLevitateEnd(effect); await onHasteEnd(effect); await onReadyConcentrationEnd(effect); } });
-  hook("renderCombatTracker", markTracker, QUIET);
+  hook("renderCombatTracker", markTracker, REDRAW);
   // 0.47.0: a route icon beside each creature with a saved path; redrawn when a plan is saved or dropped.
-  hook("renderCombatTracker", markPlans, QUIET);
-  hook("updateToken", onPlanChange, QUIET);
+  hook("renderCombatTracker", markPlans, REDRAW);
+  hook("updateToken", onPlanChange, REDRAW);
   // 05 26.2 and 26.5: Show on the tracker, and numbers for creatures of one name.
-  hook("renderCombatTracker", addShowControls, QUIET);
+  hook("renderCombatTracker", addShowControls, REDRAW);
   hook("createCombatant", onCombatantCreated);
   // Foundry's diagonal rule: the first change creates the setting, later ones update it.
   const diagonals = async setting => { if (await onCoreDiagonals(setting)) { refreshPlanner(); rerender(); } };
   hook("createSetting", diagonals);
   hook("updateSetting", diagonals);
   // A wall answered or changed: reprice the path being drawn and the bar.
-  hook("updateWall", () => { refreshPlanner(); rerender(); }, QUIET);
+  hook("updateWall", () => { refreshPlanner(); rerender(); }, REDRAW);
   // The bar shows Hidden.
-  hook("createActiveEffect", () => rerender(), QUIET);
-  hook("deleteActiveEffect", () => rerender(), QUIET);
+  hook("createActiveEffect", () => rerender(), REDRAW);
+  hook("deleteActiveEffect", () => rerender(), REDRAW);
   // B83: goals read the creature's items (spells, weapons, gear), so the bar redraws when one is added, changed or removed.
   const onCreature = item => { if (item?.parent?.documentName === "Actor") rerender(); };
-  for (const name of ["createItem", "updateItem", "deleteItem"]) hook(name, onCreature, QUIET);
-  hook("updateCombatant", () => rerender(), QUIET);
+  for (const name of ["createItem", "updateItem", "deleteItem"]) hook(name, onCreature, REDRAW);
+  hook("updateCombatant", () => rerender(), REDRAW);
   hook("combatTurnChange", async (combat, prior, current) => {
     if (!game.user.isActiveGM) return;
     // A renumbered turn is not a new turn.

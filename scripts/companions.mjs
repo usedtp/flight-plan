@@ -2,6 +2,7 @@
  * Companions: marking, Initiative placement, skipping the tracker entry, and the player's token switch.
  */
 import { log } from "./diag.mjs";
+import { acting } from "./copy.mjs";
 import { MODULE_ID, record } from "./movement-log.mjs";
 import { activeCombat, label } from "./tokens.mjs";
 import { familiarSightMode } from "./familiar-sight.mjs";
@@ -121,7 +122,8 @@ export async function openCompanionMenu(tokenDoc) {
 }
 
 export function registerCompanionHooks() {
-  const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args)));
+  // Writes: only the acting copy (copy.mjs).
+  const hook = (name, fn) => Hooks.on(name, (...args) => (acting() ? log().guard(name, () => fn(...args)) : undefined));
   hook("updateCombatant", async (cb, change) => { if ("initiative" in change) await placeCompanions(cb.parent); });
   hook("createCombatant", async cb => { await placeCompanions(cb.parent); });
   hook("combatStart", async combat => { setTimeout(() => log().guard("companion start", () => placeCompanions(combat)), 0); });
