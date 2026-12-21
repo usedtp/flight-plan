@@ -17,7 +17,8 @@ import { normalizeReady, readyStops, triggerWords } from "./ready-core.mjs";
 import { getPlan, savePlan } from "./plan-store.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact, hitResult } from "./blocks.mjs";
-import { EXTRA_MOVES } from "./movement-traits.mjs";
+import { EXTRA_MOVES, npcMoveAmount } from "./movement-traits.mjs";
+import { resolveText } from "./leap-core.mjs";
 import { extraById, extraFeet, extrasFor } from "./spell-core.mjs";
 import { featureMovesOn, tokenOfActor } from "./spells.mjs";
 
@@ -59,7 +60,9 @@ export async function offerExtra(tokenDoc, id, { from = null, toward = null, for
       buttons: [{ action: "fp-x-allow", label: "Allow anyway", icon: "fa-solid fa-unlock-keyhole", gm: true }]
     });
   }
-  const feet = extraFeet(spec.amount, speedFor(tokenDoc.actor, [spec.speedKind ?? "walk"]));
+  const read = spec.amount === "text" ? npcMoveOf(tokenDoc.actor, spec) : null;
+  const feet = read ? extraFeet(read.amount, speedFor(tokenDoc.actor, read.kinds))
+    : extraFeet(spec.amount === "text" ? "half" : spec.amount, speedFor(tokenDoc.actor, [spec.speedKind ?? "walk"]));
   await setExtra(tokenDoc, { id, label: spec.label, feet, provokes: spec.provokes, from: spec.provokes === "notTarget" ? from : null, toward: spec.toward ? toward : null, reaction: !!spec.reaction });
   record("extraMove.offer", { token: tokenDoc.uuid, id, feet });
   const provokes = spec.provokes === "never" ? "It provokes no Opportunity Attacks."
@@ -79,6 +82,19 @@ export async function offerExtra(tokenDoc, id, { from = null, toward = null, for
       ...(spec.ally ? [{ action: "fp-x-ally", label: "Ally moves too", icon: "fa-solid fa-user-plus", owner: tokenDoc.uuid }] : [])
     ]
   });
+}
+
+/** A Monster Manual move's amount from the creature's own stat block item (dnd5e lookups resolved), or null. */
+export function npcMoveOf(actor, spec) {
+  const bare = s => String(s ?? "").replace(/\s*\([^)]*\)\s*$/, "").trim().toLowerCase();
+  const item = Array.from(actor?.items ?? []).find(i => spec.names.some(n => bare(n) === bare(i.name)));
+  if (!item) return null;
+  const acts = item.system?.activities;
+  const lookup = (path, id) => {
+    const from = id ? (acts?.get?.(id) ?? acts?.[id] ?? null) : item.system;
+    return path === "name" ? actor.name : String(path).split(".").reduce((o, k) => o?.[k], from);
+  };
+  return npcMoveAmount(resolveText(item.system?.description?.value ?? "", lookup));
 }
 
 /** The extra move is over: used, skipped or run out of time. The set-aside plan comes back. */
@@ -106,7 +122,7 @@ export async function clearStale(combat) {
 /** dnd5e.postUseActivity, in the user's browser. */
 export function onExtraActivity(activity) {
   if (!featureMovesOn() || !activity?.actor) return;
-  const specs = extrasFor([activity.name, activity.item?.name], Array.from(activity.actor.items ?? [], i => i.name));
+  const specs = extrasFor([activity.name, activity.item?.name], Array.from(activity.actor.items ?? [], i => i.name), { npc: activity.actor.type === "npc" });
   const t = specs.length ? tokenOfActor(activity.actor) : null;
   if (!t) return;
   const targets = targetUuids();
@@ -222,7 +238,7 @@ export async function onSkipMessage(msg) {
 
 /** GM bar: give any extra move to the selected token. */
 export async function openExtraMenu(tokenDoc) {
-  const options = EXTRA_MOVES.map(e => `<option value="${e.id}">${esc(e.label)} (${typeof e.amount === "number" ? `${e.amount} ft` : e.amount === "half" ? "half Speed" : "full Speed"})</option>`).join("");
+  const options = EXTRA_MOVES.map(e => `<option value="${e.id}">${esc(e.label)} (${typeof e.amount === "number" ? `${e.amount} ft` : e.amount === "half" ? "half Speed" : e.amount === "text" ? "as its stat block says" : "full Speed"})</option>`).join("");
   const targets = targetUuids();
   const id = await foundry.applications.api.DialogV2.prompt({
     window: { title: `Extra move: ${label(tokenDoc)}` },

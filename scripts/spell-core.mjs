@@ -8,11 +8,19 @@ const EPS = 1e-6;
 
 export const extraById = id => EXTRA_MOVES.find(e => e.id === id) ?? null;
 
-/** Extra moves offered by using something. names: activity and item names; items: the actor's item names. */
-export function extrasFor(names, items) {
+/** A name without a trailing bracket: "Prowl (Tiger or Hybrid Form Only)" is "prowl". */
+const bare = s => norm(String(s ?? "").replace(/\s*\([^)]*\)\s*$/, ""));
+
+/**
+ * Extra moves offered by using something. names: activity and item names; items: the actor's item names.
+ * npc: the user is an NPC, so Monster Manual moves (matched without a bracket) count and player-only ones don't.
+ */
+export function extrasFor(names, items, { npc = false } = {}) {
   const used = new Set(names.filter(Boolean).map(norm));
+  const usedBare = new Set(names.filter(Boolean).map(bare));
   const has = new Set(items.map(norm));
-  return EXTRA_MOVES.filter(e => e.names.some(n => used.has(norm(n))) && (!e.needs || has.has(norm(e.needs))));
+  return EXTRA_MOVES.filter(e => (e.npc ? npc : !(e.pc && npc))
+    && e.names.some(n => (e.npc ? usedBare : used).has(norm(n))) && (!e.needs || has.has(norm(e.needs))));
 }
 
 /** Half Speed rounds down. */

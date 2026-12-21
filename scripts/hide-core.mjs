@@ -17,9 +17,14 @@ export function provokeExempt(names, action) {
   return null;
 }
 
-/** What the Hide action costs this creature. */
-export function hideCost(names, effects = []) {
-  if (names.map(norm).some(n => n === "cunning action" || n === "nimble escape")) return "Bonus Action";
+/**
+ * What the Hide action costs this creature. dim: it stands in Dim Light or Darkness (Shadow Stealth, MM), or null
+ * when not known.
+ */
+export function hideCost(names, effects = [], { dim = null } = {}) {
+  const list = names.map(n => norm(n).replace(/\s*\(.*\)$/, ""));
+  if (list.some(n => n === "cunning action" || n === "nimble escape")) return "Bonus Action";
+  if (list.includes("shadow stealth") && dim !== false) return dim ? "Bonus Action" : "Bonus Action in Dim Light or Darkness, else Action";
   if (effects.map(norm).some(n => n === "hasted" || n === "haste")) return "Haste action";
   return "Action";
 }

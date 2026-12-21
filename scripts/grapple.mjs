@@ -70,8 +70,9 @@ export function readHold(tokenDoc, effect, { measure = false } = {}) {
   } else if (listed) {
     dc = listed.dc === "spell" ? Number(actor?.system?.attributes?.spell?.dc ?? actor?.system?.attributes?.spelldc) || null : listed.dc;
   }
-  // Many monsters write the DC as their passive Athletics.
-  if (!dc && /escape\s+DC\s*\[\[lookup @skills\.ath\.passive/i.test(text)) dc = Number(actor?.system?.skills?.ath?.passive) || null;
+  // Many monsters write the DC as their passive Athletics, a few as their passive Acrobatics.
+  const skill = text.match(/escape\s+DC\s*\[\[lookup @skills\.(ath|acr)\.passive/i)?.[1];
+  if (!dc && skill) dc = Number(actor?.system?.skills?.[skill.toLowerCase()]?.passive) || null;
   dc ??= parseEscapeDC(text) ?? (activity?.save?.dc?.value || null);
   const reach = Number(item?.system?.range?.reach) || 5;
   // A grapple made from farther off (a vine, a tongue) holds to that distance.
@@ -358,7 +359,8 @@ export function draggedBy(tokenDoc) {
 export function dragSurcharge(tokenDoc) {
   const size = t => t.actor?.system?.traits?.size;
   return Math.max(0, ...draggedBy(tokenDoc).filter(d => d.mode === "grapple")
-    .map(d => dragExtra(size(tokenDoc), size(d.token), { grapplerFeat: hasItem(tokenDoc.actor, "Grappler") })));
+    .map(d => (hasItem(tokenDoc.actor, "Abduct") ? 0 // Abduct (MM bugbears, grell): no extra movement to move a grappled creature.
+      : dragExtra(size(tokenDoc), size(d.token), { grapplerFeat: hasItem(tokenDoc.actor, "Grappler") }))));
 }
 
 export const overCapacity = tokenDoc => !!tokenDoc?.getFlag?.(MODULE_ID, "drag")?.over && draggedBy(tokenDoc).length > 0;
