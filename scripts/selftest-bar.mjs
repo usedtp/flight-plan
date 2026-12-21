@@ -164,6 +164,32 @@ export async function trackerButtonStep(t, h) {
   }
 }
 
+/** 0.74.0: Disengage is a Stay safe goal for characters too (it was only for companions and mounts). */
+export async function staySafeStep(t, h) {
+  const { BAR, combat, ft, press, selectToken, shown } = h;
+  const hq = sel => document.querySelector(`${BAR} ${sel}`);
+  try {
+    await t.check("Stay safe: the fighter is offered Disengage, and pressing it plans a move with Disengage", {
+      turn: [combat, ft],
+      do: [
+        async () => {
+          if (skipsLayout(t)) t.notRun(NOT_IN_DRY_RUN);
+          if (!game.settings.get(MODULE_ID, "enabled")) t.notRun("Flight Plan is switched off in this world");
+          await game.settings.set(MODULE_ID, "barHidden", null);
+          await selectToken(ft);
+          await t.until(() => hq('[data-fp="goal-disengage"]'), () => `Disengage goal on the bar (bar shows: ${shown()})`);
+          return true;
+        },
+        async () => { await press(t, "goal-disengage"); return true; }
+      ],
+      expect: [
+        [() => session?.goal === "disengage", () => `planning with the Disengage goal; goal ${session?.goal}`],
+        [() => session?.avoid?.id === "disengage", () => `the move provokes no Opportunity Attacks; avoid ${session?.avoid?.id}`]
+      ]
+    });
+  } finally { await stopPlanning(true); }
+}
+
 /** The bar draws for a token with a saved plan. */
 export async function barDrawStep(t, h) {
   const { clear, east, ft, run, view } = h;

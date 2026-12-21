@@ -110,7 +110,7 @@
   "scripts/roll-options.mjs": 100,
   "scripts/roll-traits.mjs": 100,
   "scripts/scenarios.mjs": 59,
-  "scripts/selftest-bar.mjs": 22,
+  "scripts/selftest-bar.mjs": 23,
   "scripts/selftest-checks.mjs": 4,
   "scripts/selftest-familiar-view.mjs": 3,
   "scripts/selftest-goal-steps.mjs": 25,

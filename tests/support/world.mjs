@@ -247,10 +247,26 @@ export function flightWorld(o = {}) {
    * KIT-GAP: the page a live step looks at: the sidebar tracker's element is `root`, and the Flight Plan bar is on
    * the page while this user's barHidden setting is empty (no DOM in Node, so the bar is a stand-in).
    */
-  env.livePage = root => {
+  env.livePage = (root, { onBar = () => null } = {}) => {
     env.onPage(root);
     globalThis.document.getElementById = id => (id === "flight-plan-panel" && !g.settings.get(MODULE, "barHidden") ? { id } : null);
+    // onBar(selector): what the bar shows for a selector the step looks for, or null.
+    globalThis.document.querySelector = sel => onBar(sel);
+    // The planner's key listeners on the page.
+    globalThis.document.addEventListener = () => {};
+    globalThis.document.removeEventListener = () => {};
     globalThis.ui.combat.element = root;
+  };
+
+  /**
+   * KIT-GAP: PIXI and the canvas layers the planner draws on, and its click listeners (no DOM in Node). Drawing is
+   * never what a test using this checks. Same stand-in as tests/planner-gone.test.mjs.
+   */
+  env.plannerCanvas = () => {
+    const noop = () => new Proxy(function () {}, { set: () => true, get: (o, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : k === "children" ? [] : noop()), apply: () => noop(), construct: () => noop() });
+    globalThis.PIXI = noop();
+    globalThis.window.removeEventListener ??= () => {};
+    Object.assign(globalThis.canvas, { app: { view: { style: {} } }, interface: noop(), stage: noop() });
   };
 
   /** Errors the module logged, as [label, error message] (guard logs "<label> failed"). */
