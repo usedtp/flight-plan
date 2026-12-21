@@ -153,5 +153,24 @@ export function flightWorld(o = {}) {
 
   /** Errors the module logged, as [label, error message] (guard logs "<label> failed"). */
   env.errors = () => env.logged.filter(l => l.level === "error").map(l => [String(l.msg).replace(/ failed$/, ""), l.err?.message]);
+  // KIT-GAP: Actor#appliedEffects. Foundry v14 applies an item's transfer effects to its actor without copying them;
+  // dnd5e suppresses them while the item is unequipped, or not attuned when it needs attunement.
+  if (!Object.getOwnPropertyDescriptor(globalThis.Actor.prototype, "appliedEffects")) {
+    Object.defineProperty(globalThis.Actor.prototype, "appliedEffects", {
+      configurable: true,
+      // A test may still set its own list on an actor.
+      set(v) { Object.defineProperty(this, "appliedEffects", { value: v, writable: true, configurable: true }); },
+      get() {
+        const own = Array.from(this.effects ?? []).filter(e => !e.disabled);
+        const fromItems = Array.from(this.items ?? []).flatMap(i => {
+          const sys = i.system ?? {};
+          if (sys.equipped === false || (sys.attunement === "required" && !sys.attuned)) return [];
+          return Array.from(i.effects ?? []).filter(e => !e.disabled && e.transfer !== false);
+        });
+        return [...own, ...fromItems];
+      }
+    });
+  }
+
   return env;
 }

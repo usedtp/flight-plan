@@ -11,6 +11,9 @@
  * die      also "intMod" (the owner's Intelligence modifier, at least 1) or a flat number such as 2.
  * aura     {items | effects, range}: applies while a friendly creature with that item or effect is within range (or the roller has it).
  * casterItems, casterEffects, fromTypes: the card's source creature must have the item or effect, or be of the type.
+ * worn     items count only equipped, and attuned when they need it (also on an aura). notPurposes: not on these cards.
+ * notStatuses: not while the holder has one.  perDawn: once until the next dawn (a new day's rest clears it).
+ * needsChange: an active effect on the holder changes this key.
  * needsEffects: the holder must also have one of these effects.  effectStarts: effects whose name starts with this.  oncePerRound: once a round.
  * pool     item names whose uses pay for it. No counter on the sheet: the owner confirms.
  * flag     dnd5e actor flag: when set, dnd5e already applies this, so Flight Plan does not.
@@ -27,6 +30,8 @@ const CHARM_FEAR_PURPOSES = ["fearSave"];
 /** Card purposes whose save is against a spell (B43 28.0); the 28.3 entry save adds areaSave. */
 const SPELL_SAVE_PURPOSES = ["fearSave", "areaSave"];
 const SOURCE_TYPES = ["aberration", "celestial", "elemental", "fey", "fiend", "undead"];
+/** 2024 PHB: these conditions include Incapacitated. */
+const INCAPACITATED = ["incapacitated", "paralyzed", "petrified", "stunned", "unconscious"];
 
 export const ROLL_TRAITS = [
   // Before the roll.
@@ -62,7 +67,8 @@ export const ROLL_TRAITS = [
   { id: "fanatical-focus", label: "Fanatical Focus: reroll", kind: "reroll", items: ["Fanatical Focus"], types: SAVES, on: "fail", bonus: "rageDamage" },
   { id: "countercharm", label: "Countercharm: reroll with Advantage (Charmed or Frightened save)", kind: "reroll", items: ["Countercharm"], types: SAVES, on: "fail", other: true, self: true, range: 30, reaction: true, advantage: true },
   { id: "living-legend", label: "Living Legend: reroll", kind: "reroll", effects: ["Living Legend"], types: SAVES, on: "fail", reaction: true },
-  { id: "luck-blade", label: "Luck Blade: reroll", kind: "reroll", items: ["Luck Blade"], types: ALL, on: "any" },
+  // DMG Luck Blade: reroll one failed D20 Test, must use the second roll, once until the next dawn, not while Incapacitated.
+  { id: "luck-blade", label: "Luck Blade: reroll", kind: "reroll", items: ["Luck Blade"], types: ALL, on: "fail", perDawn: true, notStatuses: INCAPACITATED },
   { id: "wish", label: "Wish: reroll", kind: "reroll", items: ["Wish"], types: ALL, on: "any" },
 
   // Add a die.
@@ -133,7 +139,32 @@ export const ROLL_TRAITS = [
   { id: "shared-resilience", label: "Shared Resilience: reroll", kind: "reroll", items: ["Shared Resilience"], pool: ["Indomitable"], types: SAVES, on: "fail", other: true, range: 60, reaction: true, bonus: "fighterLevel" },
   { id: "minor-wish", label: "Minor Wish: succeed", kind: "set", items: ["Minor Wish"], types: ALL, on: "fail", succeed: true, other: true, self: true, range: 10, reaction: true },
   { id: "mooncloak", label: "Alustriel's Mooncloak: succeed", kind: "set", effects: ["Alustriel's Mooncloak"], types: SAVES, purposes: CHARM_FEAR_PURPOSES, on: "fail", succeed: true, reaction: true },
-  { id: "fortunes-favor", label: "Boon of Fortune's Favor: reroll", kind: "reroll", items: ["Boon of Fortune's Favor"], types: SAVES, on: "fail", oncePerRound: true }
+  { id: "fortunes-favor", label: "Boon of Fortune's Favor: reroll", kind: "reroll", items: ["Boon of Fortune's Favor"], types: SAVES, on: "fail", oncePerRound: true },
+
+  // DMG magic items dnd5e does not apply (its effect is empty or missing).
+  // Candle of Invocation: while lit, Advantage on D20 Tests in its light (the holder lights and carries it).
+  { id: "candle-of-invocation", kind: "autoAdvantage", effects: ["Lit Candle of Invocation"], types: ALL },
+  // Advantage on saves against spells (and other magical effects): worn or held.
+  { id: "spell-resistance-items", kind: "autoAdvantage", worn: true,
+    items: ["Mantle of Spell Resistance", "Ring of Spell Turning", "Staff of the Magi", "Scarab of Protection", "Robe of the Archmagi", "Spellguard Shield", "Blessing of Magic Resistance"],
+    types: SAVES, purposes: SPELL_SAVE_PURPOSES },
+  // Holy Avenger, drawn: you and friendly creatures in a 10-foot Emanation (30 ft for a level 17 Paladin).
+  { id: "holy-avenger", kind: "autoAdvantage", aura: { items: ["Holy Avenger"], worn: true, range: 10, longer: { cls: "paladin", level: 17, range: 30 } }, types: SAVES, purposes: SPELL_SAVE_PURPOSES },
+  // Advantage on Perception that relies on sight (Ioun Stone of Awareness: Perception; dnd5e sets only its Initiative part).
+  { id: "keen-sight-items", kind: "autoAdvantage", worn: true, items: ["Eyes of the Eagle", "Robe of Eyes", "Ioun Stone of Awareness"], types: ["skill"], keys: ["prc"] },
+  { id: "acrobat-staff", kind: "autoAdvantage", worn: true, items: ["Quarterstaff of the Acrobat"], types: ["skill"], keys: ["acr"] },
+  // Staff of Withering: Disadvantage on Strength and Constitution checks and saves for 1 hour (dnd5e's Withered only tracks it).
+  { id: "withered", kind: "autoDisadvantage", effects: ["Withered"], types: ALL, abilities: ["str", "con"] },
+  // Deck of Many Things (GM presets under Effects): Jester, Fool, Euryale.
+  { id: "deck-jester", kind: "autoAdvantage", effects: ["Jester"], types: ALL },
+  { id: "deck-fool", kind: "autoDisadvantage", effects: ["Fool"], types: ALL },
+  { id: "deck-euryale", label: "Euryale's curse", kind: "autoBonus", effects: ["Euryale's Curse"], types: SAVES, bonus: -2 },
+  // Bastion Theater: add the Theater die to one D20 Test right after the roll; d6, d8 from level 13, d10 from level 17.
+  { id: "theater-die", label: "Theater die: add it", kind: "add", effects: ["Theater Die"], die: "theater", types: ALL, on: "any", consumeEffect: true },
+  // Gloves of Swimming and Climbing: dnd5e's Gloves On adds +5 to every Athletics check; the item gives it only to climb or swim.
+  { id: "gloves-swim-climb", label: "Gloves of Swimming and Climbing: their +5 is only to climb or swim", kind: "autoBonus", bonus: -5,
+    items: ["Gloves of Swimming and Climbing"], effects: ["Gloves On"], needsChange: "system.skills.ath.bonuses.check",
+    types: ["skill"], keys: ["ath"], notPurposes: ["climb", "water"] }
 ];
 
 export const traitById = id => ROLL_TRAITS.find(t => t.id === id) ?? null;

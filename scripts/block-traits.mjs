@@ -53,6 +53,17 @@ export const BLOCK_PRESETS = [
   { id: "lightning-cage", label: "Lightning Cage (no Reactions)", block: "reactions", until: "sourceEnd" }
 ];
 
+/**
+ * Offered to the GM as ready-made effects that check cards read by name (roll-traits.mjs): what dnd5e has no effect for.
+ * seconds: how long it lasts; none: until removed.
+ */
+export const ROLL_PRESETS = [
+  { id: "deck-jester", label: "Deck of Many Things, Jester: Advantage on D20 Tests (72 hours)", effect: "Jester", seconds: 72 * 3600 },
+  { id: "deck-fool", label: "Deck of Many Things, Fool: Disadvantage on D20 Tests (72 hours)", effect: "Fool", seconds: 72 * 3600 },
+  { id: "deck-euryale", label: "Deck of Many Things, Euryale: -2 to saving throws (until the curse ends)", effect: "Euryale's Curse" },
+  { id: "theater-die", label: "Bastion Theater: a Theater die to add to one D20 Test", effect: "Theater Die" }
+];
+
 /** Offered to the GM as ready-made Speed effects: what dnd5e has no effect for. */
 export const SPEED_PRESETS = [
   { id: "steady-aim", label: "Steady Aim (Speed 0)", kind: "zero", until: "turnEnd", magical: false },

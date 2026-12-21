@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.66.0
+- Check cards: 2024 Dungeon Master's Guide magic items that dnd5e's data does not apply now count on Flight Plan's checks and saves: Candle of Invocation (lit: Advantage on every roll), Mantle of Spell Resistance, Ring of Spell Turning, Staff of the Magi, Scarab of Protection, Robe of the Archmagi, Spellguard Shield and Blessing of Magic Resistance (Advantage on saves against spells), Holy Avenger (drawn: you and friendly creatures within 10 ft, 30 ft for a level 17 Paladin), Eyes of the Eagle, Robe of Eyes and Ioun Stone of Awareness (Advantage on Perception), Quarterstaff of the Acrobat (Advantage on Acrobatics) and Staff of Withering (Disadvantage on Strength and Constitution while Withered). Worn items count only equipped, and attuned when they need it.
+- GM Effects menu: Deck of Many Things cards Jester (Advantage on D20 Tests, 72 hours), Fool (Disadvantage, 72 hours) and Euryale (-2 to saves), and the Bastion Theater die (added after a roll: d6, d8 at level 13, d10 at level 17).
+- Fix: Luck Blade's reroll was offered on any roll, as often as wanted. It is now offered only after a failed roll, not while Incapacitated, and once until a rest that starts a new day. (why: 2024 rule misread)
+- Fix: Gloves of Swimming and Climbing added their +5 to every Athletics check on Flight Plan's cards (dnd5e's effect adds it to all Athletics), so a grapple escape got it too. Flight Plan takes it back off every Athletics card but climbing and swimming, and the card says so. (why: no test checked it)
+
 ## 0.65.1
 - Fix: deleting a creature while its path was being planned left the planner trying to save to a token that no longer exists ("does not exist in the EmbeddedCollection collection"), so the bar could not close the planner. The planner now closes and writes nothing to a deleted token. Found by the NPC suggestion self-test step in the live run of 0.65.0, whose clean-up removed its wolves while the wolf's planner was open. (why: no test checked it)
 
