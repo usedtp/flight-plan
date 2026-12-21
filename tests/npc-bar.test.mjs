@@ -10,7 +10,7 @@ const N = await import("../scripts/npc.mjs");
 const C = await import("../scripts/coach.mjs");
 const { summaryFor } = await import("../scripts/goal-scene.mjs");
 const FIX = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
-N.registerNpcSettings(() => {});
+C.registerCoachSettings(() => {});
 
 const clone = o => structuredClone(o);
 let scene, combat;
@@ -134,6 +134,13 @@ test("30.16 special: the Hell Hound's ready Fire Breath catching two enemies is 
   assert.equal(view(hound).goal, "special");
   hound.actor.items.find(i => i.name === "Fire Breath").system.uses.spent = 1;
   assert.equal(view(hound).goal, "attack", "spent: not recharged");
+});
+
+test("30.16 special: an area placed at range is counted from where it lands, not from the creature", () => {
+  const [hound] = fight([["hound", "hh", 0, 0], ["fighter", "ft", 20, 0], ["wizard", "wiz", 20, 1]]);
+  const burst = hound.actor.items.find(i => i.name === "Fire Breath").system.activities[0];
+  Object.assign(burst, { range: { units: "ft", value: 60 }, target: { template: { type: "sphere", size: "10" } } });
+  assert.equal(N.specialBest(hound, summaryFor(hound)), 2, "100 ft off: a move of 50 ft and a 60 ft range reach them");
 });
 
 test("30.16 special: with the wizard far off, the breath catches one and the Hell Hound attacks", () => {

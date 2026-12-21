@@ -28,15 +28,6 @@ export const isDown = actor => !!actor?.statuses?.has?.("incapacitated") || hpOf
 /** The kind the GM's style applies to: the actor's compendium source, else its name. All NPCs of a kind follow. */
 export const npcKind = actor => actor?._stats?.compendiumSource ?? actor?.name ?? "";
 
-/* ---- settings ---- */
-
-/** World settings, registered at init beside the coaching ones; a change redraws the bar. */
-export function registerNpcSettings(rerender) {
-  const add = (key, data) => game.settings.register(MODULE_ID, key, { scope: "world", config: true, onChange: () => rerender(), ...data });
-  add("npcSuggest", { name: "NPC suggestions on the GM bar", hint: "On an NPC's turn, mark a suggested goal and target with the reason from its stat block.", type: Boolean, default: true });
-  add("npcStyles", { name: "NPC styles", config: false, type: Object, default: {} });
-}
-
 /* ---- when it shows ---- */
 
 let legendary = null; // { tokenId, key }: the bar was opened from this creature's Legendary row this turn

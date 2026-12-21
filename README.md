@@ -262,6 +262,7 @@ With usedtp Test Bench active, the GM can walk 11 Flight Plan scenarios (about 2
 | When hints fade | After their own uses | After uses, after combats, per player, per-player override, never, or no hints |
 | Uses or combats before a hint fades | 3 | |
 | Coaching per player (menu) | Auto | Auto, Full or Off for one player |
+| NPC suggestions on the GM bar | On | On an NPC's turn, the GM bar marks a suggested goal and target with the reason. Press the style words on the goal to pick Mindless, Instinct, Pack, Cunning or Leader for every NPC of that kind (Auto goes back to the guess) |
 | Allow house rules (homebrew) | Off | Off: every house rule acts at its default. Shown in Table Rules instead when it is on |
 
 ## Install

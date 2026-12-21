@@ -16,7 +16,6 @@ import { registerApprovalButtons, registerApprovalSetting, runArmed } from "./ap
 import { renderPanel, onToggleKey, showBar } from "./panel.mjs";
 import { registerTurnHooks } from "./turn.mjs";
 import { registerCoachHooks, registerCoachSettings } from "./coach.mjs";
-import { registerNpcSettings } from "./npc.mjs";
 import { onTraits, registerCreatureHooks, registerCreatureSettings } from "./creatures.mjs";
 import { answerHear, onUnseenAttack, onUnseenDamage, onUnseenHear, registerUnseenHooks, rollUnseenDamage } from "./unseen.mjs";
 import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
@@ -58,7 +57,6 @@ Hooks.once("init", () => {
   registerReadySettings(() => renderPanel());
   registerFeatureSettings(() => renderPanel());
   registerCoachSettings(() => renderPanel());
-  registerNpcSettings(() => renderPanel());
   registerCreatureSettings();
   game.keybindings.register(MODULE_ID, "toggleBar", {
     name: "Show or hide the Flight Plan bar",
