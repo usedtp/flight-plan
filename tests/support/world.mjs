@@ -316,6 +316,20 @@ export function flightWorld(o = {}) {
     }
   };
 
+  /**
+   * KIT-GAP: sight in the dark. As clearSight, but only the tokens in `seers` see anyone (a creature with Darkvision
+   * in an unlit scene); the others see no one. No wall blocks a line (CONFIG.Canvas.polygonBackends.sight).
+   */
+  env.darkSight = (seers, ...docs) => {
+    env.clearSight(...docs);
+    const ids = new Set(seers.map(d => `flight-plan.sight.${d.id}`));
+    const mode = { testVisibility: source => ids.has(source.sourceId) };
+    globalThis.CONFIG.Canvas = { ...globalThis.CONFIG.Canvas,
+      visionSourceClass: class { constructor({ sourceId } = {}) { this.sourceId = sourceId; this.blinded = {}; } initialize() {} destroy() {} },
+      detectionModes: { lightPerception: mode, basicSight: mode, seeAll: mode },
+      polygonBackends: { ...globalThis.CONFIG.Canvas?.polygonBackends, sight: { testCollision: () => false } } };
+  };
+
   // KIT-GAP: User#getFlag, setFlag and unsetFlag (the coach keeps what each user learned on the user).
   for (const u of Array.from(g.users ?? [])) {
     if (typeof u.setFlag === "function") continue;

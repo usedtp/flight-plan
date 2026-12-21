@@ -6,6 +6,7 @@ import { MODULE_ID } from "./movement-log.mjs";
 import { renderPanel } from "./panel-state.mjs";
 import { endSquare, goalState, setGoal, setGoalCard, setGoalChoice, setSight, startPlanning, stopPlanning } from "./planner.mjs";
 import { getPlan } from "./plan.mjs";
+import { releaseTargets } from "./fp-targets.mjs";
 import { isTurnOf } from "./tokens.mjs";
 import { litSquares, plannerConstrain, usesFor } from "./goals.mjs";
 import { canSee } from "./sight.mjs";
@@ -100,41 +101,7 @@ export async function viewSteps(t, h, g) {
     });
   }, { proposals: false });
 
-  // 0.75.2: driven through the planner as the bar's buttons do, waiting only on what the code writes (the Targets list,
-  // the flag, the saved plan), never on a drawn row. The values are read before darkWith puts the world back.
-  const sight = {};
-  await t.check("Familiar sight bar: picking the goblin and Apply writes the flag on the wizard and the Bonus Action step in the plan", {
-    do: [async () => {
-      if (globalThis.flightPlanDryRun && !t.layout) t.notRun("dry run: bar layout, installed run only");
-      await darkWith(async ({ owl, setRule }) => {
-        await setRule("both");
-        sight.owl = owl.id;
-        await stopPlanning(false); // an earlier step's planner, if any, is not this one
-        await ft.unsetFlag(MODULE_ID, "plan");
-        startPlanning(ft, () => renderPanel());
-        setGoal("debuff");
-        setGoalChoice("single");
-        setGoalCard("Mind Spike");
-        await until(() => goalState()?.sight?.rows?.some(r => r.id === gt.id),
-          () => `expected the goblin among Mind Spike's targets; seen ${JSON.stringify(goalState()?.sight?.rows?.map(r => r.name ?? r.id) ?? null)}`);
-        setSight(gt.id);
-        await clickMap(2, 5);
-        await until(() => !!endSquare(), "expected a square for the wizard after the map click; seen none");
-        await stopPlanning(true, { applied: true });
-        await until(() => fighter.getFlag(MODULE_ID, "seeingThrough")?.familiar === owl.id,
-          () => `expected the flag to name the owl; seen ${JSON.stringify(fighter.getFlag(MODULE_ID, "seeingThrough") ?? null)}`);
-        await until(() => getPlan(ft)?.goal?.steps?.length, () => `expected a saved plan with steps; seen ${JSON.stringify(getPlan(ft)?.goal ?? null)}`);
-        sight.flag = fighter.getFlag(MODULE_ID, "seeingThrough")?.familiar;
-        sight.steps = (getPlan(ft)?.goal?.steps ?? []).join("|");
-        sight.target = getPlan(ft)?.goal?.target;
-      });
-    }],
-    expect: [
-      [() => sight.flag && sight.flag === sight.owl, () => `expected the flag to name the owl; seen ${sight.flag}`],
-      [() => sight.steps === "See through its eyes: your Bonus Action", () => `expected the plan's steps "See through its eyes: your Bonus Action"; seen "${sight.steps}"`],
-      [() => sight.target === "Test Goblin", () => `expected the plan's target Test Goblin; seen ${sight.target}`]
-    ]
-  });
+  await sightApplyStep(t, g, darkWith);
 
   await h.layoutStep("Familiar sight bar: Attack with Fire Bolt in the dark lights squares amber (Disadvantage); a sight wall leaves none on the wizard's side", async () => {
     // asserts: scripts/goals.mjs:120 (clearPath, unseen), scripts/goal-core.mjs:117 (amber)
@@ -387,5 +354,58 @@ export async function viewSteps(t, h, g) {
       t.ok(l2.bottom <= b.bottom + 0.5, `line 2 bottom ${l2.bottom} is inside the button bottom ${b.bottom}`);
       t.ok(l2.top >= l1.bottom - 0.5, `line 2 top ${l2.top} starts below line 1 bottom ${l1.bottom}`);
     } finally { card.remove(); if (own) host.remove(); }
+  });
+}
+
+/**
+ * The familiar sight Apply step (0.75.2), on its own so a Node test runs this same code before a release.
+ * `darkWith(fn)` sets up the dark scene with the owl and calls fn({ owl, setRule }).
+ */
+export async function sightApplyStep(t, { clickMap, fighter, ft, gt, until }, darkWith) {
+  // 0.75.2: driven through the planner as the bar's buttons do, waiting only on what the code writes (the Targets list,
+  // the flag, the saved plan), never on a drawn row. The values are read before darkWith puts the world back.
+  const sight = {};
+  await t.check("Familiar sight bar: picking the goblin and Apply writes the flag on the wizard and the Bonus Action step in the plan", {
+    do: [async () => {
+      if (globalThis.flightPlanDryRun && !t.layout) t.notRun("dry run: bar layout, installed run only");
+      // 0.75.3: the GM plans for the player's wizard here. With "GM can propose paths" on (the world default), Apply
+      // saves a suggestion for the player and writes no flag, so the step turns it off and puts it back, as its old
+      // layoutStep(..., { proposals: false }) did. Also as before: no turn row left by an earlier step, no target kept.
+      const proposals = game.settings.get(MODULE_ID, "gmProposals");
+      try {
+        await game.settings.set(MODULE_ID, "gmProposals", false);
+        await ft.unsetFlag(MODULE_ID, "turn");
+        await darkWith(async ({ owl, setRule }) => {
+          await setRule("both");
+          sight.owl = owl.id;
+          await stopPlanning(false); // an earlier step's planner, if any, is not this one
+          await ft.unsetFlag(MODULE_ID, "plan");
+          startPlanning(ft, () => renderPanel());
+          setGoal("debuff");
+          setGoalChoice("single");
+          setGoalCard("Mind Spike");
+          await until(() => goalState()?.sight?.rows?.some(r => r.id === gt.id),
+            () => `expected the goblin among Mind Spike's targets; seen ${JSON.stringify(goalState()?.sight?.rows?.map(r => r.name ?? r.id) ?? null)}`);
+          setSight(gt.id);
+          await clickMap(2, 5);
+          await until(() => !!endSquare(), "expected a square for the wizard after the map click; seen none");
+          await stopPlanning(true, { applied: true });
+          await until(() => fighter.getFlag(MODULE_ID, "seeingThrough")?.familiar === owl.id,
+            () => `expected the flag to name the owl; seen ${JSON.stringify(fighter.getFlag(MODULE_ID, "seeingThrough") ?? null)}`);
+          await until(() => getPlan(ft)?.goal?.steps?.length, () => `expected a saved plan with steps; seen ${JSON.stringify(getPlan(ft)?.goal ?? null)}`);
+          sight.flag = fighter.getFlag(MODULE_ID, "seeingThrough")?.familiar;
+          sight.steps = (getPlan(ft)?.goal?.steps ?? []).join("|");
+          sight.target = getPlan(ft)?.goal?.target;
+        });
+      } finally {
+        releaseTargets();
+        await game.settings.set(MODULE_ID, "gmProposals", proposals);
+      }
+    }],
+    expect: [
+      [() => sight.flag && sight.flag === sight.owl, () => `expected the flag to name the owl; seen ${sight.flag}`],
+      [() => sight.steps === "See through its eyes: your Bonus Action", () => `expected the plan's steps "See through its eyes: your Bonus Action"; seen "${sight.steps}"`],
+      [() => sight.target === "Test Goblin", () => `expected the plan's target Test Goblin; seen ${sight.target}`]
+    ]
   });
 }
