@@ -136,6 +136,12 @@ test("0.75.2: each roll option is checked once per creature, not once per goal (
   const traits = ROLL_TRAITS.map(t => new Proxy(t, { get(o, k) { if (k === "items") reads.set(o.id, (reads.get(o.id) ?? 0) + 1); return o[k]; } }));
   const help = GT.rollHelpFor({ items: [{ name: "Luck", uses: { max: 0, value: 0 } }], effects: [], inspiration: true }, [], traits);
   assert.deepEqual(help.hide, ["Use Heroic Inspiration", "Halfling Luck"], "same answer");
+  assert.ok(reads.size > 0, "the options passed in are the ones read");
   const most = Math.max(...reads.values());
   assert.ok(most <= 3, `an option's items read at most 3 times; most: ${most} (${[...reads].filter(([, n]) => n === most).map(([id]) => id)})`);
+});
+
+test("options for saving throws only (Fanatical Focus, 2024 Berserker) are not named on a check goal", () => {
+  const help = GT.rollHelpFor({ items: [{ name: "Fanatical Focus", uses: { max: 0, value: 0 } }], effects: [] });
+  assert.deepEqual(help, {}, JSON.stringify(help));
 });
