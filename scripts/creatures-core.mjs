@@ -83,6 +83,9 @@ export function allyLine2({ heal = null, distance = 0, feet = 0, enemies = 0 } =
 
 /* ---- 30.9 targeting ---- */
 
+/** 0.71.0: pressing a creature's words targets an enemy for a player only: a target mark shows to every user, and the GM's never may. */
+export const wordsTarget = ({ gm, disposition }) => !gm && disposition !== 1;
+
 export function reachLine({ reach, distance, feet }) {
   const need = distance - reach;
   if (need <= 0) return "in reach";

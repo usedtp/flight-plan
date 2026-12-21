@@ -12,7 +12,7 @@ export async function showToken(doc, actor = doc?.actor) {
   const token = sameScene ? doc.object : null;
   const plan = showPlan({
     observer: !!actor?.testUserPermission?.(game.user, "OBSERVER"), visible: !!token && token.isVisible !== false,
-    hidden: !!doc?.hidden, sameScene
+    hidden: !!doc?.hidden, sameScene, isGM: !!game.user.isGM
   });
   if (plan.sheet) actor.sheet?.render(true);
   if (!sameScene) ui.notifications.info("Not on this scene");

@@ -4,9 +4,10 @@
  * What a click on a creature in a list does for this user.
  * @returns {{sheet: boolean, pan: boolean, ping: "all"|"local"|null}} "local": on this screen only (26.3: hidden token)
  */
-export function showPlan({ observer, visible, hidden, sameScene }) {
+export function showPlan({ observer, visible, hidden, sameScene, isGM }) {
   const onMap = !!(sameScene && visible);
-  return { sheet: !!observer, pan: onMap, ping: onMap ? (hidden ? "local" : "all") : null };
+  // 0.71.0: the GM's Show pings on the GM's screen only: players must not see where the GM is looking.
+  return { sheet: !!observer, pan: onMap, ping: onMap ? (hidden || isGM ? "local" : "all") : null };
 }
 
 const NUMBER = / (\d+)$/;

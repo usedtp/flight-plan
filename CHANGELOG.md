@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.71.0
+- Fix: picking a creature while planning showed a target mark to every player (0.70.0 set a Foundry target on the Target row press and kept it after Apply, and the GM's press on a creature's words in the Creatures list or card had always set one). Planning now shows players nothing: the pick stays on the bar, and the creature is targeted only when the attack is used or rolled (dnd5e's pre-use and pre-roll), unless a target was already picked by hand. A plan's aim lasts until that creature's turn comes round again. A player's press on a creature's words still targets it, as before. (why: written nowhere)
+- The GM's Show (Creatures list, combat tracker) pings on the GM's screen only; a player's Show still pings for everyone.
+
 ## 0.70.0
 - Attack and Bonus Action attack: the creature in the Target row is now the one button to press. It lights the squares to attack it from and targets it in Foundry (only it), so the attack roll on the sheet goes at it; a second press unpicks it and drops the target. The separate crosshair beside it is gone (the Creatures window and the bar card keep theirs). Protect's ally pick sets no target. A character the GM's NPC can't see still gets no target mark.
 - Apply keeps an attack's picked creature targeted until the attack roll, so the roll after the move has its target. Targets Flight Plan set any other way are still released at Apply.

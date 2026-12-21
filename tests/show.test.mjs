@@ -12,7 +12,7 @@ const { keepFrames } = await import("../scripts/selftest-show.mjs");
 
 test("N6 showPlan: what a click shows", () => {
   const plan = o => core.showPlan({ observer: true, visible: true, hidden: false, sameScene: true, isGM: true, ...o });
-  assert.deepEqual(plan({}), { sheet: true, pan: true, ping: "all" });
+  assert.deepEqual(plan({}), { sheet: true, pan: true, ping: "local" }, "0.71.0: the GM's ping shows on the GM's screen only");
   assert.deepEqual(plan({ hidden: true }), { sheet: true, pan: true, ping: "local" });
   assert.deepEqual(plan({ isGM: false }), { sheet: true, pan: true, ping: "all" });
   assert.deepEqual(plan({ isGM: false, observer: false }), { sheet: false, pan: true, ping: "all" });
@@ -50,11 +50,18 @@ test("a hidden token is pinged on this screen only (26.3, the 0.49.0 bug)", asyn
   assert.deepEqual(seen.local, [t.object.center]);
 });
 
-test("a visible token is pinged for everyone", async () => {
+test("a visible token: a player's Show pings for everyone, the GM's on the GM's screen only (0.71.0)", async () => {
   const { t, seen } = stage();
+  globalThis.game.user = globalThis.game.users.get("p1");
+  try {
+    await S.showCreature("goblin");
+    assert.deepEqual(canvas.pings, [t.object.center]);
+    assert.deepEqual(seen.local, []);
+  } finally { globalThis.game.user = globalThis.game.users.get("gm"); }
+  const gm = stage();
   await S.showCreature("goblin");
-  assert.deepEqual(canvas.pings, [t.object.center]);
-  assert.deepEqual(seen.local, []);
+  assert.deepEqual(canvas.pings, [], "the GM's ping is not sent to players");
+  assert.deepEqual(gm.seen.local, [gm.t.object.center]);
 });
 
 test("without Observer: no sheet, map and ping only", async () => {
@@ -62,7 +69,7 @@ test("without Observer: no sheet, map and ping only", async () => {
   await S.showCreature("goblin");
   assert.equal(seen.sheets, 0);
   assert.equal(canvas.pans.length, 1);
-  assert.equal(canvas.pings.length, 1);
+  assert.equal(canvas.pings.length + seen.local.length, 1);
 });
 
 test("a token on another scene: the sheet only, with a note", async () => {
@@ -130,7 +137,7 @@ test("setting icon: each row gets one Show button, clicking it shows; the name i
   assert.equal(s.seen.sheets, 0);
   assert.equal((await s.fire("click", s.c.id, ".fp-show")).stopped, true);
   assert.equal(s.seen.sheets, 1, "one listener, one show");
-  assert.equal(canvas.pings.length, 1);
+  assert.equal(canvas.pings.length + (s.seen.local?.length ?? 0), 1);
 });
 
 test("setting name: no button; a click on the name shows and controls, a double click does nothing more", async () => {
