@@ -241,9 +241,17 @@ export async function allySteps(t, h, g) {
       // 0.71.0: using the attack (dnd5e's own Longsword attack activity) targets the goblin, so its usage card names it.
       const sword = made.find(i => i.name === "Longsword");
       const before = new Set(game.messages.contents.map(m => m.id));
-      await sword.system.activities.find(a => a.type === "attack").use({ subsequentActions: false, consume: false }, { configure: false });
+      const used = sword.system.activities.find(a => a.type === "attack").use({ subsequentActions: false, consume: false }, { configure: false });
       const usage = () => game.messages.contents.find(m => !before.has(m.id) && m.getAssociatedItem?.()?.name === "Longsword");
-      await until(usage, "the Longsword's usage card");
+      // Table Check (when active) asks first: the goblin is out of reach until the planned move runs. Continue uses it.
+      await until(() => {
+        for (const app of foundry.applications.instances.values()) {
+          if (app.title !== "Check your targets") continue;
+          [...app.element?.querySelectorAll("button[data-action]") ?? []].find(b => b.textContent.trim() === "Continue")?.click();
+        }
+        return usage();
+      }, "the Longsword's usage card");
+      await used;
       t.equal(JSON.stringify(Array.from(usage().system.targets ?? [], x => x.token)), JSON.stringify([gt.uuid]), "the usage card aims at the goblin");
     } finally { for (const i of made) await i.delete(); }
   }, { proposals: false });
@@ -337,12 +345,12 @@ export async function allySteps(t, h, g) {
       } else await t.idle();
       for (const app of direction()) await app.close();
     };
-    const attack = async name => {
+    const attack = async (name, { aim = true } = {}) => {
       await h.selectToken(ft);
       await press(t, "goal-attack");
       await until(() => hq('[data-fp="use"]'), () => `With row on the bar (bar shows: ${shown()})`);
       await press(t, "use", `[data-fp="use"][data-use="${useId(name).id}"]`);
-      await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+      if (aim) await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
     };
     try {
       await h.fresh();
@@ -386,9 +394,9 @@ export async function allySteps(t, h, g) {
       await h.waitIs(t, "the miss", () => chipWords(ifHit().id), "Missed. Graze: 3 damage");
       t.ok(!steps().at(-1).done, "the next attack is still to do");
 
-      // No target: the step asks.
+      // No target: the step asks. No creature picked on the bar, so Flight Plan targets none at the roll (0.71.0).
       await h.fresh();
-      await attack("Warhammer");
+      await attack("Warhammer", { aim: false });
       await press(t, "apply");
       await until(() => ifHit(), () => `the If you hit step: ${JSON.stringify(steps())}`);
       gt.object.setTarget(false, {});

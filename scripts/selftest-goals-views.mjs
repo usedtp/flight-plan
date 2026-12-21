@@ -313,18 +313,20 @@ export async function viewSteps(t, h, g) {
     // asserts: scripts/main.mjs:127 (snapshot), scripts/most-used.mjs:9 (row)
     await walkFixes([], async () => {
       await owned(async () => {
-        await ft.actor.setFlag(MODULE_ID, "goalUses", { dodge: 4, retreat: 4 });
-        await ft.actor.setFlag(MODULE_ID, "mostUsed", ["dodge"]);
-        await until(() => usedRow() === "goal-dodge", () => `Most used shows Dodge: "${usedRow()}" (bar shows: ${shown()})`);
+        // Movement, not Dodge: Retreat's Disengage uses the Action, and "You can still" then rightly hides Dodge (live run of
+        // 0.70.0: the row read "" because Dodge was gone, not because the row changed).
+        await ft.actor.setFlag(MODULE_ID, "goalUses", { movement: 4, retreat: 4 });
+        await ft.actor.setFlag(MODULE_ID, "mostUsed", ["movement"]);
+        await until(() => usedRow() === "goal-movement", () => `Most used shows Movement: "${usedRow()}" (bar shows: ${shown()})`);
         await retreatApply();
         await h.waitIs(t, "Retreat counted", () => ft.actor.getFlag(MODULE_ID, "goalUses")?.retreat, 5);
-        t.equal(usedRow(), "goal-dodge", "no change mid-turn");
-        t.equal(JSON.stringify(ft.actor.getFlag(MODULE_ID, "mostUsed")), JSON.stringify(["dodge"]), "snapshot unchanged");
+        await h.waitIs(t, "no change mid-turn", usedRow, "goal-movement");
+        t.equal(JSON.stringify(ft.actor.getFlag(MODULE_ID, "mostUsed")), JSON.stringify(["movement"]), "snapshot unchanged");
         await h.turnOf(gt);
         await h.turnOf(ft);
-        await h.waitIs(t, "snapshot at the turn start", () => ft.actor.getFlag(MODULE_ID, "mostUsed"), ["retreat", "dodge"]);
+        await h.waitIs(t, "snapshot at the turn start", () => ft.actor.getFlag(MODULE_ID, "mostUsed"), ["retreat", "movement"]);
         await h.selectToken(ft);
-        await until(() => usedRow() === "goal-retreat,goal-dodge", () => `Most used row: "${usedRow()}" (bar shows: ${shown()})`);
+        await until(() => usedRow() === "goal-retreat,goal-movement", () => `Most used row: "${usedRow()}" (bar shows: ${shown()})`);
         t.ok(!document.querySelector(`${BAR} [data-row="g-away"] [data-fp="goal-retreat"]`), `Retreat is not also in Get away: ${shown()}`);
       });
     });

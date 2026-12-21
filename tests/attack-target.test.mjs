@@ -22,6 +22,7 @@ const { goalById } = await import("../scripts/goal-tree.mjs");
 const { barItems } = await import("../scripts/panel-items.mjs");
 // Characters: the fixture's real dnd5e 2024 fighter (not in the compendiums); weapon and monster: dnd5e's 2024 compendiums.
 const PCS = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
+const { setFocus } = await import("../scripts/fp-targets.mjs");
 
 /** A fighter with a Longsword and a Shortbow, a Goblin Warrior 2 squares away and an ally, in a combat on the fighter's turn. */
 function fight() {
@@ -38,8 +39,9 @@ function fight() {
   for (const t of [ft, gob, ally]) { for (const it of t.actor.items) env.liveActivities(it); combat.join(t); }
   combat.turnOf(ft);
   globalThis.game.user = globalThis.game.users.get("gm");
-  globalThis.game.user.updateTokenTargets([]);
-  return { ft, gob, ally };
+  for (const u of Array.from(globalThis.game.users)) u.updateTokenTargets?.([]);
+  setFocus(null); // a creature picked from the list in an earlier test would be picked for the goal
+  return { ft, gob, ally, combat };
 }
 const targeted = () => Array.from(globalThis.game.user.targets, x => x.document.id);
 const nextLine = () => /Next: ([^<]*)</.exec(goalCards(goalById(P.goalState().id), null, P.goalState()))?.[1] ?? null;
@@ -139,8 +141,7 @@ test("0.71.0 Apply sets no target mark; using the attack targets the picked crea
 });
 
 test("0.71.0 the attack keeps a target picked by hand, and an aim lasts until the same turn comes round again", async () => {
-  const { ft, gob, ally } = fight();
-  const combat = globalThis.game.combat ?? globalThis.game.combats.active;
+  const { ft, gob, ally, combat } = fight();
   P.startPlanning(ft, () => {});
   P.setGoal("attack");
   P.setGoalUse(sword(ft).id);
@@ -285,4 +286,42 @@ test("0.71.0 the creature card's words: the GM's press sets no target mark", asy
   assert.deepEqual(targeted(), [], "no target mark");
   await P.stopPlanning(false);
   // A player's press still targets a creature they see: the live step "Can't see it now" checks it (the kit has no vision).
+});
+
+test("0.71.0 the turn row records the hit on the creature Flight Plan targeted for the attack, though Flight Plan releases it on the same roll", async () => {
+  const { ft, gob } = fight();
+  const TR = await import("../scripts/turn.mjs");
+  const { releaseTargets } = await import("../scripts/fp-targets.mjs");
+  P.startPlanning(ft, () => {});
+  P.setGoal("attack");
+  P.setGoalUse(sword(ft).id);
+  P.setGoalTarget(gob.id);
+  await P.stopPlanning(true, { applied: true });
+  await env.settle();
+  const attack = () => TR.turnView(ft).steps.find(s => s.kind === "attack");
+  assert.ok(attack(), `the turn row has the attack: ${JSON.stringify(TR.turnView(ft).steps)}`);
+  C.aimAtUse(attackOf(ft)); // dnd5e's pre-roll: Flight Plan targets the goblin
+  const done = TR.onTurnRoll([{ total: 18, options: { target: 15 } }], { subject: attackOf(ft) });
+  releaseTargets(); // what creatures.mjs does on the same dnd5e.rollAttackV2 hook (live run of 0.70.0: the row never saw the hit)
+  await done;
+  await env.settle();
+  assert.equal(attack()?.result, "hit", JSON.stringify(TR.turnView(ft).steps));
+});
+
+test("a turn row step still to do opens its goal again with its choice, weapon and creature picked", async () => {
+  const { ft, gob, combat } = fight();
+  const TR = await import("../scripts/turn.mjs");
+  const step = { id: "s9", kind: "attack", goal: "baAttack", choice: "Second Light weapon", useId: Array.from(ft.actor.items).find(i => i.name === "Longsword").id, target: gob.id, done: false, cost: "bonus" };
+  await ft.setFlag("flight-plan", "turn", { combat: combat.id, round: combat.round, turn: combat.turn, steps: [step] });
+  // The bar is on and about the fighter (main.mjs registers "enabled"), so its redraw keeps the planner open.
+  if (!env.settingDefs.has("flight-plan.enabled") && !env.settingDefs.has("enabled")) globalThis.game.settings.register("flight-plan", "enabled", { scope: "client", config: false, type: Boolean, default: true });
+  env.setSetting("enabled", true);
+  ft.object.control({ releaseOthers: true });
+  assert.equal(await TR.openStep(ft, "s9"), true);
+  const last = P.goalState();
+  assert.equal(last?.id, "baAttack");
+  assert.equal(last?.choice, "Second Light weapon");
+  assert.equal(last?.pick.target, gob.id);
+  assert.deepEqual(targeted(), [], "no target mark from reopening the plan");
+  if (P.isPlanning()) await P.stopPlanning(false);
 });

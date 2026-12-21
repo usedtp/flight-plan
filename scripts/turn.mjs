@@ -160,16 +160,17 @@ export async function moveInTurn(t, id, index) {
 
 /** dnd5e.rollAttackV2, in the roller's browser: the roll goes on the next attack of the row. */
 export function onTurnRoll(rolls, data) {
-  return inTurn(() => rollOnTurn(rolls, data));
+  // 0.71.0: read the targets now, before the queue: Flight Plan releases the targets it set on this same hook (creatures.mjs).
+  const targets = Array.from(game.user.targets ?? [], x => x.document ?? x);
+  return inTurn(() => rollOnTurn(rolls, data, targets));
 }
 
-async function rollOnTurn(rolls, data) {
+async function rollOnTurn(rolls, data, targets) {
   const activity = data?.subject;
   const t = activity?.actor ? tokenOfActor(activity.actor) : null;
   if (!t?.isOwner || !isTurnOf(t)) return;
   const steps = turnView(t).steps;
   if (!steps.length) return;
-  const targets = Array.from(game.user.targets ?? [], x => x.document ?? x);
   const one = targets.length === 1 ? targets[0] : null;
   const item = activity.item;
   const next = recordRoll(steps, {
