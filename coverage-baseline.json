@@ -147,7 +147,7 @@
   "scripts/teleport-core.mjs": 99,
   "scripts/teleport.mjs": 61,
   "scripts/tokens.mjs": 97,
-  "scripts/tracker-button.mjs": 98,
+  "scripts/tracker-button.mjs": 100,
   "scripts/turn-core.mjs": 97,
   "scripts/turn-panel.mjs": 69,
   "scripts/turn.mjs": 83,

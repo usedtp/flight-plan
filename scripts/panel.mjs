@@ -36,6 +36,7 @@ let barFor = null; // the token the bar is about
 // A bar bug must not toast on every world update mid-combat (FP-9): logged, no notice.
 const drawPanel = () => log().guard("panel", () => {
   refreshView(); // 05d 24: what the screen shows follows the selection, the look and the Targets step
+  syncBarButtons(); // 0.73.0: the combat tracker's bar button follows every draw (shown, hidden, nobody to show)
   const t = enabled() ? subject() : null;
   if (!t || isDismissed(activeCombat())) {
     if (isPlanning()) stopPlanning(true);
@@ -130,8 +131,7 @@ const drawPanel = () => log().guard("panel", () => {
   const bar = el;
   log().guard("creature card", () => fillCard(bar, t), { notify: false });
 }, { notify: false });
-// 0.73.0: the combat tracker's bar button follows every draw (shown, hidden, nobody to show).
-setDrawer(() => { const drawn = drawPanel(); log().guard("bar button", syncBarButtons, { notify: false }); return drawn; });
+setDrawer(drawPanel);
 
 // The bar's public functions stay importable from this file.
 export { renderPanel } from "./panel-state.mjs";

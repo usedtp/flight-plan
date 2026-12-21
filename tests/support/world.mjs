@@ -202,7 +202,7 @@ export function flightWorld(o = {}) {
    * a button inserted there is parsed into a small element (attributes, classes, disabled, hidden, click listener).
    * env.onPage(...roots) makes document.querySelectorAll find their buttons, as the browser would.
    */
-  env.trackerHeader = () => {
+  env.trackerHeader = ({ controls = true } = {}) => {
     const host = { kids: [] };
     const element = html => {
       const open = html.slice(0, html.indexOf(">") + 1); // the button's own tag, not the svg inside it
@@ -218,15 +218,22 @@ export function flightWorld(o = {}) {
         querySelector: sel => (sel === "svg" && html.includes("<svg") ? { getBoundingClientRect: () => ({ width: 27, height: 18 }) } : null),
         closest: sel => (sel.includes(".encounter-controls") ? host : null),
         remove() { host.kids = host.kids.filter(k => k !== el); },
-        click() { return this.disabled ? undefined : this.listeners.click?.({ preventDefault() {}, stopPropagation() {} }); }
+        click() {
+          if (this.disabled) return undefined;
+          const event = { stopped: false, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+          this.lastEvent = event;
+          return this.listeners.click?.(event);
+        }
       };
       return el;
     };
-    host.insertAdjacentHTML = (where, html) => { host.kids.push(element(html)); };
+    host.insertAdjacentHTML = (where, html) => { const el = element(html); el.where = where; host.kids.push(el); };
     host.querySelector = sel => (sel === ".fp-bar-button" ? host.kids.find(k => k.classList.contains("fp-bar-button")) ?? null : null);
     const root = {
       host,
-      querySelector: sel => (sel === ".encounter-controls .control-buttons.right" ? host : host.querySelector(sel)),
+      // controls: false is a header with none of Foundry's control groups: the button goes first in the tracker.
+      querySelector: sel => (sel === ".encounter-controls .control-buttons.right" && controls ? host : host.querySelector(sel)),
+      insertAdjacentHTML: (where, html) => host.insertAdjacentHTML(where, html),
       querySelectorAll: sel => host.kids.filter(k => sel === ".fp-bar-button" && k.classList.contains("fp-bar-button")),
       buttons: () => host.kids.filter(k => k.classList.contains("fp-bar-button"))
     };

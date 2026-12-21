@@ -126,7 +126,50 @@ test("after a bar draw, every tracker button on the page shows the bar as it is 
   env.setSetting("barHidden", null);
   B.syncBarButtons();
   const [b] = sidebar.buttons();
+  assert.equal(b.getAttribute("aria-label"), B.OPEN, "the label read out says what a press does now");
   assert.equal(b.hidden, false, "back when it is on again");
   assert.equal(b.getAttribute("aria-pressed"), "true");
   assert.equal(b.classList.contains("fp-on"), true);
+});
+
+test("the button goes last in Foundry's right-hand controls, or first in the tracker when the header has no controls", () => {
+  const { combat } = fight();
+  assert.equal(render(combat).buttons()[0].where, "beforeend", "after Foundry's own buttons");
+  const bare = env.trackerHeader({ controls: false });
+  B.addBarButton({ viewed: combat }, bare);
+  assert.equal(bare.buttons()[0]?.where, "afterbegin", "at the top of the tracker");
+});
+
+test("a press is the button's alone: Foundry's tracker does not also act on the click", async () => {
+  const { combat } = fight();
+  const [button] = render(combat).buttons();
+  await button.click();
+  assert.equal(button.lastEvent.prevented, true, "default action stopped");
+  assert.equal(button.lastEvent.stopped, true, "the tracker's own click handler does not see it");
+});
+
+test("the icon is hidden from screen readers, which read the button's label instead", () => {
+  const { combat } = fight();
+  const [button] = render(combat).buttons();
+  assert.match(button.html, /<svg[^>]* aria-hidden="true"/);
+  assert.equal(button.getAttribute("aria-label"), B.OPEN);
+});
+
+test("a press says what it did, and does nothing with Flight Plan switched off", async () => {
+  fight();
+  assert.equal(await B.pressBarButton(), "hidden");
+  assert.equal(await B.pressBarButton(), "shown");
+  env.setSetting("enabled", false);
+  assert.equal(await B.pressBarButton(), "none");
+  assert.equal(game.settings.get("flight-plan", "barHidden"), null, "the bar setting is left alone");
+});
+
+test("each bar draw brings the tracker's buttons up to date", async () => {
+  const { combat } = fight();
+  const { renderPanel } = await import("../scripts/panel.mjs");
+  const root = render(combat);
+  env.onPage(root);
+  env.setSetting("enabled", false);
+  await renderPanel();
+  assert.equal(root.buttons()[0].hidden, true, "the draw with Flight Plan off hid the button");
 });
