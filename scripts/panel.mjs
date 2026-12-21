@@ -26,6 +26,7 @@ import { readiedBar } from "./ready-panel.mjs";
 import { turnRow, wireTurn } from "./turn-panel.mjs";
 import { cardBox, creatureListOn, fillCard } from "./creatures.mjs";
 import { focusedUnseen, lineFor, unseenTree } from "./unseen.mjs";
+import { goalMark, npcView, styleMenu, wireNpc } from "./npc.mjs";
 
 let el = null;
 
@@ -57,6 +58,8 @@ const drawPanel = () => log().guard("panel", () => {
   // 18.11: the bar has just opened for this creature.
   if (mine && barFor !== t.id) { barFor = t.id; log().guard("mostUsed", () => barOpened(t, mine, activeCombat())); }
   if (!planning) items.push(...goalItems(tree));
+  // 05f 30.15, 30.16: on the GM's bar on an NPC's turn, the suggested goal and its style.
+  const npc = mine && !planning ? npcView(t, mine, tree) : null;
   const goal = planning ? goalById(session?.goal) : null;
   const layout = layoutBar(items, { gm, planning, fixOpen: menus.fix, moreOpen: menus.more });
   // 05 29.2: with Extra Attack, the With row's heading says which attack this is.
@@ -65,9 +68,12 @@ const drawPanel = () => log().guard("panel", () => {
     : r.label ? `<span class="fp-k">${esc(r.label)}</span>` : "");
   const goalHtml = i => {
     const marked = coach.hinted.has(i.goal);
+    const sug = goalMark(npc, i.goal);
     const sub = [i.line2, marked ? "not used yet" : null].filter(Boolean).join(", ");
     const title = i.grant ? `Use ${i.grant}.` : `Plan with this goal: ${i.label}. ${stepsFor(i.goal)[0]?.label ?? ""}`;
-    return `<button type="button" data-fp="${i.fp}"${i.grant ? ` data-item="${esc(i.grant)}"` : ""}${marked ? ' class="fp-hint"' : ""} title="${esc(title)}">${esc(i.label)}${sub ? `<small class="fp-l3">${esc(sub)}</small>` : ""}</button>`;
+    const cls = `${marked ? "fp-hint" : ""}${sug?.cls ?? ""}`.trim();
+    const l3 = [sub ? esc(sub) : "", sug?.line ?? ""].filter(Boolean).join(" · ");
+    return `<button type="button" data-fp="${i.fp}"${i.grant ? ` data-item="${esc(i.grant)}"` : ""}${cls ? ` class="${cls}"` : ""} title="${esc(title)}">${esc(i.label)}${sug?.mark ?? ""}${l3 ? `<small class="fp-l3">${l3}</small>` : ""}</button>`;
   };
   const itemHtml = i => i.html ?? goalHtml(i);
   const toggle = id => {
@@ -114,11 +120,12 @@ const drawPanel = () => log().guard("panel", () => {
       <span class="fp-left"><b>${left}</b> ft left${bySpeed ? ` (${esc(bySpeed)})` : ""}${prone ? " · Prone" : ""}${dashes.length ? ` · Dashed${dashes.length > 1 ? ` x${dashes.length}` : ""}` : ""}${disengaged ? " · Disengaged" : ""}${hiding ? ` · Hidden${Number.isFinite(hideDc) ? ` (DC ${hideDc})` : ""}` : ""}${reaction ? " · Reaction used" : ""}${blocked ? ` · ${esc(blocked)}` : ""}${override ? ` · <span title="${esc(describeOverride(override))}">GM override</span>` : ""}${readied.suffix}</span>
       <span class="fp-right fp-head">${head("reaction")}</span>
     </div>
-    ${readied.row}${concentration}${planning ? unseenHtml : ""}${goalBox}
+    ${readied.row}${concentration}${planning ? unseenHtml : ""}${goalBox}${styleMenu(npc)}
     <div class="fp-rows">${rows}</div>
     ${status ? `<div class="fp-status">${esc(status)}</div>` : ""}`;
   wireBar(el, { t, plan, allWaypoints, holds, rider, layout, status, left });
   wireTurn(el, t);
+  wireNpc(el, t, () => drawPanel());
   const bar = el;
   log().guard("creature card", () => fillCard(bar, t), { notify: false });
 }, { notify: false });

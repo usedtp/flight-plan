@@ -103,18 +103,4 @@ test("30.16 style line on the suggested goal row", () => {
   assert.equal(N.styleLine("mindless", { int: 3, wis: 6 }), "Mindless style: Int 3, Wis 6");
 });
 
-test("30.15 settings: npcStyles (world object) and npcSuggest (on by default) are registered, through add() or a plain register", async () => {
-  const fs = await import("node:fs");
-  const src = fs.readdirSync(new URL("../scripts/", import.meta.url)).filter(f => f.endsWith(".mjs"))
-    .map(f => fs.readFileSync(new URL(`../scripts/${f}`, import.meta.url), "utf8")).join("\n");
-  const call = key => {
-    const at = src.search(new RegExp(`(?:register\\(MODULE_ID, |add\\()"${key}", \\{`));
-    assert.ok(at >= 0, `${key} registered`);
-    return src.slice(at, src.indexOf("});", at) + 3);
-  };
-  const styles = call("npcStyles");
-  assert.match(styles, /type: Object/, styles);
-  assert.match(styles, /default: \{\}/, styles);
-  assert.ok(!/scope: "client"/.test(styles), `world scope (add() gives world): ${styles}`);
-  assert.match(call("npcSuggest"), /default: true/);
-});
+// 30.15 settings (npcStyles, npcSuggest) are checked by running their registration: tests/npc-bar.test.mjs.

@@ -32,6 +32,7 @@ import { acceptProposal, declineProposal, sendProposal, takeProposalForEdit, wit
 import { enabled, menus, renderPanel, setShowRider, subject } from "./panel-state.mjs";
 import { showCreature } from "./show.mjs";
 import { crosshair, tickTarget, toggleCreatures } from "./creatures.mjs";
+import { legendaryOpened } from "./npc.mjs";
 
 export { showCreature };
 
@@ -161,7 +162,7 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   }
   on("goaldash", () => toggleGoalDash());
   onEach("grant", b => Array.from(t.actor?.items ?? []).find(i => i.name === b.dataset.item)?.system?.activities?.contents?.[0]?.use());
-  onEach("legendary", b => pickCreature(b.dataset.token));
+  onEach("legendary", b => { legendaryOpened(b.dataset.token); return pickCreature(b.dataset.token); });
   on("plan", () => startPlanning(t, () => renderPanel()));
   on("undo", () => undoPoint());
   on("creatures", () => toggleCreatures());
