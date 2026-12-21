@@ -676,7 +676,7 @@ export async function allySteps(t, h, g) {
   const aimRow = id => hq(`[data-fp="aim"][data-token="${id}"]`)?.closest(".fp-aim");
 
   await h.layoutStep("NPC suggestion: on the wolf's turn the GM bar marks Attack with its style, then the fighter with the Pack Tactics reason; a character's bar has none", async () => {
-    // asserts: (30F build fills these: the suggest mark on the goal row and the aim row)
+    // asserts: scripts/npc.mjs:114, scripts/npc.mjs:155, scripts/npc.mjs:170, scripts/npc.mjs:176, scripts/panel.mjs:71, scripts/panel-items.mjs:167
     await withWolves(async wolf => {
       await h.turnOf(wolf);
       await h.selectToken(wolf);
@@ -697,7 +697,7 @@ export async function allySteps(t, h, g) {
   });
 
   await h.layoutStep("NPC suggestion: the GM picks Cunning for Test Wolf's kind from the style words; its other token follows, Test Wolf 2 keeps Pack", async () => {
-    // asserts: (30F build fills these: the style menu and npcStyles)
+    // asserts: scripts/npc.mjs:184, scripts/npc.mjs:193, scripts/npc.mjs:203
     const words = () => hq('[data-fp="npcstyle"]')?.textContent ?? "";
     await withWolves(async (wolf, wolf2, wolfTwin) => {
       await h.turnOf(wolf);
