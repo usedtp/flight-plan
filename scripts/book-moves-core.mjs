@@ -47,3 +47,43 @@ export const warCasterFits = items => has(items, "War Caster");
 /** Vigilant Guardian (Mark of Sentinel): an ally within 5 ft is hit; swap places and take the hit. */
 export const guardianFits = ({ items, reactionUsed, feet, friendly, self, attacker }) =>
   !!(has(items, "Mark of Sentinel", "Greater Mark of Sentinel", "Vigilant Guardian") && !reactionUsed && feet <= 5 && friendly && !self && !attacker);
+
+/* Monster Manual 2024 traits about other creatures' spaces and walls. */
+
+/** Incorporeal Movement: through creatures and objects as if they were Difficult Terrain. */
+export const incorporeal = items => has(items, "Incorporeal Movement");
+
+/** Air Form or Water Form written as "an enemy's space": it may stop only in an enemy's space. */
+export const enemyOnlyForm = text => /\benemy['\u2019]s space\b/i.test(String(text ?? ""));
+
+/**
+ * May the mover stop in the other creature's space? Swarm: either way round. Fire Form and Air Form: any creature's
+ * space; Air Form or Water Form written as an enemy's space: only an enemy's.
+ * @param {{items: string[], swarm?: string|boolean, enemyOnly?: boolean}} mover
+ * @param {{items: string[], swarm?: string|boolean}} other
+ */
+export function mayShare(mover, other, { enemy }) {
+  if (mover.swarm || other.swarm || has(mover.items, "Swarm") || has(other.items, "Swarm")) return true;
+  return has(mover.items, "Air Form", "Water Form", "Fire Form") && (enemy || !mover.enemyOnly);
+}
+
+/** Earth Glide (no extra cost) or Tunneler (half Burrow Speed: Difficult Terrain) through a wall the GM called earth or stone. */
+export function burrowsThrough(items) {
+  if (has(items, "Earth Glide")) return { difficult: false };
+  if (has(items, "Tunneler")) return { difficult: true };
+  return null;
+}
+
+/** Web Walker ignores webs; a worn Cloak of Arachnida can't be caught in them (still Difficult Terrain). */
+export const webProof = ({ items, ignored = [], worn = [] }) => has(items, "Web Walker") || ignored.includes("web") || has(worn, "Cloak of Arachnida");
+
+/**
+ * Is a grid space inside an Emanation around a creature? Squares, 2024 diagonals (each 5 ft).
+ * @param {{i: number, j: number}} space  row, column
+ * @param {{i: number, j: number, w: number, h: number}} box  the creature's top-left square and size in squares
+ */
+export function inEmanation(space, box, squares) {
+  const di = Math.max(0, box.i - space.i, space.i - (box.i + box.h - 1));
+  const dj = Math.max(0, box.j - space.j, space.j - (box.j + box.w - 1));
+  return (di || dj) && Math.max(di, dj) <= squares ? true : false;
+}

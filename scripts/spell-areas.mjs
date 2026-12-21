@@ -12,6 +12,7 @@ import { MODULE_ID, record } from "./movement-log.mjs";
 import { markAllowed, postCard } from "./cards.mjs";
 import { checkHandlers, postCheckCard, sourceOf } from "./checks.mjs";
 import { activeCombat, label, spaceCenters } from "./tokens.mjs";
+import { webProof } from "./book-moves-core.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -99,11 +100,20 @@ export function barrierCut(tokenDoc, steps) {
   return first;
 }
 
+/** Web Walker, or a worn Cloak of Arachnida: webs don't catch it. */
+export function freeOfArea(tokenDoc, rule) {
+  if (rule?.terrain !== "web") return false;
+  const actor = tokenDoc?.actor;
+  const items = Array.from(actor?.items ?? []);
+  const worn = items.filter(i => i.system?.equipped && (i.system?.attunement !== "required" || i.system?.attuned)).map(i => i.name);
+  return webProof({ items: items.map(i => i.name), ignored: Array.from(actor?.system?.attributes?.movement?.ignoredDifficultTerrain ?? []), worn });
+}
+
 /** The areas a path goes into, with where it is inside each. */
 export function areasOn(tokenDoc, steps) {
   const combat = activeCombat(tokenDoc.parent);
   return sceneAreas(tokenDoc.parent).flatMap(({ region, id, name, rule }) => {
-    if (!rule) return [];
+    if (!rule || freeOfArea(tokenDoc, rule)) return [];
     const caster = casterOf(region);
     const inside = steps.map(s => insideAt(tokenDoc, region, s));
     if (!inside.some(Boolean)) return [];
@@ -289,10 +299,13 @@ export async function onAreaCreated(region) {
     change[`flags.${MODULE_ID}.insiders`] = Array.from(region.parent.tokens).filter(t => insideAt(t, region, t._source)).map(t => t.id);
   }
   if (Object.keys(change).length) await region.update(change);
-  if (rule?.difficult && !rule.enemiesOnly && !rule.perCreature
-    && !Array.from(region.behaviors ?? []).some(b => b.type === "dnd5e.difficultTerrain")) {
-    await region.createEmbeddedDocuments("RegionBehavior", [{ type: "dnd5e.difficultTerrain", name: "Difficult Terrain" }]);
+  const terrain = Array.from(region.behaviors ?? []).filter(b => b.type === "dnd5e.difficultTerrain");
+  if (rule?.difficult && !rule.enemiesOnly && !rule.perCreature && !terrain.length) {
+    await region.createEmbeddedDocuments("RegionBehavior", [{ type: "dnd5e.difficultTerrain", name: "Difficult Terrain", ...(rule.terrain ? { system: { types: [rule.terrain] } } : {}) }]);
   }
+  // Web: typed, so a creature whose data ignores web terrain (Web Walker) walks through it.
+  const untyped = rule?.terrain ? terrain.filter(b => !b.system?.types?.size && !b.system?.types?.length) : [];
+  if (untyped.length) await region.updateEmbeddedDocuments("RegionBehavior", untyped.map(b => ({ _id: b.id, "system.types": [rule.terrain] })));
   const ask = barrier?.blocks?.chosen ? "types" : rule?.perCreature ? "who" : null;
   if (!ask) return;
   await postCard({
@@ -391,6 +404,7 @@ export async function onAreaTurn(combat, prior, current) {
       if (!rule.save) continue;
       for (const [when, token, at] of [["end", ending, prior], ["start", starting, current]]) {
         if (rule.turn !== when || !token?.actor || token.id === caster?.id && rule.move === "caster") continue;
+        if (freeOfArea(token, rule)) continue;
         const key = turnMark(token, at);
         if (!insideAt(token, region, token._source) || savedThisTurn(token, key).has(id)) continue;
         await markSaved(token, id, key);

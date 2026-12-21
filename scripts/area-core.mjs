@@ -230,6 +230,7 @@ const row = (names, data) => ({ id: names[0].replace(/[^a-z]+/g, "-"), names: [.
  * perFoot: feet of movement per foot. damage: dice per 5 ft moved inside. difficult: Flight Plan adds Difficult Terrain
  * when the data lacks it. enemiesOnly, perCreature: only those creatures pay. save: the ability. onEnter: entering stops
  * the move for the save. turn: the turn the save also comes on. fail, saved: a condition. move: with the caster, or away.
+ * terrain: the dnd5e Difficult Terrain type the area's terrain gets (a creature that ignores it walks through).
  */
 export const AREA_RULES = [
   row(["plant growth"], { perFoot: 4 }),
@@ -239,7 +240,7 @@ export const AREA_RULES = [
   row(["hunger of hadar"], { difficult: true }),
   row(["earthquake"], { difficult: true, save: "dex", onEnter: true, fail: "prone" }),
   row(["sleet storm"], { difficult: true, save: "dex", onEnter: true, turn: "start", fail: "prone", endsConcentration: true }),
-  row(["web"], { difficult: true, save: "dex", onEnter: true, turn: "start", fail: "restrained" }),
+  row(["web"], { difficult: true, terrain: "web", save: "dex", onEnter: true, turn: "start", fail: "restrained" }),
   row(["evard's black tentacles", "black tentacles"], { difficult: true, save: "str", onEnter: true, turn: "end", fail: "restrained" }),
   row(["moonbeam"], { save: "con", onEnter: true, turn: "end" }),
   row(["cloudkill"], { save: "con", onEnter: true, turn: "end", move: "away" }),

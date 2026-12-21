@@ -20,6 +20,7 @@ import { applyPlan, barShows, barStatus, endScenario, fillWindow, frames, keyPre
 import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor, usedThisTurn } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep, diagonalSteps, diagonalRowStep } from "./selftest-movement.mjs";
+import { webWalkerStep } from "./selftest-mm.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep, avoidSteps } from "./selftest-reactions.mjs";
 import { registerReadySettings } from "./ready-panel.mjs";
 import { registerTurnHooks } from "./turn.mjs";
@@ -699,6 +700,7 @@ async function suiteSteps(t) {
     await pathSteps(t, h);
     await overrideSteps(t, h);
     await coreSteps(t, h);
+    await webWalkerStep(t, h);
     await ranOutCardStep(t, h);
     await diagonalSteps(t, h);
     await diagonalRowStep(t, h);

@@ -49,6 +49,14 @@ export function flightWorld(o = {}) {
     // KIT-GAP: Canvas#animatePan and Canvas#ping, recorded so a test can see where the canvas went.
     Object.assign(globalThis.canvas, { pans: [], pings: [], async animatePan(p) { this.pans.push(p); }, ping(p) { this.pings.push(p); } });
     // canvas.grid measuring (getCenterPoint, getOffset, measurePath) is the kit's.
+    // KIT-GAP: Regions made with their behaviors, firing createRegion as Foundry does.
+    const create = scene.createEmbeddedDocuments.bind(scene);
+    scene.createEmbeddedDocuments = async (type, data, options) => {
+      if (type !== "Region") return create(type, data, options);
+      const made = data.map(d => env.area(scene, { name: d.name, behaviors: d.behaviors ?? [] }));
+      for (const r of made) globalThis.Hooks.callAll("createRegion", r, options ?? {}, globalThis.game.user.id);
+      return made;
+    };
     return scene;
   };
 
@@ -64,6 +72,11 @@ export function flightWorld(o = {}) {
       system: { attributes: { inspiration: false, hp: { value: 10, max: 10 }, movement: { speeds: { walk: speed } } }, ...actorData.system }
     });
     actor.statuses = new Set(statuses); // KIT-GAP: Actor#statuses
+    // KIT-GAP: Actor#toggleStatusEffect, kept to the statuses Set.
+    actor.toggleStatusEffect ??= async (status, { active = !actor.statuses.has(status) } = {}) => {
+      if (active) actor.statuses.add(status); else actor.statuses.delete(status);
+      return active;
+    };
     actor.sheet = { render() {} };
     const t = env.token(scene, actor, { _id: id, name: id, x, y, disposition, ...tokenData });
     Object.defineProperties(t, {
@@ -116,6 +129,31 @@ export function flightWorld(o = {}) {
       });
     }
     return t;
+  };
+
+  /**
+   * KIT-GAP: a Region with its RegionBehaviors (the kit has Regions but not their behaviors or shape).
+   * inside(point) stands in for Region#polygonTree.testPoint; a behavior's system.types is a Set, as dnd5e's SetField.
+   */
+  env.area = (scene, { name, inside = () => false, behaviors = [] } = {}) => {
+    const region = env.placeable(scene, "Region", { name });
+    const typed = (b, k) => {
+      const made = { id: `b${k}`, ...b };
+      made.system = Object.assign({}, b.system, { types: new Set(b.system?.types ?? []) });
+      return made;
+    };
+    const list = behaviors.map(typed);
+    Object.defineProperty(list, "contents", { get: () => list });
+    Object.assign(region, {
+      polygonTree: { testPoint: inside },
+      behaviors: list,
+      async createEmbeddedDocuments(type, data) { const made = data.map((d, k) => typed(d, list.length + k)); list.push(...made); return made; },
+      async updateEmbeddedDocuments(type, updates) {
+        for (const u of updates) { const b = list.find(x => x.id === u._id); if (b && u["system.types"]) b.system.types = new Set(u["system.types"]); }
+        return updates;
+      }
+    });
+    return region;
   };
 
   /** A started combat on scene; join(token) adds its combatant, turnOf(token) makes it current. */

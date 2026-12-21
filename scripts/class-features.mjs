@@ -10,12 +10,12 @@ import { addSpeedEffect, cantReact } from "./blocks.mjs";
 import { activeEffects } from "./fear.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { canSee } from "./sight.mjs";
-import { occupantAt, occupantsAt } from "./spaces.mjs";
+import { mayStopIn, occupantAt, occupantsAt } from "./spaces.mjs";
 import { dash, featureMovesOn, tokenOfActor } from "./spells.mjs";
 import { blink, freeSpot, pickSpace, teleportFeet } from "./teleport.mjs";
 import { displace, footprint } from "./forced.mjs";
 import { returnSpot } from "./teleport-core.mjs";
-import { goneDue, hustlePasses, passesAll } from "./book-moves-core.mjs";
+import { goneDue, hustlePasses, inEmanation, incorporeal, passesAll } from "./book-moves-core.mjs";
 import { ambushBonus, branchesFit, cloakReturn, fleetStepFits, isLunging, steadyAim, transpositionFits } from "./class-features-core.mjs";
 
 const norm = s => String(s ?? "").replace(/’/g, "'").trim().toLowerCase();
@@ -37,22 +37,42 @@ const ask = (t, what, extra = {}) => toGM({ type: "classFeature", what, tokenUui
 
 const cloaked = actor => passesAll({ effects: activeEffects(actor).map(e => e.name), items: itemNames(actor) });
 
-/** dnd5e.determineOccupiedGridSpaceBlocking: nobody blocks a cloaked mover. */
+/** Cloak of Shadows and the like, or Incorporeal Movement (Monster Manual): through every creature's space. */
+const ghostly = actor => cloaked(actor) || incorporeal(itemNames(actor));
+
+/** dnd5e.determineOccupiedGridSpaceBlocking: nobody blocks a cloaked or incorporeal mover. */
 export function cloakBlocking(gridSpace, token, options, found) {
   const actor = token?.document?.actor;
-  if (cloaked(actor)) found.clear();
-  // Hustle: through the space of a larger creature.
+  if (ghostly(actor)) found.clear();
   else for (const o of Array.from(found ?? [])) {
-    if (hustlePasses(itemNames(actor), actor?.system?.traits?.size, o.document?.actor?.system?.traits?.size)) found.delete(o);
+    // Hustle: through the space of a larger creature. Swarm, Air, Water and Fire Form: into a creature's space.
+    if (hustlePasses(itemNames(actor), actor?.system?.traits?.size, o.document?.actor?.system?.traits?.size)
+      || (o.document && mayStopIn(token.document, o.document))) found.delete(o);
   }
 }
 
-/** dnd5e.determineOccupiedGridSpaceDifficult: every creature's space, friend or foe, costs extra. */
+/**
+ * dnd5e.determineOccupiedGridSpaceDifficult: every creature's space, friend or foe, costs extra to a cloaked or
+ * incorporeal mover. Aberrant Ground (Monster Manual): the ground within 10 ft of the creature is Difficult Terrain.
+ */
 export function cloakDifficult(gridSpace, token, options, found) {
   const mover = token?.document;
-  if (!cloaked(mover?.actor)) return;
+  if (!mover) return;
+  for (const t of aberrantGround(mover, gridSpace)) found.add(t.object ?? { document: t });
+  if (!ghostly(mover.actor)) return;
   const pos = { x: gridSpace.j * canvas.grid.size, y: gridSpace.i * canvas.grid.size, elevation: (gridSpace.k ?? 0) * canvas.grid.distance };
   for (const t of occupantsAt(mover, pos)) found.add(t.object ?? { document: t });
+}
+
+/** The creatures with Aberrant Ground whose 10-ft Emanation covers this grid space. */
+function aberrantGround(mover, gridSpace) {
+  const squares = 10 / canvas.grid.distance;
+  return Array.from(mover.parent?.tokens ?? []).filter(t => {
+    if (t.id === mover.id || !t.actor || t.actor.statuses?.has("dead") || !itemNames(t.actor).some(n => norm(n) === "aberrant ground")) return false;
+    const at = origin(t);
+    const box = { i: Math.round(at.y / canvas.grid.size), j: Math.round(at.x / canvas.grid.size), w: t._source?.width ?? 1, h: t._source?.height ?? 1 };
+    return inEmanation(gridSpace, box, squares);
+  });
 }
 
 /** GM side, as its turn ends: back to the last free space of this turn's path. */

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.68.0
+- Incorporeal Movement (ghosts, specters, wraiths, will-o'-wisps): creatures and walls no longer stop the move. Each square through a wall or a creature's space costs extra, as Difficult Terrain. Its move still can't end in a creature's space, and it is not sent back at its turn end the way Cloak of Shadows is. The 1d10 Force damage for ending a turn inside an object is left to the GM.
+- Swarm: a swarm may move into and stop in another creature's space, and other creatures may stop in the swarm's space, with no Prone at the turn end.
+- Air Form, Water Form, Fire Form (elementals, Invisible Stalker): the creature may move into and stop in another creature's space; a form written as "an enemy's space" only in an enemy's. Fire Form's plan names every creature whose space it enters, for its fire damage.
+- Earth Glide (Xorn, Earth Elemental, Dao) and Tunneler (Purple Worm, Ankheg, Umber Hulk): the GM's "What is beyond the wall?" window has a new answer, Earth or stone. Such a wall stops other creatures, but an Earth Glide burrower passes it at no extra cost and a Tunneler pays it as Difficult Terrain.
+- Web Walker (spiders, Drider, Ettercap): a Web spell area asks it for no save. A worn, attuned Cloak of Arachnida does the same (its wearer still pays the Difficult Terrain).
+- Aberrant Ground (Gibbering Mouther): the ground within 10 ft of it is Difficult Terrain for everyone else, and moves with it.
+- Fix: a Web spell area's Difficult Terrain had no terrain type, so a Web Walker, whose dnd5e data already ignores web terrain, still paid double inside it. Flight Plan now types a Web area's terrain as web, also on dnd5e's own. (why: documentation not read)
+
 ## 0.67.0
 - Monster moves: 26 2024 Monster Manual actions that move a creature outside its own movement now give it Flight Plan's Extra move card when used from the sheet, so the move spends none of its own movement and stops only for the Opportunity Attacks the rule allows. Move and attack, with Opportunity Attacks as usual: Pounce (adult and ancient dragons), Rampage (gnolls, Giant Hyena), Lunge, Onslaught, World-Shaking Movement, Deathless Strike, Umbral Strike, Charge (straight toward the enemy). With no Opportunity Attacks: Feral Strike, Stomp, Charging Horn, Trampling Charge, Entangling Trail, Smelting Charge, Blazing Movement, Rumbling Movement, Grave-Dust Flight, Bubble Dash, Watery Rush, Prowl (then Hide), Tactical Charge, Swoop, Engulf. By Reaction: Ink Cloud. For allies: Frenzied Rush (allies within 30 ft move half their Speed) and Maneuver (one ally). How far each goes, and with which Speed, is read from the creature's own stat block; a text it can't read gives half its Speed.
 - Monster moves are matched only on NPCs, so a player's Prowl keeps half Speed and a Weretiger's Prowl gets its full Speed.
