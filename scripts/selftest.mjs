@@ -20,7 +20,7 @@ import { applyPlan, barShows, barStatus, endScenario, fillWindow, frames, keyPre
 import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor, usedThisTurn } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep, diagonalSteps, diagonalRowStep } from "./selftest-movement.mjs";
-import { mmTeleportStep, webWalkerStep } from "./selftest-mm.mjs";
+import { mmSteps } from "./selftest-mm.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep, avoidSteps } from "./selftest-reactions.mjs";
 import { registerReadySettings } from "./ready-panel.mjs";
 import { registerTurnHooks } from "./turn.mjs";
@@ -700,7 +700,6 @@ async function suiteSteps(t) {
     await pathSteps(t, h);
     await overrideSteps(t, h);
     await coreSteps(t, h);
-    await webWalkerStep(t, h);
     await ranOutCardStep(t, h);
     await diagonalSteps(t, h);
     await diagonalRowStep(t, h);
@@ -765,12 +764,17 @@ async function suiteSteps(t) {
     await leapSteps(t, h);
     await h.leave();
   });
+  // Monster Manual traits (0.68.0, 0.69.0). Not rare: a feature's new steps must run in the run after its release.
+  await t.feature("mm", async () => {
+    await h.resetStep("mm");
+    await mmSteps(t, h);
+    await h.leave();
+  });
   await t.feature("teleports", async () => {
     await h.resetStep("teleports");
     await teleportSteps(t, h);
     await teleportUiSteps(t, h);
     await bookMoveSteps(t, h);
-    await mmTeleportStep(t);
     await h.leave();
   });
   await t.feature("walls", async () => {

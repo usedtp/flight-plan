@@ -692,7 +692,7 @@ await test("17b.3 Dash used on the sheet sends a sheet Dash with the Speed; Dise
 await test("B80: every feature file's calls sit in one t.feature that starts with the reset step", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../scripts/selftest.mjs", import.meta.url), "utf8");
-  const ids = ["movement", "reactions", "bar", "checks", "holds", "jumps", "teleports", "spells", "mounts", "walls"];
+  const ids = ["movement", "reactions", "bar", "checks", "holds", "jumps", "teleports", "spells", "mounts", "walls", "mm"];
   const blocks = new Map([...src.matchAll(/^ {2}await t\.feature\("([^"]+)", async \(\) => \{\n([\s\S]*?)^ {2}\}\);$/gm)].map(m => [m[1], m[2]]));
   assert.deepEqual([...blocks.keys()].sort(), [...ids, "scenarios"].sort(), "one block per feature file, plus the scenario builds");
   assert.equal((src.match(/t\.feature\(/g) ?? []).length, ids.length + 1, "no second block for a feature");
@@ -923,7 +923,7 @@ async function suiteFeatures(only) {
   }
   return features;
 }
-const EVERY_RUN = ["bar", "spells", "jumps", "scenarios"];
+const EVERY_RUN = ["bar", "spells", "jumps", "mm", "scenarios"];
 
 await test("B103: the rare list in the suite is the features marked rare in tests/features.json", async () => {
   const { readFileSync } = await import("node:fs");
@@ -937,6 +937,18 @@ await test("B103: the rare list in the suite is the features marked rare in test
 await test("B103: a run with no part list (the run after a release) leaves the rare parts out", async () => {
   assert.deepEqual((await suiteFeatures(null)).sort(), [...EVERY_RUN].sort());
   assert.deepEqual((await suiteFeatures(undefined)).sort(), [...EVERY_RUN].sort());
+});
+
+await test("0.69.2: every self-test file with list-form steps (t.check) is a part that runs in the run after a release", async () => {
+  // 0.68.0 and 0.69.0 put their new Monster Manual steps inside the rare parts movement and teleports, so the run after
+  // the release left them out and the whisper still read 0 not run.
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dir = new URL("../scripts/", import.meta.url);
+  const withChecks = readdirSync(dir).filter(f => /^selftest-[\w-]+\.mjs$/.test(f) && readFileSync(new URL(f, dir), "utf8").includes("t.check("))
+    .map(f => f.slice("selftest-".length, -".mjs".length));
+  assert.ok(withChecks.includes("mm"), `control: the Monster Manual steps are list-form steps: ${withChecks}`);
+  const ran = await suiteFeatures(null);
+  assert.deepEqual(withChecks.filter(id => !ran.includes(id)), [], `parts run after a release: ${ran}`);
 });
 
 await test("B103: a run that names a rare part runs it, and no other rare part", async () => {

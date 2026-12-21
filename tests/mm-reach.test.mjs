@@ -183,3 +183,10 @@ test("with feature moves off, a monster's straight line is not remembered", asyn
   await SP.noteStraight(boar, [0, 1, 2, 3].map(i => ({ x: i * GRID, y: 0, elevation: 0 })));
   assert.equal(boar.getFlag(MODULE, "straight")?.feet, 15, "control: on, it is");
 });
+
+test("the live part mm holds both Monster Manual steps", async () => {
+  const { mmSteps } = await import("../scripts/selftest-mm.mjs");
+  const names = [];
+  await mmSteps({ check: async name => { names.push(name); } }, { SQ: GRID });
+  assert.deepEqual(names, ["MM Web Walker: a dnd5e 2024 Spider crosses a Web area at no extra cost", "MM teleports: the Dire Worg's Warp Step and the Yochlol's Toxic Escape are offered"]);
+});

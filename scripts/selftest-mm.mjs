@@ -58,3 +58,9 @@ export async function mmTeleportStep(t) {
     ]
   });
 }
+
+/** The feature "mm": every Monster Manual trait step. */
+export async function mmSteps(t, h) {
+  await webWalkerStep(t, h);
+  await mmTeleportStep(t);
+}

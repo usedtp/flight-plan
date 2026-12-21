@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.69.2
+- Fix: the two new live self-test steps of 0.68.0 and 0.69.0 (a dnd5e Spider crossing a Web area; the Dire Worg's and Yochlol's teleports) sat inside the parts movement and teleports, which the run after a release leaves out, so they never ran and the whisper still read 0 not run. They are now their own part, mm, which runs after every release. (why: no test checked it)
+
 ## 0.69.1
 - Fix: using the Shambling Mound's Engulf (a grab with a save) offered an extra move of half its Speed, because the Gelatinous Cube's move is also named Engulf. A stat block action is now offered as a move only when its own text says how far it moves; Frenzied Rush ("half the ally's Speed") is read too. Found by reading every Monster Manual move action's text before the final run. (why: no test checked it)
 

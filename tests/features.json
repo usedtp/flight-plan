@@ -38,6 +38,11 @@
     "node": ["tests/jump.test.mjs", "tests/leap.test.mjs"],
     "live": "jumps"
   },
+  "mm": {
+    "files": ["scripts/selftest-mm.mjs"],
+    "node": ["tests/mm-spaces.test.mjs", "tests/mm-reach.test.mjs", "tests/mm-moves.test.mjs"],
+    "live": "mm"
+  },
   "teleports": {
     "files": ["scripts/selftest-teleports.mjs", "scripts/teleport.mjs", "scripts/teleport-core.mjs", "scripts/book-moves.mjs", "scripts/book-moves-core.mjs"],
     "node": ["tests/teleport.test.mjs", "tests/b43-release2.test.mjs", "tests/mm-reach.test.mjs"],
