@@ -109,3 +109,22 @@ test("the live step picks Hide on the bar and reads the roll option on its Next 
   assert.equal(ft.actor.system.attributes.inspiration, false, "Heroic Inspiration put back as it was");
   assert.equal(P.isPlanning(), false);
 });
+
+test("an option paid from a pool shows only while the pool has uses: Tactical Mind and Second Wind (2024 Fighter)", () => {
+  env.setSetting("rollOptions", true);
+  const actor = guard([["classes", "Tactical Mind"], ["classes", "Second Wind"]]);
+  const wind = Array.from(actor.items).find(i => i.name === "Second Wind");
+  wind.system.uses.max = 2; // as Foundry prepares @scale.fighter.second-wind for a level 2 Fighter
+  assert.match(first("search", actor), /On the roll: Tactical Mind$/, "two uses of Second Wind left");
+  wind.system.uses.spent = 2;
+  assert.doesNotMatch(first("search", actor), /Tactical Mind/, "Second Wind used up");
+});
+
+test("an option for proficient checks shows on goals using a skill the creature is proficient in (the 2024 Guard: Perception)", () => {
+  env.setSetting("rollOptions", true);
+  const actor = guard();
+  // The SRD has no Soulknife: Psi-Bolstered Knack goes by name.
+  env.item(actor, { name: "Psi-Bolstered Knack", type: "feat" });
+  assert.match(first("search", actor), /Psi-Bolstered Knack/, "Search can use Perception");
+  assert.doesNotMatch(first("study", actor), /Psi-Bolstered Knack/, "Study uses no skill the Guard is proficient in");
+});
