@@ -117,6 +117,7 @@ test("after a bar draw, every tracker button on the page shows the bar as it is 
   for (const b of [...sidebar.buttons(), ...popout.buttons()]) {
     assert.equal(b.getAttribute("aria-pressed"), "false");
     assert.equal(b.getAttribute("data-tooltip"), B.SHOW);
+    assert.equal(b.getAttribute("aria-label"), B.SHOW, "a screen reader hears the new action too");
     assert.equal(b.classList.contains("fp-on"), false);
   }
   env.setSetting("enabled", false);
