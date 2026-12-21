@@ -38,6 +38,8 @@ export const AVOID = [
   { id: "woodland", label: "Disengage (Conjure Woodland Beings)", cost: "Bonus Action, while the spell lasts", kind: "disengage", effects: ["Conjure Woodland Beings"], page: "PHB 330" },
   { id: "haste", label: "Disengage (Haste)", cost: "Haste's extra action", kind: "disengage", effects: ["Hasted", "Haste"], page: "PHB 368" }, // dnd5e's Haste applies "Hasted"
   { id: "nimble", label: "Disengage (Nimble Escape)", cost: "Bonus Action", kind: "disengage", names: ["Nimble Escape"], page: "MM goblin" },
+  { id: "deathless", label: "Disengage (Deathless Agility)", cost: "Bonus Action", kind: "disengage", names: ["Deathless Agility"], page: "MM vampire" },
+  { id: "hasten", label: "Disengage and Dash (Hasten)", cost: "Bonus Action", kind: "disengage", names: ["Hasten"], page: "MM clay golem" },
   { id: "flyby", label: "Fly out of reach (Flyby)", cost: "no cost", kind: "fly", names: ["Flyby"], page: "PHB 421" }
 ];
 

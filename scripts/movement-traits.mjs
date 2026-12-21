@@ -80,6 +80,39 @@ export const LEVITATE = { effect: "Levitating", rise: 20 };
 /** Gust of Wind (PHB): each foot moved closer to the caster costs 2. The GM marks the Line as a region. */
 export const GUST = { spell: "Gust of Wind", region: "gust of wind" };
 
+/** [action name, provokes, extra fields]: Monster Manual moves read by EXTRA_MOVES below. */
+const NPC_MOVES = [
+  ["Pounce", "normal"], ["Rampage", "normal"], ["Lunge", "normal"], ["Onslaught", "normal"], ["World-Shaking Movement", "normal"],
+  ["Deathless Strike", "normal"], ["Umbral Strike", "normal"],
+  ["Charge", "normal", { toward: true }],
+  ["Feral Strike", "never"], ["Stomp", "never"], ["Charging Horn", "never"], ["Entangling Trail", "never"], ["Blazing Movement", "never"],
+  ["Rumbling Movement", "never"], ["Grave-Dust Flight", "never"], ["Bubble Dash", "never"], ["Watery Rush", "never"],
+  ["Trampling Charge", "never", { note: "It can move through the spaces of Medium or smaller creatures." }],
+  ["Smelting Charge", "never", { note: "It can move through the spaces of Medium or smaller creatures." }],
+  ["Engulf", "never", { note: "It can move through the spaces of creatures it has room to engulf." }],
+  ["Prowl", "never", { note: "At the end of this move it can take the Hide action." }],
+  ["Tactical Charge", "never", { toward: true }],
+  ["Swoop", "never", { note: "It drops the creature it has Grappled." }],
+  ["Ink Cloud", "normal", { reaction: true }],
+  ["Frenzied Rush", "never", { ally: true, note: "Each ally within 30 ft can use its Reaction to move half its Speed, with no Opportunity Attacks." }],
+  ["Maneuver", "never", { amount: "half", reaction: true, who: "choose", note: "The ally uses its Reaction." }]
+];
+
+/**
+ * A Monster Manual move's amount from its own words (dnd5e lookups already resolved): "moves up to half its Speed",
+ * "flies up to its Fly Speed", "moves up to its Speed or Swim Speed". Returns { amount: "half"|"full", kinds } or null.
+ */
+export function npcMoveAmount(text) {
+  const plain = String(text ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  const m = plain.match(/\b(?:moves|flies|swims|burrows)\s+up\s+to\s+(half\s+)?its\s+((?:(?:Speed|Fly Speed|Swim Speed|Burrow Speed|Climb Speed)(?:,\s*or\s+|\s+or\s+|,\s*)?)+)/i);
+  if (!m) return null;
+  const words = m[2];
+  const kinds = [];
+  for (const [w, k] of [["fly", "fly"], ["swim", "swim"], ["burrow", "burrow"], ["climb", "climb"]]) if (new RegExp(`${w} speed`, "i").test(words)) kinds.push(k);
+  if (/(^|[^a-z] )speed\b|^speed/i.test(words.replace(/(fly|swim|burrow|climb) speed/gi, ""))) kinds.unshift("walk");
+  return { amount: m[1] ? "half" : "full", kinds: kinds.length ? kinds : ["walk"] };
+}
+
 /**
  * Extra moves from features (2024 PHB): a move outside the normal movement.
  *   amount: half | full Speed. provokes: never | normal | notTarget (not from the creature attacked).
@@ -102,11 +135,16 @@ export const EXTRA_MOVES = [
   // B43 28.2e. amount may be a number of feet; speedKind: the Speed that counts.
   { id: "swiftstride", label: "Swiftstride", names: [], amount: 10, provokes: "never", reaction: true },
   { id: "masterful-shots", label: "Masterful Shots", names: [], amount: "half", provokes: "never", reaction: true },
-  { id: "prowl", label: "Prowl", names: ["Prowl"], amount: "half", provokes: "never", note: "At the end of this move it can take the Hide action." },
+  { id: "prowl", label: "Prowl", names: ["Prowl"], pc: true, amount: "half", provokes: "never", note: "At the end of this move it can take the Hide action." },
   { id: "rallying-surge", label: "Rallying Surge", names: ["Action Surge"], needs: "Rallying Surge", amount: "half", provokes: "never", reaction: true, who: "choose" },
   { id: "spur-beast", label: "Spur Beast", names: ["Spur Beast"], amount: "half", provokes: "normal", reaction: true, who: "choose", beast: true },
   { id: "aquatic-charge", label: "Aquatic Charge", names: ["Aquatic Charge"], amount: "full", speedKind: "swim", provokes: "normal", toward: true },
-  { id: "improved-handling", label: "Improved Handling", names: [], amount: "full", provokes: "normal", reaction: true }
+  { id: "improved-handling", label: "Improved Handling", names: [], amount: "full", provokes: "normal", reaction: true },
+  // 2024 Monster Manual actions that move a creature outside its own movement (npc: matched only on NPCs, by the
+  // action's name without a bracket). amount "text": half or full, and which Speed, read from the stat block's own text.
+  ...NPC_MOVES.map(([name, provokes, more = {}]) => ({
+    id: `npc-${name.toLowerCase().replace(/[^a-z]+/g, "-")}`, label: name, names: [name], npc: true, amount: "text", provokes, ...more
+  }))
 ];
 
 /** Step of the Wind extras (2024 PHB). */
