@@ -7,7 +7,7 @@
  * This file starts and ends a session. The parts: planner-state (the session; imports nothing), -measure (leg prices),
  * -view (what the goal shows), -draw (the canvas), -goals, -edit, -reach (the bar's and the board's changes), -input (clicks).
  */
-import { releaseTargets } from "./fp-targets.mjs";
+import { releaseTargets, targetOnly } from "./fp-targets.mjs";
 import { writeLook } from "./familiar-sight.mjs";
 import { log } from "./diag.mjs";
 import { record, sendToGM } from "./movement-log.mjs";
@@ -30,6 +30,7 @@ import { clearDrawings, redraw } from "./planner-draw.mjs";
 import { changeElevation, undoPoint } from "./planner-edit.mjs";
 import { closeReachMenu } from "./planner-reach.mjs";
 import { onPointerDown, onPointerUp } from "./planner-input.mjs";
+import { rollTarget } from "./planner-goals.mjs";
 
 const listeners = [];
 
@@ -117,7 +118,8 @@ export async function stopPlanning(save = true, { applied = false, finished = fa
   setSession(null);
   // 05f 30.12: before any await, so the very next attack roll finds its square.
   const heard = applied && s.unseen && aimOf(s.tokenDoc, s)?.kind === "hear" ? s.pick.card : null;
-  if (applied) { releaseTargets(); markApply(s); clearUnseen(); }
+  // 0.70.0: an attack keeps its picked creature targeted for the roll on the sheet; the roll (or a card that is not an attack) releases it.
+  if (applied) { const keep = rollTarget(s); releaseTargets(); if (keep) targetOnly(keep); markApply(s); clearUnseen(); }
   const view = canvas.app?.view;
   for (const [type, fn] of listeners.splice(0)) window.removeEventListener(type, fn, true);
   document.removeEventListener("keydown", onKey, true);
