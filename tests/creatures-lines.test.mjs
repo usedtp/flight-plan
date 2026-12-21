@@ -99,8 +99,9 @@ test("the card's picture: hovering a creature's face lights its token, leaving i
   Object.assign(gob.object, { _onHoverIn: () => calls.push("in"), _onHoverOut: () => calls.push("out") });
   const fire = await cardRows(rogue);
   await fire("mouseover", "cface", gob.id);
+  assert.deepEqual(calls, ["in"], "hovering only lights it");
   await fire("mouseout", "cface", gob.id);
-  assert.deepEqual(calls, ["in", "out"]);
+  assert.deepEqual(calls, ["in", "out"], "leaving only puts it back");
 });
 
 test("traits a character saw are added to what it knew (GM side); a message without a target name writes nothing", async () => {
