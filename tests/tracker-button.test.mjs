@@ -182,3 +182,15 @@ test("the creature picker lists no one with no combat running", async () => {
   fight({ started: false });
   assert.deepEqual(pickerEntries(), [], "a combat that has not started is no fight yet");
 });
+
+test("a fault in the button is logged without a notice on every tracker draw or bar draw", async () => {
+  const { combat } = fight();
+  const { renderPanel } = await import("../scripts/panel-state.mjs");
+  const broken = { querySelector() { throw new Error("tracker element gone"); }, querySelectorAll() { throw new Error("tracker element gone"); } };
+  env.onPage(broken);
+  const notes = env.notes.length;
+  Hooks.callAll("renderCombatTracker", { viewed: combat }, broken);
+  await renderPanel();
+  assert.deepEqual(env.errors().filter(([, m]) => m === "tracker element gone").map(([l]) => l), ["tracker bar button", "bar button"], "both faults logged");
+  assert.deepEqual(env.notes.slice(notes).filter(n => n.type === "error"), [], "no error notice");
+});
