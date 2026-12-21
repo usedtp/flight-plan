@@ -10,6 +10,7 @@ import { notifyOwners } from "./gm-messages.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { label, speeds } from "./tokens.mjs";
 import { WATER_WALK } from "./movement-traits.mjs";
+import { burrowsThrough, incorporeal } from "./book-moves-core.mjs";
 import {
   answerOf, blockingWalls, chainOf, crossingsOf, GROUND, NEEDS_FEET, otherSide, sideName, walkWalls
 } from "./walls-core.mjs";
@@ -43,6 +44,9 @@ function stops(a, b) {
   try { return !!CONFIG.Canvas.polygonBackends.move.testCollision(a, b, { type: "move", mode: "any" }); } catch { return true; }
 }
 
+/** Passes every wall with the wall-crossing setting off too: Blade of Disaster, Incorporeal Movement. */
+export const passesEveryWall = tokenDoc => /blade of disaster/i.test(tokenDoc?.name ?? "") || incorporeal(Array.from(tokenDoc?.actor?.items ?? [], i => i.name));
+
 export function waterWalker(actor) {
   try { if (game.settings.get(MODULE_ID, "featureMoves") === false) return false; } catch { /* on */ }
   return Array.from(actor?.appliedEffects ?? actor?.effects ?? [])
@@ -72,6 +76,11 @@ export function analyzeWalls(tokenDoc, steps, { override = null, start = null } 
     if (!cache.has(restriction)) cache.set(restriction, blockingWalls(all, { restriction, level }));
     return cache.get(restriction);
   };
+  const names = Array.from(tokenDoc.actor?.items ?? [], i => i.name);
+  const ghost = incorporeal(names), burrower = burrowsThrough(names);
+  // Incorporeal Movement: every wall, as Difficult Terrain. Earth Glide, Tunneler: earth or stone, while burrowing.
+  const through = (i, x) => ghost ? { difficult: true }
+    : burrower && steps[i].action === "burrow" && x.answer?.type === "stone" ? burrower : null;
   const crossings = crossingsOf(steps.map(s => centerOf(tokenDoc, s)), {
     walls,
     answer: (w, side) => answerOf(once[`${w.id}_${side}`]) ?? answerOf(w.ground?.[side]),
@@ -79,7 +88,7 @@ export function analyzeWalls(tokenDoc, steps, { override = null, start = null } 
     oneWay: (w, a, b) => stops(a, b)
   });
   if (!crossings.size && !start) return null;
-  return walkWalls(steps.length, crossings, { isJump, flies: i => steps[i].action === "fly", start });
+  return walkWalls(steps.length, crossings, { isJump, flies: i => steps[i].action === "fly", start, through });
 }
 
 /* -------------------------------------------- */

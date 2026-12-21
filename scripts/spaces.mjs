@@ -6,6 +6,7 @@
 import { MODULE_ID, record } from "./movement-log.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { label, origin, spaceCenters } from "./tokens.mjs";
+import { enemyOnlyForm, mayShare } from "./book-moves-core.mjs";
 
 const SIZES = ["tiny", "sm", "med", "lg", "huge", "grg"];
 const sizeOf = t => { const i = SIZES.indexOf(t.actor?.system?.traits?.size); return i < 0 ? 2 : i; };
@@ -35,10 +36,25 @@ export function occupantsAt(mover, pos, ignore = []) {
   });
 }
 
+const FORMS = ["air form", "water form", "fire form"];
+
+/** What a creature's stat block says about sharing spaces: its item names, swarm size, and an enemy-only form. */
+export function spaceProfile(tokenDoc) {
+  const items = Array.from(tokenDoc?.actor?.items ?? []);
+  const form = items.find(i => FORMS.includes(String(i.name).toLowerCase()));
+  return { items: items.map(i => i.name), swarm: tokenDoc?.actor?.system?.details?.type?.swarm || false, enemyOnly: enemyOnlyForm(form?.system?.description?.value) };
+}
+
+/** May this creature stop in the other's space (Swarm, Air Form, Water Form, Fire Form)? */
+export const mayStopIn = (mover, other) => mayShare(spaceProfile(mover), spaceProfile(other), { enemy: mover.disposition !== other.disposition });
+
+/** The creatures whose space this one may stop in. */
+export const sharers = mover => Array.from(mover?.parent?.tokens ?? []).filter(t => t.id !== mover.id && t.actor && mayStopIn(mover, t)).map(t => t.id);
+
 /** GM side, as a creature's turn ends. */
 export async function onTurnEndSpaces(tokenDoc) {
   if (!creatureSpacesOn() || !tokenDoc?.actor || sizeOf(tokenDoc) === 0) return;
-  const other = occupantAt(tokenDoc, origin(tokenDoc));
+  const other = occupantAt(tokenDoc, origin(tokenDoc), sharers(tokenDoc));
   if (!other || sizeOf(tokenDoc) > sizeOf(other) || tokenDoc.actor.statuses.has("prone")) return;
   await tokenDoc.actor.toggleStatusEffect("prone", { active: true });
   record("spaces.prone", { token: tokenDoc.uuid, other: other.uuid });

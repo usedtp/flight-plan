@@ -5,12 +5,12 @@
 import { ZEPHYR_NAME } from "./mounts-core.mjs";
 import { lastReachableIndex } from "./geometry.mjs";
 import { brightAt, floorAt } from "./surface.mjs";
-import { extraMoveOf, ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
+import { extraMoveOf, label, ledger, measurePlan, origin, speeds, spaceCenters, speedFor, strip, tokenSpeed, upright, usedThisTurn } from "./tokens.mjs";
 import { applyProne, eventSteps, FREE_ACTIONS, standCosts, stepSegments } from "./movement-core.mjs";
 import { areaReach } from "./effects.mjs";
 import { areaNames, areaSlowMode, insideAreas, slowingAreas, unhalved } from "./blocks.mjs";
 import { checkPath, underUseNote } from "./constraints.mjs";
-import { creatureSpacesOn, occupantAt, occupantsAt } from "./spaces.mjs";
+import { creatureSpacesOn, occupantAt, occupantsAt, sharers } from "./spaces.mjs";
 import { deadlyWhy } from "./leap-core.mjs";
 import { dragSurcharge, draggedBy } from "./grapple.mjs";
 import { dragCosts } from "./hold-core.mjs";
@@ -20,7 +20,7 @@ import { teleportViolation } from "./teleport.mjs";
 import { gustExtra, levitating } from "./spells.mjs";
 import { levitateViolation } from "./spell-core.mjs";
 import { compelViolation } from "./movement-core.mjs";
-import { analyzeWalls, hasClimbSpeed, waterWalker } from "./walls.mjs";
+import { analyzeWalls, hasClimbSpeed, passesEveryWall, waterWalker } from "./walls.mjs";
 import { areaCosts, areaNotes, areasOn, barrierCut } from "./spell-areas.mjs";
 import { climbCost } from "./walls-core.mjs";
 import { distancesTo } from "./constraints.mjs";
@@ -50,6 +50,13 @@ function constrainThrough(steps, passAt, constrain) {
   return [steps, false];
 }
 
+/** Fire Form (Monster Manual): the creatures whose space the path enters, each named once. */
+function fireFormBurns(tokenDoc, steps) {
+  const seen = new Map();
+  for (const s of steps) for (const t of occupantsAt(tokenDoc, s)) seen.set(t.id, label(t));
+  return [...seen.values()];
+}
+
 /** Climbing at a wall, and Difficult Terrain beyond one, added to the running cost. */
 function wallCosts(tokenDoc, steps, costs, distances, walls, { override, zephyr }) {
   const ignores = tokenDoc.actor?.system?.attributes?.movement?.ignoredDifficultTerrain;
@@ -69,6 +76,8 @@ function wallCosts(tokenDoc, steps, costs, distances, walls, { override, zephyr 
     if (walls.ground[i] === "difficult" && !surefooted && GROUNDED.has(action) && !difficultAt(tokenDoc, steps[i - 1], steps[i])) {
       added += distances[i] - distances[i - 1];
     }
+    // Through a wall as Difficult Terrain (Incorporeal Movement, Tunneler): the step that crosses it.
+    else if (!surefooted && walls.passes.some(p => p.step === i && p.difficult) && !difficultAt(tokenDoc, steps[i - 1], steps[i])) added += distances[i] - distances[i - 1];
     return c + added;
   });
   return { costs: out, climbed };
@@ -200,7 +209,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   if (constrain) {
     const passAt = [...new Set(walls?.passes.map(x => x.step) ?? [])].filter(i => i < steps.length);
     // Blade of Disaster passes walls and Wall of Force (05e 28.2d).
-    if (/blade of disaster/i.test(tokenDoc.name)) passAt.splice(0, passAt.length, ...steps.map((_, i) => i).slice(1));
+    if (passesEveryWall(tokenDoc)) passAt.splice(0, passAt.length, ...steps.map((_, i) => i).slice(1));
     const [kept, constrained] = passAt.length ? constrainThrough(steps, passAt, constrain) : constrain(steps);
     if (constrained) { wall = true; cutAt(kept.length); }
   }
@@ -336,7 +345,7 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   let occupied = null;
   if (willing && current && creatureSpacesOn() && steps.length > 1 && !(deadlyEnd && !deadlyEnd.why)) {
     // "Mount here" may be clicked on the mount itself.
-    const along = [...draggedBy(tokenDoc).map(d => d.token.id), waypoints.at(-1)?.fpMount?.id];
+    const along = [...draggedBy(tokenDoc).map(d => d.token.id), waypoints.at(-1)?.fpMount?.id, ...sharers(tokenDoc)];
     const other = occupantAt(tokenDoc, steps.at(-1), along);
     if (other && end === steps.length - 1) occupied = other;
     // Running out of movement inside a space: stop at the last free step.
@@ -354,6 +363,8 @@ export function pricePlan(tokenDoc, waypoints, { override = null, current = true
   const under = current && !wall && !x ? underUseNote(tokenDoc, { spent, available: left[end] ?? 0, end, steps }) : null;
   if (under) amber.push(under);
   if (current) amber.push(...areaNotes(tokenDoc, steps, distances, areasIn, end));
+  const burned = current && hasItem(actor, "Fire Form") ? fireFormBurns(tokenDoc, steps.slice(1, end + 1)) : [];
+  if (burned.length) amber.push(`Fire Form: ${burned.join(", ")} take its fire damage (first time this turn)`);
 
   // Labels at each clicked point.
   const marks = [];

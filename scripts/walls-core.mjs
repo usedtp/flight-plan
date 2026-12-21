@@ -14,7 +14,8 @@ export const GROUND = {
   difficult: "Difficult Terrain",
   swim: "Water: swim",
   climb: "Climb N ft",
-  drop: "Drop N ft"
+  drop: "Drop N ft",
+  stone: "Earth or stone (Earth Glide and Tunneler burrow through)"
 };
 export const NEEDS_FEET = new Set(["climb", "drop"]);
 
@@ -126,7 +127,7 @@ export function crossingsOf(centers, { walls, answer, skip = () => false, oneWay
  * @param {function} flies           (stepIndex) => the step is flown: a Drop is no fall
  * @param {string|null} start        ground the path starts in
  */
-export function walkWalls(count, crossings, { isJump = () => false, flies = () => false, start = null } = {}) {
+export function walkWalls(count, crossings, { isJump = () => false, flies = () => false, start = null, through = () => null } = {}) {
   const ground = new Array(count).fill(null);
   const climbs = new Array(count).fill(0);
   const passes = [];
@@ -136,12 +137,20 @@ export function walkWalls(count, crossings, { isJump = () => false, flies = () =
   for (let i = 1; i < count; i++) {
     const here = crossings.get(i);
     if (here) {
-      const bad = here.find(x => !x.answer || x.answer.type === "real");
+      // through(i, x): {difficult} when this creature passes the wall anyway (Incorporeal Movement, Earth Glide).
+      const past = here.map(x => through(i, x));
+      const bad = here.find((x, k) => !past[k] && (!x.answer || x.answer.type === "real" || x.answer.type === "stone"));
       if (bad) {
         stop = { index: i, wallId: bad.wall.id, side: bad.side, ask: !bad.answer && !bad.door };
         break;
       }
-      for (const x of here) {
+      for (const [k, x] of here.entries()) {
+        if (past[k]) {
+          const beyond = x.answer?.type;
+          if (!isJump(i)) now = beyond === "difficult" || beyond === "swim" ? beyond : null;
+          passes.push({ step: i, wallId: x.wall.id, side: x.side, type: "through", feet: 0, jump: isJump(i), difficult: !!past[k].difficult });
+          continue;
+        }
         const type = x.answer.type;
         // A jump passes over: it is not priced by the ground.
         if (!isJump(i)) {

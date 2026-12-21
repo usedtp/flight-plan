@@ -33,7 +33,7 @@ import { onTeleported, teleportsOf } from "./teleport.mjs";
 import { finishExtra } from "./extra.mjs";
 import { cantAttack, gmRuns } from "./companion-core.mjs";
 import { fallsFreely, noteStraight } from "./spells.mjs";
-import { consumeOnce } from "./walls.mjs";
+import { consumeOnce, passesEveryWall } from "./walls.mjs";
 import { readyEntries, readyOf } from "./extra.mjs";
 import { closeStrikes, isHalted, openStrike, postStrikeCard, stillAble, strikeStops } from "./strikes.mjs";
 import { fallSettled } from "./compat.mjs";
@@ -212,7 +212,7 @@ export async function executePlan(msg) {
         const jumpTo = plan.teleports.find(t => t.to === seg.to && t.from === seg.from);
         // Only the step through an answered wall ignores walls.
         // Blade of Disaster passes walls and Wall of Force.
-        const throughWall = !jumpTo && (/blade of disaster/i.test(tokenDoc.name) || walls?.passes.some(p => p.step > seg.from && p.step <= seg.to));
+        const throughWall = !jumpTo && (passesEveryWall(tokenDoc) || walls?.passes.some(p => p.step > seg.from && p.step <= seg.to));
         const done = await tokenDoc.move(piece, jumpTo ? { autoRotate: false, constrainOptions: { ignoreWalls: true } }
           : { autoRotate: true, showRuler: true, ...(throughWall ? { constrainOptions: { ignoreWalls: true } } : {}) });
         const id = tokenDoc.movement?.id;
