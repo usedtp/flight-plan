@@ -25,6 +25,7 @@ import { standUpCost } from "./geometry.mjs";
 import { featureAbilities, mastered, masteryAbilities } from "./abilities-core.mjs";
 import { holds } from "./roll-options.mjs";
 import { ROLL_TRAITS } from "./roll-traits.mjs";
+import { baseName } from "./teleport-core.mjs";
 
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
@@ -593,22 +594,30 @@ const AUTOMATIC = ["floor", "penalty", "autoAdvantage", "autoDisadvantage", "tot
  * holder: { items: [{name, uses: {max, value}}], effects: [names], inspiration }; proficient: skill keys.
  */
 export function rollHelpFor(holder, proficient = [], traits = ROLL_TRAITS) {
+  const pool = traits === ROLL_TRAITS ? CANDIDATES : traits.filter(candidate);
+  // 0.75.2: each option is checked once, not once per goal (holds reads every item by name).
+  const held = new Map();
+  const isHeld = t => { if (!held.has(t)) held.set(t, holds(t, holder)); return held.get(t); };
   const out = {};
   for (const [goal, skills] of Object.entries(ROLL_GOALS)) {
     const abilities = skills.map(k => SKILL_ABILITY[k]);
-    const names = traits.filter(t => !AUTOMATIC.includes(t.kind) && !(t.other && !t.self) && t.types?.includes("skill")
-      && (t.items || t.effects || t.inspiration)
-      && !t.aura && !t.purposes && !t.familiarNear && !t.fromTypes && !t.casterItems && !t.casterEffects && !t.damageTypes
-      && (!t.keys || t.keys.some(k => skills.includes(k)))
+    const names = pool.filter(t => (!t.keys || t.keys.some(k => skills.includes(k)))
       && (!t.abilities || t.abilities.some(a => abilities.includes(a)))
       && (!t.proficient || skills.some(k => proficient.includes(k)))
-      && holds(t, holder))
+      && isHeld(t))
       .map(t => String(t.label).split(":")[0].trim());
     const unique = [...new Set(names)];
     if (unique.length) out[goal] = unique;
   }
   return out;
 }
+/** Options a goal line can name: the creature's own, used on skill checks, not hanging on a card's source or a place. */
+const candidate = t => !AUTOMATIC.includes(t.kind) && !(t.other && !t.self) && t.types?.includes("skill")
+  && !!(t.items || t.effects || t.inspiration)
+  && !t.aura && !t.purposes && !t.familiarNear && !t.fromTypes && !t.casterItems && !t.casterEffects && !t.damageTypes;
+const CANDIDATES = ROLL_TRAITS.filter(candidate);
+/** The item and effect names that can give a creature one of them, as roll-options.mjs compares names. */
+const SOURCES = new Set(CANDIDATES.flatMap(t => [...(t.items ?? []), ...(t.effects ?? [])]).map(baseName));
 
 /** The world setting "Check card roll options": off, no roll options anywhere (checks.mjs reads it the same way). */
 const rollOptionsOn = () => { try { return globalThis.game.settings.get("flight-plan", "rollOptions") !== false; } catch { return false; } };
@@ -616,13 +625,16 @@ const rollOptionsOn = () => { try { return globalThis.game.settings.get("flight-
 /** rollHelpFor from an actor: its items with uses left, its active effects and Heroic Inspiration. */
 function rollHelpOf(actor, all) {
   if (!rollOptionsOn()) return {};
+  const inspiration = !!actor?.system?.attributes?.inspiration;
+  const effects = arr(actor?.appliedEffects ?? actor?.effects).filter(e => !e.disabled).map(e => e.name);
+  // 0.75.2: most creatures hold no option at all; say so without reading every option (this runs on every bar draw).
+  if (!inspiration && ![...all.map(i => i.name), ...effects].some(n => SOURCES.has(baseName(n)))) return {};
   const items = all.map(i => {
     const max = Number(i.system?.uses?.max) || 0;
     return { name: i.name, uses: { max, value: max ? Number(i.system.uses.value ?? max - (i.system.uses.spent ?? 0)) : 0 } };
   });
-  const effects = arr(actor?.appliedEffects ?? actor?.effects).filter(e => !e.disabled).map(e => e.name);
   const proficient = Object.entries(actor?.system?.skills ?? {}).filter(([, v]) => (v?.value ?? 0) >= 1).map(([k]) => k);
-  return rollHelpFor({ items, effects, inspiration: !!actor?.system?.attributes?.inspiration }, proficient);
+  return rollHelpFor({ items, effects, inspiration }, proficient);
 }
 
 /* ---- Ready (05 section 23) ---- */

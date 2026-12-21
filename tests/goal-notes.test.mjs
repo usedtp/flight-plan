@@ -128,3 +128,14 @@ test("an option for proficient checks shows on goals using a skill the creature 
   assert.match(first("search", actor), /Psi-Bolstered Knack/, "Search can use Perception");
   assert.doesNotMatch(first("study", actor), /Psi-Bolstered Knack/, "Study uses no skill the Guard is proficient in");
 });
+
+test("0.75.2: each roll option is checked once per creature, not once per goal (summarise runs on every bar draw)", async () => {
+  const { ROLL_TRAITS } = await import("../scripts/roll-traits.mjs");
+  const reads = new Map();
+  // The real 2024 options, each counting how often its item names are read.
+  const traits = ROLL_TRAITS.map(t => new Proxy(t, { get(o, k) { if (k === "items") reads.set(o.id, (reads.get(o.id) ?? 0) + 1); return o[k]; } }));
+  const help = GT.rollHelpFor({ items: [{ name: "Luck", uses: { max: 0, value: 0 } }], effects: [], inspiration: true }, [], traits);
+  assert.deepEqual(help.hide, ["Use Heroic Inspiration", "Halfling Luck"], "same answer");
+  const most = Math.max(...reads.values());
+  assert.ok(most <= 3, `an option's items read at most 3 times; most: ${most} (${[...reads].filter(([, n]) => n === most).map(([id]) => id)})`);
+});
