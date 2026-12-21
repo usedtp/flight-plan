@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.74.0
+- Stay safe now offers Disengage to every creature, right after Dodge: characters and the GM's monsters as well as companions and mounts. It plans a move that provokes no Opportunity Attacks, the same as Disengage under Get away > Retreat, which stays, as does Disengage under More.
+
 ## 0.73.0
 - Combat tracker: a new button in the tracker's header, a d20 with a wing each side, shows or hides your own Flight Plan bar, like the bar's X and Shift+F. It is lit while your bar is open. Before combat starts it is greyed and says the bar opens when combat starts; a player with no creature in the fight sees it greyed with the reason. It reads only your own bar, so a player's button shows nothing of the GM's plans.
 

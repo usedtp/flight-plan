@@ -23,7 +23,7 @@ await test("18.0 not shown, not grey: a fighter with a Longsword and no spells",
   assert.deepEqual(labels(tree, "hinder"), ["Grapple", "Shove"]);
   assert.deepEqual(labels(tree, "help"), ["Help", "Protect an ally"]);
   assert.deepEqual(labels(tree, "away"), ["Retreat", "Sneak away"]);
-  assert.deepEqual(labels(tree, "safe"), ["Dodge", "Take cover", "Hide", "Drop prone"]);
+  assert.deepEqual(labels(tree, "safe"), ["Dodge", "Disengage", "Take cover", "Hide", "Drop prone"]); // 0.74.0: Disengage for everyone
   assert.deepEqual(labels(tree, "explore"), ["Search", "Study", "Utilize"]);
   assert.deepEqual(labels(tree, "social"), ["Influence"]);
 });

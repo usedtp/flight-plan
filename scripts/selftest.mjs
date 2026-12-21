@@ -28,7 +28,7 @@ import { registerTurnHooks } from "./turn.mjs";
 import { registerCoachHooks } from "./coach.mjs";
 import { onTraits, registerCreatureHooks, registerCreatureSettings } from "./creatures.mjs";
 import { renderPanel } from "./panel-state.mjs";
-import { hideBarStep, trackerButtonStep, barDrawStep, trackerMarkStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps } from "./selftest-bar.mjs";
+import { hideBarStep, trackerButtonStep, staySafeStep, barDrawStep, trackerMarkStep, buttonSteps, cardSteps, plannerSteps, layoutSteps, approvalSteps } from "./selftest-bar.mjs";
 import { goalSteps } from "./selftest-goal-steps.mjs";
 import { checkCardSteps, rollSteps } from "./selftest-checks.mjs";
 import { holdSteps, escapeArtistStep } from "./selftest-holds.mjs";
@@ -730,6 +730,7 @@ async function suiteSteps(t) {
     await h.resetStep("bar");
     await hideBarStep(t, h);
     await trackerButtonStep(t, h);
+    await staySafeStep(t, h);
     await barDrawStep(t, h);
     await trackerMarkStep(t, h);
     await showSteps(t, h);
