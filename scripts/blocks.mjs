@@ -10,7 +10,7 @@ import { activeCombat, label, origin, speedAdjusters, speedFor, tokenDistance, w
 import { isExpired, speedChanges, SPEED_KINDS, UNTIL } from "./effects.mjs";
 import { sourceItemName } from "./sources.mjs";
 import { baseName } from "./teleport-core.mjs";
-import { AURAS, FREEDOM, freedomFromItems, NO_OA, NO_REACTIONS, OA_DISADVANTAGE, ON_HIT, SPEED_PRESETS, BLOCK_PRESETS } from "./block-traits.mjs";
+import { AURAS, FREEDOM, freedomFromItems, NO_OA, NO_REACTIONS, OA_DISADVANTAGE, ON_HIT, ROLL_PRESETS, SPEED_PRESETS, BLOCK_PRESETS } from "./block-traits.mjs";
 
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 const gmIds = () => ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -277,6 +277,20 @@ export async function applyAlacrity(tokenDoc, positions = [null]) {
 /*  GM bar: Effects                             */
 /* -------------------------------------------- */
 
+/** A named effect that check cards read (Deck of Many Things cards, the Theater die). One of each at a time. */
+export async function addRollEffect(tokenDoc, preset) {
+  const actor = tokenDoc?.actor;
+  if (!actor) return null;
+  const old = Array.from(actor.effects ?? []).filter(e => e.name === preset.effect).map(e => e.id);
+  if (old.length) await actor.deleteEmbeddedDocuments("ActiveEffect", old);
+  const [made] = await actor.createEmbeddedDocuments("ActiveEffect", [{
+    name: preset.effect, img: "icons/svg/dice-target.svg", description: preset.label,
+    ...(preset.seconds ? { duration: { seconds: preset.seconds, startTime: game.time.worldTime } } : {}),
+    flags: { [MODULE_ID]: { rollPreset: preset.id } }
+  }]);
+  return made ?? null;
+}
+
 export async function openEffectsMenu(tokenDoc) {
   const c = activeCombat(tokenDoc.parent);
   const sources = Array.from(c?.combatants ?? []).filter(cb => cb.token).map(cb => `<option value="${cb.token.id}"${cb.id === c.combatant?.id ? " selected" : ""}>${esc(cb.token.name)}</option>`).join("");
@@ -289,6 +303,7 @@ export async function openEffectsMenu(tokenDoc) {
       <option value="oa">No Opportunity Attacks</option><option value="reactions">No Reactions</option>
       <option value="speed">Speed effect</option><option value="noteleport">No teleport (Dimensional Shackles)</option><option value="aura">Spirit Guardians area (this creature is the caster)</option>
       ${BLOCK_PRESETS.map(p => `<option value="${p.id}">${esc(p.label)}</option>`).join("")}
+      ${ROLL_PRESETS.map(p => `<option value="${p.id}">${esc(p.label)}</option>`).join("")}
       <option value="clear">Remove everything Flight Plan set</option></select></label>
     <label>Speed preset <select name="preset"><option value="">Custom</option>${opts(presets)}</select></label>
     <label>Custom Speed <select name="kind">${opts(SPEED_KINDS)}</select></label>
@@ -322,6 +337,8 @@ export async function openEffectsMenu(tokenDoc) {
     return clearEffects(tokenDoc);
   }
   if (r.what === "aura") return chooseDesignated(tokenDoc);
+  const roll = ROLL_PRESETS.find(p => p.id === r.what);
+  if (roll) return addRollEffect(tokenDoc, roll);
   const ready = BLOCK_PRESETS.find(p => p.id === r.what);
   if (ready) return addBlock(tokenDoc, ready.block, ready.label, timing(tokenDoc, ready.until, { source }));
   if (r.what !== "speed") return addBlock(tokenDoc, r.what, "GM", timing(tokenDoc, r.until, { source, rounds: r.rounds }));

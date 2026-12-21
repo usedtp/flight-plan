@@ -10,7 +10,7 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { cardContent, postCard } from "./cards.mjs";
 import { activeCombat, label, tokenDistance, turnKey } from "./tokens.mjs";
 import { traitById } from "./roll-traits.mjs";
-import { addAmount, applyOption, autoAdvantage, autoBonusFor, autoDisadvantage, floorFor, optionsFor, penaltiesFor, poolItem, raiseTotal, replacedKept } from "./roll-options.mjs";
+import { addAmount, applyOption, autoAdvantage, autoBonusesFor, autoDisadvantage, floorFor, optionsFor, penaltiesFor, poolItem, raiseTotal, replacedKept } from "./roll-options.mjs";
 import { markReaction, reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
 import { fearInSight } from "./fear.mjs";
@@ -33,10 +33,11 @@ const whisperFor = tokenDoc => game.users.filter(u => u.isGM || tokenDoc.testUse
 export function holderOf(actor, tokenDoc = actor?.token ?? null) {
   const items = Array.from(actor?.items ?? [], i => {
     const max = Number(i.system?.uses?.max) || 0;
-    return { id: i.id, name: i.name, uses: { max, value: max ? Number(i.system.uses.value ?? max - (i.system.uses.spent ?? 0)) : 0 } };
+    return { id: i.id, name: i.name, worn: isWorn(i), uses: { max, value: max ? Number(i.system.uses.value ?? max - (i.system.uses.spent ?? 0)) : 0 } };
   });
   const active = Array.from(actor?.appliedEffects ?? actor?.effects ?? []).filter(e => !e.disabled);
   const effects = active.map(e => e.name);
+  const changeKeys = active.flatMap(e => Array.from(e.system?.changes ?? e.changes ?? [], c => c.key));
   const numeric = active.filter(e => (e.system?.changes ?? e.changes ?? []).length).map(e => e.name);
   const spent = active.filter(e => e.flags?.[MODULE_ID]?.saveUsed).map(e => e.name);
   const combat = activeCombat(tokenDoc?.parent);
@@ -46,7 +47,8 @@ export function holderOf(actor, tokenDoc = actor?.token ?? null) {
     .filter(t => t.id !== tokenDoc.id && t.actor && !t.hidden)
     .map(t => ({
       friendly: t.disposition === tokenDoc.disposition, distance: tokenDistance(tokenDoc, t),
-      items: Array.from(t.actor.items, i => i.name), effects: Array.from(t.actor.appliedEffects ?? t.actor.effects ?? [], e => e.name)
+      items: Array.from(t.actor.items, i => i.name), effects: Array.from(t.actor.appliedEffects ?? t.actor.effects ?? [], e => e.name),
+      worn: Array.from(t.actor.items).filter(isWorn).map(i => i.name), levels: classLevels(t.actor)
     }));
   // Familiar Friend: a friendly creature within 5 ft named or typed as a familiar.
   const familiarNear = near.some(n => n.friendly && n.distance <= 5)
@@ -54,10 +56,17 @@ export function holderOf(actor, tokenDoc = actor?.token ?? null) {
       && /familiar/i.test(`${t.name} ${t.actor?.name ?? ""}`) && tokenDistance(tokenDoc, t) <= 5);
   return {
     items, effects, numeric, spent, near, roundUsed, familiarNear, str: Number(actor?.system?.abilities?.str?.value) || 0,
+    changeKeys, statuses: Array.from(actor?.statuses ?? []), dawnUsed: actor?.getFlag?.(MODULE_ID, "dawnUsed") ?? [],
     intMod: Number(actor?.system?.abilities?.int?.mod) || 0, prof: Number(actor?.system?.attributes?.prof) || 0,
     flags: actor?.flags?.dnd5e ?? {}, inspiration: hasInspiration(actor)
   };
 }
+
+/** An item counts as worn or held: equipped when it can be, and attuned when it needs it. */
+export const isWorn = i => i?.system?.equipped !== false && (i?.system?.attunement !== "required" || !!i.system.attuned);
+
+/** Class levels by class identifier: { paladin: 17 }. */
+const classLevels = actor => Object.fromEntries(Object.entries(actor?.classes ?? {}).map(([k, c]) => [k, Number(c.system?.levels) || 0]));
 
 /** The creature a card is about, as the roll options read it (type, items, effects, damage types). */
 export const sourceOf = (tokenDoc, damageTypes = []) => ({
@@ -264,8 +273,11 @@ export async function applyResult(msg) {
     notes.push(`${floor.label}: the d20 counts as ${floor.min}.`);
   }
   const actor = tokenDoc?.actor;
-  const autoBonus = rollOptionsOn() && actor ? autoBonusFor(checkContext(check, actor), holderOf(actor, tokenDoc)) : 0;
-  if (autoBonus) { total += autoBonus; notes.push(`Proficiency bonus added: +${autoBonus}.`); }
+  for (const b of rollOptionsOn() && actor ? autoBonusesFor(checkContext(check, actor), holderOf(actor, tokenDoc)) : []) {
+    if (!b.value) continue;
+    total += b.value;
+    notes.push(`${b.label}: ${b.value > 0 ? "+" : ""}${b.value}.`);
+  }
   for (const trait of rollOptionsOn() ? penaltiesFor(checkContext(check, actor), holderOf(actor, tokenDoc)) : []) {
     const value = await showRoll(trait.die, trait.label, actor);
     total -= value;
@@ -284,6 +296,12 @@ export async function applyResult(msg) {
   check.result = { total, success: total >= check.dc, by: "roll", d20 };
   record("check.roll", { token: check.tokenUuid, purpose: check.purpose, total, card: message.id });
   await save(message, check);
+}
+
+/** dnd5e.restCompleted: a rest that starts a new day brings back what lasts until the next dawn (Luck Blade). */
+export async function onRestCompleted(actor, result, config) {
+  if (!(result?.newDay ?? config?.newDay) || !actor?.getFlag?.(MODULE_ID, "dawnUsed")) return;
+  await actor.unsetFlag(MODULE_ID, "dawnUsed");
 }
 
 /** Staggered: the next save is the only one it weighs on; the effect stays for its Opportunity Attack part. */
@@ -314,6 +332,7 @@ async function dieFor(trait, actor) {
     const size = await askNumber(trait.label, "Die size (6, 8, 10 or 12)", 4, 12);
     return size ? `1d${size}` : null;
   }
+  if (trait.die === "theater") return theaterDie(actor);
   if (trait.die !== "bardic" && trait.die !== "bardicOwn") return trait.die;
   let bard = actor;
   if (trait.die === "bardic") {
@@ -323,6 +342,12 @@ async function dieFor(trait, actor) {
   const die = bard?.system?.scale?.bard?.inspiration?.die;
   return die ? `1${String(die).replace(/^\d+/, "")}` : "1d6";
 }
+
+/** DMG Bastion Theater: the Theater die is a d6, a d8 from level 13 and a d10 from level 17. */
+export const theaterDie = actor => {
+  const level = Number(actor?.system?.details?.level) || 0;
+  return level >= 17 ? "1d10" : level >= 13 ? "1d8" : "1d6";
+};
 
 const bonusFor = (trait, actor) => {
   if (trait.bonus === "fighterLevel") return Number(actor.classes?.fighter?.system?.levels) || 0;
@@ -380,6 +405,7 @@ export async function useOption(message, traitId, byUuid) {
     await actor.setFlag(MODULE_ID, "roundUsed", { round, ids: [...(prior?.round === round ? prior.ids : []), trait.id] });
   }
   if (pool && !wasted) await spend(actor, pool.id, 1);
+  if (trait.perDawn) await actor.setFlag(MODULE_ID, "dawnUsed", [...(actor.getFlag(MODULE_ID, "dawnUsed") ?? []), trait.id]);
   if (trait.consumeEffect) {
     const effect = Array.from(actor.appliedEffects ?? actor.effects ?? []).find(e => trait.effects.includes(e.name));
     await effect?.delete?.();

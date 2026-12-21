@@ -30,7 +30,7 @@ import { onTurnEndSpaces, undoProne } from "./spaces.mjs";
 import { clearReaction, markTracker, onAttackRoll, onReactionActivity, onReactionMessage } from "./reaction.mjs";
 import { markPlans, onPlanChange } from "./plan-mark.mjs";
 import { gravity, surge, answerAllow, clearOverride, onAllowRequest, onOtherMove, setOverride, getOverride } from "./override.mjs";
-import { accept, applyAccept, applyCheckOption, applyResult, decide, resolveNow, rollCheck, setMode, useOption } from "./checks.mjs";
+import { accept, applyAccept, applyCheckOption, applyResult, decide, onRestCompleted, resolveNow, rollCheck, setMode, useOption } from "./checks.mjs";
 import { applyAlacrity, chooseDesignated, confirmHit, expireEffects, onAuraActivity, onAuraMessage, onHitMessage, onHitRoll, clearEffects } from "./blocks.mjs";
 import { executePlan, isBusy, resolvePause, running } from "./execute.mjs";
 import { getPlan } from "./plan.mjs";
@@ -495,6 +495,7 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("dnd5e.postUseActivity", onAuraActivity);
   hook("dnd5e.postUseActivity", onCompelActivity);
   hook("dnd5e.rollSavingThrow", onSaveRoll);
+  hook("dnd5e.restCompleted", onRestCompleted);
   hook("dnd5e.postUseActivity", onHoldActivity);
   hook("dnd5e.rollAttackV2", onHideAttackRoll);
   hook("dnd5e.postUseActivity", onHideCast);

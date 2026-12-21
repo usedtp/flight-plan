@@ -6,15 +6,22 @@ import { ROLL_TRAITS } from "./roll-traits.mjs";
 import { baseName } from "./teleport-core.mjs";
 
 const norm = s => baseName(s);
-export const findItem = (who, names = []) => who.items?.find(i => names.some(n => norm(n) === norm(i.name))) ?? null;
+export const findItem = (who, names = [], { worn = false } = {}) =>
+  who.items?.find(i => names.some(n => norm(n) === norm(i.name)) && (!worn || i.worn !== false)) ?? null;
 const hasEffect = (who, names = []) => names.some(n => (who.effects ?? []).some(e => norm(e) === norm(n)));
 const hasName = (list = [], names = []) => names.some(n => list.some(x => norm(x) === norm(n)));
 
-/** Is there a friendly creature within the aura's range with its item or effect? The holder's own count too. */
+/** The aura's range for a creature: a longer one from a class level (Holy Avenger: 30 ft for a level 17 Paladin). */
+const auraRange = (aura, levels = {}) => (aura.longer && (Number(levels[aura.longer.cls]) || 0) >= aura.longer.level ? aura.longer.range : aura.range);
+
+/**
+ * Is there a friendly creature within the aura's range with its item or effect? The holder's own count too.
+ * aura.worn: the item counts only equipped (and attuned when it needs it); near creatures list those in `worn`.
+ */
 function auraHeld(aura, holder) {
-  if ((aura.items && findItem(holder, aura.items)) || (aura.effects && hasEffect(holder, aura.effects))) return true;
-  return (holder.near ?? []).some(n => n.friendly && n.distance <= aura.range
-    && (hasName(n.items, aura.items) || hasName(n.effects, aura.effects)));
+  if ((aura.items && findItem(holder, aura.items, { worn: aura.worn })) || (aura.effects && hasEffect(holder, aura.effects))) return true;
+  return (holder.near ?? []).some(n => n.friendly && n.distance <= auraRange(aura, n.levels)
+    && (hasName(aura.worn ? n.worn : n.items, aura.items) || hasName(n.effects, aura.effects)));
 }
 
 /** The item whose uses pay for this option, or null when there is no counter. */
@@ -26,6 +33,9 @@ export function poolItem(trait, holder) {
 /** Does this creature have the option at all (and something left to pay with)? */
 export function holds(trait, holder) {
   if (trait.inspiration) return !!holder.inspiration;
+  if (trait.notStatuses && trait.notStatuses.some(st => (holder.statuses ?? []).includes(st))) return false;
+  if (trait.perDawn && (holder.dawnUsed ?? []).includes(trait.id)) return false;
+  if (trait.needsChange && !(holder.changeKeys ?? []).includes(trait.needsChange)) return false;
   if (trait.flag && holder.flags?.[trait.flag]) return false;
   if (trait.oncePerRound && (holder.roundUsed ?? []).includes(trait.id)) return false;
   if (trait.needsEffects && !hasEffect(holder, trait.needsEffects)) return false;
@@ -34,7 +44,7 @@ export function holds(trait, holder) {
   // The condition is on the card's source, not on the roller: fits() already checked it.
   if ((trait.casterItems || trait.casterEffects) && !trait.items && !trait.effects) return true;
   const starts = trait.effectStarts && (holder.effects ?? []).some(e => norm(e).startsWith(norm(trait.effectStarts)));
-  const item = trait.items ? findItem(holder, trait.items) : null;
+  const item = trait.items ? findItem(holder, trait.items, { worn: trait.worn }) : null;
   if (!item && !starts && !(trait.effects && hasEffect(holder, trait.effects))) return false;
   const pool = poolItem(trait, holder);
   if (trait.needsUses && !pool) return false;
@@ -46,6 +56,7 @@ function fits(trait, check) {
   if (trait.keys && !trait.keys.includes(check.roll.key)) return false;
   if (trait.abilities && !trait.abilities.includes(check.ability ?? check.roll.key)) return false;
   if (trait.purposes && !trait.purposes.includes(check.purpose)) return false;
+  if (trait.notPurposes && trait.notPurposes.includes(check.purpose)) return false;
   if (trait.proficient && !check.proficient) return false;
   // The creature the card is about (the caster, the hider): its type, items and effects.
   const source = check.source;
@@ -116,10 +127,13 @@ export function addAmount(trait, owner) {
   return typeof trait.die === "number" ? trait.die : null;
 }
 
-/** Automatic flat bonus on the roller (Steel Bond: proficiency bonus). */
-export const autoBonusFor = (check, roller, list = ROLL_TRAITS) => list
+/** Automatic flat bonuses on the roller, each with its label: [{label, value}] (Steel Bond: proficiency bonus; a penalty is negative). */
+export const autoBonusesFor = (check, roller, list = ROLL_TRAITS) => list
   .filter(t => t.kind === "autoBonus" && fits(t, check) && holds(t, roller))
-  .reduce((sum, t) => sum + (t.bonus === "prof" ? Number(roller.prof) || 0 : Number(t.bonus) || 0), 0);
+  .map(t => ({ label: t.label ?? "Proficiency bonus added", value: t.bonus === "prof" ? Number(roller.prof) || 0 : Number(t.bonus) || 0 }));
+
+/** Automatic flat bonus on the roller, summed. */
+export const autoBonusFor = (check, roller, list = ROLL_TRAITS) => autoBonusesFor(check, roller, list).reduce((sum, b) => sum + b.value, 0);
 
 /** Indomitable Might: {total, line}; line is null when nothing changed. roller.str is the Strength score. */
 export function raiseTotal(check, roller, total, list = ROLL_TRAITS) {
