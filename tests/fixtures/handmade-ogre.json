@@ -1,6 +1,0 @@
-{
- "name": "Ogre",
- "type": "npc",
- "system": { "abilities": { "int": { "value": 5 }, "wis": { "value": 7 } }, "attributes": { "hp": { "value": 68, "max": 68 } } },
- "items": [{ "name": "Greatclub", "type": "weapon", "system": { "equipped": true } }]
-}
