@@ -23,6 +23,8 @@
 
 import { standUpCost } from "./geometry.mjs";
 import { featureAbilities, mastered, masteryAbilities } from "./abilities-core.mjs";
+import { holds } from "./roll-options.mjs";
+import { ROLL_TRAITS } from "./roll-traits.mjs";
 
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
@@ -548,7 +550,79 @@ export function stepsFor(goal, choice = null, spell = null, summary = null) {
   if (!goalById(goal)) return [];
   let steps = (STEPS[goal] ?? (() => [step("rest", "Rest of turn")]))(choice, spell, summary);
   if (summary?.canReady && readyAllowed(goal, spell) && choice !== "sharedDistraction") steps = withWhen(goal, steps);
-  return commanded(goal, summary) ? [step("order", COMMAND), ...steps] : steps;
+  steps = commanded(goal, summary) ? [step("order", COMMAND), ...steps] : steps;
+  return withNotes(goal, steps, summary);
+}
+
+/* ---- 0.75.0: class features and roll options on the goals (B127, B43) ---- */
+
+/** Class features that change how a goal is planned: [goal, feature, note]. The note follows the goal's first step. */
+const FEATURE_NOTES = [
+  ["attack", "steady aim", s => (hasFeature(s.features, "roving aim")
+    ? "Steady Aim: Bonus Action for Advantage if you haven't moved this turn"
+    : "Steady Aim: Bonus Action for Advantage if you haven't moved this turn; Speed 0 after")],
+  ["retreat", "fleet step", () => "Fleet Step: Step of the Wind right after another Bonus Action"],
+  ["movement", "fleet step", () => "Fleet Step: Step of the Wind right after another Bonus Action"],
+  ["movement", "trickster's transposition", () => "Trickster's Transposition: move your illusion (Bonus Action) and swap places with it"],
+  ["movement", "cloak of shadows", () => "Cloak of Shadows: while shrouded, through occupied spaces as Difficult Terrain"],
+  ["sneakAway", "cloak of shadows", () => "Cloak of Shadows: while shrouded, Invisible and through occupied spaces"]
+];
+const hasFeature = (list, name) => (list ?? []).some(n => norm(n).replace(/’/g, "'").replace(/\s*\(.*\)$/, "") === name);
+
+/** The goal's first step carries its class feature notes and the roll options this creature has for the goal's check. */
+function withNotes(goal, steps, summary) {
+  if (!summary || !steps.length) return steps;
+  const notes = FEATURE_NOTES.filter(([g, name]) => g === goal && hasFeature(summary.features, name)).map(([, , text]) => text(summary));
+  const help = summary.rollHelp?.[goal] ?? [];
+  if (help.length) notes.push(`On the roll: ${help.length > 3 ? `${help.slice(0, 3).join(", ")} and ${help.length - 3} more` : help.join(", ")}`);
+  return notes.length ? [{ ...steps[0], label: [steps[0].label, ...notes].join(" · ") }, ...steps.slice(1)] : steps;
+}
+
+/** The skills each goal's check can use (2024 PHB), with their abilities. */
+const ROLL_GOALS = {
+  hide: ["ste"], sneakAway: ["ste"], escape: ["ath", "acr"], search: ["ins", "med", "prc", "sur"],
+  study: ["arc", "his", "inv", "nat", "rel"], influence: ["ani", "dec", "itm", "prf", "per"]
+};
+const SKILL_ABILITY = { ste: "dex", acr: "dex", ath: "str", ins: "wis", med: "wis", prc: "wis", sur: "wis", ani: "wis",
+  arc: "int", his: "int", inv: "int", nat: "int", rel: "int", dec: "cha", itm: "cha", prf: "cha", per: "cha" };
+const AUTOMATIC = ["floor", "penalty", "autoAdvantage", "autoDisadvantage", "totalFloor", "autoBonus"];
+
+/**
+ * The roll options (roll-traits.mjs) this creature could use on each goal's check, by their short names. Only options
+ * it holds itself, with uses left; those that hang on the card's source or a place (auras, purposes) are left to the card.
+ * holder: { items: [{name, uses: {max, value}}], effects: [names], inspiration }; proficient: skill keys.
+ */
+export function rollHelpFor(holder, proficient = [], traits = ROLL_TRAITS) {
+  const out = {};
+  for (const [goal, skills] of Object.entries(ROLL_GOALS)) {
+    const abilities = skills.map(k => SKILL_ABILITY[k]);
+    const names = traits.filter(t => !AUTOMATIC.includes(t.kind) && !(t.other && !t.self) && t.types?.includes("skill")
+      && (t.items || t.effects || t.inspiration)
+      && !t.aura && !t.purposes && !t.familiarNear && !t.fromTypes && !t.casterItems && !t.casterEffects && !t.damageTypes
+      && (!t.keys || t.keys.some(k => skills.includes(k)))
+      && (!t.abilities || t.abilities.some(a => abilities.includes(a)))
+      && (!t.proficient || skills.some(k => proficient.includes(k)))
+      && holds(t, holder))
+      .map(t => String(t.label).split(":")[0].trim());
+    const unique = [...new Set(names)];
+    if (unique.length) out[goal] = unique;
+  }
+  return out;
+}
+
+/** The world setting "Check card roll options": off, no roll options anywhere (checks.mjs reads it the same way). */
+const rollOptionsOn = () => { try { return globalThis.game.settings.get("flight-plan", "rollOptions") !== false; } catch { return false; } };
+
+/** rollHelpFor from an actor: its items with uses left, its active effects and Heroic Inspiration. */
+function rollHelpOf(actor, all) {
+  if (!rollOptionsOn()) return {};
+  const items = all.map(i => {
+    const max = Number(i.system?.uses?.max) || 0;
+    return { name: i.name, uses: { max, value: max ? Number(i.system.uses.value ?? max - (i.system.uses.spent ?? 0)) : 0 } };
+  });
+  const effects = arr(actor?.appliedEffects ?? actor?.effects).filter(e => !e.disabled).map(e => e.name);
+  const proficient = Object.entries(actor?.system?.skills ?? {}).filter(([, v]) => (v?.value ?? 0) >= 1).map(([k]) => k);
+  return rollHelpFor({ items, effects, inspiration: !!actor?.system?.attributes?.inspiration }, proficient);
 }
 
 /* ---- Ready (05 section 23) ---- */
@@ -738,7 +812,7 @@ export function summarise(actor, ctx = {}) {
     steed: ctx.helper === "controlledMount" ? steedOf(all, actor?.system?.details?.type?.value) : null,
     name: actor?.name ?? "", kind: actor?.type ?? "npc",
     conditions: arr(actor?.statuses).map(norm), concentratingOn: effect ? String(effect.name).replace(/^concentrating:\s*/i, "") || null : null,
-    spells, items, features, bonusAttacks, grappleAttacks, nick, special,
+    spells, items, features, bonusAttacks, grappleAttacks, nick, special, rollHelp: rollHelpOf(actor, all),
     utility: all.filter(i => ["consumable", "loot", "tool", "equipment", "weapon"].includes(i.type) && !arr(i.system?.properties).includes("mgc")
       && Object.values(GEAR).some(use => use[norm(i.name)])).map(i => i.name),
     creatures: ctx.creatures ?? [], illusions: ctx.illusions ?? [], inMaze: !!ctx.inMaze, doorNear: !!ctx.doorNear,
