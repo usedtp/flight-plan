@@ -1,0 +1,222 @@
+// B67 30F: the GM's NPC style and suggestion on the bar (05f 30.15, 30.16): reading the fight, the marks and the style menu.
+// The rules themselves are tests/npc.test.mjs. Run: node --test --test-reporter=spec tests/npc-bar.test.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { flightWorld, GRID, MODULE } from "./support/world.mjs";
+
+const env = flightWorld();
+const N = await import("../scripts/npc.mjs");
+const C = await import("../scripts/coach.mjs");
+const { summaryFor } = await import("../scripts/goal-scene.mjs");
+const FIX = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
+C.registerCoachSettings(() => {});
+
+const clone = o => structuredClone(o);
+let scene, combat;
+/** A fresh fight: each entry [key in the fixture, token id, col, row, { disposition, name }]. The first one's turn. */
+function fight(entries) {
+  for (const s of Array.from(globalThis.game.scenes ?? [])) s.delete?.();
+  scene = env.gridScene();
+  combat = env.combatOn(scene);
+  const made = entries.map(([key, id, col, row, o = {}]) => {
+    const data = clone(FIX[key]);
+    const npc = data.type === "npc";
+    const t = env.mover(scene, { id, x: col * GRID, y: row * GRID, disposition: npc ? -1 : 1, owner: !npc, name: o.name ?? data.name, actor: data, ...o });
+    combat.join(t);
+    return t;
+  });
+  combat.turnOf(made[0]);
+  env.setSetting("npcStyles", {});
+  env.setSetting("npcSuggest", true);
+  globalThis.game.user = globalThis.game.users.get("gm");
+  return made;
+}
+const view = t => { const s = summaryFor(t); return N.npcView(t, s, C.coachView(t, s).tree); };
+
+test("30.15 settings: npcStyles is a world object, npcSuggest is on by default and shows in the settings", () => {
+  const def = key => env.settingDefs.get(`${MODULE}.${key}`) ?? env.settingDefs.get(key);
+  assert.equal(def("npcStyles").type, Object);
+  assert.deepEqual(def("npcStyles").default, {});
+  assert.equal(def("npcStyles").scope, "world");
+  assert.equal(def("npcStyles").config, false, "set from the bar, not the settings window");
+  assert.equal(def("npcSuggest").default, true);
+  assert.equal(def("npcSuggest").scope, "world");
+  assert.equal(def("npcSuggest").config, true);
+});
+
+test("30.16 on the wolf's turn the GM bar suggests Attack with its Pack style line", () => {
+  const [wolf] = fight([["wolf", "wolf", 5, 2], ["wolf", "wolf2", 3, 2, { name: "Wolf 2" }], ["fighter", "ft", 2, 2]]);
+  const v = view(wolf);
+  assert.equal(v.style, "pack");
+  assert.equal(v.goal, "attack");
+  assert.equal(v.line, "Pack style: Int 3, Wis 12");
+  assert.equal(v.kind, "Compendium.dnd5e.monsters24.Actor.testwolf0000000", "the compendium source is the kind");
+  assert.equal(v.name, "Wolf");
+});
+
+test("30.16 the suggestion is only for the GM, an NPC, its turn, and with the setting on", () => {
+  const [wolf, wolf2, ft] = fight([["wolf", "wolf", 5, 2], ["wolf", "wolf2", 3, 2], ["fighter", "ft", 2, 2]]);
+  assert.ok(N.suggestsFor(wolf));
+  assert.equal(N.suggestsFor(wolf2), false, "not its turn");
+  combat.turnOf(ft);
+  assert.equal(N.suggestsFor(ft), false, "a character never gets one");
+  combat.turnOf(wolf);
+  env.setSetting("npcSuggest", false);
+  assert.equal(N.suggestsFor(wolf), false, "turned off");
+  assert.equal(view(wolf), null);
+  env.setSetting("npcSuggest", true);
+  globalThis.game.user = globalThis.game.users.get("p1");
+  assert.equal(N.suggestsFor(wolf), false, "a player never sees it");
+  assert.equal(N.npcAim(wolf, "attack"), null, "nor its target");
+  globalThis.game.user = globalThis.game.users.get("gm");
+});
+
+test("30.16 a Legendary row opens the NPC's bar with its suggestion, until the turn changes", () => {
+  const [wolf, wolf2, ft] = fight([["wolf", "wolf", 5, 2], ["wolf", "wolf2", 3, 2], ["fighter", "ft", 2, 2]]);
+  combat.turnOf(ft);
+  assert.equal(N.suggestsFor(wolf2), false);
+  N.legendaryOpened(wolf2.id);
+  assert.ok(N.suggestsFor(wolf2), "opened from its Legendary row");
+  assert.equal(N.suggestsFor(wolf), false, "only that creature");
+  combat.round += 1;
+  assert.equal(N.suggestsFor(wolf2), false, "the next turn ends it");
+  void wolf;
+});
+
+test("30.16 target: the wolf goes for the fighter next to Wolf 2, with the Pack Tactics reason; only on Attack", () => {
+  const [wolf] = fight([["wolf", "wolf", 5, 2], ["wolf", "wolf2", 3, 2, { name: "Wolf 2" }], ["fighter", "ft", 2, 2], ["wizard", "wiz", 6, 2]]);
+  assert.deepEqual(N.npcAim(wolf, "attack"), { tokenId: "ft", reason: "Pack Tactics: Wolf 2 is next to it (Advantage)" });
+  assert.equal(N.npcAim(wolf, "retreat"), null, "no target mark on a goal without enemy targets");
+});
+
+test("30.16 target: an enemy out of reach after a full move, or down, is never suggested", () => {
+  const [captain, wiz] = fight([["captain", "cap", 0, 0], ["wizard", "wiz", 15, 0]]);
+  assert.equal(N.npcAim(captain, "attack"), null, "75 ft away: out of 30 ft Speed plus 5 ft reach");
+  wiz.x = 7 * GRID;
+  assert.deepEqual(N.npcAim(captain, "attack"), { tokenId: "wiz", reason: "alone" }, "35 ft: in reach after its move");
+  wiz.actor.system.attributes.hp.value = 0;
+  assert.equal(N.npcAim(captain, "attack"), null, "down");
+});
+
+test("30.16 enemy facts: distance, Bloodied, alone, concentrating, AC and the NPC's allies next to it", () => {
+  const [wolf, , ft, wiz] = fight([["wolf", "wolf", 5, 2], ["wolf", "wolf2", 3, 2, { name: "Wolf 2" }], ["fighter", "ft", 2, 2], ["wizard", "wiz", 2, 3]]);
+  wiz.actor.concentration = { effects: new Set([{ name: "Concentrating: Web" }]) };
+  ft.actor.system.attributes.hp.value = 15;
+  const ctx = { combat, feet: 40, reach: 5 };
+  const f = N.enemyFacts(wolf, ft, ctx);
+  assert.deepEqual([f.distance, f.reach, f.bloodied, f.alone, f.ac], [15, true, true, false, 18]);
+  assert.deepEqual(f.npcAlliesNear, [{ name: "Wolf 2", incapacitated: false }]);
+  const w = N.enemyFacts(wolf, wiz, ctx);
+  assert.deepEqual([w.concentrating, w.alone, w.bloodied], ["Web", false, false]);
+  wiz.x = 9 * GRID; wiz.y = 9 * GRID;
+  const far = N.enemyFacts(wolf, wiz, { ...ctx, feet: 0 });
+  assert.deepEqual([far.alone, far.reach, far.npcAlliesNear], [true, false, []]);
+});
+
+test("30.16 flee: a Bloodied wolf whose pack is mostly down, with no enemy down, is suggested Retreat", () => {
+  const [wolf, w2, w3] = fight([["wolf", "wolf", 5, 2], ["wolf", "w2", 3, 2], ["wolf", "w3", 9, 9], ["wolf", "w4", 9, 7], ["fighter", "ft", 2, 2]]);
+  wolf.actor.system.attributes.hp.value = 5;
+  w2.actor.system.attributes.hp.value = 0;
+  w3.actor.system.attributes.hp.value = 0;
+  const s = N.fleeState(wolf, "pack", 12);
+  assert.deepEqual([s.hurt, s.alliesDown, s.alliesTotal, s.enemiesDown, s.frightened], ["Bloodied", 2, 3, 0, false]);
+  const v = view(wolf);
+  assert.equal(v.goal, "retreat");
+  assert.equal(v.line, "Pack style: Int 3, Wis 12, likely to flee (DMG), or DC 10 Wisdom save");
+});
+
+test("30.16 special: the Hell Hound's ready Fire Breath catching two enemies is suggested; one enemy is not worth it", () => {
+  const [hound] = fight([["hound", "hh", 2, 2], ["fighter", "ft", 3, 2], ["wizard", "wiz", 3, 3]]);
+  const s = summaryFor(hound);
+  assert.deepEqual(s.special.map(x => x.name), ["Fire Breath"]);
+  assert.equal(N.specialBest(hound, s), 2);
+  assert.equal(view(hound).goal, "special");
+  hound.actor.items.find(i => i.name === "Fire Breath").system.uses.spent = 1;
+  assert.equal(view(hound).goal, "attack", "spent: not recharged");
+});
+
+test("30.16 special: an area placed at range is counted from where it lands, not from the creature", () => {
+  const [hound] = fight([["hound", "hh", 0, 0], ["fighter", "ft", 20, 0], ["wizard", "wiz", 20, 1]]);
+  const burst = hound.actor.items.find(i => i.name === "Fire Breath").system.activities[0];
+  Object.assign(burst, { range: { units: "ft", value: 60 }, target: { template: { type: "sphere", size: "10" } } });
+  assert.equal(N.specialBest(hound, summaryFor(hound)), 2, "100 ft off: a move of 50 ft and a 60 ft range reach them");
+});
+
+test("30.16 special: with the wizard far off, the breath catches one and the Hell Hound attacks", () => {
+  const [hound] = fight([["hound", "hh", 2, 2], ["fighter", "ft", 3, 2], ["wizard", "wiz", 15, 15]]);
+  assert.equal(N.specialBest(hound, summaryFor(hound)), 1);
+  assert.equal(view(hound).goal, "attack");
+});
+
+test("30.15 leader: an ally feature makes a Leader; with no bar row for it the suggestion goes on to Attack", () => {
+  const [cmd] = fight([["commander", "bc", 2, 2], ["fighter", "ft", 3, 2]]);
+  assert.equal(N.npcFacts(cmd).helpsAllies, true);
+  const v = view(cmd);
+  assert.equal(v.style, "leader");
+  assert.equal(N.allyGoal(cmd, C.coachView(cmd, summaryFor(cmd)).tree, summaryFor(cmd)), null);
+  assert.equal(v.goal, "attack");
+});
+
+test("30.15 facts: same-name allies in the combat, mindless type and a kind by name with no compendium source", () => {
+  const [zombie] = fight([["zombie", "z1", 2, 2], ["zombie", "z2", 9, 2], ["zombie", "z3", 9, 4], ["zombie", "z4", 9, 6], ["fighter", "ft", 3, 2]]);
+  const f = N.npcFacts(zombie);
+  assert.deepEqual([f.kind, f.type, f.int, f.wis, f.sameName], ["Zombie", "undead", 3, 6, 3]);
+  assert.equal(view(zombie).style, "mindless", "Mindless comes before Pack by numbers");
+});
+
+test("30.15 the GM picks Cunning for the wolf's kind; Auto goes back to Pack", async () => {
+  const [wolf] = fight([["wolf", "wolf", 5, 2], ["wolf", "wolf2", 3, 2], ["fighter", "ft", 2, 2]]);
+  const kind = N.npcKind(wolf.actor);
+  await N.pickStyle(wolf, "cunning");
+  assert.deepEqual(globalThis.game.settings.get(MODULE, "npcStyles"), { [kind]: "cunning" });
+  assert.equal(view(wolf).line, "Cunning style: Int 3, Wis 12");
+  await N.pickStyle(wolf, "auto");
+  assert.deepEqual(globalThis.game.settings.get(MODULE, "npcStyles"), {});
+  assert.equal(view(wolf).style, "pack");
+});
+
+/** A stand-in for the drawn bar: buttons found by data-fp, each keeping its click listeners. */
+function barOf(html) {
+  const buttons = [...html.matchAll(/data-fp="(npcstyle|npcstyle-pick)"(?: data-style="(\w+)")?/g)].map(m => ({
+    fp: m[1], dataset: { style: m[2] }, on: [], addEventListener(type, fn) { this.on.push(fn); },
+    async click() { const ev = { stopped: false, stopPropagation() { this.stopped = true; } }; for (const fn of this.on) await fn(ev); return ev; }
+  }));
+  return { buttons, querySelectorAll: sel => buttons.filter(b => sel.includes(`=${b.fp}]`)) };
+}
+
+test("30.15 marks and menu: the style words open the menu without starting the goal; a pick saves the kind's style", async () => {
+  const [wolf] = fight([["wolf", "wolf", 5, 2], ["wolf", "wolf2", 3, 2, { name: "Wolf 2" }], ["fighter", "ft", 2, 2]]);
+  const v = view(wolf);
+  const mark = N.goalMark(v, "attack");
+  assert.equal(N.goalMark(v, "dodge"), null, "only the suggested goal");
+  assert.equal(N.goalMark(null, "attack"), null);
+  assert.equal(mark.cls, " fp-suggested");
+  assert.match(mark.mark, /data-fp="suggest"/);
+  assert.match(mark.line, /data-fp="npcstyle"[^>]*>Pack style: Int 3, Wis 12</);
+  const aim = N.aimMark(N.npcAim(wolf, "attack"), "ft");
+  assert.deepEqual([/data-fp="suggest"/.test(aim.mark), aim.line], [true, "Pack Tactics: Wolf 2 is next to it (Advantage)"]);
+  assert.equal(N.aimMark(N.npcAim(wolf, "attack"), "wolf2"), null, "only the suggested target");
+  assert.equal(N.styleMenu(v), "", "closed");
+
+  let redraws = 0;
+  const words = barOf(mark.line);
+  N.wireNpc(words, wolf, () => { redraws++; });
+  const ev = await words.buttons[0].click();
+  assert.ok(ev.stopped, "the goal button under the words is not pressed");
+  assert.equal(redraws, 1);
+  const menu = N.styleMenu(v);
+  assert.deepEqual([...menu.matchAll(/data-style="(\w+)"/g)].map(m => m[1]), ["auto", "mindless", "instinct", "pack", "cunning", "leader"]);
+  assert.match(menu, /class="fp-on" data-fp="npcstyle-pick" data-style="pack"/, "the style now is pressed");
+
+  const picks = barOf(menu);
+  N.wireNpc(picks, wolf, () => { redraws++; });
+  await picks.buttons.find(b => b.dataset.style === "cunning").click();
+  await env.settle();
+  assert.equal(globalThis.game.settings.get(MODULE, "npcStyles")[N.npcKind(wolf.actor)], "cunning");
+  assert.equal(N.styleMenu(view(wolf)), "", "the pick closes the menu");
+  assert.equal(redraws, 2);
+  await words.buttons[0].click();
+  await words.buttons[0].click();
+  assert.equal(N.styleMenu(view(wolf)), "", "pressed twice: closed again");
+});

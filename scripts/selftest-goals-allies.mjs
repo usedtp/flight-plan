@@ -643,6 +643,82 @@ export async function allySteps(t, h, g) {
     }
   });
 
+  /* ---- 05f 30.15, 30.16 (30F): the GM's NPC style and suggestion ---- */
+  /** Wolves: Test Wolf (Int 3, Wis 12, Speed 40, Bite, Pack Tactics) 15 ft from the fighter, Test Wolf 2 (another kind) next to it, and
+   *  a second token of Test Wolf's own actor (same kind) far off. The wolves' enemies are the friendly tokens in the combat: only the fighter
+   *  (h.ally is not in the combat; Test Goblin is hostile like the wolves). */
+  const withWolves = async fn => {
+    const made = [], joined = [];
+    const styles = foundry.utils.deepClone(game.settings.get(MODULE_ID, "npcStyles") ?? {});
+    try {
+      await h.fresh();
+      const sys = { abilities: { int: { value: 3 }, wis: { value: 12 } }, details: { type: { value: "beast" } }, attributes: { hp: { value: 11, max: 11 }, movement: { walk: 40 } } };
+      const items = [
+        { type: "weapon", name: "Bite", system: { type: { value: "natural" }, damage: { base: { number: 1, denomination: 6, types: ["piercing"] } }, equipped: true } },
+        { type: "feat", name: "Pack Tactics", system: { type: { value: "monster" } } }
+      ];
+      const wolfActor = await t.actor({ name: "Test Wolf", type: "npc", system: sys });
+      const wolf2Actor = await t.actor({ name: "Test Wolf 2", type: "npc", system: sys });
+      for (const a of [wolfActor, wolf2Actor]) await a.createEmbeddedDocuments("Item", items);
+      made.push(await t.token(wolfActor, { x: 5 * SQ, y: 2 * SQ }), await t.token(wolf2Actor, { x: 3 * SQ, y: 2 * SQ }), await t.token(wolfActor, { x: 12 * SQ, y: 12 * SQ }));
+      joined.push(...await h.combat.createEmbeddedDocuments("Combatant", made.map(d => ({ tokenId: d.id, sceneId: d.parent.id, actorId: d.actorId, initiative: 2 }))));
+      await place(ft, 2, 2); // Test Wolf 2 at 3,2 is next to it; Test Wolf at 5,2 is 15 ft away, in reach after a 40 ft move
+      t.ok(!Array.from(h.combat.combatants).some(c => c.tokenId === h.ally.id), "the test ally is not in the combat");
+      await fn(made[0], made[1], made[2]);
+    } finally {
+      await game.settings.set(MODULE_ID, "npcStyles", styles);
+      await h.combat.deleteEmbeddedDocuments("Combatant", joined.map(c => c.id));
+      for (const d of made) await d.delete();
+      await h.fresh();
+    }
+  };
+  const suggested = () => hq('[data-fp="suggest"]');
+  const aimRow = id => hq(`[data-fp="aim"][data-token="${id}"]`)?.closest(".fp-aim");
+
+  await h.layoutStep("NPC suggestion: on the wolf's turn the GM bar marks Attack with its style, then the fighter with the Pack Tactics reason; a character's bar has none", async () => {
+    // asserts: scripts/npc.mjs:114, scripts/npc.mjs:155, scripts/npc.mjs:170, scripts/npc.mjs:176, scripts/panel.mjs:71, scripts/panel-items.mjs:167
+    await withWolves(async wolf => {
+      await h.turnOf(wolf);
+      await h.selectToken(wolf);
+      await until(() => suggested()?.offsetParent, () => `a suggested goal on the wolf's bar (bar shows: ${shown()})`);
+      const goalRow = suggested().closest("[data-fp^=\"goal-\"]");
+      t.equal(goalRow?.dataset.fp, "goal-attack", `the suggested goal: ${goalRow?.outerHTML}`);
+      t.ok(goalRow.textContent.includes("Pack style: Int 3, Wis 12"), `line 2: "${goalRow.textContent}"`);
+      await press(t, "goal-attack");
+      await until(() => aimRow(ft.id)?.querySelector('[data-fp="suggest"]'), () => `the suggested target row (rows: ${Array.from(document.querySelectorAll(`${BAR} .fp-aim`), e => e.textContent).join(" | ")})`);
+      t.ok(aimRow(ft.id).textContent.includes("Pack Tactics: Test Wolf 2 is next to it (Advantage)"), `target line: "${aimRow(ft.id).textContent}"`);
+      t.equal(document.querySelectorAll(`${BAR} .fp-aim [data-fp="suggest"]`).length, 1, "one target marked");
+      // A character's bar never has a mark (suggestions are for NPCs only; a player's own login is not tried here).
+      await h.turnOf(ft);
+      await h.selectToken(ft);
+      await until(() => document.querySelector(`${BAR} .fp-name`)?.textContent.includes("Test Fighter") && hq('[data-fp="goal-attack"]'), () => `the fighter's bar (bar shows: ${shown()})`);
+      t.ok(!suggested(), `no suggestion on a character's bar: ${suggested()?.outerHTML}`);
+    });
+  });
+
+  await h.layoutStep("NPC suggestion: the GM picks Cunning for Test Wolf's kind from the style words; its other token follows, Test Wolf 2 keeps Pack", async () => {
+    // asserts: scripts/npc.mjs:184, scripts/npc.mjs:193, scripts/npc.mjs:203
+    const words = () => hq('[data-fp="npcstyle"]')?.textContent ?? "";
+    await withWolves(async (wolf, wolf2, wolfTwin) => {
+      await h.turnOf(wolf);
+      await h.selectToken(wolf);
+      await until(() => hq('[data-fp="npcstyle"]')?.offsetParent && words().includes("Pack style"), () => `the style words "${words()}" (bar shows: ${shown()})`);
+      hq('[data-fp="npcstyle"]').click();
+      await until(() => hq('[data-fp="npcstyle-pick"][data-style="cunning"]')?.offsetParent, () => `the style menu (bar shows: ${shown()})`);
+      t.equal(Array.from(document.querySelectorAll(`${BAR} [data-fp="npcstyle-pick"]`), b => b.dataset.style).join(","), "auto,mindless,instinct,pack,cunning,leader", "menu choices");
+      hq('[data-fp="npcstyle-pick"][data-style="cunning"]').click();
+      const kind = wolf.actor._stats?.compendiumSource ?? wolf.actor.name;
+      await until(() => game.settings.get(MODULE_ID, "npcStyles")?.[kind] === "cunning", () => `npcStyles: ${JSON.stringify(game.settings.get(MODULE_ID, "npcStyles"))} (kind ${kind})`);
+      await until(() => words().includes("Cunning style"), () => `style words after the pick: "${words()}"`);
+      await h.turnOf(wolfTwin);
+      await h.selectToken(wolfTwin);
+      await until(() => words().includes("Cunning style"), () => `the same kind's other token: "${words()}" (bar shows: ${shown()})`);
+      await h.turnOf(wolf2);
+      await h.selectToken(wolf2);
+      await until(() => words().includes("Pack style"), () => `Test Wolf 2, another kind, keeps Pack: "${words()}" (bar shows: ${shown()})`);
+    });
+  });
+
   await h.layoutStep("Coaching bar: a Legendary creature has a row on the GM bar between turns, not on its own", async () => {
     // asserts: scripts/coach-core.mjs:217, scripts/coach-core.mjs:218, scripts/panel.mjs:90, scripts/panel-wire.mjs:163
     const dragonActor = await t.actor({ name: "Test Dragon", type: "npc", system: { attributes: { hp: { value: 50, max: 50 } }, resources: { legact: { max: 3, spent: 1 } } } });

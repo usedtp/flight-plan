@@ -39,6 +39,9 @@ export function registerCoachSettings(rerender) {
   add("coachFadeCount", { name: "Uses or combats before a hint fades", type: Number, default: 3 });
   add("coachReasons", { name: "Target reasons for players", hint: "Why a creature is worth targeting, on its row (Sneak Attack, a weakness, your Hex).", type: String, default: "always", choices: REASONS });
   add("coachUsers", { name: "Coaching per player", config: false, type: Object, default: {} });
+  // 05f 30.15, 30.16 (npc.mjs): the GM's NPC suggestion, and the style the GM picked for each kind of NPC.
+  add("npcSuggest", { name: "NPC suggestions on the GM bar", hint: "On an NPC's turn, mark a suggested goal and target with the reason from its stat block.", type: Boolean, default: true });
+  add("npcStyles", { name: "NPC styles", config: false, type: Object, default: {} });
   const Base = globalThis.foundry?.applications?.api?.ApplicationV2;
   if (Base) {
     class CoachingMenu extends Base {

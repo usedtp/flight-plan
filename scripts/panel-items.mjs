@@ -2,6 +2,7 @@
 import { aimInfo } from "./creatures.mjs";
 import { NPC_LINE2 } from "./unseen.mjs";
 import { canSee } from "./sight.mjs";
+import { aimMark, npcAim } from "./npc.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 import { activeCombat, extraMoveOf, isTurnOf, label, ledger, remainingFor, speedFor, actionsOf } from "./tokens.mjs";
 
@@ -159,13 +160,16 @@ export function barItems(t) {
       if (DASH_GOALS.includes(g.id)) {
         items.push({ fp: "goaldash", html: `<button type="button" class="${g.pick.dash ? "fp-on" : ""}" data-fp="goaldash" aria-pressed="${g.pick.dash}" title="Light squares you could reach with a Dash too. Take the Dash on its own button or the sheet.">Dash</button>` });
       }
+      const suggested = npcAim(t, g.id); // 05f 30.16: the GM's suggested target for the NPC
       for (const tk of g.when === "ready" ? [] : g.targets) { // 05 23.1: the trigger picks the creature
         const on = g.pick.target === tk.id;
         const info = aimInfo(t, tk.id, { goal: g.id, useId: g.pick.use });
+        const sug = aimMark(suggested, tk.id);
+        info.line2 = [info.line2, sug?.line].filter(Boolean).join(" · ");
         // 05f 30.12: a character the GM's NPC can't see is still offered.
         if (game.user.isGM && t.actor?.type === "npc" && tk.actor?.type === "character" && canSee(t, tk) === false) info.line2 = [info.line2, NPC_LINE2].filter(Boolean).join(" · ");
         items.push({ fp: "aim", html: `<span class="fp-aim"><button type="button" class="${on ? "fp-on" : ""}" data-fp="aim" data-token="${tk.id}" aria-pressed="${on}" title="${esc(`The goal is about ${tk.name}.`)}">${info.img ? `<img src="${esc(info.img)}" alt="">` : ""}${esc(tk.name)}</button>`
-          + `<button type="button" class="fp-ctarget" data-fp="ctarget" data-token="${tk.id}" title="Target ${esc(tk.name)} (shift-click adds)" aria-label="Target ${esc(tk.name)}"><i class="fa-solid fa-crosshairs"></i></button>`
+          + `<button type="button" class="fp-ctarget" data-fp="ctarget" data-token="${tk.id}" title="Target ${esc(tk.name)} (shift-click adds)" aria-label="Target ${esc(tk.name)}"><i class="fa-solid fa-crosshairs"></i></button>${sug?.mark ?? ""}`
           + `${info.line2 ? `<small class="fp-l3">${esc(info.line2)}</small>` : ""}</span>` });
       }
       let ask = "";

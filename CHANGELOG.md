@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.65.0
+- NPC suggestions for the GM: on an NPC's turn (and after its Legendary row is pressed), the GM bar marks one goal as "suggested", with the NPC's style and its Intelligence and Wisdom under it. Players never see it.
+- The goal: Retreat when the 2024 DMG Fight or Flight rule says it is likely to flee (Bloodied, and Frightened or with more than half its allies down while no enemy is; Wisdom 7 or less waits until Near death; Mindless never flees). Else its ready recharge feature when its best spot catches 2 or more enemies, a Leader's ally feature, or Attack.
+- The target, on Attack's Targets step: one creature it can see and reach this turn, marked with one reason. Mindless and low-Wisdom creatures take the nearest; wiser ones take a Bloodied or lone enemy; Pack creatures go for an enemy with a packmate next to it ("Pack Tactics: ... (Advantage)"); Cunning and Leader creatures weigh Concentration, Bloodied, alone and lowest AC.
+- Styles: Mindless, Instinct, Pack, Cunning or Leader, guessed from the stat block. Press the style words to pick another for every NPC of that kind; Auto goes back to the guess.
+- New setting (GM): NPC suggestions on the GM bar, on by default.
+- Needs usedtp Logger 1.20.0.
+
 ## 0.64.3
 - Live self-test only: the step that checks an area spell outside combat keeps no round count moves the world clock 2 minutes. When the next 2 minutes would change your world for good (pass sunrise, sunset or midnight, which gives uses back, or end a short effect), the step now uses the last 2 minutes instead: the clock goes back 2 minutes, then forward to the present, so it never passes the present. Only when both would change something is the step not run. In the live 3-run of 2026-12-19 it skipped run 1 and passed runs 2 and 3, so it was marked flaky. Play is unchanged.
 

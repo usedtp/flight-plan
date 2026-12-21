@@ -1,0 +1,383 @@
+{
+ "note": "Stand-in actor data in dnd5e 6.x shapes for tests/npc-bar.test.mjs. Scores from the 2024 Monster Manual stat blocks (Wolf, Hell Hound, Bandit Captain, Zombie); the characters are made up. Not an export: the live self-test checks real dnd5e data.",
+ "wolf": {
+  "name": "Wolf",
+  "type": "npc",
+  "_stats": {
+   "compendiumSource": "Compendium.dnd5e.monsters24.Actor.testwolf0000000"
+  },
+  "system": {
+   "abilities": {
+    "int": {
+     "value": 3
+    },
+    "wis": {
+     "value": 12
+    }
+   },
+   "details": {
+    "type": {
+     "value": "beast"
+    }
+   },
+   "attributes": {
+    "hp": {
+     "value": 11,
+     "max": 11
+    },
+    "ac": {
+     "value": 12
+    },
+    "movement": {
+     "speeds": {
+      "walk": 40
+     }
+    }
+   }
+  },
+  "items": [
+   {
+    "type": "weapon",
+    "name": "Bite",
+    "system": {
+     "equipped": true,
+     "type": {
+      "value": "natural"
+     },
+     "range": {
+      "reach": 5
+     },
+     "activities": [
+      {
+       "type": "attack",
+       "attack": {
+        "type": {
+         "value": "melee"
+        }
+       },
+       "_id": "bite0000000000000"
+      }
+     ]
+    }
+   },
+   {
+    "type": "feat",
+    "name": "Pack Tactics",
+    "system": {
+     "type": {
+      "value": "monster"
+     }
+    }
+   }
+  ]
+ },
+ "hound": {
+  "name": "Hell Hound",
+  "type": "npc",
+  "system": {
+   "abilities": {
+    "int": {
+     "value": 6
+    },
+    "wis": {
+     "value": 13
+    }
+   },
+   "details": {
+    "type": {
+     "value": "fiend"
+    }
+   },
+   "attributes": {
+    "hp": {
+     "value": 58,
+     "max": 58
+    },
+    "ac": {
+     "value": 15
+    },
+    "movement": {
+     "speeds": {
+      "walk": 50
+     }
+    }
+   }
+  },
+  "items": [
+   {
+    "type": "weapon",
+    "name": "Bite",
+    "system": {
+     "equipped": true,
+     "type": {
+      "value": "natural"
+     },
+     "range": {
+      "reach": 5
+     },
+     "activities": [
+      {
+       "type": "attack",
+       "attack": {
+        "type": {
+         "value": "melee"
+        }
+       },
+       "_id": "bite0000000000000"
+      }
+     ]
+    }
+   },
+   {
+    "type": "feat",
+    "name": "Pack Tactics",
+    "system": {
+     "type": {
+      "value": "monster"
+     }
+    }
+   },
+   {
+    "type": "feat",
+    "name": "Fire Breath",
+    "system": {
+     "type": {
+      "value": "monster"
+     },
+     "uses": {
+      "max": 1,
+      "spent": 0,
+      "recovery": [
+       {
+        "period": "recharge",
+        "formula": "5"
+       }
+      ]
+     },
+     "activities": [
+      {
+       "type": "save",
+       "activation": {
+        "type": "action"
+       },
+       "range": {
+        "units": "self"
+       },
+       "target": {
+        "template": {
+         "type": "cone",
+         "size": "15"
+        }
+       },
+       "damage": {
+        "parts": [
+         {
+          "number": 5,
+          "denomination": 6,
+          "types": [
+           "fire"
+          ]
+         }
+        ]
+       },
+       "_id": "breath00000000000"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "captain": {
+  "name": "Bandit Captain",
+  "type": "npc",
+  "system": {
+   "abilities": {
+    "int": {
+     "value": 14
+    },
+    "wis": {
+     "value": 11
+    }
+   },
+   "details": {
+    "type": {
+     "value": "humanoid"
+    }
+   },
+   "attributes": {
+    "hp": {
+     "value": 52,
+     "max": 52
+    },
+    "ac": {
+     "value": 15
+    },
+    "movement": {
+     "speeds": {
+      "walk": 30
+     }
+    }
+   }
+  },
+  "items": [
+   {
+    "type": "weapon",
+    "name": "Scimitar",
+    "system": {
+     "equipped": true,
+     "type": {
+      "value": "martialM"
+     },
+     "range": {
+      "reach": 5
+     },
+     "activities": [
+      {
+       "type": "attack",
+       "attack": {
+        "type": {
+         "value": "melee"
+        }
+       },
+       "_id": "scim0000000000000"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "commander": {
+  "name": "Berserker Commander",
+  "type": "npc",
+  "system": {
+   "abilities": {
+    "int": {
+     "value": 10
+    },
+    "wis": {
+     "value": 12
+    }
+   },
+   "details": {
+    "type": {
+     "value": "humanoid"
+    }
+   },
+   "attributes": {
+    "hp": {
+     "value": 90,
+     "max": 90
+    },
+    "ac": {
+     "value": 13
+    },
+    "movement": {
+     "speeds": {
+      "walk": 30
+     }
+    }
+   }
+  },
+  "items": [
+   {
+    "type": "feat",
+    "name": "Frenzied Rush",
+    "system": {
+     "type": {
+      "value": "monster"
+     },
+     "activities": [
+      {
+       "type": "utility",
+       "activation": {
+        "type": "bonus"
+       },
+       "target": {
+        "affects": {
+         "type": "ally"
+        }
+       },
+       "_id": "rush0000000000000"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "zombie": {
+  "name": "Zombie",
+  "type": "npc",
+  "system": {
+   "abilities": {
+    "int": {
+     "value": 3
+    },
+    "wis": {
+     "value": 6
+    }
+   },
+   "details": {
+    "type": {
+     "value": "undead"
+    }
+   },
+   "attributes": {
+    "hp": {
+     "value": 15,
+     "max": 15
+    },
+    "ac": {
+     "value": 8
+    },
+    "movement": {
+     "speeds": {
+      "walk": 20
+     }
+    }
+   }
+  },
+  "items": []
+ },
+ "fighter": {
+  "name": "Fighter",
+  "type": "character",
+  "system": {
+   "attributes": {
+    "hp": {
+     "value": 30,
+     "max": 30
+    },
+    "ac": {
+     "value": 18
+    },
+    "movement": {
+     "speeds": {
+      "walk": 30
+     }
+    }
+   }
+  },
+  "items": []
+ },
+ "wizard": {
+  "name": "Wizard",
+  "type": "character",
+  "system": {
+   "attributes": {
+    "hp": {
+     "value": 18,
+     "max": 18
+    },
+    "ac": {
+     "value": 12
+    },
+    "movement": {
+     "speeds": {
+      "walk": 30
+     }
+    }
+   }
+  },
+  "items": []
+ }
+}
