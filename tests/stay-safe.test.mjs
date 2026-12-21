@@ -59,3 +59,22 @@ test("the live Stay safe step plans with the Disengage goal it finds on the bar"
   assert.equal(results.length, 2);
   assert.equal(P.isPlanning(), false, "the step closes the planner after");
 });
+
+test("the live Stay safe step is not run in a dry run, and says what the bar showed when Disengage is missing", async () => {
+  const { staySafeStep } = await import("../scripts/selftest-bar.mjs");
+  const scene = env.gridScene();
+  env.plannerCanvas();
+  const ft = env.mover(scene, { id: "fighter3", actor: dnd5e2024("monsters", "Guard") });
+  const combat = env.combatOn(scene);
+  combat.join(ft); combat.turnOf(ft);
+  env.livePage(env.trackerHeader());
+  const t = {
+    notRun: reason => { throw new Error(`not run: ${reason}`); },
+    until: async (fn, message) => { if (!fn()) throw new Error(typeof message === "function" ? message() : message); },
+    check: async (name, { do: actions }) => { for (const a of actions) await a(); }
+  };
+  const h = { BAR: "#flight-plan-panel", combat, ft, press: async () => {}, selectToken: async () => {}, shown: () => "Attack, Dodge" };
+  globalThis.flightPlanDryRun = true;
+  try { await assert.rejects(staySafeStep(t, h), /not run: dry run/); } finally { delete globalThis.flightPlanDryRun; }
+  await assert.rejects(staySafeStep(t, h), /Disengage goal on the bar \(bar shows: Attack, Dodge\)/);
+});

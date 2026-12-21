@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.75.2
+- Fix: 0.75.0 made every bar redraw slower. Reading a creature's roll options checked each option once per goal, six times over, on every redraw (about 2 ms a creature in Node, 40 times the rest of the read), and a creature with no option paid it all the same. A long self-test step full of redraws, "Familiar sight bar: picking the goblin and Apply writes the flag on the wizard and the Bonus Action step in the plan", ran past its 30-second limit in the live run of 0.75.1. Each option is now checked once, and a creature with none of their items, effects or Heroic Inspiration is passed over at once (0.15 ms; 0.47 ms with one). (why: no test checked it)
+- Self-test: the familiar sight Apply step and the tracker button step now wait only on what the code writes (the Targets list, the flag on the wizard, the saved plan; this user's bar setting and the button's state), never on something drawn or a size, and say what they expected and what they saw when they fail. The tracker button step no longer switches the sidebar's tab.
+
 ## 0.75.1
 - Fix: the self-test step "Combat tracker: the winged d20 button hides the Flight Plan bar and shows it again" failed with "the winged d20 is drawn with a size" in a live run of 0.74.0. It measured the icon once, while the sidebar was on another tab (the run's whispers go to Chat), where Foundry lays nothing out and every size reads 0. The step now shows the combat tab first, waits for the icon to have a size, says what it measured if it never does, and puts the sidebar back as it was. The button itself was not at fault. (why: fixed elsewhere before)
 

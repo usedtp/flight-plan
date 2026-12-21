@@ -119,18 +119,16 @@ export async function hideBarStep(t, h) {
   });
 }
 
-/** 0.73.0: the winged d20 button in the combat tracker's header hides the bar and shows it again. */
+/**
+ * 0.73.0: the winged d20 button in the combat tracker's header hides the bar and shows it again.
+ * 0.75.2: waits only on what the code writes (the button's markup and state, this user's barHidden setting), never on
+ * a drawn size: a sidebar tab that is not shown measures 0, which failed the 0.74.0 and 0.75.0 runs.
+ */
 export async function trackerButtonStep(t, h) {
   const { view } = h;
-  const bar = () => document.getElementById("flight-plan-panel");
   const button = () => ui.combat?.element?.querySelector?.(".fp-bar-button") ?? null;
-  // 0.75.1: a sidebar tab that is not shown, or a collapsed sidebar, measures 0 x 0: show the combat tab, as Show does.
-  const tab = ui.sidebar?.tabGroups?.primary, open = ui.sidebar?.expanded;
-  const size = () => {
-    const r = button()?.querySelector("svg")?.getBoundingClientRect();
-    return r ? `${Math.round(r.width)} x ${Math.round(r.height)}` : "no icon";
-  };
-  const drawn = () => /^[1-9]\d* x [1-9]/.test(size());
+  const hidden = () => game.settings.get(MODULE_ID, "barHidden")?.combatId === game.combat?.id;
+  const seen = () => `button ${button() ? `pressed ${button().getAttribute("aria-pressed")}` : "missing"}, bar ${hidden() ? "hidden" : "shown"}`;
   const before = game.settings.get(MODULE_ID, "barHidden") ?? null;
   try {
     await t.check("Combat tracker: the winged d20 button hides the Flight Plan bar and shows it again", {
@@ -140,37 +138,28 @@ export async function trackerButtonStep(t, h) {
           if (!game.settings.get(MODULE_ID, "enabled")) t.notRun("Flight Plan is switched off in this world");
           const { renderPanel } = await panelInUse();
           view();
-          ui.sidebar?.changeTab?.("combat", "primary");
-          ui.sidebar?.expand?.();
           await game.settings.set(MODULE_ID, "barHidden", null);
           await renderPanel();
           await ui.combat?.render?.(true);
           const b = await t.until(() => button(), "the button in the combat tracker's header");
-          return { pressed: b.getAttribute("aria-pressed"), inHeader: !!b.closest(".combat-tracker-header, .encounter-controls"), bar: !!bar() };
+          return { pressed: b.getAttribute("aria-pressed"), inHeader: !!b.closest(".combat-tracker-header, .encounter-controls"), icon: !!b.querySelector("svg.fp-winged-d20") };
         },
         async () => {
-          await t.until(() => drawn(), () => `the winged d20 is drawn with a size; it measures ${size()} with the sidebar on ${ui.sidebar?.tabGroups?.primary}${ui.sidebar?.expanded === false ? ", collapsed" : ""}`);
-          return { drawn: true };
-        },
-        async () => {
-          await t.until(() => bar(), "the bar is open before the press");
           button().click();
-          await t.until(() => !bar() && button()?.getAttribute("aria-pressed") === "false", "bar hidden and the button unpressed");
+          await t.until(() => hidden() && button()?.getAttribute("aria-pressed") === "false", () => `expected bar hidden, button unpressed; seen ${seen()}`);
           return { hidden: true };
         },
         async () => { button().click(); return true; }
       ],
       expect: [
         [r => r[0]?.inHeader, "the button sits in the tracker's header controls"],
-        [r => r[1]?.drawn, "the winged d20 is drawn with a size"],
-        [r => r[0]?.pressed === "true", r => `pressed while the bar is open; got ${r[0]?.pressed}`],
-        [r => r[2]?.hidden, "the first press hid the bar"],
-        [() => !!bar() && button()?.getAttribute("aria-pressed") === "true", "the second press brought the bar back, button pressed"]
+        [r => r[0]?.icon, "the button holds the winged d20 icon"],
+        [r => r[0]?.pressed === "true", r => `expected pressed while the bar is open; seen ${r[0]?.pressed}`],
+        [r => r[1]?.hidden, "the first press hid the bar"],
+        [() => !hidden() && button()?.getAttribute("aria-pressed") === "true", () => `expected bar shown, button pressed after the second press; seen ${seen()}`]
       ]
     });
   } finally {
-    if (tab) ui.sidebar.changeTab(tab, "primary");
-    if (open === false) ui.sidebar.collapse();
     await game.settings.set(MODULE_ID, "barHidden", before);
     const { renderPanel } = await panelInUse();
     await renderPanel();

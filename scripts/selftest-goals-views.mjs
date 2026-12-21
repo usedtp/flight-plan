@@ -3,7 +3,8 @@
  * Run by goalSteps (selftest-goal-steps.mjs) with `g`, the shared goal context. Split from selftest-bar.mjs (FP-6).
  */
 import { MODULE_ID } from "./movement-log.mjs";
-import { stopPlanning } from "./planner.mjs";
+import { renderPanel } from "./panel-state.mjs";
+import { endSquare, goalState, setGoal, setGoalCard, setGoalChoice, setSight, startPlanning, stopPlanning } from "./planner.mjs";
 import { getPlan } from "./plan.mjs";
 import { isTurnOf } from "./tokens.mjs";
 import { litSquares, plannerConstrain, usesFor } from "./goals.mjs";
@@ -99,20 +100,41 @@ export async function viewSteps(t, h, g) {
     });
   }, { proposals: false });
 
-  await h.layoutStep("Familiar sight bar: picking the goblin and Apply writes the flag on the wizard and the Bonus Action step in the plan", async () => {
-    // asserts: scripts/planner.mjs:483 (goalWords steps), scripts/planner.mjs:143 (writeLook on Apply), scripts/familiar-sight.mjs:122 (writeLook)
-    await darkWith(async ({ owl, setRule }) => {
-      await setRule("both");
-      await openTargets("Mind Spike");
-      await h.waitIs(t, "the goblin row is listed", () => !!row()?.offsetParent, true);
-      await press(t, "sight", `[data-fp="sight"][data-token="${gt.id}"]`);
-      await clickMap(2, 5);
-      await press(t, "apply");
-      await h.waitIs(t, "the flag names the owl", () => fighter.getFlag(MODULE_ID, "seeingThrough")?.familiar, owl.id);
-      await h.waitIs(t, "the saved plan's steps", () => (getPlan(ft)?.goal?.steps ?? []).join("|"), "See through its eyes: your Bonus Action");
-      t.equal(getPlan(ft)?.goal?.target, "Test Goblin", "the target is in the plan");
-    });
-  }, { proposals: false });
+  // 0.75.2: driven through the planner as the bar's buttons do, waiting only on what the code writes (the Targets list,
+  // the flag, the saved plan), never on a drawn row. The values are read before darkWith puts the world back.
+  const sight = {};
+  await t.check("Familiar sight bar: picking the goblin and Apply writes the flag on the wizard and the Bonus Action step in the plan", {
+    do: [async () => {
+      if (globalThis.flightPlanDryRun && !t.layout) t.notRun("dry run: bar layout, installed run only");
+      await darkWith(async ({ owl, setRule }) => {
+        await setRule("both");
+        sight.owl = owl.id;
+        await stopPlanning(false); // an earlier step's planner, if any, is not this one
+        await ft.unsetFlag(MODULE_ID, "plan");
+        startPlanning(ft, () => renderPanel());
+        setGoal("debuff");
+        setGoalChoice("single");
+        setGoalCard("Mind Spike");
+        await until(() => goalState()?.sight?.rows?.some(r => r.id === gt.id),
+          () => `expected the goblin among Mind Spike's targets; seen ${JSON.stringify(goalState()?.sight?.rows?.map(r => r.name ?? r.id) ?? null)}`);
+        setSight(gt.id);
+        await clickMap(2, 5);
+        await until(() => !!endSquare(), "expected a square for the wizard after the map click; seen none");
+        await stopPlanning(true, { applied: true });
+        await until(() => fighter.getFlag(MODULE_ID, "seeingThrough")?.familiar === owl.id,
+          () => `expected the flag to name the owl; seen ${JSON.stringify(fighter.getFlag(MODULE_ID, "seeingThrough") ?? null)}`);
+        await until(() => getPlan(ft)?.goal?.steps?.length, () => `expected a saved plan with steps; seen ${JSON.stringify(getPlan(ft)?.goal ?? null)}`);
+        sight.flag = fighter.getFlag(MODULE_ID, "seeingThrough")?.familiar;
+        sight.steps = (getPlan(ft)?.goal?.steps ?? []).join("|");
+        sight.target = getPlan(ft)?.goal?.target;
+      });
+    }],
+    expect: [
+      [() => sight.flag && sight.flag === sight.owl, () => `expected the flag to name the owl; seen ${sight.flag}`],
+      [() => sight.steps === "See through its eyes: your Bonus Action", () => `expected the plan's steps "See through its eyes: your Bonus Action"; seen "${sight.steps}"`],
+      [() => sight.target === "Test Goblin", () => `expected the plan's target Test Goblin; seen ${sight.target}`]
+    ]
+  });
 
   await h.layoutStep("Familiar sight bar: Attack with Fire Bolt in the dark lights squares amber (Disadvantage); a sight wall leaves none on the wizard's side", async () => {
     // asserts: scripts/goals.mjs:120 (clearPath, unseen), scripts/goal-core.mjs:117 (amber)

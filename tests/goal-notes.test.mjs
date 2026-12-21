@@ -128,3 +128,43 @@ test("an option for proficient checks shows on goals using a skill the creature 
   assert.match(first("search", actor), /Psi-Bolstered Knack/, "Search can use Perception");
   assert.doesNotMatch(first("study", actor), /Psi-Bolstered Knack/, "Study uses no skill the Guard is proficient in");
 });
+
+test("0.75.2: each roll option is checked once per creature, not once per goal (summarise runs on every bar draw)", async () => {
+  const { ROLL_TRAITS } = await import("../scripts/roll-traits.mjs");
+  const reads = new Map();
+  // The real 2024 options, each counting how often its item names are read.
+  const traits = ROLL_TRAITS.map(t => new Proxy(t, { get(o, k) { if (k === "items") reads.set(o.id, (reads.get(o.id) ?? 0) + 1); return o[k]; } }));
+  const help = GT.rollHelpFor({ items: [{ name: "Luck", uses: { max: 0, value: 0 } }], effects: [], inspiration: true }, [], traits);
+  assert.deepEqual(help.hide, ["Use Heroic Inspiration", "Halfling Luck"], "same answer");
+  assert.ok(reads.size > 0, "the options passed in are the ones read");
+  const most = Math.max(...reads.values());
+  assert.ok(most <= 3, `an option's items read at most 3 times; most: ${most} (${[...reads].filter(([, n]) => n === most).map(([id]) => id)})`);
+});
+
+test("options for saving throws only (Fanatical Focus, 2024 Berserker) are not named on a check goal", () => {
+  const help = GT.rollHelpFor({ items: [{ name: "Fanatical Focus", uses: { max: 0, value: 0 } }], effects: [] });
+  assert.deepEqual(help, {}, JSON.stringify(help));
+});
+
+test("the live Hide step is not run in a dry run, and says what the bar showed when the Hide goal is missing", async () => {
+  const { rollHelpStep } = await import("../scripts/selftest-bar.mjs");
+  const scene = env.gridScene();
+  env.plannerCanvas();
+  const ft = env.token(scene, guard(), { _id: "fighter2", name: "Test Guard" });
+  const combat = env.combatOn(scene);
+  combat.join(ft); combat.turnOf(ft);
+  env.livePage(env.trackerHeader());
+  const t = {
+    notRun: reason => { throw new Error(`not run: ${reason}`); },
+    until: async (fn, message) => { if (!fn()) throw new Error(typeof message === "function" ? message() : message); },
+    check: async (name, { do: actions }) => { for (const a of actions) await a(); }
+  };
+  const h = { BAR: "#flight-plan-panel", combat, ft, press: async () => {}, selectToken: async () => {}, shown: () => "Attack, Dodge" };
+  globalThis.flightPlanDryRun = true;
+  try { await assert.rejects(rollHelpStep(t, h), /not run: dry run/); } finally { delete globalThis.flightPlanDryRun; }
+  env.setSetting("rollOptions", false);
+  await assert.rejects(rollHelpStep(t, h), /not run: Check card roll options are switched off/, "never passed with the options off");
+  env.setSetting("rollOptions", true);
+  await assert.rejects(rollHelpStep(t, h), /Hide goal on the bar \(bar shows: Attack, Dodge\)/);
+  assert.equal(ft.actor.system.attributes.inspiration, false, "Heroic Inspiration put back");
+});
