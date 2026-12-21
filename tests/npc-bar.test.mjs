@@ -9,6 +9,7 @@ const env = flightWorld();
 const N = await import("../scripts/npc.mjs");
 const C = await import("../scripts/coach.mjs");
 const { summaryFor } = await import("../scripts/goal-scene.mjs");
+// Monsters: dnd5e's own 2024 compendium source (SRD 5.2), see the fixture's note.
 const FIX = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
 C.registerCoachSettings(() => {});
 
@@ -22,7 +23,8 @@ function fight(entries) {
   const made = entries.map(([key, id, col, row, o = {}]) => {
     const data = clone(FIX[key]);
     const npc = data.type === "npc";
-    const t = env.mover(scene, { id, x: col * GRID, y: row * GRID, disposition: npc ? -1 : 1, owner: !npc, name: o.name ?? data.name, actor: data, ...o });
+    // Each token has its own actor, as an unlinked token does in Foundry (the source _id would make them one).
+    const t = env.mover(scene, { id, x: col * GRID, y: row * GRID, disposition: npc ? -1 : 1, owner: !npc, name: o.name ?? data.name, actor: { ...data, _id: `a-${id}` }, ...o });
     combat.join(t);
     return t;
   });
@@ -51,7 +53,7 @@ test("30.16 on the wolf's turn the GM bar suggests Attack with its Pack style li
   assert.equal(v.style, "pack");
   assert.equal(v.goal, "attack");
   assert.equal(v.line, "Pack style: Int 3, Wis 12");
-  assert.equal(v.kind, "Compendium.dnd5e.monsters24.Actor.testwolf0000000", "the compendium source is the kind");
+  assert.equal(v.kind, "Compendium.dnd5e.actors24.Actor.mmWolf0000000000", "the compendium source is the kind");
   assert.equal(v.name, "Wolf");
 });
 
@@ -150,7 +152,7 @@ test("30.16 special: with the wizard far off, the breath catches one and the Hel
 });
 
 test("30.15 leader: an ally feature makes a Leader; with no bar row for it the suggestion goes on to Attack", () => {
-  const [cmd] = fight([["commander", "bc", 2, 2], ["fighter", "ft", 3, 2]]);
+  const [cmd] = fight([["commander", "hc", 2, 2], ["fighter", "ft", 3, 2]]);
   assert.equal(N.npcFacts(cmd).helpsAllies, true);
   const v = view(cmd);
   assert.equal(v.style, "leader");
@@ -159,6 +161,7 @@ test("30.15 leader: an ally feature makes a Leader; with no bar row for it the s
 });
 
 test("30.15 facts: same-name allies in the combat, mindless type and a kind by name with no compendium source", () => {
+  delete FIX.zombie._stats; // an actor made in the world, not taken from a compendium
   const [zombie] = fight([["zombie", "z1", 2, 2], ["zombie", "z2", 9, 2], ["zombie", "z3", 9, 4], ["zombie", "z4", 9, 6], ["fighter", "ft", 3, 2]]);
   const f = N.npcFacts(zombie);
   assert.deepEqual([f.kind, f.type, f.int, f.wis, f.sameName], ["Zombie", "undead", 3, 6, 3]);
