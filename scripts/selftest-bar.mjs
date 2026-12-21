@@ -190,6 +190,38 @@ export async function staySafeStep(t, h) {
   } finally { await stopPlanning(true); }
 }
 
+/** 0.75.0: a check goal names the roll options the creature has: Hide with Heroic Inspiration. */
+export async function rollHelpStep(t, h) {
+  const { BAR, combat, ft, press, selectToken, shown } = h;
+  const next = () => document.querySelector(`${BAR} .fp-next`)?.textContent ?? "";
+  const had = !!ft.actor?.system?.attributes?.inspiration;
+  try {
+    await t.check("Goals: Hide names the fighter's Heroic Inspiration as a roll option", {
+      turn: [combat, ft],
+      do: [
+        async () => {
+          if (skipsLayout(t)) t.notRun(NOT_IN_DRY_RUN);
+          if (!game.settings.get(MODULE_ID, "enabled")) t.notRun("Flight Plan is switched off in this world");
+          if (!game.settings.get(MODULE_ID, "rollOptions")) t.notRun("Check card roll options are switched off in this world");
+          await ft.actor.update({ "system.attributes.inspiration": true });
+          await game.settings.set(MODULE_ID, "barHidden", null);
+          await selectToken(ft);
+          await t.until(() => document.querySelector(`${BAR} [data-fp="goal-hide"]`), () => `Hide goal on the bar (bar shows: ${shown()})`);
+          return true;
+        },
+        async () => { await press(t, "goal-hide"); return true; }
+      ],
+      expect: [
+        [() => session?.goal === "hide", () => `planning with the Hide goal; goal ${session?.goal}`],
+        [() => next().includes("On the roll: Use Heroic Inspiration"), () => `the Next line names it; it reads "${next()}"`]
+      ]
+    });
+  } finally {
+    await stopPlanning(true);
+    await ft.actor?.update({ "system.attributes.inspiration": had });
+  }
+}
+
 /** The bar draws for a token with a saved plan. */
 export async function barDrawStep(t, h) {
   const { clear, east, ft, run, view } = h;

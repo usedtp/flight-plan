@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.75.0
+- Goals now name the roll options a creature has for the goal's check. Hide, Sneak away, Search, Study, Influence and Escape add "On the roll:" to their first step, listing what this creature could spend on that check (Heroic Inspiration, Halfling Luck, Portent, Bardic Inspiration and the rest), up to three names and how many more. Only options it holds itself with uses left; ones that hang on the card's source or on a nearby ally are left to the card, which still does the using. Nothing is listed while the world setting "Check card roll options" is off.
+- Class features that change a plan are noted on the goal's first step: Steady Aim on Attack (Speed 0 after, unless Roving Aim), Fleet Step on Retreat and Movement, Trickster's Transposition on Movement, Cloak of Shadows on Movement and Sneak away.
+
 ## 0.74.0
 - Stay safe now offers Disengage to every creature, right after Dodge: characters and the GM's monsters as well as companions and mounts. It plans a move that provokes no Opportunity Attacks, the same as Disengage under Get away > Retreat, which stays, as does Disengage under More.
 
