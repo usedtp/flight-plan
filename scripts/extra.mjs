@@ -122,7 +122,10 @@ export async function clearStale(combat) {
 /** dnd5e.postUseActivity, in the user's browser. */
 export function onExtraActivity(activity) {
   if (!featureMovesOn() || !activity?.actor) return;
-  const specs = extrasFor([activity.name, activity.item?.name], Array.from(activity.actor.items ?? [], i => i.name), { npc: activity.actor.type === "npc" });
+  // A stat block action read from its text must say how far it moves: Shambling Mound's Engulf shares a name with the
+  // Gelatinous Cube's move but moves nothing.
+  const specs = extrasFor([activity.name, activity.item?.name], Array.from(activity.actor.items ?? [], i => i.name), { npc: activity.actor.type === "npc" })
+    .filter(spec => spec.amount !== "text" || !!npcMoveOf(activity.actor, spec));
   const t = specs.length ? tokenOfActor(activity.actor) : null;
   if (!t) return;
   const targets = targetUuids();

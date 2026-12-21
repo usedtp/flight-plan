@@ -151,6 +151,21 @@ test("MM using a Troll's Charge from its sheet asks the GM for the extra move", 
   assert.deepEqual(sent.map(m => [m.type, m.id]), [["extraOffer", "npc-charge"]]);
 });
 
+test("MM Engulf: the Gelatinous Cube's move is offered; the Shambling Mound's Engulf, a grab with the same name, is not", () => {
+  const used = name => {
+    const { actor } = monster(name);
+    const sent = [], undo = catchGMRequests(sent);
+    try {
+      const engulf = Array.from(actor.items).find(i => i.name === "Engulf");
+      X.onExtraActivity(Array.from(engulf.system.activities)[0]);
+    } finally { undo(); }
+    return sent.map(m => m.id);
+  };
+  assert.deepEqual(used("Gelatinous Cube"), ["npc-engulf"]);
+  assert.deepEqual(used("Shambling Mound"), []);
+  assert.deepEqual(MT.npcMoveAmount("Each ally within 30 feet can take a Reaction to move up to half the ally’s Speed."), { amount: "half", kinds: ["walk"] }, "Frenzied Rush");
+});
+
 test("GM Extra move menu lists a monster move as read from its stat block", async () => {
   const { t } = monster("Adult Red Dragon");
   env.dialogAnswer = null;
