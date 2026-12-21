@@ -292,13 +292,7 @@ async function suiteSteps(t) {
   /* ---- Shared helpers, one copy for every feature file. ---- */
 
   // Start a token's turn.
-  const turnOf = async token => {
-    let advanced = false;
-    for (let i = 0; i < combat.turns.length && combat.combatant?.tokenId !== token.id; i++) { await combat.nextTurn(); view(); advanced = true; }
-    await t.until(() => game.combat?.combatant?.tokenId === token.id, () => `${token.name}'s turn`);
-    // The turn start clears the movement history a moment later: a move sent before that can run out of movement.
-    if (advanced) await t.until(() => usedThisTurn(token) === 0, () => `${token.name}'s movement is back at its turn start`);
-  };
+  const turnOf = turnStarter({ t, combat, view });
   const place = async (doc, x, y) => {
     await doc.update({ x: x * SQ, y: y * SQ }, { animate: false });
     await t.until(() => doc._source.x === x * SQ && doc._source.y === y * SQ, () => `${doc.name} placed`);
@@ -924,4 +918,20 @@ export async function dryRunSetup() {
   Hooks.on("dnd5e.postUseActivity", (...args) => log().guard("dnd5e.postUseActivity", () => onActivityUsed(...args)));
   setLocalHandler(async msg => (await onFeatureMessage(msg)) || (msg?.type === "disengage" ? onDisengage(msg) : msg?.type === "traits" ? onTraits(msg) : false));
   return { suite, title: "Flight Plan", cleanup: () => { stopActing(); delete globalThis.flightPlanDryRun; } };
+}
+
+/**
+ * Start a token's turn in the sandbox combat. 0.75.4: the tracker is put back on the sandbox combat (view) before the
+ * wait, also when no turn passes. Run alone (one-step dry run), the familiar sight step found it already the fighter's
+ * turn, so view() never ran, and the tracker showed the world's own combat: "timed out waiting for Test Fighter's turn".
+ */
+export function turnStarter({ t, combat, view }) {
+  return async token => {
+    let advanced = false;
+    for (let i = 0; i < combat.turns.length && combat.combatant?.tokenId !== token.id; i++) { await combat.nextTurn(); view(); advanced = true; }
+    view();
+    await t.until(() => game.combat?.combatant?.tokenId === token.id, () => `${token.name}'s turn`);
+    // The turn start clears the movement history a moment later: a move sent before that can run out of movement.
+    if (advanced) await t.until(() => usedThisTurn(token) === 0, () => `${token.name}'s movement is back at its turn start`);
+  };
 }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.75.4
+- Fix: run alone in a one-step dry run, the self-test step "Familiar sight bar: picking the goblin and Apply writes the flag on the wizard and the Bonus Action step in the plan" failed with "timed out waiting for Test Fighter's turn". The self-test's turn helper put the combat tracker back on its own combat only when it moved the turn on. Already on the fighter's turn, it waited on whatever combat the tracker showed, which in a real world can be the table's own combat. It now puts the tracker back on the test combat every time. (why: no test checked it)
+
 ## 0.75.3
 - Fix: the self-test step "Familiar sight bar: picking the goblin and Apply writes the flag on the wizard and the Bonus Action step in the plan" failed in the live run of 0.75.2 with "expected the flag to name the owl; seen null". When 0.75.2 rewrote the step to wait on states, it dropped the step's old setting for "GM can propose paths". That setting is on in a new world, and the GM was planning for the player's wizard, so Apply saved a suggestion for the player instead of the plan, and wrote no flag. The step now turns the setting off for itself and puts it back, as before. Flight Plan itself was not at fault. The step now also runs in a Node test on the real planner and real 2024 data (Mage, Owl, Goblin Warrior, Mind Spike) before any release. (why: no test checked it)
 
