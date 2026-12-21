@@ -197,6 +197,62 @@ export function flightWorld(o = {}) {
     };
   };
 
+  /**
+   * KIT-GAP: the combat tracker's header (no DOM in Node). A header with Foundry's right-hand control buttons;
+   * a button inserted there is parsed into a small element (attributes, classes, disabled, hidden, click listener).
+   * env.onPage(...roots) makes document.querySelectorAll find their buttons, as the browser would.
+   */
+  env.trackerHeader = ({ controls = true } = {}) => {
+    const host = { kids: [] };
+    const element = html => {
+      const open = html.slice(0, html.indexOf(">") + 1); // the button's own tag, not the svg inside it
+      const attrs = Object.fromEntries([...open.matchAll(/\s([a-z-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
+      const classes = new Set((attrs.class ?? "").split(" ").filter(Boolean));
+      const el = {
+        html, attrs, listeners: {}, hidden: false, disabled: / disabled>/.test(open),
+        classList: { contains: c => classes.has(c), toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) },
+        get className() { return [...classes].join(" "); },
+        getAttribute: k => attrs[k] ?? null, setAttribute: (k, v) => { attrs[k] = String(v); },
+        addEventListener(type, fn) { this.listeners[type] = fn; },
+        // The drawn icon has the size its width and height attributes give it; the host is the header's controls.
+        querySelector: sel => (sel === "svg" && html.includes("<svg") ? { getBoundingClientRect: () => ({ width: 27, height: 18 }) } : null),
+        closest: sel => (sel.includes(".encounter-controls") ? host : null),
+        remove() { host.kids = host.kids.filter(k => k !== el); },
+        click() {
+          if (this.disabled) return undefined;
+          const event = { stopped: false, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+          this.lastEvent = event;
+          return this.listeners.click?.(event);
+        }
+      };
+      return el;
+    };
+    host.insertAdjacentHTML = (where, html) => { const el = element(html); el.where = where; host.kids.push(el); };
+    host.querySelector = sel => (sel === ".fp-bar-button" ? host.kids.find(k => k.classList.contains("fp-bar-button")) ?? null : null);
+    const root = {
+      host,
+      // controls: false is a header with none of Foundry's control groups: the button goes first in the tracker.
+      querySelector: sel => (sel === ".encounter-controls .control-buttons.right" && controls ? host : host.querySelector(sel)),
+      insertAdjacentHTML: (where, html) => host.insertAdjacentHTML(where, html),
+      addEventListener() {}, // Show's one click listener on the tracker (show.mjs)
+      querySelectorAll: sel => host.kids.filter(k => sel === ".fp-bar-button" && k.classList.contains("fp-bar-button")),
+      buttons: () => host.kids.filter(k => k.classList.contains("fp-bar-button"))
+    };
+    return root;
+  };
+  env.onPage = (...roots) => {
+    globalThis.document = { querySelectorAll: sel => roots.flatMap(r => r.querySelectorAll(sel)) };
+  };
+  /**
+   * KIT-GAP: the page a live step looks at: the sidebar tracker's element is `root`, and the Flight Plan bar is on
+   * the page while this user's barHidden setting is empty (no DOM in Node, so the bar is a stand-in).
+   */
+  env.livePage = root => {
+    env.onPage(root);
+    globalThis.document.getElementById = id => (id === "flight-plan-panel" && !g.settings.get(MODULE, "barHidden") ? { id } : null);
+    globalThis.ui.combat.element = root;
+  };
+
   /** Errors the module logged, as [label, error message] (guard logs "<label> failed"). */
   env.errors = () => env.logged.filter(l => l.level === "error").map(l => [String(l.msg).replace(/ failed$/, ""), l.err?.message]);
   // KIT-GAP: Actor#appliedEffects. Foundry v14 applies an item's transfer effects to its actor without copying them;

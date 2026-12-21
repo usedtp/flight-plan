@@ -85,9 +85,15 @@ let drawer = () => {};
 /** panel.mjs hands in its draw function when it loads. */
 export function setDrawer(fn) { drawer = fn; }
 
+/** What runs after each draw (0.73.0: the combat tracker's bar button). Each must catch its own errors. */
+const drawn = [];
+export function afterDraw(fn) { drawn.push(fn); }
+
 export const renderPanel = () => (pendingDraw ??= new Promise(resolve => setTimeout(() => {
   pendingDraw = null;
-  resolve(drawer());
+  const out = drawer();
+  for (const fn of drawn) fn();
+  resolve(out);
 }, DRAW_DELAY_MS)));
 
 const DRAW_DELAY_MS = 16;

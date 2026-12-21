@@ -20,6 +20,7 @@ import { registerCoachHooks, registerCoachSettings } from "./coach.mjs";
 import { onTraits, registerCreatureHooks, registerCreatureSettings } from "./creatures.mjs";
 import { answerHear, onUnseenAttack, onUnseenDamage, onUnseenHear, registerUnseenHooks, rollUnseenDamage } from "./unseen.mjs";
 import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
+import { registerBarButton } from "./tracker-button.mjs";
 import { label } from "./tokens.mjs";
 import { onProposalReply } from "./proposals.mjs";
 // Self-test and Test Bench code (about 7,000 lines) loads only when used: on a run, and for a GM with Test Bench (FP-8).
@@ -55,6 +56,7 @@ Hooks.once("init", () => {
   ensureHaltStatus();
   registerDragSetting();
   registerDismissSetting();
+  registerBarButton(); // 0.73.0: the winged d20 button in the combat tracker
   registerReadySettings(() => renderPanel());
   registerFeatureSettings(() => renderPanel());
   registerCoachSettings(() => renderPanel());

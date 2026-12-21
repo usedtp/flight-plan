@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.73.0
+- Combat tracker: a new button in the tracker's header, a d20 with a wing each side, shows or hides your own Flight Plan bar, like the bar's X and Shift+F. It is lit while your bar is open. Before combat starts it is greyed and says the bar opens when combat starts; a player with no creature in the fight sees it greyed with the reason. It reads only your own bar, so a player's button shows nothing of the GM's plans.
+
 ## 0.72.0
 - Fix: the attack's card did not name the creature picked on the bar, so hit or miss and damage had no target. dnd5e copies the map targets into the card before its pre-use and pre-roll hooks run, and 0.71.0 only set the map target there. The picked creature is now written into the card as well, in dnd5e's own shape; a target already on the card stays (live run of 0.71.0: "the usage card aims at the goblin" got none). (why: documentation not read)
 - Self-test: the two Show steps now expect the GM's ping on the GM's screen only, as 0.71.0 made it (live run of 0.71.0: they still waited for a ping sent to everyone).
