@@ -104,7 +104,8 @@ const NPC_MOVES = [
  */
 export function npcMoveAmount(text) {
   const plain = String(text ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-  const m = plain.match(/\b(?:moves|flies|swims|burrows)\s+up\s+to\s+(half\s+)?its\s+((?:(?:Speed|Fly Speed|Swim Speed|Burrow Speed|Climb Speed)(?:,\s*or\s+|\s+or\s+|,\s*)?)+)/i);
+  // "its Speed", or "the ally's Speed" (Frenzied Rush: allies move).
+  const m = plain.match(/\b(?:moves?|flies|swims|burrows)\s+up\s+to\s+(half\s+)?(?:its|the ally['\u2019]s)\s+((?:(?:Speed|Fly Speed|Swim Speed|Burrow Speed|Climb Speed)(?:,\s*or\s+|\s+or\s+|,\s*)?)+)/i);
   if (!m) return null;
   const words = m[2];
   const kinds = [];

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.69.1
+- Fix: using the Shambling Mound's Engulf (a grab with a save) offered an extra move of half its Speed, because the Gelatinous Cube's move is also named Engulf. A stat block action is now offered as a move only when its own text says how far it moves; Frenzied Rush ("half the ally's Speed") is read too. Found by reading every Monster Manual move action's text before the final run. (why: no test checked it)
+
 ## 0.69.0
 - Monster teleports: Arcane Prowl (sphinxes), the Balor's Teleport, Warp Step, Toxic Escape and the Dryad's Tree Stride (70 ft: from beside one tree to beside another) are now offered like other stat block teleports. Teleports that move another creature (Arcane Tentacles, Mercurial Whip) and Pursuit's trigger stay with the GM.
 - Forced move presets: 25 Monster Manual pushes and pulls, with the stat block's distance, Prone and size limit: Repulsion Breath, Cold Gale, Whirlwind, Water Jet, Brutal Gore, Slam (Colossus), Hammer Throw, Telekinetic Thrust (Poltergeist), Watery Rebuke, Warhammer (Tough Boss), Hooves (Satyr), Flame Whip, Reel (Roper, Ettercap), Conjure Infernal Chain, Harpoon, Grasping Root (also Grappled), Tentacle (Giant Squid), Charged Tendril, Hook and Elemental Claw (toward or away).

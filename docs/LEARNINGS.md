@@ -98,6 +98,7 @@ One line each: what happens, what to do, date, how checked. Shared usedtp facts 
 - A self-test helper's call shape is easy to get wrong: pickCreature takes (t, token), and "Bar name" passed ft.id. Node tests never run that step; read the helper's signature before using it. (2026-12-12, live run 0.50.0)
 
 ## Bugs found
+- 0.67.0 matched Monster Manual move actions by name alone, so the Shambling Mound's Engulf (a grab) got the Gelatinous Cube's Engulf move. A name shared by two stat blocks needs the text read too; 0.69.1 offers a text move only when npcMoveOf reads a distance. Checked by running npcMoveAmount over every move action in the Monster Manual module text (local only). (2026-12-21)
 - Luck Blade (2024 DMG) was offered on any roll, any number of times; the rule is one failed D20 Test until the next dawn, not while Incapacitated. Source: the 2024 DMG read for the magic item design, 2026-12-21. Fixed in 0.66.0 (perDawn, cleared by a dnd5e rest with newDay). (2026-12-21, tests/dmg-items.test.mjs)
 - Gloves of Swimming and Climbing: dnd5e's Gloves On effect adds +5 to every Athletics check (its own Foundry note says it should be situational), so a grapple escape got it. Fixed in 0.66.0 by taking it back on non-climb, non-swim Athletics cards, only while the effect still has that change. (2026-12-21, tests/dmg-items.test.mjs)
 - scripts/selftest.mjs scenario step: `throw` inside `finally` (eslint no-unsafe-finally). Fixed in 0.43.1: the cleanup error is thrown after the finally block. Source: usedtp-logger build lint baseline. (2026-12-11)
