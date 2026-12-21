@@ -47,7 +47,7 @@ test("a writing hook runs only in the acting copy; a redraw hook runs in both", 
 test("every hook the bar redraws on, and each that must answer at once, is still registered", () => {
   // Counts per hook: the bar's redraws (REDRAW) and the at-once hooks (only), with the writing hooks on the same names.
   assert.deepEqual(added, {
-    renderCombatTracker: 3, renderTokenHUD: 1, updateToken: 2, updateWall: 1, createActiveEffect: 7, deleteActiveEffect: 5,
+    renderCombatTracker: 4, renderTokenHUD: 1, updateToken: 2, updateWall: 1, createActiveEffect: 7, deleteActiveEffect: 5,
     createItem: 2, updateItem: 1, deleteItem: 1, updateCombatant: 1, "dnd5e.teleport": 1, preCreateActiveEffect: 1, preUpdateActor: 1
   });
 });

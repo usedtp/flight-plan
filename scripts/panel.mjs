@@ -27,6 +27,7 @@ import { turnRow, wireTurn } from "./turn-panel.mjs";
 import { cardBox, creatureListOn, fillCard } from "./creatures.mjs";
 import { focusedUnseen, lineFor, unseenTree } from "./unseen.mjs";
 import { goalMark, npcView, styleMenu, wireNpc } from "./npc.mjs";
+import { syncBarButtons } from "./tracker-button.mjs";
 
 let el = null;
 
@@ -129,7 +130,8 @@ const drawPanel = () => log().guard("panel", () => {
   const bar = el;
   log().guard("creature card", () => fillCard(bar, t), { notify: false });
 }, { notify: false });
-setDrawer(drawPanel);
+// 0.73.0: the combat tracker's bar button follows every draw (shown, hidden, nobody to show).
+setDrawer(() => { const drawn = drawPanel(); log().guard("bar button", syncBarButtons, { notify: false }); return drawn; });
 
 // The bar's public functions stay importable from this file.
 export { renderPanel } from "./panel-state.mjs";

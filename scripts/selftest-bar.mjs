@@ -119,6 +119,51 @@ export async function hideBarStep(t, h) {
   });
 }
 
+/** 0.73.0: the winged d20 button in the combat tracker's header hides the bar and shows it again. */
+export async function trackerButtonStep(t, h) {
+  const { view } = h;
+  const bar = () => document.getElementById("flight-plan-panel");
+  const button = () => ui.combat?.element?.querySelector?.(".fp-bar-button") ?? null;
+  const before = game.settings.get(MODULE_ID, "barHidden") ?? null;
+  try {
+    await t.check("Combat tracker: the winged d20 button hides the Flight Plan bar and shows it again", {
+      do: [
+        async () => {
+          if (skipsLayout(t)) t.notRun(NOT_IN_DRY_RUN);
+          if (!game.settings.get(MODULE_ID, "enabled")) t.notRun("Flight Plan is switched off in this world");
+          const { renderPanel } = await panelInUse();
+          view();
+          await game.settings.set(MODULE_ID, "barHidden", null);
+          await renderPanel();
+          await ui.combat?.render?.(true);
+          const b = await t.until(() => button(), "the button in the combat tracker's header");
+          const r = b.querySelector("svg")?.getBoundingClientRect();
+          return { pressed: b.getAttribute("aria-pressed"), inHeader: !!b.closest(".combat-tracker-header, .encounter-controls"),
+            drawn: !!r && r.width > 0 && r.height > 0, bar: !!bar() };
+        },
+        async () => {
+          await t.until(() => bar(), "the bar is open before the press");
+          button().click();
+          await t.until(() => !bar() && button()?.getAttribute("aria-pressed") === "false", "bar hidden and the button unpressed");
+          return { hidden: true };
+        },
+        async () => { button().click(); return true; }
+      ],
+      expect: [
+        [r => r[0]?.inHeader, "the button sits in the tracker's header controls"],
+        [r => r[0]?.drawn, "the winged d20 is drawn with a size"],
+        [r => r[0]?.pressed === "true", r => `pressed while the bar is open; got ${r[0]?.pressed}`],
+        [r => r[1]?.hidden, "the first press hid the bar"],
+        [() => !!bar() && button()?.getAttribute("aria-pressed") === "true", "the second press brought the bar back, button pressed"]
+      ]
+    });
+  } finally {
+    await game.settings.set(MODULE_ID, "barHidden", before);
+    const { renderPanel } = await panelInUse();
+    await renderPanel();
+  }
+}
+
 /** The bar draws for a token with a saved plan. */
 export async function barDrawStep(t, h) {
   const { clear, east, ft, run, view } = h;

@@ -12,6 +12,7 @@ import { log } from "./diag.mjs";
 import { acting } from "./copy.mjs";
 import { cloakTurnEnd, hasSurge, onClassFeatureMessage, openSurgeMenu, onTurnStartFeatures, registerClassButtons, registerClassHooks, returnGone } from "./class-features.mjs";
 import { onBookAttack, onBookEffect, onBookEffectGone, onBookHp, onBookMessage, onBookMove, onBookPreHp, onBookTurnEnd, onBookUse, openReverseGravity, registerBookButtons } from "./book-moves.mjs";
+import { addBarButton } from "./tracker-button.mjs";
 import { keepAloft, onDismountMessage, onInfluenceMessage, onMountDashMessage, onMountEffect, onMountCombatStart, onMountForced, onMountMessage, onMountMove, onTokenGone, onTokenHud, registerMountButtons } from "./mounts.mjs";
 import { onUrgeMessage, registerExploreButtons } from "./explore.mjs";
 import { registerLeapButtons } from "./leaps.mjs";
@@ -557,6 +558,8 @@ export function registerFeatureHooks(rerender = () => {}) {
   hook("updateToken", onPlanChange, REDRAW);
   // 05 26.2 and 26.5: Show on the tracker, and numbers for creatures of one name.
   hook("renderCombatTracker", addShowControls, REDRAW);
+  // 0.73.0: the winged d20 button in the tracker's header shows or hides this user's bar.
+  hook("renderCombatTracker", addBarButton, REDRAW);
   hook("createCombatant", onCombatantCreated);
   // Foundry's diagonal rule: the first change creates the setting, later ones update it.
   const diagonals = async setting => { if (await onCoreDiagonals(setting)) { refreshPlanner(); rerender(); } };
