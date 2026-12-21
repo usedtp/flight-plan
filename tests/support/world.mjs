@@ -317,6 +317,15 @@ export function flightWorld(o = {}) {
   };
 
   /**
+   * KIT-GAP: the combat the tracker shows. Foundry's game.combat is the tracker's viewed combat (ui.combat.viewed),
+   * which ui.combat.initialize({ combat }) sets; the kit's is the first active combat. `shown` is the one shown now.
+   */
+  env.trackerShows = shown => {
+    globalThis.ui.combat = { ...globalThis.ui.combat, viewed: shown, initialize({ combat }) { this.viewed = combat; } };
+    Object.defineProperty(globalThis.game, "combat", { get: () => globalThis.ui.combat.viewed ?? g.combats.active, configurable: true });
+  };
+
+  /**
    * KIT-GAP: sight in the dark. As clearSight, but only the tokens in `seers` see anyone (a creature with Darkvision
    * in an unlit scene); the others see no one. No wall blocks a line (CONFIG.Canvas.polygonBackends.sight).
    */
