@@ -3,17 +3,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { dnd5e2024 } from "usedtp-logger/test-kit";
 import { flightWorld, GRID, MODULE } from "./support/world.mjs";
 
 const env = flightWorld();
 const N = await import("../scripts/npc.mjs");
 const C = await import("../scripts/coach.mjs");
 const { summaryFor } = await import("../scripts/goal-scene.mjs");
-// Monsters: dnd5e's own 2024 compendium source (SRD 5.2), see the fixture's note.
-const FIX = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
+// Monsters: dnd5e's own 2024 compendium data from the test kit (SRD 5.2). Characters: the fixture (not in the compendiums).
+const PCS = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
+const MONSTERS = { wolf: "Wolf", hound: "Hell Hound", captain: "Bandit Captain", commander: "Hobgoblin Captain", zombie: "Zombie" };
+const FIX = new Proxy({}, { get: (_o, key) => (MONSTERS[key] ? dnd5e2024("monsters", MONSTERS[key]) : structuredClone(PCS[key])) });
 C.registerCoachSettings(() => {});
 
-const clone = o => structuredClone(o);
 let scene, combat;
 /** A fresh fight: each entry [key in the fixture, token id, col, row, { disposition, name }]. The first one's turn. */
 function fight(entries) {
@@ -21,10 +23,11 @@ function fight(entries) {
   scene = env.gridScene();
   combat = env.combatOn(scene);
   const made = entries.map(([key, id, col, row, o = {}]) => {
-    const data = clone(FIX[key]);
+    const data = typeof key === "string" ? FIX[key] : structuredClone(key);
     const npc = data.type === "npc";
     // Each token has its own actor, as an unlinked token does in Foundry (the source _id would make them one).
     const t = env.mover(scene, { id, x: col * GRID, y: row * GRID, disposition: npc ? -1 : 1, owner: !npc, name: o.name ?? data.name, actor: { ...data, _id: `a-${id}` }, ...o });
+    for (const it of t.actor.items) env.liveActivities(it); // as a live item holds them
     combat.join(t);
     return t;
   });
@@ -140,7 +143,7 @@ test("30.16 special: the Hell Hound's ready Fire Breath catching two enemies is 
 
 test("30.16 special: an area placed at range is counted from where it lands, not from the creature", () => {
   const [hound] = fight([["hound", "hh", 0, 0], ["fighter", "ft", 20, 0], ["wizard", "wiz", 20, 1]]);
-  const burst = hound.actor.items.find(i => i.name === "Fire Breath").system.activities[0];
+  const burst = [...hound.actor.items.find(i => i.name === "Fire Breath").system.activities][0];
   Object.assign(burst, { range: { units: "ft", value: 60 }, target: { template: { type: "sphere", size: "10" } } });
   assert.equal(N.specialBest(hound, summaryFor(hound)), 2, "100 ft off: a move of 50 ft and a 60 ft range reach them");
 });
@@ -161,8 +164,8 @@ test("30.15 leader: an ally feature makes a Leader; with no bar row for it the s
 });
 
 test("30.15 facts: same-name allies in the combat, mindless type and a kind by name with no compendium source", () => {
-  delete FIX.zombie._stats; // an actor made in the world, not taken from a compendium
-  const [zombie] = fight([["zombie", "z1", 2, 2], ["zombie", "z2", 9, 2], ["zombie", "z3", 9, 4], ["zombie", "z4", 9, 6], ["fighter", "ft", 3, 2]]);
+  const zombie0 = { ...FIX.zombie, _stats: {} }; // an actor made in the world, not taken from a compendium
+  const [zombie] = fight([[zombie0, "z1", 2, 2], [zombie0, "z2", 9, 2], [zombie0, "z3", 9, 4], [zombie0, "z4", 9, 6], ["fighter", "ft", 3, 2]]);
   const f = N.npcFacts(zombie);
   assert.deepEqual([f.kind, f.type, f.int, f.wis, f.sameName], ["Zombie", "undead", 3, 6, 3]);
   assert.equal(view(zombie).style, "mindless", "Mindless comes before Pack by numbers");
