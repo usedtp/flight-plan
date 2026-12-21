@@ -43,7 +43,9 @@ export const TELEPORTS = [
   { id: "djinnis-escape", name: "Djinni's Escape", names: ["Djinni's Escape"], range: 30, sight: true },
   { id: "inspired-eclipse", name: "Inspired Eclipse", names: ["Inspired Eclipse"], range: 30, sight: true },
   { id: "bloodthirst", name: "Bloodthirst", names: ["Bloodthirst"], range: 30, sight: true, beside: { within: 30, land: 5 } },
-  { id: "benign-transposition", name: "Benign Transposition", names: ["Benign Transposition"], range: 30, sight: true }
+  { id: "benign-transposition", name: "Benign Transposition", names: ["Benign Transposition"], range: 30, sight: true },
+  // Monster Manual: from within 5 ft of a Large tree to within 5 ft of a second tree no more than 60 ft from it.
+  { id: "tree-stride", name: "Tree Stride", names: ["Tree Stride"], range: 70, sight: false }
 ];
 
 /** A stat block teleport: "teleports up to 30 feet to an unoccupied space it can see". */
@@ -51,12 +53,17 @@ export function parseTeleport(name, text) {
   const plain = String(text ?? "").replace(/<[^>]+>/g, " ");
   // The name says teleport, or the text has "teleports" or "teleport to" (Temporal Disruption, Tear Through Space).
   // A Multiattack that mentions a teleport is not a teleport of its own.
-  if (!/teleport/i.test(String(name ?? "")) && (/^multiattack/i.test(String(name ?? "")) || !/teleports\b|teleport to\b/i.test(plain))) return null;
-  const m = /teleports?\s+(?:itself\s+)?up to\s+(?:(\d+)\s*(?:feet|ft)|\[\[lookup @range\.value)/i.exec(plain);
+  if (!/teleport/i.test(String(name ?? "")) && (/^multiattack/i.test(String(name ?? "")) || !/teleports\b|teleport to\b|can teleport up to\b/i.test(plain))) return null;
+  // "teleports itself up to", "teleports [itself or a willing demon] of itself up to" (Balor), "teleports, along with
+  // allies of its choice, up to" (Warp Step), "can teleport up to" (Arcane Prowl); or "teleports to an unoccupied space
+  // it can see within N feet" (Toxic Escape). "Teleport the target" moves someone else: not the creature's own teleport.
+  const amount = "(?:(\\d+)\\s*(?:feet|ft)|\\[\\[lookup @range\\.value)";
+  const m = new RegExp(`teleports?(?:\\s+\\[\\[[^\\]]*\\]\\]\\s+of)?(?:\\s+itself)?(?:,[\\s\\S]{0,200}?,)?\\s+up to\\s+${amount}`, "i").exec(plain)
+    ?? new RegExp(`teleports\\s+to an unoccupied space(?: it can see)? within\\s+${amount}`, "i").exec(plain);
   if (!m) return null;
   const range = m[1] ? Number(m[1]) : null;
   const passengers = /creature it is grappling/i.test(plain) ? { max: 1, within: 30, land: 5, grappled: true } : null;
-  return { range, sight: /(?:it|they) can see/i.test(plain), passengers };
+  return { range, sight: /(?:it|they|\})\s+can see/i.test(plain), passengers };
 }
 
 /**

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.69.0
+- Monster teleports: Arcane Prowl (sphinxes), the Balor's Teleport, Warp Step, Toxic Escape and the Dryad's Tree Stride (70 ft: from beside one tree to beside another) are now offered like other stat block teleports. Teleports that move another creature (Arcane Tentacles, Mercurial Whip) and Pursuit's trigger stay with the GM.
+- Forced move presets: 25 Monster Manual pushes and pulls, with the stat block's distance, Prone and size limit: Repulsion Breath, Cold Gale, Whirlwind, Water Jet, Brutal Gore, Slam (Colossus), Hammer Throw, Telekinetic Thrust (Poltergeist), Watery Rebuke, Warhammer (Tough Boss), Hooves (Satyr), Flame Whip, Reel (Roper, Ettercap), Conjure Infernal Chain, Harpoon, Grasping Root (also Grappled), Tentacle (Giant Squid), Charged Tendril, Hook and Elemental Claw (toward or away).
+- Charge riders: when a monster's attack says it applies after the creature "moved 20+ feet straight toward" the target (Gore, Ram, Hooves, Tusk, Claws on boars, elephants, elk, goats, Allosaurus and others), and its planned move ended in at least that far straight toward the target, the GM gets a card on the hit.
+- Slowing Breath (copper dragons): a creature with its effect can't take Reactions (dnd5e's effect only halves Speed).
+
 ## 0.68.0
 - Incorporeal Movement (ghosts, specters, wraiths, will-o'-wisps): creatures and walls no longer stop the move. Each square through a wall or a creature's space costs extra, as Difficult Terrain. Its move still can't end in a creature's space, and it is not sent back at its turn end the way Cloak of Shadows is. The 1d10 Force damage for ending a turn inside an object is left to the GM.
 - Swarm: a swarm may move into and stop in another creature's space, and other creatures may stop in the swarm's space, with no Prone at the turn end.

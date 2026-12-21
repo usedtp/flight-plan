@@ -3,6 +3,7 @@
  * dnd5e's own monster data and its Difficult Terrain types.
  */
 import { pricePlan } from "./pricing.mjs";
+import { teleportsOf } from "./teleport.mjs";
 
 /** Web Walker: dnd5e's 2024 Spider ignores web terrain, and Flight Plan types a Web area's Difficult Terrain as web. */
 export async function webWalkerStep(t, { SQ }) {
@@ -31,4 +32,29 @@ export async function webWalkerStep(t, { SQ }) {
     await web.region?.delete();
     await web.spider?.delete();
   }
+}
+
+/** A creature from the Monster Manual module's compendium (it holds the 2024 book), else dnd5e's 2024 compendiums. */
+async function bookCreature(t, name) {
+  const pack = game.packs.get("dnd-monster-manual.actors");
+  const entry = pack ? (await pack.getIndex()).find(e => e.name === name) : null;
+  return entry ? pack.getDocument(entry._id) : t.find2024("Actor", name);
+}
+
+/** Monster Manual-only teleports (0.69.0): the book's own wording, which the Node tests can't hold. */
+export async function mmTeleportStep(t) {
+  const got = {};
+  const offered = actor => teleportsOf({ actor, name: actor?.name }).map(x => `${x.name} ${x.range ?? "?"} ft`);
+  await t.check("MM teleports: the Dire Worg's Warp Step and the Yochlol's Toxic Escape are offered", {
+    do: [async () => {
+      got.worg = await bookCreature(t, "Dire Worg");
+      got.yochlol = await bookCreature(t, "Yochlol");
+    }],
+    expect: [
+      [() => !!got.worg && offered(got.worg).some(x => x.startsWith("Warp Step")),
+        () => got.worg ? `Dire Worg teleports: ${offered(got.worg).join(", ") || "none"}` : "no Dire Worg in the Monster Manual module or dnd5e's 2024 compendiums"],
+      [() => !!got.yochlol && offered(got.yochlol).includes("Toxic Escape 30 ft"),
+        () => got.yochlol ? `Yochlol teleports: ${offered(got.yochlol).join(", ") || "none"}` : "no Yochlol in the Monster Manual module or dnd5e's 2024 compendiums"]
+    ]
+  });
 }

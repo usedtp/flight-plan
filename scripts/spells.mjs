@@ -16,7 +16,7 @@ import { cantReact, hitResult, timing } from "./blocks.mjs";
 import { canSee } from "./sight.mjs";
 import { floorAt } from "./surface.mjs";
 import { DESTRUCTIVE_STRIDE, FEATHER_FALL, GUST, LEVITATE, PSI_LEAP, STEP_CARRY, WATER_WALK } from "./movement-traits.mjs";
-import { gustCosts, straightEnd } from "./spell-core.mjs";
+import { chargeNeed, gustCosts, straightEnd } from "./spell-core.mjs";
 
 const norm = s => String(s ?? "").trim().toLowerCase();
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -307,9 +307,12 @@ export async function onDashActivity(activity) {
 /*  Charger: Charge Attack                      */
 /* -------------------------------------------- */
 
+/** Monster Manual attacks with a charge rider (Gore, Ram, Hooves, Tusk, Claws...). */
+const chargesOn = actor => actor?.type === "npc" && Array.from(actor.items ?? []).some(i => chargeNeed(i.system?.description?.value));
+
 /** GM side, after a planned move: remember the straight line it ended with. */
 export async function noteStraight(tokenDoc, steps) {
-  if (!featureMovesOn() || !itemNamed(tokenDoc.actor, "Charger")) return;
+  if (!featureMovesOn() || !(itemNamed(tokenDoc.actor, "Charger") || chargesOn(tokenDoc.actor))) return;
   await tokenDoc.unsetFlag(MODULE_ID, "straight");
   const line = straightEnd(steps);
   if (!line) return;
@@ -319,11 +322,14 @@ export async function noteStraight(tokenDoc, steps) {
 
 export function onChargeAttack(rolls, data) {
   const actor = data?.subject?.actor;
-  if (!featureMovesOn() || !actor || data.subject.attack?.type?.value !== "melee" || !itemNamed(actor, "Charger")) return;
+  if (!featureMovesOn() || !actor || data.subject.attack?.type?.value !== "melee") return;
+  // A monster's own charge rider (Monster Manual), or the Charger feat.
+  const need = actor.type === "npc" ? chargeNeed(data.subject.item?.system?.description?.value) : null;
+  if (!need && !itemNamed(actor, "Charger")) return;
   if (hitResult(rolls?.[0]) === false) return;
   const t = tokenOfActor(actor);
   const target = Array.from(game.user.targets ?? [], x => (x.document ?? x).uuid)[0];
-  if (t && target) sendToGM({ type: "charge", tokenUuid: t.uuid, target });
+  if (t && target) sendToGM({ type: "charge", tokenUuid: t.uuid, target, ...(need ? { need, item: data.subject.item.name } : {}) });
 }
 
 export async function onChargeMessage(msg) {
@@ -334,7 +340,16 @@ export async function onChargeMessage(msg) {
   if (!line || line.turn !== turnKey() || ledger(t).charged) return;
   // Toward the target: the move ended closer to it than it started.
   if (!(tokenDistance(target, t, { posB: { ...origin(t), ...line.from } }) > tokenDistance(target, t))) return;
+  if (msg.need && !(line.feet >= msg.need)) return;
   await updateLedger(t, { set: { charged: true } });
+  if (msg.need) {
+    return postCard({
+      kind: "charge", whisper: gmIds(), title: `Charge: ${msg.item}`,
+      lines: [`${label(t)} moved ${Math.round(line.feet)} ft straight toward ${label(target)} just before the hit.`,
+        `${msg.item}: its charge rider applies (extra damage or Prone, as the stat block says).`],
+      flags: { tokenUuid: t.uuid }
+    });
+  }
   await postCard({
     kind: "charge", whisper: gmIds(), title: "Charge Attack",
     lines: [`${label(t)} moved ${Math.round(line.feet)} ft straight toward ${label(target)}.`,
