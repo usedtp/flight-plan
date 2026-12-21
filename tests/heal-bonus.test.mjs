@@ -1,6 +1,7 @@
 // Healing and Bonus Action attack goals (0.48.0). Run: node --test --test-reporter=spec tests/heal-bonus.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { dnd5e2024 } from "usedtp-logger/test-kit";
 import { flightWorld, GRID } from "./support/world.mjs";
 
 const env = flightWorld();
@@ -33,8 +34,10 @@ test("Bonus Action attack lights squares like Attack: reach for melee, range for
 });
 
 test("an unseen target: Disadvantage for an attack roll, but a spell with no attack roll needs sight", () => {
-  const heal = GC.useOf({ id: "hw", name: "Healing Word", type: "spell", system: { range: { value: 60, units: "ft" }, activities: [{ type: "heal" }] } });
-  const bolt = GC.useOf({ id: "fb", name: "Fire Bolt", type: "spell", system: { range: { value: 120, units: "ft" }, activities: [{ type: "attack" }] } });
+  // dnd5e's own 2024 spells; activities as a live item iterates them (the pack stores them keyed by id).
+  const spell = name => { const d = dnd5e2024("spells", name); d.id = d._id; d.system.activities = Object.values(d.system.activities); return GC.useOf(d); };
+  const heal = spell("Healing Word");
+  const bolt = spell("Fire Bolt");
   assert.equal(GC.shadeFor("range", { use: heal, feet: 30, unseen: true }).why, "can't see it: a spell that needs sight can't target it");
   assert.equal(GC.shadeFor("range", { use: bolt, feet: 30, unseen: true }).why, "can't see it: Disadvantage");
 });

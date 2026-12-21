@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.72.0
+- Fix: the attack's card did not name the creature picked on the bar, so hit or miss and damage had no target. dnd5e copies the map targets into the card before its pre-use and pre-roll hooks run, and 0.71.0 only set the map target there. The picked creature is now written into the card as well, in dnd5e's own shape; a target already on the card stays (live run of 0.71.0: "the usage card aims at the goblin" got none). (why: documentation not read)
+- Self-test: the two Show steps now expect the GM's ping on the GM's screen only, as 0.71.0 made it (live run of 0.71.0: they still waited for a ping sent to everyone).
+
 ## 0.71.0
 - Fix: picking a creature while planning showed a target mark to every player (0.70.0 set a Foundry target on the Target row press and kept it after Apply, and the GM's press on a creature's words in the Creatures list or card had always set one). Planning now shows players nothing: the pick stays on the bar, and the creature is targeted only when the attack is used or rolled (dnd5e's pre-use and pre-roll), unless a target was already picked by hand. A plan's aim lasts until that creature's turn comes round again. A player's press on a creature's words still targets it, as before. (why: written nowhere)
 - The GM's Show (Creatures list, combat tracker) pings on the GM's screen only; a player's Show still pings for everyone.

@@ -619,15 +619,26 @@ export function registerCreatureSettings() {
 /**
  * 0.71.0: an attack used by a creature whose applied Attack goal picked a creature targets that creature, unless this user
  * already targets something. Called from dnd5e's synchronous pre-use and pre-roll hooks: no await, errors to the logger.
+ * 0.72.0: dnd5e has already copied the map targets into the message config (message.data.system.targets) when these hooks
+ * run, so the picked creature is written there too, in dnd5e's own descriptor shape (live run of 0.71.0: the card had none).
  */
-export function aimAtUse(activity) {
+export function aimAtUse(activity, message = null) {
   try {
     if (activity?.type !== "attack") return;
     const id = aimFor(activity.actor?.uuid, turnMark(activeCombat()));
     if (!id || game.user.targets.size) return;
     const target = canvas.scene?.tokens.get(id);
-    if (target) targetOnly(target);
+    if (!target || !targetOnly(target)) return;
+    const system = message?.data?.system;
+    if (system && !system.targets?.length) system.targets = [describeTarget(target)];
   } catch (err) { log().error("aim at the attack's target", err, { activity: activity?.uuid }); }
+}
+
+/** A target as dnd5e stores it in a card's system.targets. */
+function describeTarget(token) {
+  const actor = token.actor;
+  const ac = actor?.statuses?.has("coverTotal") ? null : actor?.system?.attributes?.ac?.value ?? null;
+  return { actor: actor?.uuid ?? null, ac, img: token.texture?.src ?? null, name: token.name, token: token.uuid };
 }
 
 /** main.mjs registers these, and so does a dry run, with the branch's code. */
@@ -641,8 +652,8 @@ export function registerCreatureHooks() {
   hook("createChatMessage", onUsageCard);
   hook("dnd5e.rollAttackV2", () => releaseTargets());
   // 0.71.0: synchronous, so the target is set before dnd5e reads it for the usage card and the roll.
-  Hooks.on("dnd5e.preUseActivity", activity => aimAtUse(activity));
-  Hooks.on("dnd5e.preRollAttackV2", config => aimAtUse(config?.subject));
+  Hooks.on("dnd5e.preUseActivity", (activity, usage, dialog, message) => aimAtUse(activity, message));
+  Hooks.on("dnd5e.preRollAttackV2", (config, dialog, message) => aimAtUse(config?.subject, message));
   for (const name of ["updateCombat", "updateToken", "updateActor", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "sightRefresh"]) hook(name, soon);
   hook("deleteCombat", async combat => {
     await closeCreatures();
