@@ -93,8 +93,14 @@ function nextStep(steps, state) {
   const find = id => steps.find(x => x.id === id || x.id === `${id}s` || `${x.id}s` === id);
   const open = state?.area?.step ?? state?.hinder?.step ?? state?.assist?.step ?? state?.explore?.step
     ?? (state?.sight ? (state.pick?.target ? "range" : "targets") : null)
-    ?? (state?.id === "attack" || state?.id === "baAttack" ? (!state.pick?.target ? "who" : !state.pick?.use ? "with" : "where") : null);
+    ?? (state?.id === "attack" || state?.id === "baAttack" ? attackStep(state) : null);
   return (open && find(open)) || (state?.choice && ["way", "how", "spell"].includes(steps[0]?.id) ? steps[1] : steps[0]) || null;
+}
+
+/** 0.70.0: Attack's open step in the bar's order: With, then Target (none on a Ready attack: the trigger picks it), then Where. */
+function attackStep(state) {
+  if (!state.pick?.use) return "with";
+  return !state.pick?.target && state.when !== "ready" ? "who" : "where";
 }
 
 /** The Targets step of a Single or Multiple target spell (05d 20.3, B72): creatures you can target, nearest first. */

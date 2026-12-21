@@ -168,8 +168,9 @@ export function barItems(t) {
         info.line2 = [info.line2, sug?.line].filter(Boolean).join(" · ");
         // 05f 30.12: a character the GM's NPC can't see is still offered.
         if (game.user.isGM && t.actor?.type === "npc" && tk.actor?.type === "character" && canSee(t, tk) === false) info.line2 = [info.line2, NPC_LINE2].filter(Boolean).join(" · ");
-        items.push({ fp: "aim", html: `<span class="fp-aim"><button type="button" class="${on ? "fp-on" : ""}" data-fp="aim" data-token="${tk.id}" aria-pressed="${on}" title="${esc(`The goal is about ${tk.name}.`)}">${info.img ? `<img src="${esc(info.img)}" alt="">` : ""}${esc(tk.name)}</button>`
-          + `<button type="button" class="fp-ctarget" data-fp="ctarget" data-token="${tk.id}" title="Target ${esc(tk.name)} (shift-click adds)" aria-label="Target ${esc(tk.name)}"><i class="fa-solid fa-crosshairs"></i></button>${sug?.mark ?? ""}`
+        // 0.70.0: one button picks the creature and, for an attack, targets it for the roll (no separate crosshair).
+        const tip = g.rule.target === "enemy" ? `Attack ${tk.name}: lights the squares to attack it from and targets it for the roll. Press again to unpick.` : `The goal is about ${tk.name}.`;
+        items.push({ fp: "aim", html: `<span class="fp-aim"><button type="button" class="${on ? "fp-on" : ""}" data-fp="aim" data-token="${tk.id}" aria-pressed="${on}" title="${esc(tip)}">${info.img ? `<img src="${esc(info.img)}" alt="">` : ""}${esc(tk.name)}</button>${sug?.mark ?? ""}`
           + `${info.line2 ? `<small class="fp-l3">${esc(info.line2)}</small>` : ""}</span>` });
       }
       let ask = "";

@@ -112,7 +112,7 @@ await test("18.1 old plan goals map to the new ids (goalFromOld)", () => {
   assert.equal(GT.goalLabel("escape"), "Escape (Grappled)");
 });
 await test("18.1 stepsFor: the steps each goal asks (18.2), and a lit goal keeps its lit squares", () => {
-  assert.deepEqual(GT.stepsFor("attack").map(s => s.id), ["who", "with", "where", "how", "after"]);
+  assert.deepEqual(GT.stepsFor("attack").map(s => s.id), ["with", "who", "where", "how", "after"]);
   assert.deepEqual(GT.stepsFor("spellDamage", "aoe").map(s => s.id), ["mustHit", "you", "allies", "spots", "path", "rest"]);
   assert.deepEqual(GT.stepsFor("spellDamage", "single").map(s => s.id), ["targets", "range", "movement", "rest"]);
   assert.deepEqual(GT.stepsFor("dodge").map(s => s.id), ["rest"]);

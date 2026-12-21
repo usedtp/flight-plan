@@ -13,7 +13,7 @@ import { freshExplore } from "./explore.mjs";
 import { MOVE_ACTIONS, session } from "./planner-state.mjs";
 import { SPELL_GOALS } from "./planner-view.mjs";
 import { redraw } from "./planner-draw.mjs";
-import { focusedCreature } from "./fp-targets.mjs";
+import { focusedCreature, targetOnly, untargetOne } from "./fp-targets.mjs";
 import { targetsFor } from "./goals.mjs";
 import { firstGuess, focusedUnseen, squareUses } from "./unseen.mjs";
 import { canSee } from "./sight.mjs";
@@ -57,7 +57,25 @@ function focusTarget(goal) {
 /** With row: the weapon or spell. Target row: the creature. Dash: lit squares within movement plus a Dash. */
 export function setGoalUse(id) { return pickGoal({ use: session?.pick.use === id ? null : id }); }
 
-export function setGoalTarget(id) { return pickGoal({ target: session?.pick.target === id ? null : id }); }
+/**
+ * Target row: the creature. 0.70.0: in Attack and Bonus Action attack the press also targets it in Foundry (only it), so the
+ * roll on the sheet goes at it; a second press unpicks it and drops that target. A creature the GM's NPC can't see gets no
+ * target mark (a mark shows to every user): its square is attacked instead (05f 30.12).
+ */
+export function setGoalTarget(id) {
+  if (!session) return;
+  const next = session.pick.target === id ? null : id;
+  pickGoal({ target: next });
+  if (litGoal(session.goal)?.target !== "enemy") return;
+  if (!next) untargetOne(session.tokenDoc.parent?.tokens.get(id) ?? null);
+  else { const token = rollTarget(session); if (token) targetOnly(token); }
+}
+
+/** 0.70.0: the creature an attack goal's roll goes at (Target row pick, seen), or null. Apply keeps it targeted until the roll. */
+export function rollTarget(s) {
+  if (litGoal(s?.goal)?.target !== "enemy" || !s.pick?.target || s.unseen) return null;
+  return s.tokenDoc.parent?.tokens.get(s.pick.target) ?? null;
+}
 export function toggleGoalDash() { return pickGoal({ dash: !session?.pick.dash }); }
 
 /** Level 2 (Single target, Multiple target, AoE, ...): one picked; a new one drops the level 3 pick. */

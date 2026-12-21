@@ -3,6 +3,7 @@
  * and the 0.23.0 layout (Fix menu, creature picker). The goal steps are in selftest-goal-steps.mjs and its four parts.
  * Called by selftest.mjs in the run order; shared helpers come in `h` (built once in selftest.mjs).
  */
+import { releaseTargets } from "./fp-targets.mjs";
 import { ON_HIT } from "./block-traits.mjs";
 import { cantOpportunityAttack, clearEffects, effectsOn, onHitMessage } from "./blocks.mjs";
 import { accept, postCheckCard } from "./checks.mjs";
@@ -525,6 +526,7 @@ export async function layoutSteps(t, h) {
     await ft.unsetFlag(MODULE_ID, "turn"); // 05f 30.1: a row left by an earlier step would filter the goal list
     try { await fn(); } finally {
       await closeMenus();
+      releaseTargets(); // 0.70.0: an applied attack keeps its target for the roll; the next step starts with none of Flight Plan's
       if (proposals !== null) await game.settings.set(MODULE_ID, "gmProposals", before);
     }
   }));

@@ -503,8 +503,9 @@ export function allyChoices(summary = {}, spell = null) {
   return out;
 }
 const STEPS = {
-  attack: (c, sp, s) => [step("who", "Who"), step("with", "With what"), step("where", s?.flank ? "Where · Flank: Flanking (house rule)" : "Where"), step("how", "How"), step("after", "And after")],
-  baAttack: () => [step("who", "Who"), step("with", "With what"), step("where", "Where"), step("rest", "Rest of turn")],
+  // 0.70.0: the order and words of the bar's rows: With (the weapon or spell), then Target (the creature).
+  attack: (c, sp, s) => [step("with", "With"), step("who", "Target"), step("where", s?.flank ? "Where · Flank: Flanking (house rule)" : "Where"), step("how", "How"), step("after", "And after")],
+  baAttack: () => [step("with", "With"), step("who", "Target"), step("where", "Where"), step("rest", "Rest of turn")],
   spellDamage: spellSteps, control: spellSteps, debuff: spellSteps, buff: spellSteps, healing: spellSteps,
   retreat: () => [step("way", "Way out"), step("go", "Squares far from enemies or out of sight"), ...PATH],
   sneakAway: () => [step("spot", "Hiding spot, best first"), step("path", "The path"), step("roll", "DC 15 Dexterity (Stealth)")],

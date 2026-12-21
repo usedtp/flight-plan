@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.70.0
+- Attack and Bonus Action attack: the creature in the Target row is now the one button to press. It lights the squares to attack it from and targets it in Foundry (only it), so the attack roll on the sheet goes at it; a second press unpicks it and drops the target. The separate crosshair beside it is gone (the Creatures window and the bar card keep theirs). Protect's ally pick sets no target. A character the GM's NPC can't see still gets no target mark.
+- Apply keeps an attack's picked creature targeted until the attack roll, so the roll after the move has its target. Targets Flight Plan set any other way are still released at Apply.
+- Fix: the goal card's "Next" line asked "Who" first while the bar and its status line ask for the weapon first (With), so it named the wrong step, and said "Who" again once the weapon was picked. It now follows the rows: With, then Target, then Where; a readied attack skips Target (the trigger picks it). (why: no test checked it)
+
 ## 0.69.3
 - Self-test: a new world setting, "Self-test: run every part next time". Tick it and the next self-test run also takes the parts that the run after a release leaves out (checks, holds, mounts, movement, reactions, teleports, walls); it unticks itself when that run starts. This runs them on the installed copy, with no dry run.
 - Fix: in a usedtp Logger dry run both the installed copy and the branch copy of Flight Plan acted on every hook, so each effect was created or deleted twice ("does not exist", "already exists" errors) and the installed copy posted a stray "Reactive Strike available" card for a move it could not see the branch run. Only the acting copy's writing hooks now run; hooks that only redraw the bar run in both. Nothing changes when only the installed copy is loaded. (why: no test checked it)

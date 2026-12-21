@@ -25,11 +25,11 @@ test("Bonus Action attack, second Light weapon (2024 PHB Light property): only L
   assert.deepEqual(uses([UNARMED, DAGGER, SHORTSWORD, LONGSWORD, BOW], "Second Light weapon"), ["Dagger", "Shortsword"]);
 });
 
-test("Bonus Action attack lights squares like Attack: reach for melee, range for a thrown weapon, and asks Who, With what, Where", () => {
+test("Bonus Action attack lights squares like Attack: reach for melee, range for a thrown weapon, and asks With, Target, Where (the bar's row order)", () => {
   assert.deepEqual(GC.litGoal("baAttack"), { use: true, target: "enemy" });
   assert.equal(GC.modeOf("baAttack", GC.useOf(SHORTSWORD)), "next");
   assert.equal(GC.modeOf("baAttack", null), null, "nothing lit before a weapon is picked");
-  assert.deepEqual(GT.stepsFor("baAttack", "Martial Arts").map(s => s.label), ["Who", "With what", "Where", "Rest of turn"]);
+  assert.deepEqual(GT.stepsFor("baAttack", "Martial Arts").map(s => s.label), ["With", "Target", "Where", "Rest of turn"]);
 });
 
 test("an unseen target: Disadvantage for an attack roll, but a spell with no attack roll needs sight", () => {
