@@ -68,6 +68,19 @@ test("the live step presses the tracker button twice: the bar goes, then comes b
   assert.equal(t.results.length, 5);
   assert.deepEqual(game.settings.get("flight-plan", "barHidden"), { combatId: "an earlier fight", seen: [] }, "the bar setting is put back as it was");
   assert.ok(combat.started);
+  assert.equal(ui.sidebar.tabGroups.primary, "chat", "the sidebar goes back to the tab it was on");
+});
+
+test("0.75.1: with the sidebar collapsed on another tab, the step shows the combat tab before it measures the icon", async () => {
+  fight();
+  env.setSetting("barHidden", null);
+  ui.sidebar.changeTab("chat", "primary");
+  ui.sidebar.collapse();
+  const t = liveT();
+  await trackerButtonStep(t, { view() {} });
+  assert.deepEqual(t.results.filter(([ok]) => !ok), [], "no failed check");
+  assert.equal(ui.sidebar.tabGroups.primary, "chat", "back on Chat");
+  assert.equal(ui.sidebar.expanded, false, "collapsed again");
 });
 
 test("with Flight Plan switched off the step is recorded as not run, never as passed", async () => {
