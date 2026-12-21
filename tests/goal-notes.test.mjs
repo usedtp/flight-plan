@@ -145,3 +145,26 @@ test("options for saving throws only (Fanatical Focus, 2024 Berserker) are not n
   const help = GT.rollHelpFor({ items: [{ name: "Fanatical Focus", uses: { max: 0, value: 0 } }], effects: [] });
   assert.deepEqual(help, {}, JSON.stringify(help));
 });
+
+test("the live Hide step is not run in a dry run, and says what the bar showed when the Hide goal is missing", async () => {
+  const { rollHelpStep } = await import("../scripts/selftest-bar.mjs");
+  const scene = env.gridScene();
+  env.plannerCanvas();
+  const ft = env.token(scene, guard(), { _id: "fighter2", name: "Test Guard" });
+  const combat = env.combatOn(scene);
+  combat.join(ft); combat.turnOf(ft);
+  env.livePage(env.trackerHeader());
+  const t = {
+    notRun: reason => { throw new Error(`not run: ${reason}`); },
+    until: async (fn, message) => { if (!fn()) throw new Error(typeof message === "function" ? message() : message); },
+    check: async (name, { do: actions }) => { for (const a of actions) await a(); }
+  };
+  const h = { BAR: "#flight-plan-panel", combat, ft, press: async () => {}, selectToken: async () => {}, shown: () => "Attack, Dodge" };
+  globalThis.flightPlanDryRun = true;
+  try { await assert.rejects(rollHelpStep(t, h), /not run: dry run/); } finally { delete globalThis.flightPlanDryRun; }
+  env.setSetting("rollOptions", false);
+  await assert.rejects(rollHelpStep(t, h), /not run: Check card roll options are switched off/, "never passed with the options off");
+  env.setSetting("rollOptions", true);
+  await assert.rejects(rollHelpStep(t, h), /Hide goal on the bar \(bar shows: Attack, Dodge\)/);
+  assert.equal(ft.actor.system.attributes.inspiration, false, "Heroic Inspiration put back");
+});

@@ -24,7 +24,7 @@ function liveT() {
       if (v) return v;
       await new Promise(r => setTimeout(r, 5));
     }
-    throw new Error(`timed out: ${message}`);
+    throw new Error(`timed out: ${typeof message === "function" ? message() : message}`);
   };
   t.check = async (name, { do: actions, expect }) => {
     t.name = name;
@@ -71,7 +71,7 @@ test("the live step presses the tracker button twice: the bar goes, then comes b
   assert.equal(ui.sidebar.tabGroups.primary, "chat", "the sidebar goes back to the tab it was on");
 });
 
-test("0.75.1: with the sidebar collapsed on another tab, the step shows the combat tab before it measures the icon", async () => {
+test("0.75.2: with the sidebar collapsed on another tab the step still passes, waiting on state, and leaves the sidebar alone", async () => {
   fight();
   env.setSetting("barHidden", null);
   ui.sidebar.changeTab("chat", "primary");
@@ -90,4 +90,39 @@ test("with Flight Plan switched off the step is recorded as not run, never as pa
   await trackerButtonStep(t, { view() {} });
   assert.match(t.notRunReason ?? "", /switched off/);
   assert.equal(t.results.length, 0);
+});
+
+test("0.75.2: when a press changes nothing, the step fails saying what it expected and what it saw", async () => {
+  const { combat } = fight();
+  env.setSetting("barHidden", null);
+  combat.turnOf(null); // no creature for the GM's bar: the button is greyed and a press does nothing
+  ui.combat.viewed = combat;
+  const root = env.trackerHeader();
+  B.addBarButton({ viewed: combat }, root);
+  env.livePage(root);
+  const t = liveT();
+  await assert.rejects(trackerButtonStep(t, { view() {} }), /expected bar hidden, button unpressed; seen button pressed false, bar shown/);
+  assert.equal(game.settings.get("flight-plan", "barHidden"), null, "the bar setting is put back");
+});
+
+test("the bar draw step leaves the world alone while Flight Plan is switched off", async () => {
+  const { barDrawStep } = await import("../scripts/selftest-bar.mjs");
+  fight();
+  env.setSetting("enabled", false);
+  let cleared = 0;
+  const t = { ...liveT(), step: async (name, fn) => fn() };
+  await barDrawStep(t, { clear: async () => { cleared++; }, east: () => ({}), ft: null, run: null, view() {} });
+  assert.equal(cleared, 0, "nothing set up, nothing saved");
+  env.setSetting("enabled", true);
+});
+
+test("the tracker mark step reports a fighter that is not in the combat, and touches nothing", async () => {
+  const { trackerMarkStep } = await import("../scripts/selftest-bar.mjs");
+  const { combat } = fight();
+  const oks = [];
+  let cleared = 0;
+  const t = { ...liveT(), step: async (name, fn) => fn(), ok: (v, m) => oks.push([!!v, m]) };
+  await trackerMarkStep(t, { clear: async () => { cleared++; }, combat, east: () => ({}), ft: { id: "not-in-this-fight" }, view() {} });
+  assert.deepEqual(oks, [[false, "the fighter is in the sandbox combat"]]);
+  assert.equal(cleared, 0);
 });

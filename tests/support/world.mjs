@@ -218,7 +218,7 @@ export function flightWorld(o = {}) {
         addEventListener(type, fn) { this.listeners[type] = fn; },
         // The drawn icon has the size its width and height attributes give it; the host is the header's controls.
         // A tab the sidebar does not show, or a collapsed sidebar, lays nothing out: 0 x 0, as in the browser.
-        querySelector: sel => (sel === "svg" && html.includes("<svg") ? { getBoundingClientRect: () => (shown() ? { width: 27, height: 18 } : { width: 0, height: 0 }) } : null),
+        querySelector: sel => ((sel === "svg" && html.includes("<svg")) || (sel === "svg.fp-winged-d20" && html.includes('<svg class="fp-winged-d20"')) ? { getBoundingClientRect: () => (shown() ? { width: 27, height: 18 } : { width: 0, height: 0 }) } : null),
         closest: sel => (sel.includes(".encounter-controls") ? host : null),
         remove() { host.kids = host.kids.filter(k => k !== el); },
         click() {
