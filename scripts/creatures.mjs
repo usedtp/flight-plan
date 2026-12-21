@@ -12,10 +12,10 @@ import { level3 } from "./goal-tree.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { coachLeft, hintState, learnHints, learnReasons } from "./coach.mjs";
 import { CONDITION_LINES, castsNext, conditionKeys, hintShown, reasonShown, reasonsFor } from "./coach-core.mjs";
-import { releaseTargets, setFocus, targetedByPlan, targetOnly, untargetOne } from "./fp-targets.mjs";
+import { aimFor, releaseTargets, setFocus, targetedByPlan, targetOnly, turnMark, untargetOne } from "./fp-targets.mjs";
 import { session } from "./planner-state.mjs";
 import { clearUnseen, focusedUnseen, setUnseen } from "./unseen.mjs";
-import { allyLine2, allyRows, cardRows, hurtWord, listFor, memoryNext, reachLine, rowLine2, trackerText, traitKey, traitsFrom } from "./creatures-core.mjs";
+import { allyLine2, allyRows, cardRows, hurtWord, listFor, memoryNext, reachLine, rowLine2, trackerText, traitKey, traitsFrom, wordsTarget } from "./creatures-core.mjs";
 
 const WIDTH = 340;
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -296,7 +296,7 @@ async function onWords(id, self = null) {
   clearUnseen();
   setFocus(unseen ? null : id);
   if (unseen) { releaseTargets(); setUnseen(t.id, id); }
-  else if (target.disposition !== 1) targetOnly(target);
+  else if (wordsTarget({ gm, disposition: target.disposition })) targetOnly(target);
   if (unseen || was) {
     // Only the plan open at the click is ended: a goal pressed while this loads starts its own, and stays.
     const open = session, { stopPlanning } = await import("./planner.mjs");
@@ -616,6 +616,20 @@ export function registerCreatureSettings() {
   game.settings.register(MODULE_ID, "creaturesPosition", { scope: "client", config: false, type: Object, default: {} });
 }
 
+/**
+ * 0.71.0: an attack used by a creature whose applied Attack goal picked a creature targets that creature, unless this user
+ * already targets something. Called from dnd5e's synchronous pre-use and pre-roll hooks: no await, errors to the logger.
+ */
+export function aimAtUse(activity) {
+  try {
+    if (activity?.type !== "attack") return;
+    const id = aimFor(activity.actor?.uuid, turnMark(activeCombat()));
+    if (!id || game.user.targets.size) return;
+    const target = canvas.scene?.tokens.get(id);
+    if (target) targetOnly(target);
+  } catch (err) { log().error("aim at the attack's target", err, { activity: activity?.uuid }); }
+}
+
 /** main.mjs registers these, and so does a dry run, with the branch's code. */
 export function registerCreatureHooks() {
   const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args), { notify: false }));
@@ -626,6 +640,9 @@ export function registerCreatureHooks() {
   hook("dnd5e.postUseActivity", onActivity);
   hook("createChatMessage", onUsageCard);
   hook("dnd5e.rollAttackV2", () => releaseTargets());
+  // 0.71.0: synchronous, so the target is set before dnd5e reads it for the usage card and the roll.
+  Hooks.on("dnd5e.preUseActivity", activity => aimAtUse(activity));
+  Hooks.on("dnd5e.preRollAttackV2", config => aimAtUse(config?.subject));
   for (const name of ["updateCombat", "updateToken", "updateActor", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "sightRefresh"]) hook(name, soon);
   hook("deleteCombat", async combat => {
     await closeCreatures();

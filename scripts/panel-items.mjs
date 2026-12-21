@@ -168,8 +168,8 @@ export function barItems(t) {
         info.line2 = [info.line2, sug?.line].filter(Boolean).join(" · ");
         // 05f 30.12: a character the GM's NPC can't see is still offered.
         if (game.user.isGM && t.actor?.type === "npc" && tk.actor?.type === "character" && canSee(t, tk) === false) info.line2 = [info.line2, NPC_LINE2].filter(Boolean).join(" · ");
-        // 0.70.0: one button picks the creature and, for an attack, targets it for the roll (no separate crosshair).
-        const tip = g.rule.target === "enemy" ? `Attack ${tk.name}: lights the squares to attack it from and targets it for the roll. Press again to unpick.` : `The goal is about ${tk.name}.`;
+        // 0.71.0: one button picks the creature; no target mark while planning (every user sees one), it is targeted when the attack is used.
+        const tip = g.rule.target === "enemy" ? `Attack ${tk.name}: lights the squares to attack it from. It becomes your target when you use the attack; nobody sees a mark before. Press again to unpick.` : `The goal is about ${tk.name}.`;
         items.push({ fp: "aim", html: `<span class="fp-aim"><button type="button" class="${on ? "fp-on" : ""}" data-fp="aim" data-token="${tk.id}" aria-pressed="${on}" title="${esc(tip)}">${info.img ? `<img src="${esc(info.img)}" alt="">` : ""}${esc(tk.name)}</button>${sug?.mark ?? ""}`
           + `${info.line2 ? `<small class="fp-l3">${esc(info.line2)}</small>` : ""}</span>` });
       }

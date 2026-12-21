@@ -218,5 +218,32 @@ export function flightWorld(o = {}) {
     });
   }
 
+  /**
+   * KIT-GAP: sight. Foundry's vision test pieces sight.mjs canSee calls (a vision source class, detection modes, the
+   * visibility test config, Token#_getVisionSourceData), with every creature in plain view of every other. Pass the
+   * tokens that look or are looked at, after the scene is on the canvas.
+   */
+  env.clearSight = (...docs) => {
+    const mode = { testVisibility: () => true };
+    globalThis.CONFIG.Canvas = { ...globalThis.CONFIG.Canvas, visionSourceClass: class { constructor() { this.blinded = {}; } initialize() {} destroy() {} },
+      detectionModes: { lightPerception: mode, basicSight: mode, seeAll: mode } };
+    globalThis.canvas.dimensions = { ...globalThis.canvas.dimensions, maxR: 99999 };
+    globalThis.canvas.visibility = { _createVisibilityTestConfig: (points, o) => ({ points, ...o }) };
+    for (const d of docs) {
+      d.getVisionOrigin ??= p => p;
+      d.getVisibilityTestPoints ??= p => [p];
+      Object.assign(d.object, { _getVisionSourceData: () => ({}), _getVisionBlindedStates: () => ({}) });
+    }
+  };
+
+  // KIT-GAP: User#getFlag, setFlag and unsetFlag (the coach keeps what each user learned on the user).
+  for (const u of Array.from(g.users ?? [])) {
+    if (typeof u.setFlag === "function") continue;
+    u.flags ??= {};
+    u.getFlag = (scope, key) => u.flags[scope]?.[key];
+    u.setFlag = async (scope, key, value) => { u.flags[scope] = { ...u.flags[scope], [key]: value }; return u; };
+    u.unsetFlag = async (scope, key) => { delete u.flags[scope]?.[key]; return u; };
+  }
+
   return env;
 }

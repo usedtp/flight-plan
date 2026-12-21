@@ -225,8 +225,8 @@ export async function allySteps(t, h, g) {
       t.equal(document.querySelector(`${BAR} [data-fp="aim"]`)?.textContent, "Test Goblin", "target name");
       t.ok(!hq('.fp-aim [data-fp="ctarget"]'), "one button per creature in the Target row, no crosshair beside it");
       await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
-      await until(() => Array.from(game.user.targets, x => x.document.id).join() === gt.id, () => `the press targets the goblin for the roll: ${Array.from(game.user.targets, x => x.document.id)}`);
       await until(() => nextLine() === "Next: Where", () => `both picked, the card asks where: "${nextLine()}"`);
+      t.equal(game.user.targets.size, 0, "0.71.0: the pick puts no target mark on the goblin (every user would see it)");
       await until(() => status().includes("No square serves this goal"), () => `nothing within 30 ft: "${status()}"`);
       t.ok(get("goaldash")?.offsetParent, `Dash shown (bar shows: ${shown()})`);
       await press(t, "goaldash");
@@ -234,10 +234,25 @@ export async function allySteps(t, h, g) {
       t.equal(get("goaldash")?.getAttribute("aria-pressed"), "true", "Dash marked");
       await clickMap(8, 5);
       await press(t, "apply");
-      await h.waitIs(t, "after Apply the goblin stays targeted for the roll on the sheet", () => Array.from(game.user.targets, x => x.document.id), [gt.id]);
       const want = JSON.stringify({ id: "attack", label: "Attack", use: "Longsword", target: "Test Goblin" });
       await until(() => JSON.stringify(getPlan(ft)?.goal) === want, () => `goal saved with the plan: ${JSON.stringify(getPlan(ft))}`);
       t.equal(getPlan(ft)?.legs?.[0]?.waypoints?.at(-1)?.x, 8 * SQ, "the clicked square is the plan's last point");
+      t.equal(game.user.targets.size, 0, "0.71.0: no target mark after Apply either");
+      // 0.71.0: using the attack (dnd5e's own Longsword attack activity) targets the goblin, so its usage card names it.
+      const sword = made.find(i => i.name === "Longsword");
+      const before = new Set(game.messages.contents.map(m => m.id));
+      const used = sword.system.activities.find(a => a.type === "attack").use({ subsequentActions: false, consume: false }, { configure: false });
+      const usage = () => game.messages.contents.find(m => !before.has(m.id) && m.getAssociatedItem?.()?.name === "Longsword");
+      // Table Check (when active) asks first: the goblin is out of reach until the planned move runs. Continue uses it.
+      await until(() => {
+        for (const app of foundry.applications.instances.values()) {
+          if (app.title !== "Check your targets") continue;
+          [...app.element?.querySelectorAll("button[data-action]") ?? []].find(b => b.textContent.trim() === "Continue")?.click();
+        }
+        return usage();
+      }, "the Longsword's usage card");
+      await used;
+      t.equal(JSON.stringify(Array.from(usage().system.targets ?? [], x => x.token)), JSON.stringify([gt.uuid]), "the usage card aims at the goblin");
     } finally { for (const i of made) await i.delete(); }
   }, { proposals: false });
 
@@ -330,12 +345,12 @@ export async function allySteps(t, h, g) {
       } else await t.idle();
       for (const app of direction()) await app.close();
     };
-    const attack = async name => {
+    const attack = async (name, { aim = true } = {}) => {
       await h.selectToken(ft);
       await press(t, "goal-attack");
       await until(() => hq('[data-fp="use"]'), () => `With row on the bar (bar shows: ${shown()})`);
       await press(t, "use", `[data-fp="use"][data-use="${useId(name).id}"]`);
-      await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
+      if (aim) await press(t, "aim", `[data-fp="aim"][data-token="${gt.id}"]`);
     };
     try {
       await h.fresh();
@@ -379,9 +394,9 @@ export async function allySteps(t, h, g) {
       await h.waitIs(t, "the miss", () => chipWords(ifHit().id), "Missed. Graze: 3 damage");
       t.ok(!steps().at(-1).done, "the next attack is still to do");
 
-      // No target: the step asks.
+      // No target: the step asks. No creature picked on the bar, so Flight Plan targets none at the roll (0.71.0).
       await h.fresh();
-      await attack("Warhammer");
+      await attack("Warhammer", { aim: false });
       await press(t, "apply");
       await until(() => ifHit(), () => `the If you hit step: ${JSON.stringify(steps())}`);
       gt.object.setTarget(false, {});
@@ -1000,7 +1015,7 @@ export async function allySteps(t, h, g) {
       await h.waitIs(t, "the card's crosshair targets that goblin", () => Array.from(game.user.targets, x => x.document.id), [tokens[0].id]);
       untargetAll();
       onCard("cwords", gt.id).click();
-      await h.waitIs(t, "the card's words target that goblin", () => Array.from(game.user.targets, x => x.document.id), [gt.id]);
+      await t.never(() => game.user.targets.size > 0, () => `0.71.0: the GM's press on the words puts no target mark: ${Array.from(game.user.targets, x => x.document.id)}`, { ms: 500 });
       untargetAll();
       await h.selectToken(ft);
       await until(() => cardRowCount() === 6, () => `the card again: ${cardRowCount()} (bar shows: ${shown()})`);

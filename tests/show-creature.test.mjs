@@ -7,15 +7,18 @@ import { flightWorld } from "./support/world.mjs";
 const env = flightWorld();
 const { showCreature } = await import("../scripts/panel-wire.mjs");
 
-test("clicking the name opens the sheet, centres on the token and pings it", async () => {
+test("clicking the name opens the sheet, centres on the token and pings it (the GM's ping on the GM's screen only, 0.71.0)", async () => {
   const scene = env.gridScene();
+  const local = [];
+  canvas.controls = { drawPing: p => { local.push(p); } }; // KIT-GAP: canvas.controls.drawPing, this screen's own ping
   const t = env.mover(scene, { id: "fighter", x: 200, y: 300 });
   let opened = 0;
   t.actor.sheet = { render: force => { opened += force ? 1 : 0; } };
   await showCreature("fighter");
   assert.equal(opened, 1, "sheet rendered");
   assert.deepEqual(canvas.pans, [{ x: t.object.center.x, y: t.object.center.y }]);
-  assert.deepEqual(canvas.pings, [t.object.center]);
+  assert.deepEqual(canvas.pings, [], "no ping sent to players");
+  assert.deepEqual(local, [t.object.center]);
 });
 
 test("a token with no placeable on the canvas still opens its sheet, with no pan", async () => {
