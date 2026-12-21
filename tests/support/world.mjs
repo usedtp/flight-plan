@@ -39,6 +39,14 @@ export function flightWorld(o = {}) {
   };
   globalThis.CONFIG.Token = { movement: { actions: { walk: {}, crawl: {}, climb: {}, swim: {}, fly: {}, burrow: {}, jump: {}, blink: { teleport: true } } } };
 
+  // KIT-GAP: how many handlers are registered for a hook name, so a wiring test can see a hook was registered.
+  const live = new Map();
+  const { on, once, off } = globalThis.Hooks;
+  globalThis.Hooks.on = (name, fn) => { const hid = on(name, fn); live.set(hid, name); return hid; };
+  globalThis.Hooks.once = (name, fn) => { const hid = once(name, (...a) => { live.delete(hid); return fn(...a); }); live.set(hid, name); return hid; };
+  globalThis.Hooks.off = (name, hid) => { live.delete(hid); return off(name, hid); };
+  env.hookCount = name => [...live.values()].filter(n => n === name).length;
+
   // KIT-GAP: browser globals the UI files touch at load.
   globalThis.window ??= { addEventListener() {} };
 

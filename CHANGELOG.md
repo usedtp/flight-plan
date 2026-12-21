@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.69.3
+- Self-test: a new world setting, "Self-test: run every part next time". Tick it and the next self-test run also takes the parts that the run after a release leaves out (checks, holds, mounts, movement, reactions, teleports, walls); it unticks itself when that run starts. This runs them on the installed copy, with no dry run.
+- Fix: in a usedtp Logger dry run both the installed copy and the branch copy of Flight Plan acted on every hook, so each effect was created or deleted twice ("does not exist", "already exists" errors) and the installed copy posted a stray "Reactive Strike available" card for a move it could not see the branch run. Only the acting copy's writing hooks now run; hooks that only redraw the bar run in both. Nothing changes when only the installed copy is loaded. (why: no test checked it)
+
 ## 0.69.2
 - Fix: the two new live self-test steps of 0.68.0 and 0.69.0 (a dnd5e Spider crossing a Web area; the Dire Worg's and Yochlol's teleports) sat inside the parts movement and teleports, which the run after a release leaves out, so they never ran and the whisper still read 0 not run. They are now their own part, mm, which runs after every release. (why: no test checked it)
 

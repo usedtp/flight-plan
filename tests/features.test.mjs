@@ -916,7 +916,10 @@ async function suiteFeatures(only) {
   const names = ["game", "canvas", "CONFIG", "CONST", "foundry", "ui", "Hooks"];
   const had = names.map(n => [n, Object.getOwnPropertyDescriptor(globalThis, n)]);
   try {
-    for (const n of names) Object.defineProperty(globalThis, n, { configurable: true, writable: true, value: anything() });
+    // The kit's own settings store stays, so the GM's setting "Self-test: run every part next time" is read and cleared for real.
+    const settings = game.settings;
+    const world = anything();
+    for (const n of names) Object.defineProperty(globalThis, n, { configurable: true, writable: true, value: n === "game" ? new Proxy(world, { get: (o, k) => (k === "settings" ? settings : o[k]) }) : anything() });
     await suite(t);
   } finally {
     for (const [n, d] of had) { if (d) Object.defineProperty(globalThis, n, d); else delete globalThis[n]; }
@@ -949,6 +952,14 @@ await test("0.69.2: every self-test file with list-form steps (t.check) is a par
   assert.ok(withChecks.includes("mm"), `control: the Monster Manual steps are list-form steps: ${withChecks}`);
   const ran = await suiteFeatures(null);
   assert.deepEqual(withChecks.filter(id => !ran.includes(id)), [], `parts run after a release: ${ran}`);
+});
+
+await test("0.69.3: with the setting Self-test: run every part next time, the run takes the rare parts too and clears it", async () => {
+  const { RARE } = await import("../scripts/selftest.mjs");
+  setSetting("selfTestEveryPart", true);
+  assert.deepEqual((await suiteFeatures(null)).sort(), [...EVERY_RUN, ...RARE].sort());
+  assert.equal(game.settings.get("flight-plan", "selfTestEveryPart"), false, "the run unticks it");
+  assert.deepEqual((await suiteFeatures(null)).sort(), [...EVERY_RUN].sort(), "unticked: the rare parts stay out");
 });
 
 await test("B103: a run that names a rare part runs it, and no other rare part", async () => {

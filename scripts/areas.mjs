@@ -8,6 +8,7 @@
  * A Region without flight-plan flags is never touched.
  */
 import { log } from "./diag.mjs";
+import { acting } from "./copy.mjs";
 import { areaDue, areaEnd, areaLabel, areaRoundsLeft } from "./game-clock.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
 
@@ -95,7 +96,8 @@ export async function onEffectDeleted(effect) {
   }
 }
 
-const guarded = (name, fn) => Hooks.on(name, (...args) => { log().guard(name, () => fn(...args)); });
+// Writes: only the acting copy (copy.mjs).
+const guarded = (name, fn) => Hooks.on(name, (...args) => { if (acting()) log().guard(name, () => fn(...args)); });
 
 /** main.mjs and the dry run setup both call this, so a dry run tests the branch's own area code. */
 export function registerAreaHooks(hook = guarded) {

@@ -1,4 +1,5 @@
 import { registerAreaHooks } from "./areas.mjs";
+import { startDryRun } from "./copy.mjs";
 import { clearEffects } from "./blocks.mjs";
 import { log } from "./diag.mjs";
 import { onActivityUsed, onDisengage } from "./disengage.mjs";
@@ -237,10 +238,15 @@ export async function freshStep(t, world, name, fn) {
  */
 export const RARE = ["checks", "holds", "mounts", "movement", "reactions", "teleports", "walls"];
 
+/** The setting is ticked: this run takes every part, and the setting is cleared as the run starts. */
+const everyPartNext = () => { try { return game.settings.get(MODULE_ID, "selfTestEveryPart") === true; } catch { return false; } };
+
 /** From here on, t.feature passes over a rare feature the run does not name. */
 function leaveRareOut(t) {
   const feature = t.feature.bind(t);
-  t.feature = async (id, fn) => { if (!RARE.includes(id) || t.only?.includes(id)) await feature(id, fn); };
+  // The GM's setting "Self-test: run every part next time" names them all, for the run after it is ticked (0.69.3).
+  const every = everyPartNext();
+  t.feature = async (id, fn) => { if (!RARE.includes(id) || t.only?.includes(id) || every) await feature(id, fn); };
 }
 
 export async function suite(t) {
@@ -252,6 +258,7 @@ export async function suite(t) {
 
 async function suiteSteps(t) {
   leaveRareOut(t);
+  if (everyPartNext()) await game.settings.set(MODULE_ID, "selfTestEveryPart", false);
   // Lit everywhere, so sight depends only on walls and conditions.
   await t.scene({ width: 1400, height: 1000, grid: { size: SQ }, environment: { globalLight: { enabled: true } } });
   const fighter = await t.actor({
@@ -892,6 +899,8 @@ export async function dryRunSetup() {
   if (globalThis.flightPlanDryRunHooks) throw new Error("Flight Plan dry run hooks are already registered in this page: reload the page before another dry run.");
   globalThis.flightPlanDryRunHooks = true;
   globalThis.flightPlanDryRun = true;
+  // Only this branch copy acts while the dry run runs: the installed copy's writing hooks stand down (0.69.3).
+  const stopActing = startDryRun();
   registerFeatureSettings();
   registerFeatureHooks();
   registerFeatureButtons();
@@ -911,5 +920,5 @@ export async function dryRunSetup() {
   // main.mjs registers these itself; without them the branch never sees an activity used (B47 Patient Defense).
   Hooks.on("dnd5e.postUseActivity", (...args) => log().guard("dnd5e.postUseActivity", () => onActivityUsed(...args)));
   setLocalHandler(async msg => (await onFeatureMessage(msg)) || (msg?.type === "disengage" ? onDisengage(msg) : msg?.type === "traits" ? onTraits(msg) : false));
-  return { suite, title: "Flight Plan", cleanup: () => { delete globalThis.flightPlanDryRun; } };
+  return { suite, title: "Flight Plan", cleanup: () => { stopActing(); delete globalThis.flightPlanDryRun; } };
 }
