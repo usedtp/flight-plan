@@ -23,7 +23,7 @@ test("Influence: the GM's Allow anyway clears only this roller's wait, marks the
   const { roller, target } = pairOf();
   await target.actor.setFlag(MODULE, "urgedBy", { [roller.id]: 86400, other: 3600 });
   const card = await onUrgeMessage({ type: "urge", tokenUuid: roller.uuid, targetId: target.id, how: "persuade", from: "gm" });
-  assert.match(card.content, /fp-urge-clear/, "a failed try: the GM can clear the wait");
+  assert.match(card.content, /data-action="fp-urge-clear"\s+data-fp-gm="1"/, "a failed try: the GM, and only the GM, can clear the wait");
   await env.flushLog();
   await handlers["fp-urge-clear"](card);
   assert.deepEqual(target.actor.flags[MODULE].urgedBy, { other: 3600 }, "the other roller still waits");
