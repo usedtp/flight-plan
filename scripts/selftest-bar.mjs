@@ -324,9 +324,9 @@ export async function statblockStep(t, h) {
 
 /** 0.79.0: between its turns a legendary monster's bar offers its Legendary Actions, under their goals, with the uses left. */
 export async function legendaryStep(t, h) {
-  const { combat, ft, turnOf, view } = h;
+  const { SQ, combat, ft, turnOf, view } = h;
   let dragon = null, dragonActor = null;
-  const seen = { left: null, rows: null, own: null };
+  const seen = { left: null, rows: null, own: null, prone: !!ft.actor?.statuses?.has("prone") };
   const mine = () => Array.from(combat.combatants ?? []).filter(c => dragon && c.tokenId === dragon.id);
   const remove = async () => {
     if (mine().length) await combat.deleteEmbeddedDocuments("Combatant", mine().map(c => c.id));
@@ -342,7 +342,10 @@ export async function legendaryStep(t, h) {
           const source = await t.find2024("Actor", "Adult Red Dragon");
           if (!source) t.notRun("no 2024 Adult Red Dragon in dnd5e's compendiums");
           dragonActor = await t.actor({ ...source.toObject(), name: "Test Red Dragon" });
-          dragon = await t.token(dragonActor, { x: 0, y: 0 });
+          // 0.81.1: on squares 5 to 7 of rows 0 to 2, clear of the fighter (2,2), the goblin (10,8) and the parked ally
+          // (13,0). The full run of 0.81.0 made it on 0,0, over the fighter: its turn ended in the dragon's space and it
+          // was Prone for every step after (spaces.mjs onTurnEndSpaces).
+          dragon = await t.token(dragonActor, { x: 5 * SQ, y: 0 });
           await combat.createEmbeddedDocuments("Combatant", [{ tokenId: dragon.id, sceneId: dragon.parent.id, actorId: dragon.actorId, initiative: 1 }]);
           await dragonActor.update({ "system.resources.legact.spent": 1 });
           await turnOf(ft);
@@ -364,7 +367,8 @@ export async function legendaryStep(t, h) {
         [() => seen.left === 2, () => `2 of 3 uses left after one spent; seen ${seen.left}`],
         [() => (seen.rows ?? []).includes("Fiery Rays: Scorching Ray (spellDamage): Legendary, 2 of 3 left"), () => `Fiery Rays under Hurt enemies with its uses; seen ${JSON.stringify(seen.rows)}`],
         [() => Array.isArray(seen.own) && seen.own.length === 0, () => `none on its own turn; seen ${JSON.stringify(seen.own)}`],
-        [() => !mine().length && !(dragonActor && game.actors?.has?.(dragonActor.id)), () => "its dragon is off the map for the steps after it"]
+        [() => !mine().length && !(dragonActor && game.actors?.has?.(dragonActor.id)), () => "its dragon is off the map for the steps after it"],
+        [() => !!ft.actor?.statuses?.has("prone") === seen.prone, () => `the fighter ended no turn in the dragon's space: Prone ${!!ft.actor?.statuses?.has("prone")}, before ${seen.prone}`]
       ]
     });
   } finally {
@@ -381,7 +385,7 @@ export async function lightStep(t, h) {
   const { SQ, combat, ft, turnOf, view } = h;
   const made = { actors: [], tokens: [], lights: [] };
   let cloaker = null, lit = null, dark = null, daylight = null, scene = null;
-  const seen = { sun: null, litOn: null, darkOn: null, aim: null, litOff: null };
+  const seen = { sun: null, litOn: null, darkOn: null, aim: null, litOff: null, prone: !!ft.actor?.statuses?.has("prone") };
   const facts = e => enemyFacts(cloaker, e, { combat, feet: 10, reach: 5 });
   const mine = () => Array.from(combat.combatants ?? []).filter(c => made.tokens.some(x => x.id === c.tokenId));
   const remove = async () => {
@@ -407,16 +411,17 @@ export async function lightStep(t, h) {
             prototypeToken: { actorLink: true, disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY } });
           const [la, da] = [await target("Test Lit", 10), await target("Test Dark", 15)];
           made.actors.push(actor, la, da);
-          // Cloaker at square 11,8; the lit one next to it (lowest AC, the better target by score), the dark one 15 ft off.
-          cloaker = await t.token(actor, { x: 11 * SQ, y: 8 * SQ });
-          lit = await t.token(la, { x: 12 * SQ, y: 8 * SQ });
-          dark = await t.token(da, { x: 8 * SQ, y: 8 * SQ });
+          // The Large Cloaker on squares 5 and 6 of rows 5 and 6; the lit one next to it (lowest AC, the better target by
+          // score), the dark one 10 ft off. No two share a square, nor with the fighter (2,2), goblin (10,8) or ally (13,0).
+          cloaker = await t.token(actor, { x: 5 * SQ, y: 5 * SQ });
+          lit = await t.token(la, { x: 7 * SQ, y: 5 * SQ });
+          dark = await t.token(da, { x: 3 * SQ, y: 5 * SQ });
           made.tokens.push(cloaker, lit, dark);
           await combat.createEmbeddedDocuments("Combatant", made.tokens.map((x, i) => ({ tokenId: x.id, sceneId: scene.id, actorId: x.actorId, initiative: 2 - i })));
           view();
           seen.sun = daylight ? facts(dark).sun : null;
           if (daylight) await scene.update({ "environment.globalLight.enabled": false });
-          const [light] = await scene.createEmbeddedDocuments("AmbientLight", [{ x: 12 * SQ + SQ / 2, y: 8 * SQ + SQ / 2, config: { bright: 3, dim: 4 } }]);
+          const [light] = await scene.createEmbeddedDocuments("AmbientLight", [{ x: 7 * SQ + SQ / 2, y: 5 * SQ + SQ / 2, config: { bright: 3, dim: 4 } }]);
           made.lights.push(light);
           await t.until(() => facts(lit).lit === true, () => `the lit one in Bright Light; seen ${JSON.stringify(facts(lit))}`);
           await turnOf(cloaker);
@@ -441,7 +446,8 @@ export async function lightStep(t, h) {
         [() => seen.litOn === true && seen.darkOn === false, () => `Bright Light on the lit one only; seen lit ${seen.litOn}, dark ${seen.darkOn}`],
         [() => !!seen.aim && seen.aim.tokenId !== lit?.id && /^Light Sensitivity: out of the Bright Light/.test(seen.aim.reason), () => `the Cloaker goes for one out of the light; seen ${JSON.stringify(seen.aim)}`],
         [() => seen.litOff === false, () => `no light: not in Bright Light; seen ${seen.litOff}`],
-        [() => !mine().length && !made.actors.some(a => game.actors?.has?.(a.id)) && (daylight === null || !!scene.environment?.globalLight?.enabled === daylight), () => "its creatures are gone and the daylight is as it was"]
+        [() => !mine().length && !made.actors.some(a => game.actors?.has?.(a.id)) && (daylight === null || !!scene.environment?.globalLight?.enabled === daylight), () => "its creatures are gone and the daylight is as it was"],
+        [() => !!ft.actor?.statuses?.has("prone") === seen.prone, () => `the fighter ended no turn in another creature's space: Prone ${!!ft.actor?.statuses?.has("prone")}, before ${seen.prone}`]
       ]
     });
   } finally {

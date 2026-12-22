@@ -360,6 +360,16 @@ export function flightWorld(o = {}) {
     u.unsetFlag = async (scope, key) => { delete u.flags[scope]?.[key]; return u; };
   }
 
+  // KIT-GAP: the squares a token of any size covers (Foundry's getOccupiedGridSpaceOffsets: width by height squares from
+  // its top-left square). env.mover's covers one square; a token from env.token covers none until this is applied.
+  env.covers = token => {
+    token.getOccupiedGridSpaceOffsets = (d = token) => {
+      const w = d.width ?? token.width ?? 1, h = d.height ?? token.height ?? 1, i0 = Math.round(d.y / GRID), j0 = Math.round(d.x / GRID);
+      return Array.from({ length: w * h }, (_, k) => ({ i: i0 + Math.floor(k / w), j: j0 + (k % w) }));
+    };
+    return token;
+  };
+
   // KIT-GAP: the scene's light. global: the global light (daylight) is on; bright: [{ x, y, bright }] light sources, as
   // canvas.environment.globalLightSource and canvas.effects.lightSources read them. env.light() puts both back to none.
   env.light = ({ global = false, bright = [] } = {}) => {
