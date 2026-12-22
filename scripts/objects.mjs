@@ -7,7 +7,7 @@
  * the Hit Points left (GM only), and at 0 the object is destroyed (a linked door opens).
  */
 import { log } from "./diag.mjs";
-import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
+import { MODULE_ID, sendToGM } from "./movement-log.mjs";  // the cards are recorded by postCard
 import { postCard } from "./cards.mjs";
 import { tokenOfActor } from "./spells.mjs";
 import { clearObjectAims, objectAimOf, setObjectAim } from "./object-aim.mjs";
@@ -74,7 +74,6 @@ export async function onObjectAttack(msg) {
     flags: { tokenUuid: attacker.uuid, activity: msg.activity, critical: Number(msg.natural) === 20, tile: tile.id }
   });
   if (hit && card) hits.set(card.id, { tile, attacker: attacker.uuid });
-  record("object.attack", { token: attacker.uuid, tile: tile.id, hit });
 }
 
 /** The damage of a hit: the Hit Points left go to the GM only; at 0 everyone hears it broke, and a linked door opens. */
@@ -93,7 +92,6 @@ export async function onObjectDamage(msg) {
     const wall = obj.wall ? hit.tile.parent?.walls?.get(obj.wall) : null;
     if (wall?.door) await wall.update({ ds: CONST.WALL_DOOR_STATES.OPEN });
   }
-  record("object.damage", { tile: hit.tile.id, taken: out.taken, hp: out.hp });
 }
 
 /* ---- marking a tile (GM) ---- */
@@ -116,7 +114,6 @@ export async function markObject(tile, picks = {}) {
   const wall = stats.door ? doorUnder(tile)?.id ?? null : null;
   const flag = { ...stats, wall };
   await tile.setFlag(MODULE_ID, "object", flag);
-  record("object.mark", { tile: tile.id, ...flag });
   return flag;
 }
 

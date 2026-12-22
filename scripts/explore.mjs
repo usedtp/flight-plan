@@ -118,11 +118,12 @@ function attackObject(tokenDoc, info, summary, picks) {
   info.title = melee ? "Spots in reach, best first" : "Spots in range with a clear line, best first";
   info.note = `Attack it with ${info.choice}: a hit needs ${chosen.ac} or more, and Flight Plan checks the roll. No creature targeted.`;
   const target = { x: chosen.x, y: chosen.y, width: chosen.width, height: chosen.height, name: chosen.name };
+  // A clear line to any side of the object's space, just inside it: a door's own wall runs through its middle.
   const size = canvas.grid.size;
   const walls = (canvas.walls?.placeables?.length ?? 0) > 0;
-  const mid = { x: (target.x + target.width / 2) * size, y: (target.y + target.height / 2) * size };
-  // A door is its own wall, so only a line to another object can be blocked.
-  const clear = sp => !walls || chosen.door || !CONFIG.Canvas.polygonBackends.sight.testCollision({ x: (sp.stand.x + 0.5) * size, y: (sp.stand.y + 0.5) * size }, mid, { type: "sight", mode: "any" });
+  const box = { x0: target.x * size + 1, y0: target.y * size + 1, x1: (target.x + target.width) * size - 1, y1: (target.y + target.height) * size - 1 };
+  const sides = [{ x: box.x0, y: (box.y0 + box.y1) / 2 }, { x: box.x1, y: (box.y0 + box.y1) / 2 }, { x: (box.x0 + box.x1) / 2, y: box.y0 }, { x: (box.x0 + box.x1) / 2, y: box.y1 }];
+  const clear = sp => !walls || sides.some(p => !CONFIG.Canvas.polygonBackends.sight.testCollision({ x: (sp.stand.x + 0.5) * size, y: (sp.stand.y + 0.5) * size }, p, { type: "sight", mode: "any" }));
   spotsFor(tokenDoc, info, base => nearSpots({ ...base, target, within, limit: 50 }).filter(sp => melee || clear(sp)).slice(0, 5));
 }
 

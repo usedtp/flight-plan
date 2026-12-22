@@ -25,7 +25,7 @@ const { barItems } = await import("../scripts/panel-items.mjs");
 const PCS = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
 
 const WEB = "Web (Wand of Web)";
-env.spellPack(["Web", "Fireball", "Burning Hands", "Wall of Fire"]);
+env.spellPack(["Web", "Fireball", "Burning Hands", "Wall of Fire", "Slow", "Stinking Cloud", "Lightning Bolt"]);
 
 /** The 2024 wizard holding real 2024 magic items, attuned unless told; goblins in a combat on the wizard's turn. */
 function wizard(names = ["Wand of Web"], { attuned = true, goblins = [[5, 2], [6, 2]] } = {}) {
@@ -77,12 +77,13 @@ test("Necklace of Fireballs and Staff of Fire: every item that casts an area spe
   const { wz } = wizard([["Necklace of Fireballs"], ["Staff of Fire", { type: "weapon" }]]);
   const names = GT.summarise(wz.actor).spells.map(x => x.name);
   for (const n of ["Fireball (Necklace of Fireballs)", "Fireball (Staff of Fire)", "Burning Hands (Staff of Fire)"]) assert.ok(names.includes(n), `${n}: ${names}`);
+  assert.ok(!names.includes("Wall of Fire (Staff of Fire)"), "a Wall of Fire has no size-and-type area to place");
   const dmg = GT.level3("spellDamage", "aoe", GT.summarise(wz.actor)).map(r => r.name);
   assert.ok(dmg.includes("Fireball (Staff of Fire)"), `Spell damage AoE: ${dmg}`);
 });
 
 test("a spell not yet read from its compendium is loaded once, and the bar is told to draw again", async () => {
-  const pack = env.spellPack([], {});
+  const pack = globalThis.game.packs.get("dnd5e.spells24");
   pack.loadedIds.delete(dnd5e2024("spells", "Web")._id);
   const { wz } = wizard();
   let redraws = 0;
@@ -116,4 +117,13 @@ test("the wand's Web gets the area spots best first, and a spot on your own squa
     assert.doesNotMatch(status, /Click the lit square/, `status: ${status}`);
     assert.match(status, /Stay where you are and use Web \(Wand of Web\)/, `status: ${status}`);
   } finally { await P.stopPlanning(false); }
+});
+
+test("Wand of Wonder: Slow lets you choose who is affected (its text: creatures of your choice), Stinking Cloud does not", () => {
+  const { wz } = wizard(["Wand of Wonder"]);
+  const s = GT.summarise(wz.actor);
+  const slow = s.spells.find(x => x.name === "Slow (Wand of Wonder)");
+  assert.equal(slow?.chooses, true, `Slow: ${JSON.stringify(slow)}`);
+  assert.equal(s.spells.find(x => x.name === "Stinking Cloud (Wand of Wonder)")?.chooses, undefined);
+  assert.equal(slow.save, true, "Slow asks for a Wisdom save");
 });

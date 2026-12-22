@@ -127,7 +127,7 @@ test("planning: picking the door aims the attack at it and lights spots in the L
     assert.match(x.note, /a hit needs 15 or more/);
     P.setGoalChoice("Shortbow");
     P.setExplore("who", tile.id);
-    assert.ok(P.goalState().explore.spots.some(sp => Math.max(Math.abs(sp.stand.x - 5), Math.abs(sp.stand.y - 2)) > 1), "the Shortbow can stand back");
+    assert.ok(P.goalState().explore.spots.some(sp => Math.max(Math.abs(sp.stand.x - 5), Math.abs(sp.stand.y - 2)) > 1), "the Shortbow can stand back: the door's own wall does not block it");
   } finally { await P.stopPlanning(false); }
 });
 
@@ -201,6 +201,8 @@ test("the GM's tile HUD button opens the form, and the form's picks mark the til
   env.dialogAnswers.push({ kind: "object", name: "Iron chest", substance: "iron", size: "small", fragile: false, threshold: 0 });
   await added[0].on.click({ preventDefault() {} });
   assert.match(env.dialogs.at(-1).options.content, /Now: Wooden door, AC 15, 18 of 18 HP/);
+  for (const on of ['value="wood" selected', 'value="medium" selected', 'value="object" selected']) assert.ok(env.dialogs.at(-1).options.content.includes(on), `the form opens with ${on}`);
+  assert.equal((env.dialogs.at(-1).options.content.match(/ selected/g) ?? []).length, 3, "one choice picked in each list");
   assert.deepEqual(tile.flags[MODULE].object, { name: "Iron chest", ac: 19, hp: 10, max: 10, threshold: 0, door: false, wall: null });
   env.dialogAnswers.push(null);
   await added[0].on.click({ preventDefault() {} });
@@ -212,7 +214,7 @@ test("the GM's tile HUD button opens the form, and the form's picks mark the til
 
 test("a ranged attack at an object needs a clear line: no spot with a wall between it and the chest", async () => {
   const { ft, scene } = await room();
-  await scene.createEmbeddedDocuments("Wall", [{ c: [0, 4 * GRID, 9 * GRID, 4 * GRID] }]);
+  await scene.createEmbeddedDocuments("Wall", [{ c: [0, 4 * GRID, 6 * GRID, 4 * GRID] }]);
   const [chest] = await scene.createEmbeddedDocuments("Tile", [{ x: 4 * GRID, y: 5 * GRID, width: GRID, height: GRID }]);
   await OB.markObject(chest, { kind: "object", name: "Chest", substance: "wood", size: "small" });
   P.startPlanning(ft, () => {});
@@ -221,6 +223,7 @@ test("a ranged attack at an object needs a clear line: no spot with a wall betwe
     P.setGoalChoice("Shortbow");
     P.setExplore("who", chest.id);
     const spots = P.goalState().explore.spots;
-    assert.ok(spots.every(sp => sp.stand.y >= 4), `every spot is on the chest's side of the wall: ${JSON.stringify(spots.map(sp => sp.stand))}`);
+    assert.ok(spots.length > 0, "spots on the chest's side");
+    assert.ok(!spots.some(sp => sp.stand.y < 4 && sp.stand.x <= 5), `no spot straight behind the wall from the chest: ${JSON.stringify(spots.map(sp => sp.stand))}`);
   } finally { await P.stopPlanning(false); }
 });

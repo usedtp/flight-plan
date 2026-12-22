@@ -121,7 +121,7 @@ export function objectsOn(scene, { gm = !!game.user?.isGM } = {}) {
   const size = canvas.grid.size;
   return Array.from(scene?.tiles ?? []).filter(tile => gm || !tile.hidden).map(tile => ({ tile, o: readObject(tile.flags?.[MODULE_ID]?.object) }))
     .filter(({ o }) => o && o.hp > 0)
-    .map(({ tile, o }) => ({ id: tile.id, name: o.name, ac: o.ac, door: o.door, line2: objectLine(o, { gm }),
+    .map(({ tile, o }) => ({ id: tile.id, name: o.name, ac: o.ac, line2: objectLine(o, { gm }),
       x: Math.floor(tile.x / size), y: Math.floor(tile.y / size), width: Math.max(1, Math.round(tile.width / size)), height: Math.max(1, Math.round(tile.height / size)) }));
 }
 
