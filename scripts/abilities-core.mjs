@@ -5,6 +5,8 @@
  * their words show on the weapon's row (05 29.1). Extra Attack counts the attacks of one Attack action (05 29.2).
  */
 
+import { multiattackOf } from "./statblock-core.mjs";
+
 const norm = s => String(s ?? "").trim().toLowerCase().replace(/’/g, "'");
 const row = (name, tag, action, line2, scopes = ["single"]) => ({ name, kind: "gear", magic: false, tags: [tag], scopes, action, line2 });
 
@@ -111,5 +113,7 @@ export function isPactWeapon(item) {
 export function attacksPerAction(summary, weapon = null) {
   const names = (summary?.features ?? []).map(base);
   const table = isPactWeapon(weapon) ? { ...EXTRA_ATTACK, ...PACT_EXTRA_ATTACK } : EXTRA_ATTACK;
-  return Math.max(1, ...names.map(n => table[n] ?? 1));
+  // 0.77.0: a monster's Multiattack (MM 2024: the attacks of one Attack action), from the summary or the weapon's own actor.
+  const multi = summary?.multiattack ?? (weapon?.actor ? multiattackOf(weapon.actor.items) : null);
+  return Math.max(1, Number(multi?.n) || 0, ...names.map(n => table[n] ?? 1));
 }

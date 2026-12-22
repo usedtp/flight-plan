@@ -133,7 +133,9 @@ export function stillTree(tree, left, summary) {
     return line2 ? { ...x, line2 } : x;
   }) })).filter(g => g.goals.length);
   const more = moreRows(left, summary);
-  return { ...tree, heading: HEADING.still, groups: more.length ? [{ id: "more", label: "Get more this turn", goals: more }, ...groups] : groups };
+  // 0.77.0: the monster's own abilities that it can still pay for; one used up is no longer worth showing this turn.
+  const abilities = (tree.abilities ?? []).filter(a => !a.spent && pays(a.when, left));
+  return { ...tree, heading: HEADING.still, abilities, groups: more.length ? [{ id: "more", label: "Get more this turn", goals: more }, ...groups] : groups };
 }
 
 /* ---- 30.3, 30.4 hints ---- */

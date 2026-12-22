@@ -12,7 +12,7 @@ import { isPlanning, session, stopPlanning, goalState } from "./planner.mjs";
 import { describeOverride } from "./override.mjs";
 import { allMessages, waitingList } from "./approval.mjs";
 import { layoutBar, pickerRows } from "./layout.mjs";
-import { goalById, goalItems, level3, stepsFor } from "./goal-tree.mjs";
+import { abilityLook, goalById, goalItems, level3, stepsFor } from "./goal-tree.mjs";
 import { barOpened } from "./most-used.mjs";
 import { coachView, legendaryFor } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
@@ -68,12 +68,13 @@ const drawPanel = () => log().guard("panel", () => {
     : r.label ? `<span class="fp-k">${esc(r.label)}</span>` : "");
   const goalHtml = i => {
     const marked = coach.hinted.has(i.goal);
-    const sug = goalMark(npc, i.goal);
+    const sug = goalMark(npc, i.goal, i.ability ?? null);
     const sub = [i.line2, marked ? "not used yet" : null].filter(Boolean).join(", ");
-    const title = i.grant ? `Use ${i.grant}.` : `Plan with this goal: ${i.label}. ${stepsFor(i.goal)[0]?.label ?? ""}`;
-    const cls = `${marked ? "fp-hint" : ""}${sug?.cls ?? ""}`.trim();
+    const own = abilityLook(i); // 0.77.0: a monster's own stat block ability
+    const title = own?.title ?? (i.grant ? `Use ${i.grant}.` : `Plan with this goal: ${i.label}. ${stepsFor(i.goal)[0]?.label ?? ""}`);
+    const cls = `${marked ? "fp-hint" : ""}${own?.cls ?? ""}${sug?.cls ?? ""}`.trim();
     const l3 = [sub ? esc(sub) : "", sug?.line ?? ""].filter(Boolean).join(" · ");
-    return `<button type="button" data-fp="${i.fp}"${i.grant ? ` data-item="${esc(i.grant)}"` : ""}${cls ? ` class="${cls}"` : ""} title="${esc(title)}">${esc(i.label)}${sug?.mark ?? ""}${l3 ? `<small class="fp-l3">${l3}</small>` : ""}</button>`;
+    return `<button type="button" data-fp="${i.fp}"${i.grant ? ` data-item="${esc(i.grant)}"` : ""}${own?.disabled ? " disabled" : ""}${cls ? ` class="${cls}"` : ""} title="${esc(title)}">${esc(i.label)}${sug?.mark ?? ""}${l3 ? `<small class="fp-l3">${l3}</small>` : ""}</button>`;
   };
   const itemHtml = i => i.html ?? goalHtml(i);
   const toggle = id => {

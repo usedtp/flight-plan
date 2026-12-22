@@ -26,6 +26,9 @@ import { acceptProposal, getProposal, withdrawProposal } from "./proposals.mjs";
 import { onExtraRequest } from "./requests.mjs";
 import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs";
 import { ledger } from "./tokens.mjs";
+import { coachView } from "./coach.mjs";
+import { summaryFor } from "./goal-scene.mjs";
+import { startAbility } from "./panel-wire.mjs";
 
 /*
  * Bar steps click the installed bar, so a dry run leaves them out as not run (never as passed, B84) unless it was asked
@@ -221,6 +224,58 @@ export async function rollHelpStep(t, h) {
   } finally {
     await stopPlanning(true);
     await ft.actor?.update({ "system.attributes.inspiration": had });
+  }
+}
+
+/**
+ * 0.77.0: a 2024 monster's own stat block ability on the GM bar. The Hell Hound (MM 2024) has Fire Breath (Recharge 5-6, a
+ * 15 ft Cone) and Multiattack (two Bite attacks): its button is filed under Hurt enemies, pressing it plans Fire Breath,
+ * and once used it stays, dimmed, with when it comes back. Reads the bar's own state, not what is drawn.
+ */
+export async function statblockStep(t, h) {
+  const { combat, fresh, selectToken, turnOf } = h;
+  let hound = null;
+  const abilities = () => (hound ? coachView(hound, summaryFor(hound)).tree.abilities ?? [] : []);
+  const breath = () => abilities().find(a => a.name === "Fire Breath") ?? null;
+  const mine = () => Array.from(combat.combatants ?? []).filter(c => hound && c.tokenId === hound.id);
+  try {
+    await t.check("Stat block: the Hell Hound's Fire Breath is its own button under Hurt enemies, plans itself, and shows when it recharges once used", {
+      do: [
+        async () => {
+          if (skipsLayout(t)) t.notRun(NOT_IN_DRY_RUN);
+          if (!game.settings.get(MODULE_ID, "enabled")) t.notRun("Flight Plan is switched off in this world");
+          const source = await t.find2024("Actor", "Hell Hound");
+          if (!source) t.notRun("no 2024 Hell Hound in dnd5e's compendiums");
+          const actor = await t.actor({ ...source.toObject(), name: "Test Hell Hound" });
+          hound = await t.token(actor, { x: 0, y: 0 });
+          await combat.createEmbeddedDocuments("Combatant", [{ tokenId: hound.id, sceneId: hound.parent.id, actorId: hound.actorId, initiative: 1 }]);
+          // The GM's bar is about the Hell Hound: its turn, selected.
+          await turnOf(hound);
+          await selectToken(hound);
+          return { ready: breath() ? { ...breath() } : null, attacks: summaryFor(hound).multiattack?.n ?? null };
+        },
+        async () => {
+          await startAbility(hound, { goal: breath()?.goal, choice: breath()?.choice, ability: "Fire Breath" });
+          return { goal: session?.goal ?? null, choice: session?.choice ?? null, card: session?.pick?.card ?? null };
+        },
+        async () => {
+          await stopPlanning(true);
+          await hound.actor.items.getName("Fire Breath").update({ "system.uses.spent": 1 });
+          return true;
+        }
+      ],
+      expect: [
+        [r => r[0]?.ready?.goal === "spellDamage" && r[0].ready.group === "hurt" && r[0].ready.choice === "aoe" && !r[0].ready.spent
+          && r[0].ready.line2 === "Action, Recharge 5-6", r => `Fire Breath ready under Hurt enemies as an area, "Action, Recharge 5-6"; seen ${JSON.stringify(r[0]?.ready)}`],
+        [r => r[0]?.attacks === 2, r => `Multiattack counts two Bite attacks; seen ${r[0]?.attacks}`],
+        [r => r[1]?.goal === "spellDamage" && r[1].choice === "aoe" && r[1].card === "Fire Breath", r => `its button plans Fire Breath; seen ${JSON.stringify(r[1])}`],
+        [() => breath()?.spent === true && breath()?.line2 === "Recharging: back on 5-6", () => `used up: kept, dimmed, says when it comes back; seen ${JSON.stringify(breath())}`]
+      ]
+    });
+  } finally {
+    await stopPlanning(true);
+    if (mine().length) await combat.deleteEmbeddedDocuments("Combatant", mine().map(c => c.id));
+    await fresh?.();
   }
 }
 

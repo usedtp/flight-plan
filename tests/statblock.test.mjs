@@ -1,0 +1,216 @@
+// 0.77.0: a monster's own stat block abilities on the goals, on real 2024 Monster Manual data (dnd5e's SRD 5.2 compendium in the
+// test kit). Run: node --test --test-reporter=spec tests/statblock.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { dnd5e2024 } from "usedtp-logger/test-kit";
+import { flightWorld } from "./support/world.mjs";
+
+const env = flightWorld();
+const S = await import("../scripts/statblock-core.mjs");
+const GT = await import("../scripts/goal-tree.mjs");
+const C = await import("../scripts/coach-core.mjs");
+const N = await import("../scripts/npc-core.mjs");
+const { attacksPerAction } = await import("../scripts/abilities-core.mjs");
+
+const items = name => dnd5e2024("monsters", name).items;
+const ability = (monster, name) => S.abilityOf(items(monster).find(i => i.name === name));
+const brief = a => a && [a.goal, a.group, a.scope, a.when, a.limit?.text ?? null];
+/** A monster as Foundry loads it into the world, run by the GM (no player owns it). */
+const monster = (name, data = {}) => env.actor2024(name, { name: `Test ${name}`, ...data });
+const left = (more = {}) => ({ used: true, action: true, bonus: true, reaction: true, feet: 30, attacks: 0, haste: false, ...more });
+
+test("MM 2024: each ability is filed under the goal it serves, from its dnd5e data", () => {
+  assert.deepEqual(brief(ability("Hell Hound", "Fire Breath")), ["spellDamage", "hurt", "aoe", "Action", "Recharge 5-6"], "damage in a Cone");
+  assert.deepEqual(brief(ability("Mummy", "Dreadful Glare")), ["control", "hinder", "single", "Action", null], "Frightened");
+  assert.deepEqual([ability("Mummy", "Dreadful Glare").save, ability("Mummy", "Dreadful Glare").range], ["wis", 60], "a Wisdom save, 60 ft");
+  assert.deepEqual([ability("Treant", "Animate Trees").scope, ability("Treant", "Animate Trees").range], ["multiple", 60], "up to two trees: Multiple target");
+  assert.deepEqual(brief(ability("Dust Mephit", "Blinding Breath")), ["debuff", "hinder", "aoe", "Action", "Recharge 6"], "Blinded");
+  assert.deepEqual(brief(ability("Celestial Steed", "Healing Touch")), ["healing", "help", "single", "Bonus Action", "1 of 1 left until a Long Rest"]);
+  assert.deepEqual(brief(ability("Bandit Captain", "Parry")), ["buff", "help", "single", "Reaction", null], "a Reaction that fits no other goal helps itself");
+  assert.deepEqual(brief(ability("Aboleth", "Dominate Mind")), ["special", "explore", "aoe", "Action", "2 of 2 left today"], "fits no goal: Exploration");
+  assert.ok(ability("Gorgon", "Petrifying Breath").tags.includes("control") && ability("Gorgon", "Petrifying Breath").tags.includes("debuff") === false);
+});
+
+test("MM 2024: what the bar already offers another way, or is no action on its turn, is not an ability button", () => {
+  assert.equal(ability("Goblin Warrior", "Nimble Escape"), null, "Bonus Action Hide is on Stay safe");
+  assert.equal(ability("Hell Hound", "Multiattack"), null, "Multiattack counts the Attack action");
+  assert.equal(ability("Hell Hound", "Pack Tactics"), null, "a trait");
+  assert.equal(ability("Adult Red Dragon", "Spellcasting"), null, "its spells are on the spell goals");
+  assert.equal(ability("Adult Red Dragon", "Legendary Resistance"), null);
+  assert.equal(ability("Adult Red Dragon", "Pounce"), null, "a Legendary Action: not on its own turn");
+  assert.equal(ability("Ghoul", "Claw"), null, "an attack: on Attack");
+  const fey = items("Fey Steed").find(i => i.name === "Fey Step");
+  assert.equal(S.abilityOf(fey, { skip: ["Fey Step"] }), null, "a teleport the bar already offers under Get somewhere");
+  assert.ok(S.abilityOf(fey), "without that, it is an ability");
+});
+
+test("MM 2024 Limited Usage: the words for Recharge, per day and per rest, ready and used up", () => {
+  assert.deepEqual(S.limitOf({ max: "1", spent: 0, recovery: [{ period: "recharge", formula: "5" }] }), { kind: "recharge", ready: true, text: "Recharge 5-6", back: "Recharging: back on 5-6" });
+  assert.deepEqual(S.limitOf({ max: "1", spent: 1, recovery: [{ period: "recharge", formula: "6" }] }), { kind: "recharge", ready: false, text: "Recharge 6", back: "Recharging: back on 6" });
+  assert.deepEqual(S.limitOf({ max: "3", spent: 1, recovery: [{ period: "day" }] }), { kind: "uses", ready: true, text: "2 of 3 left today", back: "Used up today" });
+  assert.equal(S.limitOf({ max: "1", spent: 1, recovery: [{ period: "sr" }] }).back, "Used up: back after a Short or Long Rest");
+  assert.equal(S.limitOf({ max: "", spent: 0, recovery: [] }), null, "no limit");
+  assert.equal(S.limitOf({ max: "3", spent: 0, recovery: [] }), null, "a number with no way to recover it is no limit the book writes");
+});
+
+test("MM 2024 Multiattack: the attacks of one Attack action, read from its words", () => {
+  const ma = name => { const m = S.multiattackOf(items(name)); return m && [m.n, m.line]; };
+  assert.deepEqual(ma("Hell Hound"), [2, "Multiattack: two Bite attacks"]);
+  assert.deepEqual(ma("Lion"), [2, "Multiattack: two Rend attacks; one can be Roar"], "a swap is not one more attack");
+  assert.deepEqual(ma("Adult Red Dragon"), [3, "Multiattack: three Rend attacks; one can be Spellcasting"]);
+  assert.deepEqual(ma("Mummy"), [2, "Multiattack: two Rotting Fist attacks and Dreadful Glare"]);
+  assert.deepEqual(ma("Chuul"), [2, "Multiattack: 2 Pincer attacks and Paralyzing Tentacles"], "a number written as a digit");
+  assert.deepEqual(ma("Warrior Veteran"), [2, "Multiattack: two Greatsword or Heavy Crossbow attacks"]);
+  assert.deepEqual(ma("Hydra"), [1, "Multiattack: as many Bite attacks as it has heads"], "words it cannot count: one attack, and the words");
+  assert.equal(S.multiattackOf(items("Goblin Warrior")), null);
+  assert.equal(attacksPerAction({ features: [], multiattack: S.multiattackOf(items("Adult Red Dragon")) }), 3);
+  assert.equal(attacksPerAction({ features: ["Extra Attack"], multiattack: null }), 2, "a character's Extra Attack as before");
+  // As the turn row and the With row count it: from the weapon's own actor (turn.mjs, attacks.mjs, coach.mjs pass the item).
+  const hound = monster("Hell Hound");
+  const bite = Array.from(hound.items).find(i => i.name === "Bite");
+  assert.equal(bite.actor, hound, "the kit's item knows its actor, as Foundry's does");
+  assert.equal(attacksPerAction({ features: ["Multiattack", "Pack Tactics"] }, bite), 2, "the Hell Hound's Bite: two attacks");
+  assert.equal(attacksPerAction({ features: [] }, Array.from(monster("Goblin Warrior").items).find(i => i.name === "Scimitar")), 1);
+});
+
+test("2024 DMG Targets in Area of Effect: how many an area should catch, by shape and size", () => {
+  assert.equal(S.areaTargets({ type: "cone", size: 15 }), 2, "Hell Hound's breath");
+  assert.equal(S.areaTargets({ type: "cone", size: 30 }), 5);
+  assert.equal(S.areaTargets({ type: "cone", size: 60 }), 16);
+  assert.equal(S.areaTargets({ type: "sphere", size: 20 }), 10);
+  assert.equal(S.areaTargets({ type: "cube", size: 10 }), 1);
+  assert.equal(S.areaTargets({ type: "line", size: 60, width: 5 }), 3);
+  assert.equal(S.areaTargets({ type: "line", size: 60, width: 10 }), 5);
+  assert.equal(S.areaTargets({ type: "cone", size: 5 }), 1, "below the table");
+  assert.equal(S.areaTargets({ type: "ring", size: 5 }), 2, "a shape the table lacks");
+});
+
+test("on the bar: the Hell Hound's Fire Breath is its own button first in Hurt enemies, Attack says Multiattack, no Spell damage button", () => {
+  const s = GT.summarise(monster("Hell Hound"));
+  const tree = GT.goalTree(s);
+  assert.deepEqual(tree.abilities.map(a => [a.name, a.goal, a.group, a.choice, a.line2, !!a.spent]), [["Fire Breath", "spellDamage", "hurt", "aoe", "Action, Recharge 5-6", false]]);
+  assert.ok(!tree.groups.flatMap(g => g.goals).some(g => g.id === "spellDamage" || g.id === "special"), "no goal button stands for it");
+  assert.equal(tree.groups.find(g => g.id === "hurt").goals.find(g => g.id === "attack").line2, "Multiattack: two Bite attacks");
+  const hurt = GT.goalItems(tree).filter(i => i.place === "g-hurt").map(i => [i.fp, i.label]);
+  assert.deepEqual(hurt.slice(0, 2), [["ability-0", "Fire Breath"], ["goal-attack", "Attack"]], "the monster's own ability first");
+  // Pressing it opens Spell damage with the area picked: the row is there to pick, with the area spot finder's shape.
+  assert.deepEqual(GT.level3("spellDamage", "aoe", s).map(r => [r.name, r.line2]), [["Fire Breath", "Action, Recharge 5-6"]]);
+  assert.equal(s.spells.find(x => x.name === "Fire Breath").area.type, "cone");
+  assert.equal(s.spells.find(x => x.name === "Fire Breath").save, true, "a save, as a spell's");
+  assert.equal(s.abilities[0].save, "dex", "which save: Dexterity");
+});
+
+test("used up: Fire Breath stays last in its row, dimmed with when it comes back, and is not pressable", () => {
+  const actor = monster("Hell Hound");
+  actor.items.find(i => i.name === "Fire Breath").system.uses.spent = 1;
+  const s = GT.summarise(actor);
+  const items = GT.goalItems(GT.goalTree(s)).filter(i => i.place === "g-hurt");
+  const last = items.at(-1);
+  assert.deepEqual([last.label, last.line2, last.spent, last.goal], ["Fire Breath", "Recharging: back on 5-6", true, undefined]);
+  assert.deepEqual(GT.abilityLook(last), { cls: " fp-ability fp-spent", disabled: true, title: "Fire Breath: Recharging: back on 5-6." });
+  assert.deepEqual(GT.abilityLook({ ability: "Fire Breath", label: "Fire Breath" }), { cls: " fp-ability", disabled: false, title: "Plan with Fire Breath, from its stat block." });
+  assert.equal(GT.abilityLook({ goal: "attack", label: "Attack" }), null, "other goal buttons look as before");
+  assert.deepEqual(GT.level3("spellDamage", "aoe", s), [], "nothing to pick");
+  assert.deepEqual(C.stillTree(GT.goalTree(s), left(), s).abilities, [], "once the turn is under way it is gone");
+});
+
+test("a stat block ability is kept while its Action or Bonus Action is free, as the turn goes on", () => {
+  const s = GT.summarise(monster("Celestial Steed"));
+  const names = l => C.stillTree(GT.goalTree(s), l, s).abilities.map(a => a.name);
+  assert.ok(names(left({ action: false })).includes("Healing Touch"), "a Bonus Action with the Action used");
+  assert.ok(!names(left({ bonus: false })).includes("Healing Touch"), "not with the Bonus Action used");
+});
+
+test("Spellcasting (MM 2024): the Mage's spells are on the spell goals with their uses per day; used up, they go", () => {
+  const actor = monster("Mage");
+  const s = GT.summarise(actor);
+  assert.equal(s.spells.find(x => x.name === "Fireball")?.effect, "2 of 2 left today");
+  assert.ok(GT.goalTree(s).groups.flatMap(g => g.goals).some(g => g.id === "spellDamage"), "Spell damage for its Fireball");
+  assert.ok(GT.level3("spellDamage", "aoe", s).some(r => r.name === "Fireball" && /2 of 2 left today/.test(r.line2)));
+  const cast = [...actor.items.find(i => i.name === "Spellcasting").system.activities].find(a => /Fireball/.test(a.spell?.uuid ?? ""));
+  cast.uses.spent = 2;
+  assert.ok(!GT.summarise(actor).spells.some(x => x.name === "Fireball"), "both uses spent");
+});
+
+test("a Legendary Action's spell is not offered on the monster's own turn; the same spell from Spellcasting is, once", () => {
+  const s = GT.summarise(monster("Adult Red Dragon"));
+  assert.equal(s.spells.filter(x => x.name === "Scorching Ray").length, 1, "Spellcasting's copy only");
+  assert.ok(!s.abilities.some(a => ["Commanding Presence", "Fiery Rays", "Pounce"].includes(a.name)), "Legendary Actions wait for another release");
+  assert.deepEqual(s.abilities.map(a => a.name), ["Fire Breath"]);
+});
+
+test("an ability with no limit is always ready: the Mummy's Dreadful Glare is a Control row; one that fits no goal is a Special action choice", () => {
+  const mummy = GT.summarise(monster("Mummy"));
+  assert.deepEqual(GT.level3("control", "single", mummy).map(r => [r.name, r.line2]), [["Dreadful Glare", "Action"]]);
+  assert.ok(!mummy.spells.find(x => x.name === "Dreadful Glare").save === false, "a Wisdom save");
+  const aboleth = GT.summarise(monster("Aboleth"));
+  assert.deepEqual(GT.level2("special", aboleth).map(c => [c.label, c.line2]), [["Dominate Mind", "Action, 2 of 2 left today"]]);
+  assert.ok(!aboleth.spells.some(x => x.name === "Dominate Mind"), "not on a spell goal");
+  assert.deepEqual(aboleth.abilities.find(a => a.name === "Dominate Mind").group, "explore");
+});
+
+test("players see nothing new: a creature a player owns gets no stat block buttons", () => {
+  const s = GT.summarise(monster("Hell Hound", { owners: ["p1"] }));
+  assert.deepEqual(s.abilities, []);
+  assert.ok(!s.spells.some(x => x.ability));
+  assert.deepEqual(GT.goalTree(GT.summarise({ type: "character", items: [] })).abilities, []);
+});
+
+test("tactics: per-day abilities are never suggested; an area waits for the DMG count; else a save ability not in Multiattack", () => {
+  const area = { type: "cone", size: 30 };
+  const pick = (cands, enemies) => N.pickAbility(cands, { enemies, targetsFor: S.areaTargets })?.name ?? null;
+  const breath = { name: "Breath", kind: "recharge", area, caught: 4 };
+  assert.equal(pick([breath], 6), null, "a 30 ft Cone should catch 5");
+  assert.equal(pick([{ ...breath, caught: 5 }], 6), "Breath");
+  assert.equal(pick([breath], 4), "Breath", "every enemy present is enough when there are fewer");
+  assert.equal(pick([{ ...breath, caught: 0 }], 0), null, "nobody caught");
+  assert.equal(pick([{ ...breath, kind: "uses", caught: 6 }], 6), null, "per day: the GM's call");
+  const glare = { name: "Glare", kind: null, save: "wis" };
+  assert.equal(pick([glare], 3), "Glare", "a save ability rather than a plain Attack");
+  assert.equal(pick([{ ...glare, inMultiattack: true }], 3), null, "already part of its Multiattack");
+  assert.equal(pick([{ name: "Leap", kind: null }], 3), null, "no save, no area: Attack");
+  assert.equal(pick([glare, { ...breath, caught: 5, name: "Big" }, { ...breath, caught: 6 }], 6), "Breath", "the area that catches most first");
+});
+
+test("tactics: a Cunning or Leader monster aims a save at the enemy worst at it; others as before", () => {
+  const e = (tokenId, wis, distance) => ({ tokenId, name: tokenId, distance, reach: true, ac: 15, saves: { wis } });
+  const foes = [e("near", 5, 5), e("weak", -1, 20), e("mid", 2, 10)];
+  assert.deepEqual(N.suggestTarget({ style: "cunning", save: "wis" }, foes), { tokenId: "weak", reason: "lowest WIS save" });
+  assert.deepEqual(N.suggestTarget({ style: "leader", save: "wis" }, foes), { tokenId: "weak", reason: "lowest WIS save" });
+  assert.equal(N.suggestTarget({ style: "cunning", save: null }, foes).reason, "lowest AC", "no save: as before");
+  assert.equal(N.suggestTarget({ style: "instinct", save: "wis", wis: 10 }, foes).tokenId, "near", "an instinct monster takes the nearest");
+});
+
+test("the live step runs on real code and data: the Hell Hound's button plans Fire Breath, and used up it shows when it recharges", async () => {
+  const P = await import("../scripts/planner.mjs");
+  const { statblockStep } = await import("../scripts/selftest-bar.mjs");
+  await import("../scripts/panel-wire.mjs"); // the button's startAbility, which the step presses
+  const { registerDismissSetting } = await import("../scripts/dismiss.mjs");
+  game.settings.register("flight-plan", "enabled", { scope: "world", config: true, type: Boolean, default: true });
+  registerDismissSetting();
+  const scene = env.gridScene();
+  env.plannerCanvas();
+  env.livePage(env.trackerHeader());
+  const combat = env.combatOn(scene);
+  const made = [];
+  const results = [];
+  const t = {
+    notRun: reason => { throw new Error(`not run: ${reason}`); },
+    find2024: async (doc, name) => (doc === "Actor" ? { toObject: () => dnd5e2024("monsters", name) } : null),
+    actor: async data => { const { _id, ...rest } = data; const a = env.actor(rest); for (const it of a.items) env.liveActivities(it); return a; },
+    token: async (actor, at) => { const tk = env.token(scene, actor, { _id: "hound", name: actor.name, ...at }); made.push(tk); return tk; },
+    check: async (name, { do: actions, expect }) => {
+      const r = [];
+      for (const a of actions) r.push(await a(r));
+      for (const [ok, what] of expect) results.push([!!ok(r), what(r)]);
+    }
+  };
+  game.user = game.users.get("gm");
+  let fresh = 0;
+  await statblockStep(t, { combat, turnOf: async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; }, selectToken: async () => {}, fresh: async () => { fresh++; } });
+  assert.deepEqual(results.filter(([ok]) => !ok), [], JSON.stringify(results, null, 1));
+  assert.equal(results.length, 4);
+  assert.equal(P.isPlanning(), false, "planning stopped");
+  assert.equal(Array.from(combat.combatants).length, 0, "its combatant removed");
+  assert.equal(fresh, 1, "the fight put back as the other steps expect it");
+});

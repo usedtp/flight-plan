@@ -161,16 +161,17 @@ const breath = value => ({
   system: { uses: { max: "1", spent: 1 - value, recovery: [{ period: "recharge", formula: "5" }] }, activities: [{ type: "save", activation: { type: "action" }, damage: { parts: [{}] } }] }
 });
 
-test("30.5 recharge: not listed with no use left; listed under Special action when recharged", () => {
+test("0.77.0 recharge: used up it stays as a dimmed button and no row; recharged it is a button and a Spell damage row", () => {
   const npc = v => GT.summarise({ type: "npc", name: "Test Dragon", items: [breath(v)], system: {} });
-  const rows = s => GT.level2("special", s).map(c => c.label);
-  assert.ok(!all(GT.goalTree(npc(0))).some(g => g.id === "special"));
-  assert.ok(!all(C.stillTree(GT.goalTree(npc(0)), left(), npc(0))).some(g => g.id === "special"), "spent: no Special action goal");
-  assert.ok(all(C.stillTree(GT.goalTree(npc(1)), left(), npc(1))).some(g => g.id === "special"), "recharged: it is there");
-  assert.deepEqual(rows(npc(0)), []);
-  assert.ok(goals(GT.goalTree(npc(1)), "hurt").includes("special"));
+  const rows = s => GT.level3("spellDamage", "single", s).map(c => c.name);
+  const buttons = tree => (tree.abilities ?? []).map(a => `${a.name}${a.spent ? " (spent)" : ""}: ${a.line2}`);
+  assert.deepEqual(buttons(GT.goalTree(npc(0))), ["Fire Breath (spent): Recharging: back on 5-6"]);
+  assert.deepEqual(rows(npc(0)), [], "spent: nothing to pick");
+  assert.deepEqual(buttons(C.stillTree(GT.goalTree(npc(0)), left(), npc(0))), [], "spent: gone once the turn is under way");
+  assert.deepEqual(buttons(GT.goalTree(npc(1))), ["Fire Breath: Action, Recharge 5-6"]);
   assert.deepEqual(rows(npc(1)), ["Fire Breath"]);
-  assert.ok(!all(C.stillTree(GT.goalTree(npc(1)), left({ action: false }), npc(1))).some(g => g.id === "special"), "the Action is spent");
+  assert.ok(!all(GT.goalTree(npc(1))).some(g => g.id === "special" || g.id === "spellDamage"), "its own button, no goal button for it");
+  assert.deepEqual(buttons(C.stillTree(GT.goalTree(npc(1)), left({ action: false }), npc(1))), [], "the Action is spent");
 });
 
 test("30.5 legendary rows: other creatures' turns, value left, not Incapacitated", () => {

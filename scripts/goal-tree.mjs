@@ -27,6 +27,7 @@ import { holds } from "./roll-options.mjs";
 import { ROLL_TRAITS } from "./roll-traits.mjs";
 import { baseName } from "./teleport-core.mjs";
 import { castSpell } from "./cast-spells.mjs";
+import { abilitiesOf, limitOf, multiattackOf } from "./statblock-core.mjs";
 
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
@@ -43,14 +44,16 @@ export const GROUPS = [
 ];
 
 /** Every goal, in 18.1 order within its group. `when(summary)` says when it is shown. */
-const has = (s, tag) => [...(s.spells ?? []), ...(s.items ?? [])].some(x => (x.tags ?? []).includes(tag) && (x.level ?? 0) <= MAX_SPELL_LEVEL);
+// 0.77.0: a monster's stat block abilities have buttons of their own (tree.abilities), so they do not make a goal button show.
+const has = (s, tag) => [...(s.spells ?? []), ...(s.items ?? [])].some(x => !x.ability && (x.tags ?? []).includes(tag) && (x.level ?? 0) <= MAX_SPELL_LEVEL);
 const MAX_SPELL_LEVEL = 9; // every spell level, for characters of level 1 to 20 (0.48.2; was 2)
 const conditionOf = (s, c) => (s.conditions ?? []).includes(c);
 const GOAL_LIST = [
   { id: "attack", label: "Attack", group: "hurt", when: () => true },
   { id: "baAttack", label: "Bonus Action attack", group: "hurt", when: s => (s.bonusAttacks ?? []).length > 0 },
   { id: "spellDamage", label: "Spell damage", group: "hurt", when: s => has(s, "damage") },
-  { id: "special", label: "Special action", group: "hurt", when: s => (s.special ?? []).length > 0 },
+  // 0.77.0: no button of its own; it carries a stat block ability that fits no other goal (tree.abilities).
+  { id: "special", label: "Special action", group: "hurt", when: () => false },
   // PHB 2024 Breaking Objects: an object the GM marked on the map (objects.mjs), with a weapon in hand.
   { id: "object", label: "Attack an object", group: "hurt", when: s => (s.objects ?? []).length > 0 && objectWeapons(s).length > 0 },
   { id: "grapple", label: "Grapple", group: "hinder", when: () => true },
@@ -222,9 +225,10 @@ const allies = s => s.allies ?? [];
 export function goalTree(summary = {}) {
   const groups = GROUPS.map(g => ({
     ...g,
-    goals: GOAL_LIST.filter(x => x.group === g.id && shows(x, summary)).map(({ id, label, group }) => ({ id, label, group }))
+    goals: GOAL_LIST.filter(x => x.group === g.id && shows(x, summary)).map(({ id, label, group }) => ({ id, label, group,
+      ...(id === "attack" && summary.multiattack ? { line2: summary.multiattack.line } : {}) }))
   })).filter(g => g.goals.length);
-  return { concentration: summary.concentratingOn ? `Concentrating on ${summary.concentratingOn}` : null, groups };
+  return { concentration: summary.concentratingOn ? `Concentrating on ${summary.concentratingOn}` : null, groups, abilities: summary.abilities ?? [] };
 }
 
 /** 18.11: the character's 4 most used goals among those shown now, most used first; ties in 18.1 order. */
@@ -243,10 +247,27 @@ export function withMostUsed(tree, ids = []) {
 }
 
 /** Bar items for the layout (one button per goal, placed in its group's row). */
-export const goalItems = tree => tree.groups.flatMap(g => g.goals.map(x => ({
-  fp: x.grant ? "grant" : `goal-${x.id}`, ...(x.grant ? { grant: x.grant } : { goal: x.id }), label: x.label, place: `g-${g.id}`,
-  ...(x.line2 ? { line2: x.line2 } : {})
-})));
+export const goalItems = tree => {
+  // A used up one has no goal: nothing to press until it comes back.
+  const abilities = (tree.abilities ?? []).map((a, i) => ({ fp: `ability-${i}`, ...(a.spent ? { spent: true } : { goal: a.goal, choice: a.choice }),
+    ability: a.name, label: a.name, line2: a.line2, group: a.group }));
+  // 0.77.0: in each goal row, the monster's own abilities that are ready come first and those used up come last.
+  const own = (g, spent) => abilities.filter(a => a.group === g.id && !!a.spent === spent).map(({ group, ...a }) => ({ ...a, place: `g-${g.id}` }));
+  return tree.groups.flatMap(g => [...own(g, false), ...g.goals.map(x => ({
+    fp: x.grant ? "grant" : `goal-${x.id}`, ...(x.grant ? { grant: x.grant } : { goal: x.id }), label: x.label, place: `g-${g.id}`,
+    ...(x.line2 ? { line2: x.line2 } : {})
+  })), ...own(g, true)]);
+};
+
+/**
+ * 0.77.0: how a monster's own ability button looks: orange; used up, dimmed and not pressable, saying when it comes back.
+ * null for any other goal button.
+ */
+export function abilityLook(item) {
+  if (!item?.ability) return null;
+  if (item.spent) return { cls: " fp-ability fp-spent", disabled: true, title: `${item.label}: ${item.line2}.` };
+  return { cls: " fp-ability", disabled: false, title: `Plan with ${item.label}, from its stat block.` };
+}
 
 /* ---- level 2 and 3 ---- */
 
@@ -439,7 +460,7 @@ function usualLevel2(goal, summary) {
     ...((summary.features ?? []).includes("Improved Duplicity") ? [{ id: "sharedDistraction", label: "Shared Distraction",
       line2: "while your Invoke Duplicity illusion is up: you and allies have Advantage on attacks against a creature within 5 ft of it; Bonus Action to move it up to 30 ft" }] : [])];
   if (goal === "summon") return summonKinds(summary);
-  if (goal === "special") return (summary.special ?? []).map(x => ({ id: x.name, label: x.name, line2: `${x.when}, recharge`, when: x.when }));
+  if (goal === "special") return (summary.special ?? []).map(x => ({ id: x.name, label: x.name, line2: x.line2 ?? x.when, when: x.when }));
   if (!TAG_OF[goal]) return [];
   const out = SCOPES.filter(c => { const r = sources(goal, c.id, summary); return r.spells.length + r.items.length > 0; });
   if (goal === "healing" && summary.downAlly) out.push({ id: "stabilize", label: "Stabilize" });
@@ -780,12 +801,45 @@ const LONG = ["minute", "hour", "day", "week", "month", "year"];
 const isLong = item => LONG.includes(item.system?.activation?.type ?? arr(item.system?.activities).map(a => a.activation?.type).find(Boolean));
 const actionOf = item => ACTION[arr(item.system?.activities).map(a => a.activation?.type).find(Boolean) ?? item.system?.activation?.type] ?? "Action";
 
-/** A stat block action that recharges and still has a use (05f 30.5): Fire Breath and the like. It hurts or asks a save. */
-function isReadyRecharge(item) {
-  const uses = item.system?.uses ?? {};
-  if (item.type !== "feat" || !arr(uses.recovery).some(r => r.period === "recharge")) return false;
-  if (Number(uses.max) > 0 && Number(uses.spent ?? 0) >= Number(uses.max)) return false;
-  return arr(item.system?.activities).some(a => a.type === "save" || arr(a.damage?.parts).length);
+/** 0.77.0: a monster the GM runs (no player owns it): its stat block abilities go on the bar. */
+const monsterOwn = actor => actor?.type === "npc" && !actor?.hasPlayerOwner;
+
+/**
+ * A spell a monster casts through its Spellcasting (dnd5e keeps a copy of it, flags.dnd5e.cachedFor, prepared 0): the
+ * limit of the cast activity that holds it ("2 of 2 left today"), and whether that is a Legendary Action. null otherwise.
+ */
+function spellcastingUse(spell, all) {
+  const m = /^\.Item\.([^.]+)\.Activity\.([^.]+)$/.exec(String(spell.flags?.dnd5e?.cachedFor ?? ""));
+  if (!m) return null;
+  const owner = all.find(i => (i._id ?? i.id) === m[1]);
+  if (owner?.type !== "feat") return null;
+  const act = arr(owner.system?.activities).find(a => (a._id ?? a.id) === m[2]);
+  if (!act) return null;
+  const limit = limitOf(act.uses);
+  return { ready: limit?.ready ?? true, text: limit?.text ?? "", legendary: !ACTION[act.activation?.type] };
+}
+
+/**
+ * The monster's stat block abilities (statblock-core.mjs): spells: those filed under a spell goal, as spells (ready ones);
+ * special: ready ones that fit no goal; abilities: every one with its button's goal, line and whether it is used up.
+ */
+function statblockOf(actor, all, ctx) {
+  if (!monsterOwn(actor)) return { spells: [], special: [], abilities: [] };
+  const list = abilitiesOf(all, { skip: ctx.teleports ?? [] });
+  const ready = list.filter(a => a.limit?.ready ?? true);
+  const lineOf = a => [a.when, a.limit?.text].filter(Boolean).join(", ");
+  return {
+    spells: ready.filter(a => a.goal !== "special").map(a => ({
+      name: a.name, level: 0, tags: a.tags, range: a.range, scopes: [a.scope], action: a.when, concentration: false, effect: a.limit?.text ?? "",
+      ability: true, ...(a.area ? { area: a.area } : {}), ...(a.save !== undefined ? { save: true } : {})
+    })),
+    special: ready.filter(a => a.goal === "special").map(a => ({ name: a.name, when: a.when, line2: lineOf(a) })),
+    abilities: list.map(a => ({
+      name: a.name, goal: a.goal, group: a.group, choice: a.goal === "special" ? a.name : a.scope, when: a.when,
+      line2: a.limit && !a.limit.ready ? a.limit.back : lineOf(a), ...(a.limit && !a.limit.ready ? { spent: true } : {}),
+      kind: a.limit?.kind ?? null, range: a.range, ...(a.area ? { area: a.area } : {}), ...(a.save !== undefined ? { save: a.save } : {})
+    }))
+  };
 }
 
 const speedsOf = actor => {
@@ -802,7 +856,11 @@ const speedsOf = actor => {
  */
 export function summarise(actor, ctx = {}) {
   const all = arr(actor?.items);
-  const spells = all.filter(i => i.type === "spell" && ((i.system?.level ?? 0) === 0 || (i.system?.prepared ?? 1) !== 0) && !isLong(i)).map(i => {
+  const own = monsterOwn(actor);
+  const cast = i => (own ? spellcastingUse(i, all) : null);
+  const seen = new Set();
+  const spells = all.filter(i => i.type === "spell" && ((i.system?.level ?? 0) === 0 || (i.system?.prepared ?? 1) !== 0 || cast(i)) && !isLong(i)
+    && (!cast(i) || cast(i).ready) && !cast(i)?.legendary && !seen.has(i.name) && seen.add(i.name)).map(i => {
     const sys = i.system ?? {};
     const template = sys.target?.template;
     const area = !!template?.type;
@@ -813,7 +871,7 @@ export function summarise(actor, ctx = {}) {
     return {
       name: i.name, level: Number(sys.level) || 0, tags: tagsOf(i), ...(curesOf(i.name) ? { cures: curesOf(i.name) } : {}), range: Number(sys.range?.value) || 0,
       scopes: [area ? "aoe" : many ? "multiple" : "single"],
-      action: actionOf(i), concentration: arr(sys.properties).includes("concentration"), effect: "",
+      action: actionOf(i), concentration: arr(sys.properties).includes("concentration"), effect: cast(i)?.text ?? "",
       ...(area ? { area: { type: template.type, size: Number(template.size) || null, width: Number(template.width) || null, self: sys.range?.units === "self", range: Number(sys.range?.value) || 0 } } : {}),
       ...(chooses ? { chooses } : {}),
       ...(sys.range?.units === "touch" ? { touch: true } : {}),
@@ -835,7 +893,10 @@ export function summarise(actor, ctx = {}) {
     };
   });
   const features = all.filter(i => i.type === "feat").map(i => i.name);
-  const special = actor?.type === "npc" ? all.filter(isReadyRecharge).map(i => ({ name: i.name, when: actionOf(i) })) : [];
+  // 0.77.0: a monster's stat block (MM 2024): each ability is filed under the goal it serves; one that fits none is "special".
+  const statblock = statblockOf(actor, all, ctx);
+  spells.unshift(...statblock.spells);
+  const special = statblock.special;
   // 18.4 healing that is not a spell or magic item. The Healer feat's Battle Medic spends a use of a Healer's Kit (PHB).
   const kit = all.find(i => norm(i.name) === "healer's kit");
   if (kit) {
@@ -870,6 +931,7 @@ export function summarise(actor, ctx = {}) {
     name: actor?.name ?? "", kind: actor?.type ?? "npc",
     conditions: arr(actor?.statuses).map(norm), concentratingOn: effect ? String(effect.name).replace(/^concentrating:\s*/i, "") || null : null,
     spells, items, features, bonusAttacks, grappleAttacks, nick, special, rollHelp: rollHelpOf(actor, all),
+    abilities: statblock.abilities, multiattack: actor?.type === "npc" ? multiattackOf(all) : null,
     utility: all.filter(i => ["consumable", "loot", "tool", "equipment", "weapon"].includes(i.type) && !arr(i.system?.properties).includes("mgc")
       && Object.values(GEAR).some(use => use[norm(i.name)])).map(i => i.name),
     creatures: ctx.creatures ?? [], illusions: ctx.illusions ?? [], inMaze: !!ctx.inMaze, doorNear: !!ctx.doorNear,
