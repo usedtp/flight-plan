@@ -12,7 +12,7 @@ const C = await import("../scripts/coach.mjs");
 const { summaryFor } = await import("../scripts/goal-scene.mjs");
 // Monsters: dnd5e's own 2024 compendium data from the test kit (SRD 5.2). Characters: the fixture (not in the compendiums).
 const PCS = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
-const MONSTERS = { wolf: "Wolf", hound: "Hell Hound", captain: "Bandit Captain", commander: "Hobgoblin Captain", zombie: "Zombie", mummy: "Mummy", dragon: "Adult Red Dragon" };
+const MONSTERS = { wolf: "Wolf", hound: "Hell Hound", captain: "Bandit Captain", commander: "Hobgoblin Captain", zombie: "Zombie", mummy: "Mummy", dragon: "Adult Red Dragon", kobold: "Kobold Warrior", cloaker: "Cloaker", sahuagin: "Sahuagin Warrior" };
 const FIX = new Proxy({}, { get: (_o, key) => (MONSTERS[key] ? dnd5e2024("monsters", MONSTERS[key]) : structuredClone(PCS[key])) });
 C.registerCoachSettings(() => {});
 
@@ -282,3 +282,41 @@ test("0.79.0 a legendary monster that is not in the fight gets no Legendary Acti
   combat.turnOf(ft);
   assert.equal(C.coachLeft(dragon).legendary, undefined);
 });
+
+const center = (col, row) => ({ x: col * GRID + GRID / 2, y: row * GRID + GRID / 2 });
+
+test("0.80.0 the 2024 Cloaker on the map goes for the enemy out of a light's Bright Light, not the better target in it", () => {
+  const [cloaker] = fight([["cloaker", "clk", 5, 2], ["wizard", "wiz", 6, 2], ["fighter", "ft", 8, 2]]);
+  env.light({ bright: [{ ...center(6, 2), bright: GRID / 2 }] });
+  try {
+    // Int 13, Cunning: by score the wizard (lowest AC, alone) is the better target, but it stands in the light.
+    assert.deepEqual(N.npcAim(cloaker, "attack"), { tokenId: "ft", reason: "Light Sensitivity: out of the Bright Light, alone" });
+    env.light();
+    assert.deepEqual(N.npcAim(cloaker, "attack"), { tokenId: "wiz", reason: "alone" }, "no light: the wizard");
+  } finally { env.light(); }
+});
+
+test("0.80.0 the 2024 Kobold Warrior's line says when the scene's daylight is on it", () => {
+  const [kobold] = fight([["kobold", "kob", 5, 2], ["fighter", "ft", 6, 2]]);
+  const line = () => N.npcView(kobold, summaryFor(kobold), C.coachView(kobold, summaryFor(kobold)).tree).line;
+  try {
+    env.light({ global: true });
+    assert.ok(line().includes("Sunlight Sensitivity: in sunlight now (Disadvantage), keeps out of it"), line());
+    env.light({ bright: [{ ...center(5, 2), bright: GRID }] });
+    assert.ok(line().includes("Sunlight Sensitivity: keeps out of bright light"), `a torch is not sunlight: ${line()}`);
+  } finally { env.light(); }
+});
+
+test("0.80.0 the 2024 Sahuagin Warrior goes for the fighter beyond a wall the GM answered as water, not the nearer one on land", () => {
+  const [sahuagin] = fight([["sahuagin", "sah", 2, 2], ["fighter", "ft", 3, 2], ["wizard", "wiz", 6, 2]]);
+  env.setSetting("wallCrossing", true);
+  const c = [5 * GRID, 0, 5 * GRID, 10 * GRID];
+  const from = { x: 2 * GRID, y: 2 * GRID };
+  const side = from.x < c[0] ? "right" : "left";
+  env.placeable(scene, "Wall", { c, flags: { [MODULE]: { ground: { [side]: { type: "swim", feet: 0 } } } } });
+  assert.deepEqual(N.npcAim(sahuagin, "attack"), { tokenId: "wiz", reason: "Limited Amphibiousness: Wizard is in the water" });
+  scene.tokens.get("wiz").actor.system.attributes.movement = { walk: 30, swim: 30 };
+  const swims = N.npcAim(sahuagin, "attack");
+  assert.ok(!/in the water/.test(swims.reason), `a wizard with a Swim Speed: no edge in the water; seen ${JSON.stringify(swims)}`);
+});
+

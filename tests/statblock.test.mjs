@@ -481,3 +481,43 @@ test("the Legendary Actions live step, with the table's own combat taking the tr
   assert.equal(dragons(), before, "its actor is gone");
   assert.ok(!Array.from(scene.tokens).some(x => x.name === "Adult Red Dragon"), "its token is gone");
 });
+
+test("the Light Sensitivity live step runs on real code and 2024 Cloaker data, with the table's combat taking the tracker back, and puts the daylight back", async () => {
+  const { lightStep } = await import("../scripts/selftest-bar.mjs");
+  game.settings.register("flight-plan", "enabled", { scope: "world", config: true, type: Boolean, default: true });
+  const scene = env.gridScene();
+  scene.environment = { globalLight: { enabled: true } };
+  env.sceneLights(scene);
+  env.plannerCanvas();
+  env.livePage(env.trackerHeader());
+  const combat = env.combatOn(scene);
+  game.user = game.users.get("gm");
+  const ft = env.mover(scene, { id: "fighterLs", name: "Test Fighter", x: 100, y: 100 });
+  combat.join(ft);
+  const failures = [];
+  let passed = 0;
+  const t = {
+    notRun: reason => { throw new Error(`not run: ${reason}`); },
+    find2024: async (doc, name) => (doc === "Actor" ? { toObject: () => dnd5e2024("monsters", name) } : null),
+    actor: async data => { const { _id, ...rest } = data; const a = env.actor(rest); for (const it of a.items) env.liveActivities(it); return a; },
+    token: async (actor, at) => env.token(scene, actor, { _id: `light-${Math.random()}`, name: actor.name, disposition: actor.prototypeToken?.disposition ?? 0, ...at }),
+    until: async (fn, message) => { for (let i = 0; i < 20; i++) { if (fn()) return; await env.settle?.(); } failures.push(`timed out waiting for ${message()}`); },
+    check: async (name, { do: actions, expect }) => {
+      for (const a of actions) await a();
+      for (const [fn, message] of expect) { if (fn()) passed++; else failures.push(message()); }
+    }
+  };
+  const theirs = new globalThis.Combat({ _id: "c-world-light", active: true, started: true, round: 3, turn: 0, scene: "elsewhere" });
+  game.combats.set(theirs.id, theirs);
+  env.trackerShows(combat);
+  const view = () => { if (game.combat?.id !== combat.id) ui.combat.initialize({ combat, render: false }); };
+  const turnOf = async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; ui.combat.initialize({ combat: theirs, render: false }); };
+  try {
+    await lightStep(t, { SQ: 100, combat, ft, turnOf, view });
+  } finally { game.combats.delete(theirs.id); env.trackerShows(null); env.light(); }
+  assert.deepEqual(failures, []);
+  assert.equal(passed, 5);
+  assert.equal(scene.environment.globalLight.enabled, true, "the daylight is back on");
+  assert.equal(Array.from(scene.lights ?? []).length, 0, "its light is gone");
+  assert.ok(!Array.from(game.actors).some(a => /^Test (Cloaker|Lit|Dark)$/.test(a.name)), "its actors are gone");
+});

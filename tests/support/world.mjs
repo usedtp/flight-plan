@@ -360,6 +360,23 @@ export function flightWorld(o = {}) {
     u.unsetFlag = async (scope, key) => { delete u.flags[scope]?.[key]; return u; };
   }
 
+  // KIT-GAP: the scene's light. global: the global light (daylight) is on; bright: [{ x, y, bright }] light sources, as
+  // canvas.environment.globalLightSource and canvas.effects.lightSources read them. env.light() puts both back to none.
+  env.light = ({ global = false, bright = [] } = {}) => {
+    for (const k of ["environment", "effects"]) Object.defineProperty(globalThis.canvas, k, { configurable: true, writable: true, value: globalThis.canvas[k] });
+    globalThis.canvas.environment = { ...globalThis.canvas.environment, globalLightSource: { active: global } };
+    globalThis.canvas.effects = { ...globalThis.canvas.effects, lightSources: bright.map(b => ({ active: true, data: { x: b.x, y: b.y, bright: b.bright } })) };
+  };
+
+  // KIT-GAP: the canvas light Foundry builds from a scene: its daylight (environment.globalLight.enabled) as the global light
+  // source, and each AmbientLight as a light source whose bright radius is in pixels (config.bright is in feet).
+  env.sceneLights = scene => {
+    const size = scene.grid?.size ?? GRID, distance = scene.grid?.distance ?? 5;
+    Object.defineProperty(globalThis.canvas, "environment", { configurable: true, get: () => ({ globalLightSource: { active: !!scene.environment?.globalLight?.enabled } }) });
+    Object.defineProperty(globalThis.canvas, "effects", { configurable: true, get: () => ({ lightSources: Array.from(scene.lights ?? [], l => ({ active: true,
+      data: { x: l.x, y: l.y, bright: (Number(l.config?.bright) || 0) / distance * size } })) }) });
+  };
+
   // KIT-GAP: Foundry's wall collision test (CONFIG.Canvas.polygonBackends move and sight testCollision) on a scene's walls:
   // a closed door or a wall blocks a straight line that crosses it.
   env.wallCollisions = scene => {

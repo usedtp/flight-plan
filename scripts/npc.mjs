@@ -5,7 +5,7 @@
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
-import { activeCombat, isTurnOf, turnKey, tokenDistance } from "./tokens.mjs";
+import { activeCombat, isTurnOf, spaceCenters, turnKey, tokenDistance } from "./tokens.mjs";
 import { isHostile } from "./geometry.mjs";
 import { canSee } from "./sight.mjs";
 import { hurtWord } from "./creatures-core.mjs";
@@ -18,6 +18,8 @@ import { FIGHTING, FLEE_LINE, LEADER_NAMES, STYLES, edgeLines, fightingStyle, fl
 import { areaTargets } from "./statblock-core.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { session } from "./planner-state.mjs";
+import { brightAt, sunAt } from "./surface.mjs";
+import { analyzeWalls } from "./walls.mjs";
 
 const setting = (key, fallback) => { try { return game.settings.get(MODULE_ID, key) ?? fallback; } catch { return fallback; } };
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -65,8 +67,23 @@ export function npcFacts(t, combat = activeCombat(t.parent)) {
     str: Number(sys.abilities?.str?.value) || 0, dex: Number(sys.abilities?.dex?.value) || 0, con: Number(sys.abilities?.con?.value) || 0,
     items: items.map(i => i.name), voice: speaks(sys.traits?.languages ?? {}),
     helpsAllies: items.some(i => list(i.system?.activities).some(a => a?.target?.affects?.type === "ally")),
-    sameName: allies.filter(o => o.actor.name === actor.name).length
+    sameName: allies.filter(o => o.actor.name === actor.name).length,
+    // 0.80.0: for the light and water traits: can it swim, and is it in Bright Light or sunlight now.
+    swims: (Number(sys.attributes?.movement?.swim) || 0) > 0, ...lightAt(t)
   };
+}
+
+/** 0.80.0: is the token in Bright Light, and in sunlight. */
+function lightAt(t) {
+  const at = spaceCenters(t, UsedtpLogger.doors.savedPosition(t))[0];
+  return { lit: !!at && brightAt(at), sun: sunAt() };
+}
+
+/** 0.80.0: is the enemy in water, as the NPC would reach it: the last wall crossed on the way is "Water: swim". */
+function inWater(t, e) {
+  const from = UsedtpLogger.doors.savedPosition(t), to = UsedtpLogger.doors.savedPosition(e);
+  const walls = analyzeWalls(t, [{ ...from, action: "swim" }, { x: to.x, y: to.y, width: e._source?.width ?? e.width, height: e._source?.height ?? e.height, action: "swim" }]);
+  return walls?.ground?.[1] === "swim";
 }
 
 /** What fleeCheck needs at the start of the NPC's turn. */
@@ -128,7 +145,7 @@ export function npcView(t, summary, tree) {
   const caught = goal === "ability" && ability.area ? `catches ${ability.caught}` : null;
   const said = [styleLine(style, facts), goal === "retreat" ? FLEE_LINE : null, caught].filter(Boolean).join(", ");
   // 0.78.0: what it wants by its type, and whether it may talk, after the style words.
-  const line = [said, FIGHTING[fightingStyle(facts)], ...edgeLines(facts.items), motiveOf(facts.type), talkLine(facts.wis, facts.voice)].filter(Boolean).join("; ");
+  const line = [said, FIGHTING[fightingStyle(facts)], ...edgeLines(facts.items, facts), motiveOf(facts.type), talkLine(facts.wis, facts.voice)].filter(Boolean).join("; ");
   if (goal === "ability") return { kind: facts.kind, name: facts.name, style, line, goal: ability.goal, ability: ability.name, save: ability.save ?? null };
   return { kind: facts.kind, name: facts.name, style, line, goal: inTree(tree, goal) ? goal : null };
 }
@@ -157,6 +174,8 @@ export function enemyFacts(t, e, { combat, feet, reach }) {
     // 0.78.0: for the traits that pick a target (npc-core TRAITS): below full Hit Points, and has spells.
     hurt: (() => { const hp = hpOf(e.actor); return hp.hp < hp.max; })(),
     caster: Array.from(e.actor.items ?? []).some(i => i.type === "spell"),
+    // 0.80.0: for the light and water traits (npc-core TRAITS).
+    ...lightAt(e), wet: inWater(t, e), swims: (Number(e.actor.system?.attributes?.movement?.swim) || 0) > 0,
     ac: Number(e.actor.system?.attributes?.ac?.value) || 0,
     saves: Object.fromEntries(Object.entries(e.actor.system?.abilities ?? {}).map(([k, a]) => [k, Number(a?.save?.value ?? a?.save) || 0])),
     npcAlliesNear: others.filter(o => o.id !== e.id && sameSide(t, o) && tokenDistance(o, e) <= 5).map(o => ({ name: o.name, incapacitated: isDown(o.actor) }))
@@ -177,7 +196,7 @@ export function npcAim(t, goalId, card = session?.pick?.card ?? null) {
   const style = styleOf(facts, setting("npcStyles", {}));
   const ctx = { combat, feet: coachLeft(t).feet, reach: own ? own.range || 5 : reachOf(t) };
   const enemies = othersIn(t, combat).filter(e => isHostile(t.disposition, e.disposition) && !isDown(e.actor) && canSee(t, e) !== false);
-  return suggestTarget({ style, wis: facts.wis, items: facts.items, save: own?.save ?? null }, enemies.map(e => enemyFacts(t, e, ctx)));
+  return suggestTarget({ style, wis: facts.wis, items: facts.items, swims: facts.swims, save: own?.save ?? null }, enemies.map(e => enemyFacts(t, e, ctx)));
 }
 
 /* ---- drawing ---- */

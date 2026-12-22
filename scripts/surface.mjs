@@ -15,3 +15,8 @@ export function brightAt(point) {
   }
   return false;
 }
+
+/** 0.80.0: sunlight on the map. Foundry has no sunlight as such; the scene's global light (daylight) stands for it. */
+export function sunAt() {
+  return !!canvas.environment?.globalLightSource?.active;
+}

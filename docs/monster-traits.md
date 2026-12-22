@@ -1,24 +1,24 @@
 # Monster traits and the GM's suggestion (2024 stat blocks)
 
-Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 monsters in the test kit's dnd5e 2024 data: 110 distinct names, counted 2026-12-22. Flight Plan 0.78.0 names each trait that changes how a monster fights on the GM's suggestion line (scripts/npc-core.mjs TRAITS) and acts on it where the bar can read what it needs. Light, water and the special movement are named only: the bar does not read bright light or water from the map yet. In our own words.
+Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 monsters in the test kit's dnd5e 2024 data: 110 distinct names, counted 2026-12-22. Flight Plan 0.78.0 names each trait that changes how a monster fights on the GM's suggestion line (scripts/npc-core.mjs TRAITS) and acts on it where the bar can read what it needs. 0.80.0 acts on light and water: Bright Light is read from the map's lights, sunlight is the scene's global light (daylight), and water is where the GM answered a wall as "Water: swim". The special movement is named only. In our own words.
 
 | Trait | Monsters | Suggestion line | What the suggestion does |
 |---|---|---|---|
 | Magic Resistance | 34 | goes for a spellcaster, unafraid of magic | picks a spellcaster |
 | Legendary Resistance | 32 | goes for a spellcaster, shrugs off a failed save | picks a spellcaster |
-| Amphibious | 31 | may fight from water | named on the line only |
+| Amphibious | 31 | may fight from water | picks an enemy in water with no Swim Speed, when it can swim |
 | Pack Tactics | 18 | goes for an enemy an ally is next to (Advantage) | picks the enemy an ally is next to |
 | Spider Climb | 14 | fights from walls and ceilings | named on the line only; the move pricing already acts on it |
-| Water Breathing | 9 | may fight from water | named on the line only |
+| Water Breathing | 9 | may fight from water | picks an enemy in water with no Swim Speed, when it can swim |
 | Diabolical Restoration | 7 | fights on, it comes back after death | flees only at Near death |
 | Swarm | 7 | shares spaces with its foes | named on the line only; the move pricing already acts on it |
 | Flyby | 6 | hits and flies off with no Opportunity Attack | named on the line only; the move pricing already acts on it |
-| Hold Breath | 6 | may fight from water | named on the line only |
+| Hold Breath | 6 | may fight from water | picks an enemy in water with no Swim Speed, when it can swim |
 | Death Burst | 5 | stays close, it hurts those near it when it dies | picks the nearest enemy |
 | Demonic Restoration | 5 | fights on, it comes back after death | flees only at Near death |
 | Illumination | 5 | - | nothing: no tactic change |
 | Incorporeal Movement | 5 | moves through creatures and walls | named on the line only; the move pricing already acts on it |
-| Sunlight Sensitivity | 5 | keeps out of bright light | named on the line only |
+| Sunlight Sensitivity | 5 | keeps out of bright light | picks an enemy out of sunlight; says when it stands in it |
 | Amorphous | 4 | squeezes through narrow gaps | named on the line only |
 | Fire Aura | 4 | stays close, it burns those next to it | picks the nearest enemy |
 | Ice Walk | 4 | crosses ice and snow freely | named on the line only |
@@ -46,7 +46,7 @@ Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 
 | Stench | 2 | stays close, its smell sickens those near it | picks the nearest enemy |
 | Tunneler | 2 | burrows through rock | named on the line only |
 | Undead Fortitude | 2 | fights on when hurt, it may not drop at 0 | flees only at Near death |
-| Vampire Weakness | 2 | keeps out of sunlight and running water | named on the line only |
+| Vampire Weakness | 2 | keeps out of sunlight and running water | picks an enemy out of sunlight; says when it stands in it (running water not read) |
 | Aberrant Ground | 1 | - | nothing: no tactic change |
 | Acid Absorption | 1 | - | nothing: no tactic change |
 | Air Element | 1 | - | nothing: no tactic change |
@@ -81,8 +81,8 @@ Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 
 | Invisibility | 1 | unseen, picks its moment | named on the line only |
 | Iron Scent | 1 | - | nothing: no tactic change |
 | Jumper | 1 | - | nothing: no tactic change |
-| Light Sensitivity | 1 | keeps out of bright light | named on the line only |
-| Limited Amphibiousness | 1 | may fight from water for a while | named on the line only |
+| Light Sensitivity | 1 | keeps out of bright light | picks an enemy out of Bright Light; says when it stands in it |
+| Limited Amphibiousness | 1 | may fight from water for a while | picks an enemy in water with no Swim Speed, when it can swim |
 | Magic Rope | 1 | - | nothing: no tactic change |
 | Misty Escape | 1 | fights on when hurt, it escapes as mist at 0 | flees only at Near death |
 | Mucus Cloud | 1 | - | nothing: no tactic change |
@@ -102,7 +102,7 @@ Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 
 | Spell Storing | 1 | - | nothing: no tactic change |
 | Spirit Jar | 1 | - | nothing: no tactic change |
 | Succubus Form | 1 | - | nothing: no tactic change |
-| Sunlight Weakness | 1 | keeps out of sunlight | named on the line only |
+| Sunlight Weakness | 1 | keeps out of sunlight | picks an enemy out of sunlight; says when it stands in it |
 | Telepathic Bond | 1 | - | nothing: no tactic change |
 | Training | 1 | - | nothing: no tactic change |
 | Transparent | 1 | hard to see while still, waits to ambush | named on the line only |

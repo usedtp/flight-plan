@@ -29,7 +29,7 @@ import { activeCombat, inCombat, ledger } from "./tokens.mjs";
 import { coachLeft, coachView } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { startAbility } from "./statblock.mjs";
-import { npcView } from "./npc.mjs";
+import { enemyFacts, npcAim, npcView } from "./npc.mjs";
 import { subject } from "./panel-state.mjs";
 
 /*
@@ -365,6 +365,83 @@ export async function legendaryStep(t, h) {
         [() => (seen.rows ?? []).includes("Fiery Rays: Scorching Ray (spellDamage): Legendary, 2 of 3 left"), () => `Fiery Rays under Hurt enemies with its uses; seen ${JSON.stringify(seen.rows)}`],
         [() => Array.isArray(seen.own) && seen.own.length === 0, () => `none on its own turn; seen ${JSON.stringify(seen.own)}`],
         [() => !mine().length && !(dragonActor && game.actors?.has?.(dragonActor.id)), () => "its dragon is off the map for the steps after it"]
+      ]
+    });
+  } finally {
+    await remove();
+  }
+}
+
+/**
+ * 0.80.0: Light Sensitivity (MM 2024 Cloaker). In a scene with its daylight off, a real light's Bright Light on one enemy: the
+ * Cloaker's suggested target is the other, out of the light. With the daylight on, that enemy is in sunlight. Reads the
+ * module's own reads (enemyFacts, npcAim), not what is drawn.
+ */
+export async function lightStep(t, h) {
+  const { SQ, combat, ft, turnOf, view } = h;
+  const made = { actors: [], tokens: [], lights: [] };
+  let cloaker = null, lit = null, dark = null, daylight = null, scene = null;
+  const seen = { sun: null, litOn: null, darkOn: null, aim: null, litOff: null };
+  const facts = e => enemyFacts(cloaker, e, { combat, feet: 10, reach: 5 });
+  const mine = () => Array.from(combat.combatants ?? []).filter(c => made.tokens.some(x => x.id === c.tokenId));
+  const remove = async () => {
+    if (mine().length) await combat.deleteEmbeddedDocuments("Combatant", mine().map(c => c.id));
+    const lights = made.lights.filter(l => scene?.lights?.has?.(l.id)).map(l => l.id);
+    if (lights.length) await scene.deleteEmbeddedDocuments("AmbientLight", lights);
+    const tokens = made.tokens.filter(x => scene?.tokens?.has?.(x.id)).map(x => x.id);
+    if (tokens.length) await scene.deleteEmbeddedDocuments("Token", tokens);
+    for (const a of made.actors) if (game.actors?.has?.(a.id)) await a.delete();
+    if (daylight !== null && scene?.environment?.globalLight?.enabled !== daylight) await scene.update({ "environment.globalLight.enabled": daylight });
+  };
+  try {
+    await t.check("Light Sensitivity: with a light on one enemy, the Cloaker's suggested target is the one out of its Bright Light", {
+      do: [
+        async () => {
+          if (!game.settings.get(MODULE_ID, "enabled")) t.notRun("Flight Plan is switched off in this world");
+          const source = await t.find2024("Actor", "Cloaker");
+          if (!source) t.notRun("no 2024 Cloaker in dnd5e's compendiums");
+          scene = ft.parent;
+          daylight = !!scene.environment?.globalLight?.enabled;
+          const actor = await t.actor({ ...source.toObject(), name: "Test Cloaker" });
+          const target = async (name, ac) => t.actor({ name, type: "npc", system: { attributes: { movement: { walk: 30 }, hp: { value: 10, max: 10 }, ac: { flat: ac, calc: "flat" } } },
+            prototypeToken: { actorLink: true, disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY } });
+          const [la, da] = [await target("Test Lit", 10), await target("Test Dark", 15)];
+          made.actors.push(actor, la, da);
+          // Cloaker at square 11,8; the lit one next to it (lowest AC, the better target by score), the dark one 15 ft off.
+          cloaker = await t.token(actor, { x: 11 * SQ, y: 8 * SQ });
+          lit = await t.token(la, { x: 12 * SQ, y: 8 * SQ });
+          dark = await t.token(da, { x: 8 * SQ, y: 8 * SQ });
+          made.tokens.push(cloaker, lit, dark);
+          await combat.createEmbeddedDocuments("Combatant", made.tokens.map((x, i) => ({ tokenId: x.id, sceneId: scene.id, actorId: x.actorId, initiative: 2 - i })));
+          view();
+          seen.sun = daylight ? facts(dark).sun : null;
+          if (daylight) await scene.update({ "environment.globalLight.enabled": false });
+          const [light] = await scene.createEmbeddedDocuments("AmbientLight", [{ x: 12 * SQ + SQ / 2, y: 8 * SQ + SQ / 2, config: { bright: 3, dim: 4 } }]);
+          made.lights.push(light);
+          await t.until(() => facts(lit).lit === true, () => `the lit one in Bright Light; seen ${JSON.stringify(facts(lit))}`);
+          await turnOf(cloaker);
+          view();
+          seen.litOn = facts(lit).lit;
+          seen.darkOn = facts(dark).lit;
+          seen.aim = npcAim(cloaker, "attack");
+          return true;
+        },
+        async () => {
+          await scene.deleteEmbeddedDocuments("AmbientLight", made.lights.map(l => l.id));
+          made.lights = [];
+          await t.until(() => facts(lit).lit === false, () => `the light gone; seen ${JSON.stringify(facts(lit))}`);
+          seen.litOff = facts(lit).lit;
+          await turnOf(ft);
+          await remove();
+          return true;
+        }
+      ],
+      expect: [
+        [() => seen.sun === null || seen.sun === true, () => `with the scene's daylight on, an enemy is in sunlight; seen ${seen.sun}`],
+        [() => seen.litOn === true && seen.darkOn === false, () => `Bright Light on the lit one only; seen lit ${seen.litOn}, dark ${seen.darkOn}`],
+        [() => !!seen.aim && seen.aim.tokenId !== lit?.id && /^Light Sensitivity: out of the Bright Light/.test(seen.aim.reason), () => `the Cloaker goes for one out of the light; seen ${JSON.stringify(seen.aim)}`],
+        [() => seen.litOff === false, () => `no light: not in Bright Light; seen ${seen.litOff}`],
+        [() => !mine().length && !made.actors.some(a => game.actors?.has?.(a.id)) && (daylight === null || !!scene.environment?.globalLight?.enabled === daylight), () => "its creatures are gone and the daylight is as it was"]
       ]
     });
   } finally {

@@ -89,6 +89,19 @@ function scoreParts(e, lowestAc) {
 export function suggestTarget(npc, enemies = []) {
   const pool = enemies.filter(e => e.reach);
   if (!pool.length) return null;
+  // 0.80.0: Sunlight or Light Sensitivity: an enemy out of that light first, so it does not attack with Disadvantage.
+  const sun = traitFor(npc.items, "sun"), bright = traitFor(npc.items, "bright");
+  const glare = e => (!!sun && !!e.sun) || (!!bright && !!e.lit);
+  const shade = pool.filter(e => !glare(e));
+  if (!shade.length || shade.length === pool.length) return aimAt(npc, pool);
+  const got = aimAt(npc, shade);
+  const trait = sun && pool.some(e => e.sun) ? sun : bright;
+  const why = `${trait}: out of the ${trait === sun ? "sunlight" : "Bright Light"}`;
+  return { ...got, reason: got.reason === "nearest" ? why : `${why}, ${got.reason}` };
+}
+
+/** suggestTarget's pick from the enemies it may go for. */
+function aimAt(npc, pool) {
   const nearest = nearestOf(pool);
   if (npc.style === "instinct" && npc.wis >= 12) {
     const hurt = pool.filter(e => e.bloodied);
@@ -106,6 +119,12 @@ export function suggestTarget(npc, enemies = []) {
   if (resists) {
     const casters = pool.filter(e => e.caster || e.concentrating);
     if (casters.length) return pick(nearestOf(casters), `${resists}: a spellcaster`);
+  }
+  // 0.80.0: a swimmer that breathes water drags the fight into it: an enemy in water with no Swim Speed.
+  const water = npc.swims ? traitFor(npc.items, "water") : null;
+  if (water) {
+    const wet = pool.filter(e => e.wet && !e.swims);
+    if (wet.length) { const e = nearestOf(wet); return pick(e, `${water}: ${e.name} is in the water`); }
   }
   const close = traitFor(npc.items, "close");
   if (close) return pick(nearest, `${close}: stays close`);
@@ -182,7 +201,9 @@ export function talkLine(wis, voice = true) {
  * 0.78.0: its own stat block traits that change how it fights (2024 MM; docs/monster-traits.md lists all of them), each named on
  * the line with what it does, in our own words. act: what the suggestion does about it. pack and hurt pick the target an ally is
  * next to or one already hurt; caster picks a spellcaster; close picks the nearest; fightsOn keeps it from fleeing while only
- * Bloodied; none names it only (light, water and the movement the bar prices are not read from the map here).
+ * Bloodied; none names it only (the movement the bar prices is not read here). 0.80.0: sun and bright pick an enemy out of
+ * that light (Bright Light on the map; sunlight is the scene's global light); water picks an enemy in water with no Swim Speed
+ * when it can swim (water is where the GM answered a wall as "Water: swim").
  */
 export const TRAITS = {
   "pack tactics": ["pack", "Pack Tactics: goes for an enemy an ally is next to (Advantage)"],
@@ -200,12 +221,12 @@ export const TRAITS = {
   "regeneration": ["fightsOn", "Regeneration: fights on when hurt, it heals each turn"],
   "undead fortitude": ["fightsOn", "Undead Fortitude: fights on when hurt, it may not drop at 0"],
   "misty escape": ["fightsOn", "Misty Escape: fights on when hurt, it escapes as mist at 0"],
-  "sunlight sensitivity": ["none", "Sunlight Sensitivity: keeps out of bright light"],
-  "light sensitivity": ["none", "Light Sensitivity: keeps out of bright light"],
-  "sunlight weakness": ["none", "Sunlight Weakness: keeps out of sunlight"],
-  "vampire weakness": ["none", "Vampire Weakness: keeps out of sunlight and running water"],
-  "amphibious": ["none", "Amphibious: may fight from water"], "water breathing": ["none", "Water Breathing: may fight from water"],
-  "hold breath": ["none", "Hold Breath: may fight from water"], "limited amphibiousness": ["none", "Limited Amphibiousness: may fight from water for a while"],
+  "sunlight sensitivity": ["sun", "Sunlight Sensitivity: keeps out of bright light"],
+  "light sensitivity": ["bright", "Light Sensitivity: keeps out of bright light"],
+  "sunlight weakness": ["sun", "Sunlight Weakness: keeps out of sunlight"],
+  "vampire weakness": ["sun", "Vampire Weakness: keeps out of sunlight and running water"],
+  "amphibious": ["water", "Amphibious: may fight from water"], "water breathing": ["water", "Water Breathing: may fight from water"],
+  "hold breath": ["water", "Hold Breath: may fight from water"], "limited amphibiousness": ["water", "Limited Amphibiousness: may fight from water for a while"],
   "spider climb": ["none", "Spider Climb: fights from walls and ceilings"], "web walker": ["none", "Web Walker: uses webs freely"],
   "flyby": ["none", "Flyby: hits and flies off with no Opportunity Attack"], "incorporeal movement": ["none", "Incorporeal Movement: moves through creatures and walls"],
   "amorphous": ["none", "Amorphous: squeezes through narrow gaps"], "earth glide": ["none", "Earth Glide: moves through earth and stone"],
@@ -226,8 +247,12 @@ function traitsOf(items = []) {
 }
 
 /** The trait lines for its item names, in stat block order. */
-export function edgeLines(items = []) {
-  return traitsOf(items).map(([, [, line]]) => line);
+export function edgeLines(items = [], here = {}) {
+  // 0.80.0: standing in the light it hates now: say so, it has Disadvantage there.
+  return traitsOf(items).map(([, [act, line]]) => {
+    const now = act === "sun" ? here.sun : act === "bright" ? here.lit : false;
+    return now ? `${line.split(":")[0]}: in ${act === "sun" ? "sunlight" : "Bright Light"} now (Disadvantage), keeps out of it` : line;
+  });
 }
 
 /** The first trait of its items that acts this way, as its name on the line, or null. */
