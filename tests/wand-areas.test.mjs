@@ -1,4 +1,4 @@
-// Magic items that cast an area spell (backlog "Open with Mick": "a magic item with an area spell (Wand of Web) lists as
+// Magic items that cast an area spell (backlog open question: "a magic item with an area spell (Wand of Web) lists as
 // single target; a stay here spot adds no path point"). Each such spell is its own AoE entry with the area spots a spell
 // gets. Real dnd5e 2024 data: the Wand of Web, Necklace of Fireballs and Staff of Fire from equipment24, their spells from
 // spells24, and the fixture's 2024 wizard.
@@ -78,6 +78,7 @@ test("Necklace of Fireballs and Staff of Fire: every item that casts an area spe
   const names = GT.summarise(wz.actor).spells.map(x => x.name);
   for (const n of ["Fireball (Necklace of Fireballs)", "Fireball (Staff of Fire)", "Burning Hands (Staff of Fire)"]) assert.ok(names.includes(n), `${n}: ${names}`);
   assert.ok(!names.includes("Wall of Fire (Staff of Fire)"), "a Wall of Fire has no size-and-type area to place");
+  assert.equal(GT.summarise(wz.actor).spells.find(x => x.name === "Fireball (Necklace of Fireballs)").concentration, false, "Fireball needs no Concentration");
   const dmg = GT.level3("spellDamage", "aoe", GT.summarise(wz.actor)).map(r => r.name);
   assert.ok(dmg.includes("Fireball (Staff of Fire)"), `Spell damage AoE: ${dmg}`);
 });
@@ -112,6 +113,7 @@ test("the wand's Web gets the area spots best first, and a spot on your own squa
     assert.ok(best, "a spot");
     assert.deepEqual([...best.enemies].sort(), gobs.map(g => g.id).sort(), "the best spot catches both goblins");
     assert.equal(best.moved, 0, "within 60 ft: no move");
+    assert.doesNotMatch(barItems(wz).status ?? "", /Click the lit square|Stay where you are/, "no spot picked yet");
     P.setAoe("spot", 0);
     const status = barItems(wz).status ?? "";
     assert.doesNotMatch(status, /Click the lit square/, `status: ${status}`);
@@ -126,4 +128,21 @@ test("Wand of Wonder: Slow lets you choose who is affected (its text: creatures 
   assert.equal(slow?.chooses, true, `Slow: ${JSON.stringify(slow)}`);
   assert.equal(s.spells.find(x => x.name === "Stinking Cloud (Wand of Wonder)")?.chooses, undefined);
   assert.equal(slow.save, true, "Slow asks for a Wisdom save");
+});
+
+test("a spot that needs a move still asks for the click on the lit square", async () => {
+  const { wz } = wizard(["Wand of Web"], { goblins: [[19, 2], [20, 2]] });
+  P.startPlanning(wz, () => {});
+  try {
+    P.setGoal("control");
+    P.setGoalChoice("aoe");
+    P.setGoalCard(WEB);
+    P.setAoe("skip");
+    P.setAoe("you", "any");
+    if (P.goalState().area?.step === "allies") P.setAoe("allies", "avoid");
+    const best = P.goalState().area.spots[0];
+    assert.ok(best?.moved > 0, `the goblins are past 60 ft: the best spot moves (${JSON.stringify(best)})`);
+    P.setAoe("spot", 0);
+    assert.match(barItems(wz).status ?? "", /Click the lit square to stand there, then Apply/);
+  } finally { await P.stopPlanning(false); }
 });
