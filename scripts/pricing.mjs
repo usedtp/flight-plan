@@ -23,6 +23,7 @@ import { compelViolation } from "./movement-core.mjs";
 import { analyzeWalls, hasClimbSpeed, passesEveryWall, waterWalker } from "./walls.mjs";
 import { areaCosts, areaNotes, areasOn, barrierCut } from "./spell-areas.mjs";
 import { climbCost } from "./walls-core.mjs";
+import { iceWalker } from "./book-moves-core.mjs";
 import { distancesTo } from "./constraints.mjs";
 import { hasFalling, isFalling } from "./compat.mjs";
 
@@ -62,6 +63,7 @@ function wallCosts(tokenDoc, steps, costs, distances, walls, { override, zephyr 
   const ignores = tokenDoc.actor?.system?.attributes?.movement?.ignoredDifficultTerrain;
   const surefooted = !!override?.terrain || zephyr || !!ignores?.has?.("all") || !!ignores?.has?.("nonmagical");
   const climbSpeed = hasClimbSpeed(tokenDoc.actor);
+  const iceWalk = iceWalker(Array.from(tokenDoc.actor?.items ?? [], it => it.name));
   const climbed = [];
   let added = 0;
   const out = costs.map((c, i) => {
@@ -73,7 +75,9 @@ function wallCosts(tokenDoc, steps, costs, distances, walls, { override, zephyr 
       climbed[i] = { height: walls.climbs[i], feet };
       added += feet;
     }
-    if (walls.ground[i] === "difficult" && !surefooted && GROUNDED.has(action) && !difficultAt(tokenDoc, steps[i - 1], steps[i])) {
+    // 0.81.0: ice or snow is Difficult Terrain, but not for Ice Walk.
+    const rough = walls.ground[i] === "difficult" || (walls.ground[i] === "ice" && !iceWalk);
+    if (rough && !surefooted && GROUNDED.has(action) && !difficultAt(tokenDoc, steps[i - 1], steps[i])) {
       added += distances[i] - distances[i - 1];
     }
     // Through a wall as Difficult Terrain (Incorporeal Movement, Tunneler): the step that crosses it.

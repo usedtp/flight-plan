@@ -297,3 +297,42 @@ test("a Spider whose turn starts in a Web area is asked for no save; a Guard is"
   await SA.onAreaTurn(combat, { combatantId: `cb-${spider.id}`, round: 1 }, { combatantId: `cb-${guard.id}`, round: 1 });
   assert.equal(saves(), before + 1, "a Dexterity save card for the Guard");
 });
+
+test("0.81.0 MM Ice Walk: a White Dragon Wyrmling crosses ground the GM called ice or snow at no extra cost; a Guard pays it as Difficult Terrain", () => {
+  const scene = env.gridScene();
+  wall(scene, 2, "ice");
+  const dragon = monster(scene, "White Dragon Wyrmling");
+  dragon.width = dragon.height = 1;
+  const iced = P.pricePlan(dragon, [at(4)]);
+  assert.deepEqual([iced.end, iced.cost], [4, 20], "no extra cost");
+  const guard = monster(scene, "Guard", { y: 1 });
+  const walked = P.pricePlan(guard, [{ ...at(3), y: GRID }]);
+  assert.deepEqual([walked.end, walked.cost], [3, 25], "the two squares of ice cost double");
+  assert.equal(BM.iceWalker(["Ice Walk"]), true);
+  assert.equal(BM.iceWalker(["Multiattack"]), false);
+});
+
+test("0.81.0 MM Amorphous: a Gray Ooze squeezes through a wall the GM called a narrow gap at no extra cost; a Guard is stopped", () => {
+  const scene = env.gridScene();
+  wall(scene, 2, "gap");
+  const ooze = monster(scene, "Gray Ooze");
+  // Speed 10 ft: two squares, the second beyond the gap.
+  const slid = P.pricePlan(ooze, [at(2)]);
+  assert.deepEqual([slid.end, slid.cost], [2, 10]);
+  assert.equal(slid.walls.passes[0].type, "through");
+  const guard = monster(scene, "Guard", { y: 1 });
+  const walked = P.pricePlan(guard, [{ ...at(2), y: GRID }]);
+  assert.ok(walked.end < 2, `the gap stops it; ended at ${walked.end}`);
+  assert.equal(walked.wallAsk, null, "the answer is known: nobody is asked");
+  assert.deepEqual(BM.squeezesThrough(["Amorphous"]), { difficult: false });
+  assert.equal(BM.squeezesThrough(["Multiattack"]), null);
+});
+
+test("0.81.0 walkWalls: ice or snow lasts until the next wall, like Difficult Terrain; the GM's list offers ice and a narrow gap", () => {
+  const ice = new Map([[2, [{ wall: { id: "i" }, side: "left", answer: { type: "ice", feet: 0 } }]]]);
+  assert.deepEqual(WC.walkWalls(4, ice).ground, [null, null, "ice", "ice"]);
+  const gap = new Map([[2, [{ wall: { id: "g" }, side: "left", answer: { type: "gap", feet: 0 } }]]]);
+  assert.equal(WC.walkWalls(4, gap).length, 2, "a gap stops a creature that is not Amorphous");
+  assert.deepEqual(WC.walkWalls(4, gap, { through: () => ({ difficult: false }) }).ground, [null, null, null, null], "squeezed through: normal ground beyond");
+  assert.deepEqual([WC.GROUND.ice, WC.GROUND.gap], ["Ice or snow (Difficult Terrain; Ice Walk crosses it freely)", "Narrow gap (only Amorphous squeezes through)"]);
+});

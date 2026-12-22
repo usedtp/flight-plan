@@ -10,7 +10,7 @@ import { notifyOwners } from "./gm-messages.mjs";
 import { postCard, markAllowed } from "./cards.mjs";
 import { label, speeds } from "./tokens.mjs";
 import { WATER_WALK } from "./movement-traits.mjs";
-import { burrowsThrough, incorporeal } from "./book-moves-core.mjs";
+import { burrowsThrough, incorporeal, squeezesThrough } from "./book-moves-core.mjs";
 import {
   answerOf, blockingWalls, chainOf, crossingsOf, GROUND, NEEDS_FEET, otherSide, sideName, walkWalls
 } from "./walls-core.mjs";
@@ -77,10 +77,12 @@ export function analyzeWalls(tokenDoc, steps, { override = null, start = null } 
     return cache.get(restriction);
   };
   const names = Array.from(tokenDoc.actor?.items ?? [], i => i.name);
-  const ghost = incorporeal(names), burrower = burrowsThrough(names);
+  const ghost = incorporeal(names), burrower = burrowsThrough(names), squeezer = squeezesThrough(names);
   // Incorporeal Movement: every wall, as Difficult Terrain. Earth Glide, Tunneler: earth or stone, while burrowing.
+  // 0.81.0 Amorphous: a narrow gap, at no extra cost.
   const through = (i, x) => ghost ? { difficult: true }
-    : burrower && steps[i].action === "burrow" && x.answer?.type === "stone" ? burrower : null;
+    : burrower && steps[i].action === "burrow" && x.answer?.type === "stone" ? burrower
+      : squeezer && x.answer?.type === "gap" ? squeezer : null;
   const crossings = crossingsOf(steps.map(s => centerOf(tokenDoc, s)), {
     walls,
     answer: (w, side) => answerOf(once[`${w.id}_${side}`]) ?? answerOf(w.ground?.[side]),
