@@ -14,7 +14,7 @@ import { usesFor } from "./goals.mjs";
 import { areaCreatures } from "./aoe.mjs";
 import { aoeSpots } from "./area-core.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
-import { FLEE_LINE, LEADER_NAMES, STYLES, fleeCheck, motiveOf, pickAbility, styleLine, styleOf, suggestGoal, suggestTarget, talkLine } from "./npc-core.mjs";
+import { FIGHTING, FLEE_LINE, LEADER_NAMES, STYLES, fightingStyle, fleeCheck, motiveOf, pickAbility, styleLine, styleOf, suggestGoal, suggestTarget, talkLine } from "./npc-core.mjs";
 import { areaTargets } from "./statblock-core.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { session } from "./planner-state.mjs";
@@ -62,6 +62,7 @@ export function npcFacts(t, combat = activeCombat(t.parent)) {
   return {
     kind: npcKind(actor), name: actor.name, type: sys.details?.type?.value ?? "",
     int: Number(sys.abilities?.int?.value) || 0, wis: Number(sys.abilities?.wis?.value) || 0,
+    str: Number(sys.abilities?.str?.value) || 0, dex: Number(sys.abilities?.dex?.value) || 0, con: Number(sys.abilities?.con?.value) || 0,
     items: items.map(i => i.name),
     helpsAllies: items.some(i => list(i.system?.activities).some(a => a?.target?.affects?.type === "ally")),
     sameName: allies.filter(o => o.actor.name === actor.name).length
@@ -127,7 +128,7 @@ export function npcView(t, summary, tree) {
   const caught = goal === "ability" && ability.area ? `catches ${ability.caught}` : null;
   const said = [styleLine(style, facts), goal === "retreat" ? FLEE_LINE : null, caught].filter(Boolean).join(", ");
   // 0.78.0: what it wants by its type, and whether it may talk, after the style words.
-  const line = [said, motiveOf(facts.type), talkLine(facts.wis)].filter(Boolean).join("; ");
+  const line = [said, FIGHTING[fightingStyle(facts)], motiveOf(facts.type), talkLine(facts.wis)].filter(Boolean).join("; ");
   if (goal === "ability") return { kind: facts.kind, name: facts.name, style, line, goal: ability.goal, ability: ability.name, save: ability.save ?? null };
   return { kind: facts.kind, name: facts.name, style, line, goal: inTree(tree, goal) ? goal : null };
 }

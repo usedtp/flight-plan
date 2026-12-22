@@ -147,5 +147,32 @@ export function talkLine(wis) {
   return null;
 }
 
+/**
+ * 0.78.0: fighting style from the pattern of Strength, Dexterity and Constitution (the owner's tactics notes, pp9-10), in our
+ * own words. The book gives no number for "high"; the owner chose 14 or more (a +2 bonus). With all three high, only the two
+ * highest count (a tie keeps Strength, then Dexterity).
+ */
+export const FIGHTING = {
+  shock: "Shock attacker: strikes hard and fast, often from hiding",
+  skirmisher: "Skirmisher: wears foes down with steady hits",
+  sniper: "Sniper: keeps its distance, with ranged weapons or spells",
+  brute: "Brute: closes in and trades blows",
+  cautious: "Cautious: avoids a fight unless it has an edge"
+};
+const HIGH = 14;
+
+/** The fighting style id for { str, dex, con }: shock, skirmisher, sniper, brute or cautious. */
+export function fightingStyle({ str = 0, dex = 0, con = 0 } = {}) {
+  const scores = [["str", str], ["dex", dex], ["con", con]];
+  let high = scores.filter(([, v]) => v >= HIGH);
+  if (high.length === 3) high = [...high].sort((a, b) => b[1] - a[1]).slice(0, 2);
+  const has = new Set(high.map(([k]) => k));
+  if (has.has("str") && has.has("dex")) return "shock";
+  if (has.has("dex") && has.has("con")) return "skirmisher";
+  if (has.has("dex")) return "sniper";
+  if (has.has("str") || has.has("con")) return "brute";
+  return "cautious";
+}
+
 /** Added to line 2 when the suggestion is Retreat (DMG 2024 Fight or Flight). */
 export const FLEE_LINE = "likely to flee (DMG), or DC 10 Wisdom save";

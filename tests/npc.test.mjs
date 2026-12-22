@@ -134,3 +134,22 @@ test("0.78.0 talking by Wisdom: 12 or more may talk if outmatched, 14 or more fi
   assert.equal(talk("Adult Red Dragon"), "may talk if outmatched", "Wis 13");
   assert.equal(talk("Lich"), "fights only when sure to win, or forced; may bargain, bully or bluff", "Wis 14");
 });
+
+test("0.78.0 fighting style from Strength, Dexterity and Constitution on real 2024 stat blocks (high is 14 or more)", () => {
+  const scores = name => { const a = dnd5e2024("monsters", name).system.abilities; return { str: a.str.value, dex: a.dex.value, con: a.con.value }; };
+  const style = name => N.fightingStyle(scores(name));
+  assert.equal(style("Ogre"), "brute", "Str 19, Con 16");
+  assert.equal(style("Zombie"), "brute", "Con 16 alone");
+  assert.equal(style("Hell Hound"), "brute", "Str 17, Con 14");
+  assert.equal(style("Wolf"), "shock", "Str 14, Dex 15");
+  assert.equal(style("Goblin Warrior"), "sniper", "Dex 15 alone");
+  assert.equal(style("Mage"), "sniper", "Dex 14 alone");
+  assert.equal(style("Bandit Captain"), "shock", "all three high (15, 16, 14): the two highest, Str and Dex");
+  assert.equal(N.fightingStyle({ str: 10, dex: 14, con: 14 }), "skirmisher");
+  assert.equal(N.fightingStyle({ str: 13, dex: 13, con: 13 }), "cautious", "13 is not high");
+  assert.equal(N.fightingStyle({ str: 16, dex: 16, con: 16 }), "shock", "a three-way tie keeps Strength, then Dexterity");
+  assert.equal(N.fightingStyle({ str: 16, dex: 14, con: 15 }), "brute", "all three high: Dexterity is lowest and does not count");
+  assert.equal(N.fightingStyle({ str: 14, dex: 10, con: 10 }), "brute", "Strength alone");
+  assert.equal(N.fightingStyle(), "cautious", "no scores");
+  for (const id of ["shock", "skirmisher", "sniper", "brute", "cautious"]) assert.match(N.FIGHTING[id], /^[A-Z][a-z ]+: /, id);
+});
