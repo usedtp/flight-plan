@@ -120,6 +120,9 @@ export function clearDrawings() {
   if (reachLayer && !reachLayer.destroyed) { reachLayer.removeChildren().forEach(c => c.destroy()); reachLayer.fpLabels = []; }
 }
 
+/** The reach ring labels this copy drew ("Test Goblin 10 ft"). A dry run's other loaded copy has its own drawing of the same name. */
+export const reachLabels = () => (reachLayer && !reachLayer.destroyed ? [...(reachLayer.fpLabels ?? [])] : []);
+
 export function redraw() {
   if (!session || !canvas?.ready) return;
   if (!gfx || gfx.destroyed) { gfx = new PIXI.Graphics(); gfx.name = "flight-plan-planner"; (canvas.interface ?? canvas.stage).addChild(gfx); }

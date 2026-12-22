@@ -162,7 +162,7 @@ function onKey(ev) {
 export { endSquare, isPlanning, JUMPS, lastPoint, MOVE_ACTIONS, session } from "./planner-state.mjs";
 export { legCosts, nextLeg } from "./planner-measure.mjs";
 export { goalState, oaWarning } from "./planner-view.mjs";
-export { refreshPlanner } from "./planner-draw.mjs";
+export { refreshPlanner, reachLabels } from "./planner-draw.mjs";
 export { reopenGoal, setAoe, setAssist, setAway, setExplore, setGoal, setGoalCard, setGoalChoice, setGoalTarget, setGoalUse, setHinder, setSight, setTrigger, setTriggerText, setWhen, toggleGoalDash } from "./planner-goals.mjs";
 export { bringable, changeElevation, clearAll, dismountHere, howChoices, howNow, mountable, mountHere, newLeg, nextElevation, openBringMenu, openNote, placing, plannedProne, setAction, setAvoid, setNote, setPoint, setProne, summary, teleportChoices, undoPoint } from "./planner-edit.mjs";
 export { closeReachMenu, pickReach, reachMenu } from "./planner-reach.mjs";

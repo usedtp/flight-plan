@@ -3,7 +3,7 @@
  * Run by goalSteps (selftest-goal-steps.mjs) with `g`, the shared goal context. Split from selftest-bar.mjs (FP-6).
  */
 import { MODULE_ID } from "./movement-log.mjs";
-import { isPlanning, stopPlanning } from "./planner.mjs";
+import { isPlanning, reachLabels, stopPlanning } from "./planner.mjs";
 import { getPlan } from "./plan.mjs";
 import { usesFor } from "./goals.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
@@ -544,9 +544,9 @@ export async function allySteps(t, h, g) {
     // asserts: scripts/planner.mjs:815 (label pushed to reachLayer.fpLabels), :793 (reset), scripts/reach.mjs:36 (reachRings)
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
     const made = await equip(goblin, ["Glaive"]);
-    const drawing = () => canvas.interface.children.find(c => c.name === "flight-plan-reach" && !c.destroyed); // M31 ok: emptied below, before this step plans
-    const words = () => (drawing()?.fpLabels ?? []).join(" / ");
-    if (drawing()) drawing().fpLabels = []; // an earlier closed planner keeps its drawing
+    // This copy's own drawing (planner-draw.mjs reachLabels). In a dry run the installed copy keeps a drawing of the same
+    // name, and the first one on the canvas was its: "Test Fighter 5 ft / Test Ally 5 ft" (one-check of 18b386f).
+    const words = () => reachLabels().join(" / ");
     try {
       await place(ft, 1, 5);
       await place(gt, 3, 5);
