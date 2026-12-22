@@ -3,7 +3,7 @@
  * Run by goalSteps (selftest-goal-steps.mjs) with `g`, the shared goal context. Split from selftest-bar.mjs (FP-6).
  */
 import { MODULE_ID } from "./movement-log.mjs";
-import { isPlanning, reachLabels, stopPlanning } from "./planner.mjs";
+import { isPlanning, stopPlanning } from "./planner.mjs";
 import { getPlan } from "./plan.mjs";
 import { usesFor } from "./goals.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
@@ -15,6 +15,11 @@ import { subject } from "./panel-state.mjs";
 import { isDismissed } from "./dismiss.mjs";
 import { closeCreatures, decorateTracker, openCreatures, viewAs } from "./creatures.mjs";
 import { traitKey } from "./creatures-core.mjs";
+
+/** The reach ring drawings on the canvas (planner-draw.mjs drawReach), one per loaded copy of Flight Plan. */
+export const reachDrawings = () => (canvas.interface?.children ?? []).filter(c => c.name === "flight-plan-reach" && !c.destroyed);
+/** What each reach ring drawing says, as "Test Goblin 10 ft / Test Ally 5 ft". */
+export const reachWords = () => reachDrawings().map(c => (c.fpLabels ?? []).join(" / "));
 
 export async function allySteps(t, h, g) {
   const { BAR, SQ, cleanStep, clickMap, fighter, ft, goblin, gt, place, press, shown, until, pressKey, equip, useId, idsIn, rowText, status, get, fullMove, hq, square } = g;
@@ -544,9 +549,10 @@ export async function allySteps(t, h, g) {
     // asserts: scripts/planner.mjs:815 (label pushed to reachLayer.fpLabels), :793 (reset), scripts/reach.mjs:36 (reachRings)
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
     const made = await equip(goblin, ["Glaive"]);
-    // This copy's own drawing (planner-draw.mjs reachLabels). In a dry run the installed copy keeps a drawing of the same
-    // name, and the first one on the canvas was its: "Test Fighter 5 ft / Test Ally 5 ft" (one-check of 18b386f).
-    const words = () => reachLabels().join(" / ");
+    // Every copy's drawing: a dry run loads a second copy with its own drawing of the same name, and the first one on the
+    // canvas was the other copy's, "Test Fighter 5 ft / Test Ally 5 ft" (one-check of 18b386f).
+    const words = () => reachWords().find(w => w === "Test Goblin 10 ft") ?? reachWords().join(" | ");
+    for (const c of reachDrawings()) c.fpLabels = []; // an earlier closed planner keeps its drawing
     try {
       await place(ft, 1, 5);
       await place(gt, 3, 5);

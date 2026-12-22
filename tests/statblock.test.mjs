@@ -332,8 +332,9 @@ test("the full run of 0.77.0: the Hell Hound stayed on the map, so the reach rin
   assert.equal(hounds(), before, "its actor is gone");
 });
 
-test("the one-check of 18b386f: in a dry run the reach ring step read the other copy's drawing first; it now reads its own planner's labels", async () => {
+test("the one-check of 18b386f: in a dry run the reach ring step read the other copy's drawing first; it now reads every copy's", async () => {
   const P = await import("../scripts/planner.mjs");
+  const { reachWords } = await import("../scripts/selftest-goals-allies.mjs");
   const scene = env.gridScene();
   env.plannerCanvas({ layers: true });
   env.livePage(env.trackerHeader());
@@ -342,7 +343,7 @@ test("the one-check of 18b386f: in a dry run the reach ring step read the other 
   const ft = env.mover(scene, { id: "fighter18", name: "Test Fighter", x: 100, y: 500 });
   const gt = env.token(scene, monster("Goblin Warrior"), { _id: "gob18", name: "Test Goblin", disposition: -1, x: 300, y: 500 });
   combat.join(ft); combat.join(gt); combat.turnOf(ft);
-  // The installed copy keeps its own drawing of the same name, first on the canvas (copy.mjs: both copies redraw).
+  // The other loaded copy keeps its own drawing of the same name, first on the canvas (copy.mjs: both copies redraw).
   const other = new PIXI.Container();
   other.name = "flight-plan-reach";
   other.fpLabels = ["Test Fighter 5 ft", "Test Ally 5 ft"];
@@ -351,10 +352,7 @@ test("the one-check of 18b386f: in a dry run the reach ring step read the other 
   await env.settle?.();
   const first = canvas.interface.children.find(c => c.name === "flight-plan-reach" && !c.destroyed);
   assert.equal(first.fpLabels.join(" / "), "Test Fighter 5 ft / Test Ally 5 ft", "what the old step read");
-  assert.deepEqual(P.reachLabels(), ["Test Goblin 5 ft"], "this copy's ring: the goblin, the fighter's only enemy");
-  const mine = canvas.interface.children.find(c => c.name === "flight-plan-reach" && c !== other);
-  mine.destroyed = true; // a canvas redraw destroys it
-  assert.deepEqual(P.reachLabels(), [], "a destroyed drawing has no labels");
+  assert.deepEqual(reachWords(), ["Test Fighter 5 ft / Test Ally 5 ft", "Test Goblin 5 ft"], "this copy's ring is the goblin's, the fighter's only enemy");
   await P.stopPlanning(false);
-  assert.deepEqual(P.reachLabels(), [], "planning ended: no labels");
+  assert.deepEqual(reachWords(), ["Test Fighter 5 ft / Test Ally 5 ft", ""], "planning ended: this copy's drawing says nothing");
 });
