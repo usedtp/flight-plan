@@ -38,6 +38,8 @@ const bloodied = hurt => hurt === "Bloodied" || hurt === "Near death";
 export function fleeCheck(state) {
   if (state.style === "mindless") return false;
   if (!bloodied(state.hurt)) return false;
+  // 0.78.0: a trait that fights on (Regeneration, Undead Fortitude, a Restoration, Bloodied Fury) flees only at Near death.
+  if (state.hurt !== "Near death" && traitFor(state.items, "fightsOn")) return false;
   // Wisdom 7 or less flees too late: only at Near death.
   if (state.wis <= 7 && state.hurt !== "Near death") return false;
   const routed = state.alliesDown * 2 > state.alliesTotal && state.enemiesDown === 0;
@@ -93,7 +95,21 @@ export function suggestTarget(npc, enemies = []) {
     const lone = pool.filter(e => e.alone);
     if (lone.length) return pick(nearestOf(lone), "alone");
   }
-  if (npc.style === "pack") {
+  // 0.78.0: its own traits pick first, whatever style the GM set.
+  const frenzy = traitFor(npc.items, "hurt");
+  if (frenzy) {
+    const cut = pool.filter(e => e.hurt || e.bloodied);
+    if (cut.length) return pick(nearestOf(cut), `${frenzy}: already hurt (Advantage)`);
+  }
+  const resists = traitFor(npc.items, "caster");
+  if (resists) {
+    const casters = pool.filter(e => e.caster || e.concentrating);
+    if (casters.length) return pick(nearestOf(casters), `${resists}: a spellcaster`);
+  }
+  const close = traitFor(npc.items, "close");
+  if (close) return pick(nearest, `${close}: stays close`);
+  // 0.78.0: Pack Tactics acts whatever style the GM set (an Advantage it always has).
+  if (npc.style === "pack" || hasItem(npc.items, "pack tactics")) {
     const mateOf = e => (e.npcAlliesNear ?? []).find(a => !a.incapacitated);
     const near = pool.filter(mateOf);
     if (near.length) {
@@ -120,6 +136,130 @@ export function suggestTarget(npc, enemies = []) {
 /** Line 2 of the suggested goal row: "<Style> style: Int <n>, Wis <n>". */
 export function styleLine(style, { int, wis } = {}) {
   return `${cap(style)} style: Int ${int}, Wis ${wis}`;
+}
+
+/**
+ * 0.78.0: what a creature of this type wants (the owner's tactics notes: "Type gives the motive", from "The Monsters Know What
+ * They're Doing" pp15-19), in our own words. Keyed by dnd5e's creature type; a custom or missing type has none.
+ */
+const MOTIVES = {
+  beast: "wants food and its territory", monstrosity: "wants food and its territory",
+  dragon: "wants food, territory, treasure and to rule", humanoid: "wants what its people want",
+  giant: "wants standing among giants", undead: "driven by what raised it, or its master's orders",
+  celestial: "wants evil gone", fiend: "wants to spread corruption", aberration: "follows its own strange plan",
+  fey: "follows its moods: mischief more than malice", construct: "follows its last orders", ooze: "wants only food",
+  plant: "wants to live, spread and keep its place", elemental: "acts with the temper of its element"
+};
+
+/** The motive words for a creature type, or null. */
+export function motiveOf(type) {
+  return MOTIVES[norm(type)] ?? null;
+}
+
+/**
+ * Can it speak? dnd5e's languages ({ value, custom, communication }): a language, telepathy, or words that are not
+ * "understands X but can't speak" (Hell Hound).
+ */
+export function speaks(languages = {}) {
+  if ((languages.value ?? []).length) return true;
+  if (Number(languages.communication?.telepathy?.value) > 0) return true;
+  const custom = String(languages.custom ?? "").trim();
+  return !!custom && !/can['\u2019]?t speak|cannot speak/i.test(custom);
+}
+
+/**
+ * 0.78.0: what Wisdom says about talking (the owner's tactics notes, p10): 12 or more may talk if outmatched; 14 or more fights
+ * only when sure to win, and may bargain, bully or bluff. A creature with no voice backs off instead of talking.
+ */
+export function talkLine(wis, voice = true) {
+  if (wis >= 14) return voice ? "fights only when sure to win, or forced; may bargain, bully or bluff" : "fights only when sure to win, or forced";
+  if (wis >= 12) return voice ? "may talk if outmatched" : "backs off if outmatched";
+  return null;
+}
+
+/**
+ * 0.78.0: its own stat block traits that change how it fights (2024 MM; docs/monster-traits.md lists all of them), each named on
+ * the line with what it does, in our own words. act: what the suggestion does about it. pack and hurt pick the target an ally is
+ * next to or one already hurt; caster picks a spellcaster; close picks the nearest; fightsOn keeps it from fleeing while only
+ * Bloodied; none names it only (light, water and the movement the bar prices are not read from the map here).
+ */
+export const TRAITS = {
+  "pack tactics": ["pack", "Pack Tactics: goes for an enemy an ally is next to (Advantage)"],
+  "blood frenzy": ["hurt", "Blood Frenzy: goes for an enemy already hurt (Advantage)"],
+  "magic resistance": ["caster", "Magic Resistance: goes for a spellcaster, unafraid of magic"],
+  "greater magic resistance": ["caster", "Greater Magic Resistance: goes for a spellcaster, unafraid of magic"],
+  "legendary resistance": ["caster", "Legendary Resistance: goes for a spellcaster, shrugs off a failed save"],
+  "fire aura": ["close", "Fire Aura: stays close, it burns those next to it"],
+  "stench": ["close", "Stench: stays close, its smell sickens those near it"],
+  "fear aura": ["close", "Fear Aura: stays close, it frightens those near it"],
+  "death burst": ["close", "Death Burst: stays close, it hurts those near it when it dies"],
+  "death throes": ["close", "Death Throes: stays close, it hurts those near it when it dies"],
+  "bloodied fury": ["fightsOn", "Bloodied Fury: fights harder once Bloodied (Advantage)"],
+  "bloodied frenzy": ["fightsOn", "Bloodied Frenzy: fights harder once Bloodied (Advantage)"],
+  "regeneration": ["fightsOn", "Regeneration: fights on when hurt, it heals each turn"],
+  "undead fortitude": ["fightsOn", "Undead Fortitude: fights on when hurt, it may not drop at 0"],
+  "misty escape": ["fightsOn", "Misty Escape: fights on when hurt, it escapes as mist at 0"],
+  "sunlight sensitivity": ["none", "Sunlight Sensitivity: keeps out of bright light"],
+  "light sensitivity": ["none", "Light Sensitivity: keeps out of bright light"],
+  "sunlight weakness": ["none", "Sunlight Weakness: keeps out of sunlight"],
+  "vampire weakness": ["none", "Vampire Weakness: keeps out of sunlight and running water"],
+  "amphibious": ["none", "Amphibious: may fight from water"], "water breathing": ["none", "Water Breathing: may fight from water"],
+  "hold breath": ["none", "Hold Breath: may fight from water"], "limited amphibiousness": ["none", "Limited Amphibiousness: may fight from water for a while"],
+  "spider climb": ["none", "Spider Climb: fights from walls and ceilings"], "web walker": ["none", "Web Walker: uses webs freely"],
+  "flyby": ["none", "Flyby: hits and flies off with no Opportunity Attack"], "incorporeal movement": ["none", "Incorporeal Movement: moves through creatures and walls"],
+  "amorphous": ["none", "Amorphous: squeezes through narrow gaps"], "earth glide": ["none", "Earth Glide: moves through earth and stone"],
+  "tunneler": ["none", "Tunneler: burrows through rock"], "ice walk": ["none", "Ice Walk: crosses ice and snow freely"],
+  "standing leap": ["none", "Standing Leap: leaps far"], "running leap": ["none", "Running Leap: leaps far with a run"],
+  "swarm": ["none", "Swarm: shares spaces with its foes"], "evasion": ["none", "Evasion: shrugs off area damage"],
+  "transparent": ["none", "Transparent: hard to see while still, waits to ambush"], "invisibility": ["none", "Invisibility: unseen, picks its moment"],
+  "blurred form": ["none", "Blurred Form: hard to hit"]
+};
+const traitName = n => norm(n).replace(/\s*\(.*\)$/, "");
+// The Restoration traits (Diabolical, Exalted, ...), not the spells Lesser and Greater Restoration a stat block casts.
+const restoration = n => /restoration$/.test(n) && !["restoration", "lesser restoration", "greater restoration"].includes(n);
+
+/** The trait entries [key, [act, line]] for its item names, in stat block order. The Restoration traits come back after death. */
+function traitsOf(items = []) {
+  return items.map(traitName).flatMap(n => (TRAITS[n] ? [[n, TRAITS[n]]]
+    : restoration(n) ? [[n, ["fightsOn", `${n.replace(/\b\w/g, c => c.toUpperCase())}: fights on, it comes back after death`]]] : []));
+}
+
+/** The trait lines for its item names, in stat block order. */
+export function edgeLines(items = []) {
+  return traitsOf(items).map(([, [, line]]) => line);
+}
+
+/** The first trait of its items that acts this way, as its name on the line, or null. */
+function traitFor(items, act) {
+  const hit = traitsOf(items).find(([, [a]]) => a === act);
+  return hit ? hit[1][1].split(":")[0] : null;
+}
+
+/**
+ * 0.78.0: fighting style from the pattern of Strength, Dexterity and Constitution (the owner's tactics notes, pp9-10), in our
+ * own words. The book gives no number for "high"; the owner chose 14 or more (a +2 bonus). With all three high, only the two
+ * highest count (a tie keeps Strength, then Dexterity).
+ */
+export const FIGHTING = {
+  shock: "Shock attacker: strikes hard and fast, often from hiding",
+  skirmisher: "Skirmisher: wears foes down with steady hits",
+  sniper: "Sniper: keeps its distance, with ranged weapons or spells",
+  brute: "Brute: closes in and trades blows",
+  cautious: "Cautious: avoids a fight unless it has an edge"
+};
+const HIGH = 14;
+
+/** The fighting style id for { str, dex, con }: shock, skirmisher, sniper, brute or cautious. */
+export function fightingStyle({ str = 0, dex = 0, con = 0 } = {}) {
+  const scores = [["str", str], ["dex", dex], ["con", con]];
+  let high = scores.filter(([, v]) => v >= HIGH);
+  if (high.length === 3) high = [...high].sort((a, b) => b[1] - a[1]).slice(0, 2);
+  const has = new Set(high.map(([k]) => k));
+  if (has.has("str") && has.has("dex")) return "shock";
+  if (has.has("dex") && has.has("con")) return "skirmisher";
+  if (has.has("dex")) return "sniper";
+  if (has.has("str") || has.has("con")) return "brute";
+  return "cautious";
 }
 
 /** Added to line 2 when the suggestion is Retreat (DMG 2024 Fight or Flight). */

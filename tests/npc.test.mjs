@@ -104,3 +104,123 @@ test("30.16 style line on the suggested goal row", () => {
 });
 
 // 30.15 settings (npcStyles, npcSuggest) are checked by running their registration: tests/npc-bar.test.mjs.
+
+// 0.78.0: the owner's tactics notes, from real 2024 stat blocks (the test kit's dnd5e 2024 monsters).
+const { dnd5e2024 } = await import("usedtp-logger/test-kit");
+const statOf = name => { const m = dnd5e2024("monsters", name); return { type: m.system.details.type.value, wis: m.system.abilities.wis.value }; };
+
+test("0.78.0 motive by creature type, read from the 2024 stat block: a custom or missing type has none", () => {
+  const motive = name => N.motiveOf(statOf(name).type);
+  assert.equal(motive("Wolf"), "wants food and its territory");
+  assert.equal(motive("Adult Red Dragon"), "wants food, territory, treasure and to rule");
+  assert.equal(motive("Mage"), "wants what its people want");
+  assert.equal(motive("Hill Giant"), "wants standing among giants");
+  assert.equal(motive("Zombie"), "driven by what raised it, or its master's orders");
+  assert.equal(motive("Hell Hound"), "wants to spread corruption");
+  assert.equal(motive("Animated Armor"), "follows its last orders");
+  assert.equal(motive("Gelatinous Cube"), "wants only food");
+  for (const type of ["aberration", "celestial", "elemental", "fey", "monstrosity", "plant"]) assert.ok(N.motiveOf(type), type);
+  assert.equal(N.motiveOf("custom"), null);
+  assert.equal(N.motiveOf(undefined), null);
+  assert.equal(N.motiveOf(" Beast "), "wants food and its territory", "dnd5e's type read as written");
+});
+
+test("0.78.0 talking by Wisdom: 12 or more may talk if outmatched, 14 or more fights only when sure to win", () => {
+  const talk = name => N.talkLine(statOf(name).wis);
+  assert.equal(talk("Ogre"), null, "Wis 7");
+  assert.equal(talk("Hill Giant"), null, "Wis 9");
+  assert.equal(N.talkLine(11), null);
+  assert.equal(talk("Wolf"), "may talk if outmatched", "Wis 12");
+  assert.equal(talk("Adult Red Dragon"), "may talk if outmatched", "Wis 13");
+  assert.equal(talk("Lich"), "fights only when sure to win, or forced; may bargain, bully or bluff", "Wis 14");
+});
+
+test("0.78.0 fighting style from Strength, Dexterity and Constitution on real 2024 stat blocks (high is 14 or more)", () => {
+  const scores = name => { const a = dnd5e2024("monsters", name).system.abilities; return { str: a.str.value, dex: a.dex.value, con: a.con.value }; };
+  const style = name => N.fightingStyle(scores(name));
+  assert.equal(style("Ogre"), "brute", "Str 19, Con 16");
+  assert.equal(style("Zombie"), "brute", "Con 16 alone");
+  assert.equal(style("Hell Hound"), "brute", "Str 17, Con 14");
+  assert.equal(style("Wolf"), "shock", "Str 14, Dex 15");
+  assert.equal(style("Goblin Warrior"), "sniper", "Dex 15 alone");
+  assert.equal(style("Mage"), "sniper", "Dex 14 alone");
+  assert.equal(style("Bandit Captain"), "shock", "all three high (15, 16, 14): the two highest, Str and Dex");
+  assert.equal(N.fightingStyle({ str: 10, dex: 14, con: 14 }), "skirmisher");
+  assert.equal(N.fightingStyle({ str: 13, dex: 13, con: 13 }), "cautious", "13 is not high");
+  assert.equal(N.fightingStyle({ str: 16, dex: 16, con: 16 }), "shock", "a three-way tie keeps Strength, then Dexterity");
+  assert.equal(N.fightingStyle({ str: 16, dex: 14, con: 15 }), "brute", "all three high: Dexterity is lowest and does not count");
+  assert.equal(N.fightingStyle({ str: 14, dex: 10, con: 10 }), "brute", "Strength alone");
+  assert.equal(N.fightingStyle(), "cautious", "no scores");
+  for (const id of ["shock", "skirmisher", "sniper", "brute", "cautious"]) assert.match(N.FIGHTING[id], /^[A-Z][a-z ]+: /, id);
+});
+
+// Mick's review of 0.78.0 before release: a Wolf's line left out Pack Tactics, and a Wolf and a Hell Hound (which cannot speak)
+// were said to "may talk". Read from the real 2024 stat blocks.
+const factsOf = name => { const m = dnd5e2024("monsters", name); return { items: m.items.map(i => i.name), wis: m.system.abilities.wis.value, languages: m.system.traits.languages }; };
+
+test("0.78.0 talking needs a voice: a Wolf (no languages) and a Hell Hound (understands Infernal but can't speak) back off instead; a Mage or Lich may talk", () => {
+  const talk = name => { const f = factsOf(name); return N.talkLine(f.wis, N.speaks(f.languages)); };
+  assert.equal(N.speaks(factsOf("Wolf").languages), false);
+  assert.equal(N.speaks(factsOf("Hell Hound").languages), false, "Understands Infernal but can't speak");
+  assert.equal(N.speaks(factsOf("Mage").languages), true);
+  assert.equal(N.speaks({ value: [], custom: "", communication: { telepathy: { value: 60, units: "ft" } } }), true, "telepathy counts");
+  assert.equal(talk("Wolf"), "backs off if outmatched", "Wis 12, no voice");
+  assert.equal(talk("Hell Hound"), "backs off if outmatched", "Wis 13, no voice");
+  assert.equal(talk("Mage"), "may talk if outmatched", "Wis 12, Common");
+  assert.equal(talk("Lich"), "fights only when sure to win, or forced; may bargain, bully or bluff", "Wis 14, all languages");
+  assert.equal(N.talkLine(14, false), "fights only when sure to win, or forced", "Wis 14 with no voice cannot bargain");
+});
+
+test("0.78.0 a trait that gives Advantage is named on the line: Pack Tactics on a Wolf, Bloodied Fury on a Boar", () => {
+  assert.deepEqual(N.edgeLines(factsOf("Wolf").items), ["Pack Tactics: goes for an enemy an ally is next to (Advantage)"]);
+  assert.deepEqual(N.edgeLines(factsOf("Boar").items), ["Bloodied Fury: fights harder once Bloodied (Advantage)"]);
+  assert.deepEqual(N.edgeLines(factsOf("Ogre").items), []);
+});
+
+test("0.78.0 Pack Tactics picks the target an ally is next to whatever style the GM set", () => {
+  const items = factsOf("Wolf").items;
+  const far = enemy("Far", { distance: 5 });
+  const mobbed = enemy("Mobbed", { distance: 10, npcAlliesNear: [{ name: "Wolf 2", incapacitated: false }] });
+  const aim = N.suggestTarget({ style: "cunning", wis: 12, items }, [far, mobbed]);
+  assert.deepEqual(aim, { tokenId: "mobbed", reason: "Pack Tactics: Wolf 2 is next to it (Advantage)" });
+});
+
+// Mick chose (Dec 22): name every trait that changes how a monster fights, and act on it in the pick. Real 2024 stat blocks.
+const monsterItems = name => dnd5e2024("monsters", name).items.map(i => i.name);
+const npcOf = (name, extra = {}) => ({ style: "instinct", wis: 10, items: monsterItems(name), ...extra });
+
+test("0.78.0 traits on the line: each trait that changes how it fights is named with what it does", () => {
+  const lines = name => N.edgeLines(monsterItems(name));
+  assert.ok(lines("Troll").some(l => l.startsWith("Regeneration: fights on when hurt")), lines("Troll").join(" | "));
+  assert.ok(lines("Zombie").some(l => l.startsWith("Undead Fortitude: fights on when hurt")), lines("Zombie").join(" | "));
+  assert.ok(lines("Fire Elemental").some(l => l.startsWith("Fire Aura: stays close")), lines("Fire Elemental").join(" | "));
+  assert.ok(lines("Deva").some(l => l.startsWith("Magic Resistance: goes for a spellcaster")), lines("Deva").join(" | "));
+  assert.ok(lines("Aboleth").some(l => l.startsWith("Legendary Resistance: goes for a spellcaster")), lines("Aboleth").join(" | "));
+  assert.ok(lines("Kobold Warrior").some(l => l.startsWith("Sunlight Sensitivity: keeps out of bright light")), lines("Kobold Warrior").join(" | "));
+  assert.ok(lines("Magma Mephit").some(l => l.startsWith("Death Burst: stays close")), lines("Magma Mephit").join(" | "));
+  assert.ok(lines("Gelatinous Cube").some(l => l.startsWith("Transparent")), lines("Gelatinous Cube").join(" | "));
+});
+
+test("0.78.0 a trait that fights on (Regeneration, Undead Fortitude, the Restorations, Bloodied Fury) does not flee while only Bloodied", () => {
+  const base = { style: "instinct", wis: 10, hurt: "Bloodied", frightened: true, alliesDown: 0, alliesTotal: 0, enemiesDown: 0 };
+  assert.equal(N.fleeCheck(base), true, "a plain creature does");
+  assert.equal(N.fleeCheck({ ...base, items: monsterItems("Troll") }), false, "Regeneration");
+  assert.equal(N.fleeCheck({ ...base, items: monsterItems("Boar") }), false, "Bloodied Fury");
+  assert.equal(N.fleeCheck({ ...base, items: monsterItems("Troll"), hurt: "Near death" }), true, "Near death still may");
+  assert.equal(N.fleeCheck({ ...base, items: monsterItems("Deva") }), false, "Exalted Restoration");
+  assert.ok(N.edgeLines(monsterItems("Deva")).includes("Exalted Restoration: fights on, it comes back after death"));
+  assert.ok(!N.edgeLines(monsterItems("Couatl")).some(l => /Restoration/.test(l)), "the Couatl casts the spell Greater Restoration: not a trait");
+  assert.equal(N.fleeCheck({ ...base, items: ["Restoration"] }), true, "a bare Restoration is no trait");
+});
+
+test("0.78.0 the pick acts on traits: Magic Resistance goes for a spellcaster, Blood Frenzy for the hurt, an aura stays close", () => {
+  const near = enemy("Near", { distance: 5 });
+  const mage = enemy("Mage", { distance: 20, caster: true });
+  const cut = enemy("Cut", { distance: 15, hurt: true });
+  assert.deepEqual(N.suggestTarget(npcOf("Deva"), [near, mage]), { tokenId: "mage", reason: "Magic Resistance: a spellcaster" });
+  assert.deepEqual(N.suggestTarget(npcOf("Aboleth"), [near, mage]), { tokenId: "mage", reason: "Legendary Resistance: a spellcaster" });
+  assert.deepEqual(N.suggestTarget(npcOf("Deva"), [near]), { tokenId: "near", reason: "nearest" }, "no caster: as before");
+  assert.deepEqual(N.suggestTarget(npcOf("Sahuagin Warrior"), [near, cut]), { tokenId: "cut", reason: "Blood Frenzy: already hurt (Advantage)" });
+  const far = enemy("Far", { distance: 25, bloodied: true, alone: true, ac: 10 });
+  assert.deepEqual(N.suggestTarget(npcOf("Fire Elemental", { style: "cunning" }), [far, near]), { tokenId: "near", reason: "Fire Aura: stays close" });
+});

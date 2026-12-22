@@ -55,7 +55,7 @@ test("30.16 on the wolf's turn the GM bar suggests Attack with its Pack style li
   const v = view(wolf);
   assert.equal(v.style, "pack");
   assert.equal(v.goal, "attack");
-  assert.equal(v.line, "Pack style: Int 3, Wis 12");
+  assert.equal(v.line, "Pack style: Int 3, Wis 12; Shock attacker: strikes hard and fast, often from hiding; Pack Tactics: goes for an enemy an ally is next to (Advantage); wants food and its territory; backs off if outmatched");
   assert.equal(v.kind, "Compendium.dnd5e.actors24.Actor.mmWolf0000000000", "the compendium source is the kind");
   assert.equal(v.name, "Wolf");
 });
@@ -114,6 +114,11 @@ test("30.16 enemy facts: distance, Bloodied, alone, concentrating, AC and the NP
   assert.deepEqual(f.npcAlliesNear, [{ name: "Wolf 2", incapacitated: false }]);
   const w = N.enemyFacts(wolf, wiz, ctx);
   assert.deepEqual([w.concentrating, w.alone, w.bloodied], ["Web", false, false]);
+  // 0.78.0: below full Hit Points, and has spells (for Blood Frenzy and Magic Resistance): a 2024 Mage on the wolf's enemies' side.
+  const [wolf2, mage] = fight([["wolf", "wolf", 5, 2], [dnd5e2024("monsters", "Mage"), "mage", 6, 2, { disposition: 1 }], ["fighter", "ft", 2, 2]]);
+  const m = N.enemyFacts(wolf2, mage, ctx);
+  assert.deepEqual([f.hurt, f.caster, w.hurt, m.caster, m.hurt], [true, false, false, true, false]);
+  assert.equal(N.enemyFacts(mage, wolf2, ctx).caster, false, "a Wolf has items but no spells");
   wiz.x = 9 * GRID; wiz.y = 9 * GRID;
   const far = N.enemyFacts(wolf, wiz, { ...ctx, feet: 0 });
   assert.deepEqual([far.alone, far.reach, far.npcAlliesNear], [true, false, []]);
@@ -126,9 +131,11 @@ test("30.16 flee: a Bloodied wolf whose pack is mostly down, with no enemy down,
   w3.actor.system.attributes.hp.value = 0;
   const s = N.fleeState(wolf, "pack", 12);
   assert.deepEqual([s.hurt, s.alliesDown, s.alliesTotal, s.enemiesDown, s.frightened], ["Bloodied", 2, 3, 0, false]);
+  assert.ok(s.items.includes("Pack Tactics"), "its stat block items, for the traits that fight on");
+  assert.equal(N.fleeState(w2, "pack", 12).hurt, "Down", "a monster at 0 is Down, never Dying (no death saves)");
   const v = view(wolf);
   assert.equal(v.goal, "retreat");
-  assert.equal(v.line, "Pack style: Int 3, Wis 12, likely to flee (DMG), or DC 10 Wisdom save");
+  assert.equal(v.line, "Pack style: Int 3, Wis 12, likely to flee (DMG), or DC 10 Wisdom save; Shock attacker: strikes hard and fast, often from hiding; Pack Tactics: goes for an enemy an ally is next to (Advantage); wants food and its territory; backs off if outmatched");
 });
 
 const breathArea = t => summaryFor(t).abilities.find(a => a.name === "Fire Breath").area;
@@ -139,7 +146,7 @@ test("0.77.0 the Hell Hound's ready Fire Breath (15 ft Cone: 2 targets by the DM
   assert.deepEqual(s.abilities.map(x => [x.name, x.goal, x.choice]), [["Fire Breath", "spellDamage", "aoe"]]);
   assert.equal(N.areaBest(hound, breathArea(hound)), 2);
   const v = view(hound);
-  assert.deepEqual([v.goal, v.ability, v.line], ["spellDamage", "Fire Breath", "Pack style: Int 6, Wis 13, catches 2"]);
+  assert.deepEqual([v.goal, v.ability, v.line], ["spellDamage", "Fire Breath", "Pack style: Int 6, Wis 13, catches 2; Brute: closes in and trades blows; Pack Tactics: goes for an enemy an ally is next to (Advantage); wants to spread corruption; backs off if outmatched"]);
   assert.equal(N.goalMark(v, "spellDamage", "Fire Breath")?.cls, " fp-suggested", "the mark sits on the ability's button");
   assert.equal(N.goalMark(v, "spellDamage"), null, "and not on a Spell damage goal button");
   hound.actor.items.find(i => i.name === "Fire Breath").system.uses.spent = 1;
@@ -201,7 +208,7 @@ test("30.15 the GM picks Cunning for the wolf's kind; Auto goes back to Pack", a
   const kind = N.npcKind(wolf.actor);
   await N.pickStyle(wolf, "cunning");
   assert.deepEqual(globalThis.game.settings.get(MODULE, "npcStyles"), { [kind]: "cunning" });
-  assert.equal(view(wolf).line, "Cunning style: Int 3, Wis 12");
+  assert.equal(view(wolf).line, "Cunning style: Int 3, Wis 12; Shock attacker: strikes hard and fast, often from hiding; Pack Tactics: goes for an enemy an ally is next to (Advantage); wants food and its territory; backs off if outmatched");
   await N.pickStyle(wolf, "auto");
   assert.deepEqual(globalThis.game.settings.get(MODULE, "npcStyles"), {});
   assert.equal(view(wolf).style, "pack");
@@ -224,7 +231,7 @@ test("30.15 marks and menu: the style words open the menu without starting the g
   assert.equal(N.goalMark(null, "attack"), null);
   assert.equal(mark.cls, " fp-suggested");
   assert.match(mark.mark, /data-fp="suggest"/);
-  assert.match(mark.line, /data-fp="npcstyle"[^>]*>Pack style: Int 3, Wis 12</);
+  assert.match(mark.line, /data-fp="npcstyle"[^>]*>Pack style: Int 3, Wis 12; Shock attacker: strikes hard and fast, often from hiding; Pack Tactics: goes for an enemy an ally is next to \(Advantage\); wants food and its territory; backs off if outmatched</);
   const aim = N.aimMark(N.npcAim(wolf, "attack"), "ft");
   assert.deepEqual([/data-fp="suggest"/.test(aim.mark), aim.line], [true, "Pack Tactics: Wolf 2 is next to it (Advantage)"]);
   assert.equal(N.aimMark(N.npcAim(wolf, "attack"), "wolf2"), null, "only the suggested target");

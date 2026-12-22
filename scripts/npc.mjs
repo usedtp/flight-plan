@@ -14,7 +14,7 @@ import { usesFor } from "./goals.mjs";
 import { areaCreatures } from "./aoe.mjs";
 import { aoeSpots } from "./area-core.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
-import { FLEE_LINE, LEADER_NAMES, STYLES, fleeCheck, pickAbility, styleLine, styleOf, suggestGoal, suggestTarget } from "./npc-core.mjs";
+import { FIGHTING, FLEE_LINE, LEADER_NAMES, STYLES, edgeLines, fightingStyle, fleeCheck, motiveOf, pickAbility, speaks, styleLine, styleOf, suggestGoal, suggestTarget, talkLine } from "./npc-core.mjs";
 import { areaTargets } from "./statblock-core.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { session } from "./planner-state.mjs";
@@ -62,19 +62,20 @@ export function npcFacts(t, combat = activeCombat(t.parent)) {
   return {
     kind: npcKind(actor), name: actor.name, type: sys.details?.type?.value ?? "",
     int: Number(sys.abilities?.int?.value) || 0, wis: Number(sys.abilities?.wis?.value) || 0,
-    items: items.map(i => i.name),
+    str: Number(sys.abilities?.str?.value) || 0, dex: Number(sys.abilities?.dex?.value) || 0, con: Number(sys.abilities?.con?.value) || 0,
+    items: items.map(i => i.name), voice: speaks(sys.traits?.languages ?? {}),
     helpsAllies: items.some(i => list(i.system?.activities).some(a => a?.target?.affects?.type === "ally")),
     sameName: allies.filter(o => o.actor.name === actor.name).length
   };
 }
 
 /** What fleeCheck needs at the start of the NPC's turn. */
-export function fleeState(t, style, wis, combat = activeCombat(t.parent)) {
+export function fleeState(t, style, wis, combat = activeCombat(t.parent), items = Array.from(t.actor?.items ?? []).map(i => i.name)) {
   const others = othersIn(t, combat);
   const allies = others.filter(o => sameSide(t, o));
   const enemies = others.filter(o => isHostile(t.disposition, o.disposition));
   return {
-    style, wis, hurt: hurtWord({ ...hpOf(t.actor), npc: true }), frightened: !!t.actor.statuses?.has?.("frightened"),
+    style, wis, items, hurt: hurtWord({ ...hpOf(t.actor), npc: true }), frightened: !!t.actor.statuses?.has?.("frightened"),
     alliesDown: allies.filter(o => isDown(o.actor)).length, alliesTotal: allies.length, enemiesDown: enemies.filter(o => isDown(o.actor)).length
   };
 }
@@ -125,7 +126,9 @@ export function npcView(t, summary, tree) {
   const allyRow = style === "leader" ? allyGoal(t, tree, summary) : null;
   const goal = suggestGoal({ style, flee, ability, allyRow });
   const caught = goal === "ability" && ability.area ? `catches ${ability.caught}` : null;
-  const line = [styleLine(style, facts), goal === "retreat" ? FLEE_LINE : null, caught].filter(Boolean).join(", ");
+  const said = [styleLine(style, facts), goal === "retreat" ? FLEE_LINE : null, caught].filter(Boolean).join(", ");
+  // 0.78.0: what it wants by its type, and whether it may talk, after the style words.
+  const line = [said, FIGHTING[fightingStyle(facts)], ...edgeLines(facts.items), motiveOf(facts.type), talkLine(facts.wis, facts.voice)].filter(Boolean).join("; ");
   if (goal === "ability") return { kind: facts.kind, name: facts.name, style, line, goal: ability.goal, ability: ability.name, save: ability.save ?? null };
   return { kind: facts.kind, name: facts.name, style, line, goal: inTree(tree, goal) ? goal : null };
 }
@@ -151,6 +154,9 @@ export function enemyFacts(t, e, { combat, feet, reach }) {
     bloodied: hurt === "Bloodied" || hurt === "Near death",
     alone: !others.some(o => o.id !== e.id && sameSide(e, o) && !isDown(o.actor) && tokenDistance(o, e) <= 5),
     concentrating: conc ? String(conc.name).replace(/^concentrating:\s*/i, "") : null,
+    // 0.78.0: for the traits that pick a target (npc-core TRAITS): below full Hit Points, and has spells.
+    hurt: (() => { const hp = hpOf(e.actor); return hp.hp < hp.max; })(),
+    caster: Array.from(e.actor.items ?? []).some(i => i.type === "spell"),
     ac: Number(e.actor.system?.attributes?.ac?.value) || 0,
     saves: Object.fromEntries(Object.entries(e.actor.system?.abilities ?? {}).map(([k, a]) => [k, Number(a?.save?.value ?? a?.save) || 0])),
     npcAlliesNear: others.filter(o => o.id !== e.id && sameSide(t, o) && tokenDistance(o, e) <= 5).map(o => ({ name: o.name, incapacitated: isDown(o.actor) }))
