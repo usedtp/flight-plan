@@ -224,3 +224,45 @@ test("0.78.0 the pick acts on traits: Magic Resistance goes for a spellcaster, B
   const far = enemy("Far", { distance: 25, bloodied: true, alone: true, ac: 10 });
   assert.deepEqual(N.suggestTarget(npcOf("Fire Elemental", { style: "cunning" }), [far, near]), { tokenId: "near", reason: "Fire Aura: stays close" });
 });
+
+test("0.80.0 Sunlight Sensitivity: the 2024 Kobold Warrior goes for an enemy out of the sunlight; all in it, the nearest", () => {
+  const near = enemy("Near", { distance: 5, sun: true, lit: true });
+  const shade = enemy("Shade", { distance: 15 });
+  assert.deepEqual(N.suggestTarget(npcOf("Kobold Warrior"), [near, shade]), { tokenId: "shade", reason: "Sunlight Sensitivity: out of the sunlight" });
+  assert.deepEqual(N.suggestTarget(npcOf("Kobold Warrior"), [near, { ...shade, sun: true }]), { tokenId: "near", reason: "nearest" }, "all in sunlight");
+  assert.deepEqual(N.suggestTarget(npcOf("Kobold Warrior"), [{ ...near, sun: false }, shade]), { tokenId: "near", reason: "nearest" }, "Bright Light that is not sunlight");
+  assert.deepEqual(N.suggestTarget(npcOf("Shadow"), [near, shade]), { tokenId: "shade", reason: "Sunlight Weakness: out of the sunlight" });
+});
+
+test("0.80.0 Light Sensitivity: the 2024 Cloaker goes for an enemy out of Bright Light, sunlight or not", () => {
+  const near = enemy("Near", { distance: 5, lit: true });
+  const dark = enemy("Dark", { distance: 15 });
+  assert.deepEqual(N.suggestTarget(npcOf("Cloaker"), [near, dark]), { tokenId: "dark", reason: "Light Sensitivity: out of the Bright Light" });
+  assert.deepEqual(N.suggestTarget(npcOf("Cloaker"), [{ ...near, lit: false, sun: true }, dark]), { tokenId: "near", reason: "nearest" });
+});
+
+test("0.80.0 out of the light, its other traits still choose: Pack Tactics among the enemies in the dark", () => {
+  const lit = enemy("Lit", { distance: 5, sun: true, npcAlliesNear: [{ name: "Kobold 2" }] });
+  const far = enemy("Far", { distance: 25 });
+  const mate = enemy("Mate", { distance: 20, npcAlliesNear: [{ name: "Kobold 2" }] });
+  assert.deepEqual(N.suggestTarget(npcOf("Kobold Warrior"), [lit, far, mate]), { tokenId: "mate", reason: "Sunlight Sensitivity: out of the sunlight, Pack Tactics: Kobold 2 is next to it (Advantage)" });
+});
+
+test("0.80.0 a swimmer that breathes water: the 2024 Sahuagin Warrior goes for an enemy in water with no Swim Speed", () => {
+  const dry = enemy("Dry", { distance: 5 });
+  const wet = enemy("Wet", { distance: 20, wet: true });
+  assert.deepEqual(N.suggestTarget(npcOf("Sahuagin Warrior", { swims: true }), [dry, wet]), { tokenId: "wet", reason: "Limited Amphibiousness: Wet is in the water" });
+  assert.deepEqual(N.suggestTarget(npcOf("Sahuagin Warrior", { swims: true }), [dry, { ...wet, swims: true }]), { tokenId: "dry", reason: "nearest" }, "it swims too");
+  assert.deepEqual(N.suggestTarget(npcOf("Sahuagin Warrior"), [dry, wet]), { tokenId: "dry", reason: "nearest" }, "no Swim Speed of its own");
+  assert.deepEqual(N.suggestTarget(npcOf("Crocodile", { swims: true }), [dry, wet]), { tokenId: "wet", reason: "Hold Breath: Wet is in the water" });
+});
+
+test("0.80.0 the line says when it stands in the light it hates", () => {
+  const line = (name, here) => N.edgeLines(monsterItems(name), here).find(l => /Sensitivity/.test(l));
+  assert.equal(line("Kobold Warrior", {}), "Sunlight Sensitivity: keeps out of bright light");
+  assert.equal(line("Kobold Warrior", { sun: true, lit: true }), "Sunlight Sensitivity: in sunlight now (Disadvantage), keeps out of it");
+  assert.equal(line("Kobold Warrior", { lit: true }), "Sunlight Sensitivity: keeps out of bright light", "Bright Light that is not sunlight");
+  assert.equal(line("Cloaker", { lit: true }), "Light Sensitivity: in Bright Light now (Disadvantage), keeps out of it");
+  assert.equal(line("Cloaker", { sun: true }), "Light Sensitivity: keeps out of bright light");
+});
+
