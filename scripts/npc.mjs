@@ -70,12 +70,12 @@ export function npcFacts(t, combat = activeCombat(t.parent)) {
 }
 
 /** What fleeCheck needs at the start of the NPC's turn. */
-export function fleeState(t, style, wis, combat = activeCombat(t.parent)) {
+export function fleeState(t, style, wis, combat = activeCombat(t.parent), items = Array.from(t.actor?.items ?? []).map(i => i.name)) {
   const others = othersIn(t, combat);
   const allies = others.filter(o => sameSide(t, o));
   const enemies = others.filter(o => isHostile(t.disposition, o.disposition));
   return {
-    style, wis, hurt: hurtWord({ ...hpOf(t.actor), npc: true }), frightened: !!t.actor.statuses?.has?.("frightened"),
+    style, wis, items, hurt: hurtWord({ ...hpOf(t.actor), npc: true }), frightened: !!t.actor.statuses?.has?.("frightened"),
     alliesDown: allies.filter(o => isDown(o.actor)).length, alliesTotal: allies.length, enemiesDown: enemies.filter(o => isDown(o.actor)).length
   };
 }
@@ -154,6 +154,9 @@ export function enemyFacts(t, e, { combat, feet, reach }) {
     bloodied: hurt === "Bloodied" || hurt === "Near death",
     alone: !others.some(o => o.id !== e.id && sameSide(e, o) && !isDown(o.actor) && tokenDistance(o, e) <= 5),
     concentrating: conc ? String(conc.name).replace(/^concentrating:\s*/i, "") : null,
+    // 0.78.0: for the traits that pick a target (npc-core TRAITS): below full Hit Points, and has spells.
+    hurt: (() => { const hp = hpOf(e.actor); return hp.hp < hp.max; })(),
+    caster: Array.from(e.actor.items ?? []).some(i => i.type === "spell"),
     ac: Number(e.actor.system?.attributes?.ac?.value) || 0,
     saves: Object.fromEntries(Object.entries(e.actor.system?.abilities ?? {}).map(([k, a]) => [k, Number(a?.save?.value ?? a?.save) || 0])),
     npcAlliesNear: others.filter(o => o.id !== e.id && sameSide(t, o) && tokenDistance(o, e) <= 5).map(o => ({ name: o.name, incapacitated: isDown(o.actor) }))

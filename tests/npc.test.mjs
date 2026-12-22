@@ -184,3 +184,39 @@ test("0.78.0 Pack Tactics picks the target an ally is next to whatever style the
   const aim = N.suggestTarget({ style: "cunning", wis: 12, items }, [far, mobbed]);
   assert.deepEqual(aim, { tokenId: "mobbed", reason: "Pack Tactics: Wolf 2 is next to it (Advantage)" });
 });
+
+// Mick chose (Dec 22): name every trait that changes how a monster fights, and act on it in the pick. Real 2024 stat blocks.
+const monsterItems = name => dnd5e2024("monsters", name).items.map(i => i.name);
+const npcOf = (name, extra = {}) => ({ style: "instinct", wis: 10, items: monsterItems(name), ...extra });
+
+test("0.78.0 traits on the line: each trait that changes how it fights is named with what it does", () => {
+  const lines = name => N.edgeLines(monsterItems(name));
+  assert.ok(lines("Troll").some(l => l.startsWith("Regeneration: fights on when hurt")), lines("Troll").join(" | "));
+  assert.ok(lines("Zombie").some(l => l.startsWith("Undead Fortitude: fights on when hurt")), lines("Zombie").join(" | "));
+  assert.ok(lines("Fire Elemental").some(l => l.startsWith("Fire Aura: stays close")), lines("Fire Elemental").join(" | "));
+  assert.ok(lines("Deva").some(l => l.startsWith("Magic Resistance: goes for a spellcaster")), lines("Deva").join(" | "));
+  assert.ok(lines("Aboleth").some(l => l.startsWith("Legendary Resistance: goes for a spellcaster")), lines("Aboleth").join(" | "));
+  assert.ok(lines("Kobold Warrior").some(l => l.startsWith("Sunlight Sensitivity: keeps out of bright light")), lines("Kobold Warrior").join(" | "));
+  assert.ok(lines("Magma Mephit").some(l => l.startsWith("Death Burst: stays close")), lines("Magma Mephit").join(" | "));
+  assert.ok(lines("Gelatinous Cube").some(l => l.startsWith("Transparent")), lines("Gelatinous Cube").join(" | "));
+});
+
+test("0.78.0 a trait that fights on (Regeneration, Undead Fortitude, the Restorations, Bloodied Fury) does not flee while only Bloodied", () => {
+  const base = { style: "instinct", wis: 10, hurt: "Bloodied", frightened: true, alliesDown: 0, alliesTotal: 0, enemiesDown: 0 };
+  assert.equal(N.fleeCheck(base), true, "a plain creature does");
+  assert.equal(N.fleeCheck({ ...base, items: monsterItems("Troll") }), false, "Regeneration");
+  assert.equal(N.fleeCheck({ ...base, items: monsterItems("Boar") }), false, "Bloodied Fury");
+  assert.equal(N.fleeCheck({ ...base, items: monsterItems("Troll"), hurt: "Near death" }), true, "Near death still may");
+});
+
+test("0.78.0 the pick acts on traits: Magic Resistance goes for a spellcaster, Blood Frenzy for the hurt, an aura stays close", () => {
+  const near = enemy("Near", { distance: 5 });
+  const mage = enemy("Mage", { distance: 20, caster: true });
+  const cut = enemy("Cut", { distance: 15, hurt: true });
+  assert.deepEqual(N.suggestTarget(npcOf("Deva"), [near, mage]), { tokenId: "mage", reason: "Magic Resistance: a spellcaster" });
+  assert.deepEqual(N.suggestTarget(npcOf("Aboleth"), [near, mage]), { tokenId: "mage", reason: "Legendary Resistance: a spellcaster" });
+  assert.deepEqual(N.suggestTarget(npcOf("Deva"), [near]), { tokenId: "near", reason: "nearest" }, "no caster: as before");
+  assert.deepEqual(N.suggestTarget(npcOf("Sahuagin Warrior"), [near, cut]), { tokenId: "cut", reason: "Blood Frenzy: already hurt (Advantage)" });
+  const far = enemy("Far", { distance: 25, bloodied: true, alone: true, ac: 10 });
+  assert.deepEqual(N.suggestTarget(npcOf("Fire Elemental", { style: "cunning" }), [far, near]), { tokenId: "near", reason: "Fire Aura: stays close" });
+});

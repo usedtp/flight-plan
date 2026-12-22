@@ -114,6 +114,10 @@ test("30.16 enemy facts: distance, Bloodied, alone, concentrating, AC and the NP
   assert.deepEqual(f.npcAlliesNear, [{ name: "Wolf 2", incapacitated: false }]);
   const w = N.enemyFacts(wolf, wiz, ctx);
   assert.deepEqual([w.concentrating, w.alone, w.bloodied], ["Web", false, false]);
+  // 0.78.0: below full Hit Points, and has spells (for Blood Frenzy and Magic Resistance): a 2024 Mage on the wolf's enemies' side.
+  const [wolf2, mage] = fight([["wolf", "wolf", 5, 2], [dnd5e2024("monsters", "Mage"), "mage", 6, 2, { disposition: 1 }], ["fighter", "ft", 2, 2]]);
+  const m = N.enemyFacts(wolf2, mage, ctx);
+  assert.deepEqual([f.hurt, f.caster, w.hurt, m.caster, m.hurt], [true, false, false, true, false]);
   wiz.x = 9 * GRID; wiz.y = 9 * GRID;
   const far = N.enemyFacts(wolf, wiz, { ...ctx, feet: 0 });
   assert.deepEqual([far.alone, far.reach, far.npcAlliesNear], [true, false, []]);
