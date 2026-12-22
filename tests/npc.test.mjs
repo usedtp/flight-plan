@@ -104,3 +104,33 @@ test("30.16 style line on the suggested goal row", () => {
 });
 
 // 30.15 settings (npcStyles, npcSuggest) are checked by running their registration: tests/npc-bar.test.mjs.
+
+// 0.78.0: the owner's tactics notes, from real 2024 stat blocks (the test kit's dnd5e 2024 monsters).
+const { dnd5e2024 } = await import("usedtp-logger/test-kit");
+const statOf = name => { const m = dnd5e2024("monsters", name); return { type: m.system.details.type.value, wis: m.system.abilities.wis.value }; };
+
+test("0.78.0 motive by creature type, read from the 2024 stat block: a custom or missing type has none", () => {
+  const motive = name => N.motiveOf(statOf(name).type);
+  assert.equal(motive("Wolf"), "wants food and its territory");
+  assert.equal(motive("Adult Red Dragon"), "wants food, territory, treasure and to rule");
+  assert.equal(motive("Mage"), "wants what its people want");
+  assert.equal(motive("Hill Giant"), "wants standing among giants");
+  assert.equal(motive("Zombie"), "driven by what raised it, or its master's orders");
+  assert.equal(motive("Hell Hound"), "wants to spread corruption");
+  assert.equal(motive("Animated Armor"), "follows its last orders");
+  assert.equal(motive("Gelatinous Cube"), "wants only food");
+  for (const type of ["aberration", "celestial", "elemental", "fey", "monstrosity", "plant"]) assert.ok(N.motiveOf(type), type);
+  assert.equal(N.motiveOf("custom"), null);
+  assert.equal(N.motiveOf(undefined), null);
+  assert.equal(N.motiveOf(" Beast "), "wants food and its territory", "dnd5e's type read as written");
+});
+
+test("0.78.0 talking by Wisdom: 12 or more may talk if outmatched, 14 or more fights only when sure to win", () => {
+  const talk = name => N.talkLine(statOf(name).wis);
+  assert.equal(talk("Ogre"), null, "Wis 7");
+  assert.equal(talk("Hill Giant"), null, "Wis 9");
+  assert.equal(N.talkLine(11), null);
+  assert.equal(talk("Wolf"), "may talk if outmatched", "Wis 12");
+  assert.equal(talk("Adult Red Dragon"), "may talk if outmatched", "Wis 13");
+  assert.equal(talk("Lich"), "fights only when sure to win, or forced; may bargain, bully or bluff", "Wis 14");
+});

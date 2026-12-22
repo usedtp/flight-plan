@@ -122,5 +122,30 @@ export function styleLine(style, { int, wis } = {}) {
   return `${cap(style)} style: Int ${int}, Wis ${wis}`;
 }
 
+/**
+ * 0.78.0: what a creature of this type wants (the owner's tactics notes: "Type gives the motive", from "The Monsters Know What
+ * They're Doing" pp15-19), in our own words. Keyed by dnd5e's creature type; a custom or missing type has none.
+ */
+const MOTIVES = {
+  beast: "wants food and its territory", monstrosity: "wants food and its territory",
+  dragon: "wants food, territory, treasure and to rule", humanoid: "wants what its people want",
+  giant: "wants standing among giants", undead: "driven by what raised it, or its master's orders",
+  celestial: "wants evil gone", fiend: "wants to spread corruption", aberration: "follows its own strange plan",
+  fey: "follows its moods: mischief more than malice", construct: "follows its last orders", ooze: "wants only food",
+  plant: "wants to live, spread and keep its place", elemental: "acts with the temper of its element"
+};
+
+/** The motive words for a creature type, or null. */
+export function motiveOf(type) {
+  return MOTIVES[norm(type)] ?? null;
+}
+
+/** 0.78.0: what Wisdom says about talking (the owner's tactics notes, p10): 12 or more may talk if outmatched; 14 or more fights only when sure to win. */
+export function talkLine(wis) {
+  if (wis >= 14) return "fights only when sure to win, or forced; may bargain, bully or bluff";
+  if (wis >= 12) return "may talk if outmatched";
+  return null;
+}
+
 /** Added to line 2 when the suggestion is Retreat (DMG 2024 Fight or Flight). */
 export const FLEE_LINE = "likely to flee (DMG), or DC 10 Wisdom save";

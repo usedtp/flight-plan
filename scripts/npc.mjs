@@ -14,7 +14,7 @@ import { usesFor } from "./goals.mjs";
 import { areaCreatures } from "./aoe.mjs";
 import { aoeSpots } from "./area-core.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
-import { FLEE_LINE, LEADER_NAMES, STYLES, fleeCheck, pickAbility, styleLine, styleOf, suggestGoal, suggestTarget } from "./npc-core.mjs";
+import { FLEE_LINE, LEADER_NAMES, STYLES, fleeCheck, motiveOf, pickAbility, styleLine, styleOf, suggestGoal, suggestTarget, talkLine } from "./npc-core.mjs";
 import { areaTargets } from "./statblock-core.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { session } from "./planner-state.mjs";
@@ -125,7 +125,9 @@ export function npcView(t, summary, tree) {
   const allyRow = style === "leader" ? allyGoal(t, tree, summary) : null;
   const goal = suggestGoal({ style, flee, ability, allyRow });
   const caught = goal === "ability" && ability.area ? `catches ${ability.caught}` : null;
-  const line = [styleLine(style, facts), goal === "retreat" ? FLEE_LINE : null, caught].filter(Boolean).join(", ");
+  const said = [styleLine(style, facts), goal === "retreat" ? FLEE_LINE : null, caught].filter(Boolean).join(", ");
+  // 0.78.0: what it wants by its type, and whether it may talk, after the style words.
+  const line = [said, motiveOf(facts.type), talkLine(facts.wis)].filter(Boolean).join("; ");
   if (goal === "ability") return { kind: facts.kind, name: facts.name, style, line, goal: ability.goal, ability: ability.name, save: ability.save ?? null };
   return { kind: facts.kind, name: facts.name, style, line, goal: inTree(tree, goal) ? goal : null };
 }
