@@ -38,7 +38,9 @@ export function leftOf({ steps = [], uses = [], grants = {}, speed = 0, base = s
 }
 
 /** A row's "when" can it be paid for. */
-const pays = (when, left) => (when === "Bonus Action" ? left.bonus : when === "Reaction" ? left.reaction : left.action);
+// 0.79.0: a Legendary Action is paid from the uses it has left between its turns (left.legendary; none on its own turn).
+const pays = (when, left) => (when === "Legendary" ? (Number(left.legendary) || 0) > 0
+  : when === "Bonus Action" ? left.bonus : when === "Reaction" ? left.reaction : left.action);
 
 const featureSet = s => new Set((s?.features ?? []).map(norm));
 /** Dash, Disengage and Hide with the Action or Haste, or as a Bonus Action with these features. */
@@ -127,7 +129,8 @@ export const HEADING = { fresh: "What do you want to do?", still: "You can still
 
 /** goalTree's groups with only what can still be paid for. Before anything is used the list is today's. */
 export function stillTree(tree, left, summary) {
-  if (!left?.used) return { ...tree, heading: HEADING.fresh };
+  // 0.79.0: a Legendary Action shows only between its turns, with uses left (it is never on a fresh turn).
+  if (!left?.used) return { ...tree, heading: HEADING.fresh, abilities: (tree.abilities ?? []).filter(a => a.when !== "Legendary") };
   const groups = tree.groups.map(g => ({ ...g, goals: g.goals.filter(x => canStill(x.id, left, summary)).map(x => {
     const line2 = line2Of(x.id, left, summary);
     return line2 ? { ...x, line2 } : x;

@@ -63,7 +63,8 @@ export function suggestGoal(state) {
  * Otherwise an ability with a save that is not already part of its Multiattack. Returns the pick or null.
  */
 export function pickAbility(candidates = [], { enemies = 0, targetsFor = () => 2 } = {}) {
-  const usable = candidates.filter(c => c.kind !== "uses");
+  // 0.79.0: nor a Legendary Action: when to spend one between turns is the GM's call too.
+  const usable = candidates.filter(c => c.kind !== "uses" && c.kind !== "legendary");
   const areas = usable.filter(c => c.area && c.caught >= Math.max(1, Math.min(targetsFor(c.area), enemies)))
     .sort((a, b) => b.caught - a.caught);
   if (areas.length) return areas[0];

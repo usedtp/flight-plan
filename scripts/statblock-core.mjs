@@ -58,21 +58,22 @@ function conditionsOf(item, acts) {
  * a Legendary Action, or something the bar already offers). goal: the goal its button opens; for an ability that fits no
  * goal, "special" with group "explore" (a summon: group "help").
  */
-export function abilityOf(item, { skip = [] } = {}) {
+export function abilityOf(item, { skip = [], legendary = false } = {}) {
   if (item?.type !== "feat") return null;
   const name = norm(item.name);
   if (/^multiattack/.test(name) || ELSEWHERE.includes(name) || skip.map(norm).includes(name)) return null;
   const acts = arr(item.system?.activities);
-  const own = acts.find(a => ACTION[a?.activation?.type]);
+  const own = acts.find(a => (legendary ? a?.activation?.type === "legendary" : ACTION[a?.activation?.type]));
   if (!own) return null;
-  if (acts.every(a => a.type === "cast") || acts.some(a => a.type === "attack")) return null;
-  const when = ACTION[own.activation.type];
+  // An attack is the Attack goal's; a Legendary Action's spell attack (Scorching Ray) is its own button.
+  if (acts.every(a => a.type === "cast") || (!legendary && acts.some(a => a.type === "attack"))) return null;
+  const when = legendary ? "Legendary" : ACTION[own.activation.type];
   const tpl = acts.map(a => a.target?.template).find(x => x?.type && Number(x.size)) ?? null;
   const affects = acts.map(a => a.target?.affects).find(x => x?.type) ?? {};
   const onSelf = ["self", "ally"].includes(affects.type) || own.range?.units === "self" && !tpl;
   const conditions = onSelf ? [] : conditionsOf(item, acts);
   const tags = [];
-  if (acts.some(a => arr(a.damage?.parts).length)) tags.push("damage");
+  if (acts.some(a => arr(a.damage?.parts).length) || (legendary && acts.some(a => a.type === "attack"))) tags.push("damage");
   if (acts.some(a => a.type === "heal")) tags.push("healing");
   if (conditions.some(c => CONTROL.includes(c))) tags.push("control");
   if (conditions.some(c => !CONTROL.includes(c))) tags.push("debuff");
@@ -89,6 +90,39 @@ export function abilityOf(item, { skip = [] } = {}) {
     ...(save ? { save: arr(save.save?.ability)[0] ?? null } : {}),
     limit: limitOf(item.system?.uses) ?? limitOf(own.uses)
   };
+}
+
+/**
+ * Release 3 (0.79.0): its Legendary Actions (MM 2024 "Legendary Actions": used after another creature's turn, each use from its
+ * Legendary Action Uses, all back at the start of its turn), filed like its other abilities. A cast is read by the spell
+ * dnd5e copied for it (flags.dnd5e.cachedFor names the item) and named "Fiery Rays: Scorching Ray". legact: dnd5e's
+ * resources.legact { max, spent }.
+ */
+export function legendariesOf(items, legact = {}) {
+  const max = Number(legact.max) || 0;
+  const left = Math.max(0, max - (Number(legact.spent) || 0));
+  return arr(items).flatMap(item => {
+    const acts = arr(item?.system?.activities);
+    const own = acts.find(a => a?.activation?.type === "legendary");
+    if (item?.type !== "feat" || !own) return [];
+    const cost = Number(own.activation.value) || 1;
+    const id = item._id ?? item.id;
+    const casts = acts.every(a => a.type === "cast");
+    const spell = casts ? arr(items).find(x => x?.type === "spell" && String(x.flags?.dnd5e?.cachedFor ?? "").includes(`.Item.${id}.`)) : null;
+    if (casts && !spell) return [];
+    // A spell's activity takes its range and target from the spell unless it sets its own (dnd5e "override").
+    const read = spell ? {
+      type: "feat", name: `${item.name}: ${spell.name}`, effects: spell.effects, system: { description: spell.system?.description,
+        activities: arr(spell.system?.activities).map(a => ({ ...a, activation: { ...a.activation, type: "legendary", value: cost },
+          range: a.range?.override ? a.range : spell.system?.range, target: a.target?.override ? a.target : spell.system?.target })) }
+    } : item;
+    let a = abilityOf(read, { legendary: true });
+    if (!a) return [];
+    // A move with an attack in it (Pounce: "moves ... and makes one Rend attack") hurts enemies.
+    if (!["spellDamage", "control", "debuff", "healing"].includes(a.goal) && /\battack\b/i.test(String(read.system?.description?.value ?? "")))
+      a = { ...a, goal: "spellDamage", group: GOAL_GROUP.spellDamage, tags: ["damage", ...a.tags.filter(t => t !== "buff")] };
+    return [{ ...a, cost, limit: { kind: "legendary", ready: left >= cost, text: `${left} of ${max} left`, back: "Used up: back at the start of its turn" } }];
+  });
 }
 
 /** Every stat block ability of a monster, in stat block order. */

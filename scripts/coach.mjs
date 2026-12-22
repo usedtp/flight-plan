@@ -5,7 +5,7 @@
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
-import { activeCombat, isTurnOf, tokenSpeed } from "./tokens.mjs";
+import { activeCombat, betweenTurns, isTurnOf, tokenSpeed } from "./tokens.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { attacksPerAction } from "./abilities-core.mjs";
 import { tokenOfActor } from "./spells.mjs";
@@ -86,6 +86,11 @@ export function grantsOf(actor) {
 
 /** What this creature has left, only on its own turn; off it, nothing is used. */
 export function coachLeft(t, combat = activeCombat()) {
+  // 0.79.0: between its turns a monster with Legendary Actions has only those and its Reaction (MM 2024 "Legendary Actions").
+  if (t && combat && !isTurnOf(t) && betweenTurns(t, combat)) {
+    const legact = t.actor.system.resources.legact;
+    return { used: true, action: false, bonus: false, reaction: !reactionUsed(t), legendary: Math.max(0, Number(legact.max) - (Number(legact.spent) || 0)), feet: 0, attacks: 0 };
+  }
   if (!t || !combat || !isTurnOf(t)) return { used: false, action: true, bonus: true, reaction: true, feet: 0, attacks: 0 };
   const { steps } = turnView(t, combat);
   const feet = turnFeet(t);

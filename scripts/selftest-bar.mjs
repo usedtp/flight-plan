@@ -26,7 +26,7 @@ import { acceptProposal, getProposal, withdrawProposal } from "./proposals.mjs";
 import { onExtraRequest } from "./requests.mjs";
 import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs";
 import { activeCombat, inCombat, ledger } from "./tokens.mjs";
-import { coachView } from "./coach.mjs";
+import { coachLeft, coachView } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { startAbility } from "./statblock.mjs";
 import { npcView } from "./npc.mjs";
@@ -319,6 +319,56 @@ export async function statblockStep(t, h) {
     await remove();
     if ((game.settings.get(MODULE_ID, "barHidden") ?? null) !== hidden) await game.settings.set(MODULE_ID, "barHidden", hidden);
     await fresh?.();
+  }
+}
+
+/** 0.79.0: between its turns a legendary monster's bar offers its Legendary Actions, under their goals, with the uses left. */
+export async function legendaryStep(t, h) {
+  const { combat, ft, turnOf, view } = h;
+  let dragon = null, dragonActor = null;
+  const seen = { left: null, rows: null, own: null };
+  const mine = () => Array.from(combat.combatants ?? []).filter(c => dragon && c.tokenId === dragon.id);
+  const remove = async () => {
+    if (mine().length) await combat.deleteEmbeddedDocuments("Combatant", mine().map(c => c.id));
+    if (dragon && dragon.parent?.tokens?.has?.(dragon.id)) await dragon.parent.deleteEmbeddedDocuments("Token", [dragon.id]);
+    if (dragonActor && game.actors?.has?.(dragonActor.id)) await dragonActor.delete();
+  };
+  const rows = () => coachView(dragon, summaryFor(dragon)).tree.abilities.filter(a => a.when === "Legendary").map(a => `${a.name} (${a.goal}): ${a.line2}`);
+  try {
+    await t.check("Legendary Actions: between its turns the Adult Red Dragon's bar offers Fiery Rays under Hurt enemies with its uses left, and none on its own turn", {
+      do: [
+        async () => {
+          if (!game.settings.get(MODULE_ID, "enabled")) t.notRun("Flight Plan is switched off in this world");
+          const source = await t.find2024("Actor", "Adult Red Dragon");
+          if (!source) t.notRun("no 2024 Adult Red Dragon in dnd5e's compendiums");
+          dragonActor = await t.actor({ ...source.toObject(), name: "Test Red Dragon" });
+          dragon = await t.token(dragonActor, { x: 0, y: 0 });
+          await combat.createEmbeddedDocuments("Combatant", [{ tokenId: dragon.id, sceneId: dragon.parent.id, actorId: dragon.actorId, initiative: 1 }]);
+          await dragonActor.update({ "system.resources.legact.spent": 1 });
+          await turnOf(ft);
+          view();
+          seen.left = coachLeft(dragon).legendary ?? null;
+          seen.rows = rows();
+          return true;
+        },
+        async () => {
+          await turnOf(dragon);
+          view();
+          seen.own = rows();
+          await turnOf(ft);
+          await remove();
+          return true;
+        }
+      ],
+      expect: [
+        [() => seen.left === 2, () => `2 of 3 uses left after one spent; seen ${seen.left}`],
+        [() => (seen.rows ?? []).includes("Fiery Rays: Scorching Ray (spellDamage): Legendary, 2 of 3 left"), () => `Fiery Rays under Hurt enemies with its uses; seen ${JSON.stringify(seen.rows)}`],
+        [() => Array.isArray(seen.own) && seen.own.length === 0, () => `none on its own turn; seen ${JSON.stringify(seen.own)}`],
+        [() => !mine().length && !(dragonActor && game.actors?.has?.(dragonActor.id)), () => "its dragon is off the map for the steps after it"]
+      ]
+    });
+  } finally {
+    await remove();
   }
 }
 

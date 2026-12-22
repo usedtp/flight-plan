@@ -12,7 +12,7 @@ const C = await import("../scripts/coach.mjs");
 const { summaryFor } = await import("../scripts/goal-scene.mjs");
 // Monsters: dnd5e's own 2024 compendium data from the test kit (SRD 5.2). Characters: the fixture (not in the compendiums).
 const PCS = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
-const MONSTERS = { wolf: "Wolf", hound: "Hell Hound", captain: "Bandit Captain", commander: "Hobgoblin Captain", zombie: "Zombie", mummy: "Mummy" };
+const MONSTERS = { wolf: "Wolf", hound: "Hell Hound", captain: "Bandit Captain", commander: "Hobgoblin Captain", zombie: "Zombie", mummy: "Mummy", dragon: "Adult Red Dragon" };
 const FIX = new Proxy({}, { get: (_o, key) => (MONSTERS[key] ? dnd5e2024("monsters", MONSTERS[key]) : structuredClone(PCS[key])) });
 C.registerCoachSettings(() => {});
 
@@ -258,4 +258,27 @@ test("30.15 marks and menu: the style words open the menu without starting the g
   await words.buttons[0].click();
   await words.buttons[0].click();
   assert.equal(N.styleMenu(view(wolf)), "", "pressed twice: closed again");
+});
+
+test("0.79.0 between its turns the 2024 Adult Red Dragon's bar offers its Legendary Actions with the uses left; on its own turn none", () => {
+  const [dragon, ft] = fight([["dragon", "drg", 5, 2], ["fighter", "ft", 2, 2]]);
+  dragon.actor.system.resources.legact = { max: 3, spent: 1, value: 2 };
+  combat.turnOf(ft);
+  const left = C.coachLeft(dragon);
+  assert.deepEqual([left.used, left.action, left.bonus, left.reaction, left.legendary], [true, false, false, true, 2]);
+  const legendary = C.coachView(dragon, summaryFor(dragon)).tree.abilities.filter(a => a.when === "Legendary");
+  assert.deepEqual(legendary.map(a => a.line2), ["Legendary, 2 of 3 left", "Legendary, 2 of 3 left", "Legendary, 2 of 3 left"]);
+  assert.ok(legendary.some(a => a.name === "Fiery Rays: Scorching Ray" && a.goal === "spellDamage"), JSON.stringify(legendary.map(a => a.name)));
+  assert.equal(C.coachLeft(ft).legendary, undefined, "a character has none");
+  combat.turnOf(dragon);
+  assert.equal(C.coachLeft(dragon).legendary, undefined, "its own turn: a normal turn");
+  assert.deepEqual(C.coachView(dragon, summaryFor(dragon)).tree.abilities.filter(a => a.when === "Legendary"), [], "none on its own turn");
+});
+
+test("0.79.0 a legendary monster that is not in the fight gets no Legendary Actions on another creature's turn", () => {
+  const [ft] = fight([["fighter", "ft", 2, 2]]);
+  const dragon = env.mover(scene, { id: "drg", x: 5 * GRID, y: 2 * GRID, disposition: -1, owner: false, name: "Adult Red Dragon", actor: { ...FIX.dragon, _id: "a-drg" } });
+  dragon.actor.system.resources.legact = { max: 3, spent: 0, value: 3 };
+  combat.turnOf(ft);
+  assert.equal(C.coachLeft(dragon).legendary, undefined);
 });
