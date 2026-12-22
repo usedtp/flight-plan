@@ -156,6 +156,7 @@ test("the attack: the roll goes to the GM, who says Hit against AC 15; the damag
     assert.equal(globalThis.game.messages.size, before + 1);
     assert.match(card.content, /Longsword at Wooden door: Hit \(AC 15\)/);
     assert.match(card.content, /fp-object-damage/, "a Roll damage button");
+    assert.equal(card.flags[MODULE].critical, false, "a 12 is no Critical Hit");
     await OB.onObjectDamage({ type: "objectDamage", tokenUuid: ft.uuid, messageId: card.id, parts: [{ value: 9, type: "slashing" }] });
     assert.equal(tile.flags[MODULE].object.hp, 9);
     const hp = Array.from(globalThis.game.messages).at(-1);
@@ -178,6 +179,7 @@ test("a miss gets no damage button; a hit that brings the door to 0 destroys it 
   await OB.onObjectAttack({ type: "objectAttack", tokenUuid: ft.uuid, tile: tile.id, total: 14, natural: 20, activity: activity.uuid });
   const card = Array.from(globalThis.game.messages).at(-1);
   assert.match(card.content, /Hit/, "a natural 20 hits");
+  assert.equal(card.flags[MODULE].critical, true, "a natural 20 rolls its damage as a Critical Hit");
   await OB.onObjectDamage({ type: "objectDamage", tokenUuid: ft.uuid, messageId: card.id, parts: [{ value: 20, type: "slashing" }] });
   assert.equal(tile.flags[MODULE].object.hp, 0);
   const broke = Array.from(globalThis.game.messages).at(-1);
@@ -269,4 +271,42 @@ test("the hooks: one tile HUD button handler; a failing draw is logged, not show
   await settle(3);
   assert.equal(env.notes.length, notes, "no notice");
   assert.ok(env.errors().some(([msg]) => msg === "renderTileHUD"), `logged: ${JSON.stringify(env.errors())}`);
+});
+
+test("Roll damage on the Hit card: the attacker's real damage roll reaches the GM and comes off the door, with no warning", async () => {
+  const { ft, tile } = await room();
+  const sword = Array.from(ft.actor.items).find(i => i.name === "Longsword");
+  env.dnd5eRolls({ damage: 6 })(sword);
+  const activity = Array.from(sword.system.activities).find(a => a.type === "attack");
+  const { setLocalHandler } = await import("../scripts/gm-messages.mjs");
+  setLocalHandler(msg => (msg.type === "objectDamage" ? OB.onObjectDamage(msg) : null));
+  try {
+    await OB.onObjectAttack({ type: "objectAttack", tokenUuid: ft.uuid, tile: tile.id, total: 18, natural: 13, activity: activity.uuid });
+    const notes = env.notes.length;
+    await OB.rollObjectDamage(Array.from(globalThis.game.messages).at(-1));
+    await settle(3);
+    assert.equal(tile.flags[MODULE].object.hp, 12, "18 - 6");
+    assert.equal(env.notes.length, notes, "no warning");
+  } finally { setLocalHandler(null); }
+});
+
+test("an attack with a creature targeted is at that creature, not at the object picked on the bar", async () => {
+  const { ft, tile, scene } = await room();
+  const gob = env.mover(scene, { id: "gob", x: 3 * GRID, y: 2 * GRID, disposition: -1, owner: false, actor: { ...dnd5e2024("monsters", "Goblin Warrior"), _id: "a-gob" } });
+  const activity = Array.from(Array.from(ft.actor.items).find(i => i.name === "Longsword").system.activities).find(a => a.type === "attack");
+  const sent = [];
+  const { setLocalHandler } = await import("../scripts/gm-messages.mjs");
+  const { setObjectAim } = await import("../scripts/object-aim.mjs");
+  setLocalHandler(msg => { sent.push(msg); });
+  try {
+    setObjectAim(ft.uuid, tile.id);
+    globalThis.game.user.updateTokenTargets([gob.id]);
+    OB.onPreRollObject({ subject: activity });
+    OB.onRollObject([{ total: 17, dice: [{ results: [{ result: 12, active: true }] }] }], { subject: activity });
+    assert.deepEqual(sent, [], "nothing sent about the object");
+    globalThis.game.user.updateTokenTargets([]);
+    OB.onPreRollObject({ subject: activity });
+    OB.onRollObject([{ total: 17, dice: [{ results: [{ result: 12, active: true }] }] }], { subject: activity });
+    assert.equal(sent.at(-1)?.type, "objectAttack", "control: with no creature targeted, it is at the object");
+  } finally { setLocalHandler(null); globalThis.game.user.updateTokenTargets([]); }
 });
