@@ -361,27 +361,7 @@ export async function goalPickSteps(t, h, g) {
     t.ok(!created.some(r => canvas.scene.regions.get(r.id)) && !getPlan(ft), "area and plan gone");
   }, { proposals: false });
 
-  await cleanStep("Explore (18.6): Caltrops and Rope from the pack read into Utilize; a grappled goblin adds Bind a creature; a Wand of Web stays out", async () => {
-    const made = await t.items(fighter, "dnd5e.equipment24", ["Caltrops", "Rope", "Wand of Web"]);
-    const now = () => summaryFor(ft);
-    const ids = () => level2("utilize", now()).map(c => c.id);
-    try {
-      t.ok(ids().includes("slow") && !ids().includes("bind"), `Caltrops, nobody to bind yet: ${ids()}; creatures ${JSON.stringify(now().creatures)}`);
-      await goblin.toggleStatusEffect("grappled", { active: true });
-      await until(() => goblin.statuses.has("grappled"), "goblin Grappled");
-      t.ok(ids().includes("bind"), `grappled goblin: ${ids()}; creatures ${JSON.stringify(now().creatures)}`);
-      const names = choice => level3("utilize", choice, now()).map(r => r.name);
-      t.ok(names("slow").includes("Caltrops") && names("bind").includes("Rope"), `slow ${names("slow")}, bind ${names("bind")}`);
-      const all = ["slow", "bind", "anchor", "way", "signal"].flatMap(names);
-      // A magic item is listed as Single target (summarise), whatever area its spell has.
-      const control = level3("control", "single", now()).map(r => r.name);
-      t.ok(!all.includes("Wand of Web") && control.includes("Wand of Web"), `utilize ${all}; control ${control}`);
-    } finally {
-      await goblin.toggleStatusEffect("grappled", { active: false });
-      for (const i of made) await i.delete();
-    }
-    await until(() => !goblin.statuses.has("grappled"), "goblin free");
-  });
+  await exploreUtilizeStep(t, { fighter, goblin, ft, gt });
 
   await cleanStep("Influence (18.6): asking the goblin posts a GM card; Hesitant asks a Persuasion check at DC 15; a failure sets a 24 hour wait the GM can clear", async () => {
     const ask = () => onUrgeMessage({ type: "urge", tokenUuid: ft.uuid, targetId: gt.id, how: "persuade", ask: "let us pass", from: game.user.id });
@@ -475,5 +455,41 @@ export async function goalPickSteps(t, h, g) {
       t.equal(game.settings.get(MODULE_ID, "choiceAllies"), was.rule, "put back");
       t.equal(game.settings.get("table-rules", "allowHouseRules"), was.master, "master put back");
     });
+  }
+}
+
+/**
+ * Explore (18.6), Utilize: real 2024 gear from dnd5e's equipment24 reads into Utilize, and a grappled goblin adds Bind.
+ * 0.76.1: in the list form (it failed in the 0.76.0 run, see CHANGELOG). Waits only on what the code reads.
+ */
+export async function exploreUtilizeStep(t, { fighter, goblin, ft, gt }) {
+  const r = {};
+  const ids = () => level2("utilize", summaryFor(ft)).map(c => c.id);
+  const names = choice => level3("utilize", choice, summaryFor(ft)).map(x => x.name);
+  try {
+      await t.check("Explore (18.6): Caltrops and Rope from the pack read into Utilize; a grappled goblin adds Bind a creature; a Wand of Web stays out of Utilize, its Web is AoE", {
+      place: [[ft, 2, 2], [gt, 6, 2]],
+      do: [async () => {
+        r.made = await t.items(fighter, "dnd5e.equipment24", ["Caltrops", "Rope", "Wand of Web"]);
+        r.before = ids();
+        r.wand = r.made.find(i => i.name === "Wand of Web");
+        r.unattuned = level3("control", "single", summaryFor(ft)).map(x => x.name).concat(level3("control", "aoe", summaryFor(ft)).map(x => x.name));
+        await r.wand.update({ "system.attuned": true });
+        await goblin.toggleStatusEffect("grappled", { active: true });
+      }],
+      expect: [
+        [() => r.before?.includes("slow") && !r.before.includes("bind"), () => `Caltrops, nobody to bind yet: ${r.before}`],
+        [() => ids().includes("bind"), () => `grappled goblin: ${ids()}; creatures ${JSON.stringify(summaryFor(ft).creatures)}`],
+        [() => names("slow").includes("Caltrops") && names("bind").includes("Rope"), () => `slow ${names("slow")}, bind ${names("bind")}`],
+        [() => !["slow", "bind", "anchor", "way", "signal"].flatMap(names).some(n => /Wand of Web/.test(n)), () => `utilize ${["slow", "bind", "anchor", "way", "signal"].flatMap(names)}`],
+        // 0.76.0: the wand's Web is an AoE entry, once the wand is attuned (DMG 2024 Attunement); never a single-target row.
+        [() => !r.unattuned?.some(n => /Wand of Web/.test(n)), () => `not attuned, Control lists ${r.unattuned}`],
+        [() => level3("control", "aoe", summaryFor(ft)).some(x => x.name === "Web (Wand of Web)") && !level3("control", "single", summaryFor(ft)).some(x => /Wand of Web/.test(x.name)),
+          () => `attuned: Control AoE ${level3("control", "aoe", summaryFor(ft)).map(x => x.name)}; single ${level3("control", "single", summaryFor(ft)).map(x => x.name)}`]
+      ]
+    });
+  } finally {
+    await goblin.toggleStatusEffect("grappled", { active: false });
+    for (const i of r.made ?? []) await i.delete();
   }
 }

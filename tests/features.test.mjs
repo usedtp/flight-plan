@@ -948,7 +948,7 @@ await test("0.69.2: every self-test file with list-form steps (t.check) is a par
   const { readdirSync, readFileSync } = await import("node:fs");
   const dir = new URL("../scripts/", import.meta.url);
   // Files whose steps run inside another file's part, as selftest.mjs calls them.
-  const PART_OF = { "goals-views": "bar" };
+  const PART_OF = { "goals-views": "bar", goals: "bar" };
   const withChecks = readdirSync(dir).filter(f => /^selftest-[\w-]+\.mjs$/.test(f) && readFileSync(new URL(f, dir), "utf8").includes("t.check("))
     .map(f => f.slice("selftest-".length, -".mjs".length)).map(id => PART_OF[id] ?? id);
   assert.ok(withChecks.includes("mm"), `control: the Monster Manual steps are list-form steps: ${withChecks}`);

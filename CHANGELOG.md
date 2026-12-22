@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.76.1
+- Fix: the self-test step "Explore (18.6): Caltrops and Rope from the pack read into Utilize; a grappled goblin adds Bind a creature; a Wand of Web stays out" failed in the live run of 0.76.0 with "utilize Caltrops,Rope; control". The step still expected the old behaviour 0.76.0 removed on purpose: a Wand of Web listed as a single-target Control item. Flight Plan itself was right: the wand now gives "Web (Wand of Web)" under AoE, once attuned. The step now checks that, in the list form: the wand stays out of Utilize, an unattuned wand offers nothing, and an attuned one gives Web under Control AoE and no single-target row. It also runs in a Node test on real 2024 data (Caltrops, Rope, Wand of Web, Goblin Warrior) before any release. (why: no test checked it)
+
 ## 0.76.0
 - Magic items that cast an area spell now get the area spots a spell gets. A Wand of Web listed its Web as a single-target item with no area, so the bar could not place it; and only wands, rods and consumables were read, so the 2024 staffs (stored as weapons), rings and necklaces were missed. Each area spell an item casts is now its own entry under AoE, named like "Web (Wand of Web)", with the item's charges left, its own save DC and Concentration where the spell needs it, and the usual spots, best first. Only items the creature can use now: identified, and attuned when the item needs it. A spell dnd5e has not yet copied onto the actor is read from its 2024 compendium, and the bar draws again once it has loaded.
 - When the best area spot is the square you are on, the bar says "Stay where you are and use ..." instead of asking you to click the lit square, which added no path point.
