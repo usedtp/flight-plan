@@ -74,6 +74,12 @@ export function burrowsThrough(items) {
   return null;
 }
 
+/** 0.81.0 Amorphous (MM 2024): through a wall the GM called a narrow gap, at no extra cost. */
+export const squeezesThrough = items => (has(items, "Amorphous") ? { difficult: false } : null);
+
+/** 0.81.0 Ice Walk (MM 2024): Difficult Terrain of ice or snow costs it no extra movement. */
+export const iceWalker = items => has(items, "Ice Walk");
+
 /** Web Walker ignores webs; a worn Cloak of Arachnida can't be caught in them (still Difficult Terrain). */
 export const webProof = ({ items, ignored = [], worn = [] }) => has(items, "Web Walker") || ignored.includes("web") || has(worn, "Cloak of Arachnida");
 

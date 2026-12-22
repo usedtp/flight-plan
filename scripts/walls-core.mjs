@@ -15,8 +15,14 @@ export const GROUND = {
   swim: "Water: swim",
   climb: "Climb N ft",
   drop: "Drop N ft",
-  stone: "Earth or stone (Earth Glide and Tunneler burrow through)"
+  stone: "Earth or stone (Earth Glide and Tunneler burrow through)",
+  // 0.81.0 (MM 2024): Ice Walk crosses Difficult Terrain of ice or snow at no extra cost; Amorphous moves through a space
+  // as narrow as 1 inch at no extra cost. Only the GM knows the ground is ice, or the wall a gap.
+  ice: "Ice or snow (Difficult Terrain; Ice Walk crosses it freely)",
+  gap: "Narrow gap (only Amorphous squeezes through)"
 };
+/** Ground that lasts until the next wall crossed. */
+const LASTS = new Set(["difficult", "swim", "ice"]);
 export const NEEDS_FEET = new Set(["climb", "drop"]);
 
 export const otherSide = side => (side === "left" ? "right" : "left");
@@ -139,7 +145,7 @@ export function walkWalls(count, crossings, { isJump = () => false, flies = () =
     if (here) {
       // through(i, x): {difficult} when this creature passes the wall anyway (Incorporeal Movement, Earth Glide).
       const past = here.map(x => through(i, x));
-      const bad = here.find((x, k) => !past[k] && (!x.answer || x.answer.type === "real" || x.answer.type === "stone"));
+      const bad = here.find((x, k) => !past[k] && (!x.answer || x.answer.type === "real" || x.answer.type === "stone" || x.answer.type === "gap"));
       if (bad) {
         stop = { index: i, wallId: bad.wall.id, side: bad.side, ask: !bad.answer && !bad.door };
         break;
@@ -147,14 +153,14 @@ export function walkWalls(count, crossings, { isJump = () => false, flies = () =
       for (const [k, x] of here.entries()) {
         if (past[k]) {
           const beyond = x.answer?.type;
-          if (!isJump(i)) now = beyond === "difficult" || beyond === "swim" ? beyond : null;
+          if (!isJump(i)) now = LASTS.has(beyond) ? beyond : null;
           passes.push({ step: i, wallId: x.wall.id, side: x.side, type: "through", feet: 0, jump: isJump(i), difficult: !!past[k].difficult });
           continue;
         }
         const type = x.answer.type;
         // A jump passes over: it is not priced by the ground.
         if (!isJump(i)) {
-          now = type === "difficult" || type === "swim" ? type : null;
+          now = LASTS.has(type) ? type : null;
           if (type === "climb") climbs[i] += x.answer.feet;
           if (type === "drop" && !flies(i)) drops.push({ step: i, feet: x.answer.feet });
         } else now = null;

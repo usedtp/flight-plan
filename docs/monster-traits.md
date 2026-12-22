@@ -1,6 +1,6 @@
 # Monster traits and the GM's suggestion (2024 stat blocks)
 
-Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 monsters in the test kit's dnd5e 2024 data: 110 distinct names, counted 2026-12-22. Flight Plan 0.78.0 names each trait that changes how a monster fights on the GM's suggestion line (scripts/npc-core.mjs TRAITS) and acts on it where the bar can read what it needs. 0.80.0 acts on light and water: Bright Light is read from the map's lights, sunlight is the scene's global light (daylight), and water is where the GM answered a wall as "Water: swim". The special movement is named only. In our own words.
+Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 monsters in the test kit's dnd5e 2024 data: 110 distinct names, counted 2026-12-22. Flight Plan 0.78.0 names each trait that changes how a monster fights on the GM's suggestion line (scripts/npc-core.mjs TRAITS) and acts on it where the bar can read what it needs. 0.80.0 acts on light and water: Bright Light is read from the map's lights, sunlight is the scene's global light (daylight), and water is where the GM answered a wall as "Water: swim". The special movement is named on the line and handled by the move pricing where the GM has answered a wall: Earth Glide and Tunneler through earth or stone (0.68.0), Ice Walk on ice or snow and Amorphous through a narrow gap (0.81.0). In our own words.
 
 | Trait | Monsters | Suggestion line | What the suggestion does |
 |---|---|---|---|
@@ -19,9 +19,9 @@ Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 
 | Illumination | 5 | - | nothing: no tactic change |
 | Incorporeal Movement | 5 | moves through creatures and walls | named on the line only; the move pricing already acts on it |
 | Sunlight Sensitivity | 5 | keeps out of bright light | picks an enemy out of sunlight; says when it stands in it |
-| Amorphous | 4 | squeezes through narrow gaps | named on the line only |
+| Amorphous | 4 | squeezes through narrow gaps | named on the line; move pricing passes a wall the GM called a narrow gap at no extra cost (0.81.0) |
 | Fire Aura | 4 | stays close, it burns those next to it | picks the nearest enemy |
-| Ice Walk | 4 | crosses ice and snow freely | named on the line only |
+| Ice Walk | 4 | crosses ice and snow freely | named on the line; move pricing: ground the GM called ice or snow costs it no extra movement (0.81.0) |
 | Immutable Form | 4 | - | nothing: no tactic change |
 | Life Bond | 4 | - | nothing: no tactic change |
 | Regeneration | 4 | fights on when hurt, it heals each turn | flees only at Near death |
@@ -36,7 +36,7 @@ Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 
 | Bloodied Fury | 2 | fights harder once Bloodied (Advantage) | flees only at Near death |
 | Corrosive Form | 2 | - | nothing: no tactic change |
 | Divine Awareness | 2 | - | nothing: no tactic change |
-| Earth Glide | 2 | moves through earth and stone | named on the line only |
+| Earth Glide | 2 | moves through earth and stone | named on the line; move pricing burrows through a wall the GM called earth or stone at no extra cost (0.68.0) |
 | Elemental Restoration | 2 | fights on, it comes back after death | flees only at Near death |
 | Ethereal Sight | 2 | - | nothing: no tactic change |
 | Fiendish Restoration | 2 | fights on, it comes back after death | flees only at Near death |
@@ -44,7 +44,7 @@ Every trait with no Action, Bonus Action, Reaction or Legendary cost on the 380 
 | Lightning Absorption | 2 | - | nothing: no tactic change |
 | Running Leap | 2 | leaps far with a run | named on the line only; the move pricing already acts on it |
 | Stench | 2 | stays close, its smell sickens those near it | picks the nearest enemy |
-| Tunneler | 2 | burrows through rock | named on the line only |
+| Tunneler | 2 | burrows through rock | named on the line; move pricing burrows through earth or stone as Difficult Terrain (0.68.0) |
 | Undead Fortitude | 2 | fights on when hurt, it may not drop at 0 | flees only at Near death |
 | Vampire Weakness | 2 | keeps out of sunlight and running water | picks an enemy out of sunlight; says when it stands in it (running water not read) |
 | Aberrant Ground | 1 | - | nothing: no tactic change |
