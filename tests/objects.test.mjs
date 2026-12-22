@@ -286,6 +286,7 @@ test("Roll damage on the Hit card: the attacker's real damage roll reaches the G
     await OB.rollObjectDamage(Array.from(globalThis.game.messages).at(-1));
     await settle(3);
     assert.equal(tile.flags[MODULE].object.hp, 12, "18 - 6");
+    assert.deepEqual(activity.damageCalls, [[{ isCritical: false }, { configure: false }]], "rolled once, no dialog, not a Critical Hit");
     assert.equal(env.notes.length, notes, "no warning");
   } finally { setLocalHandler(null); }
 });
@@ -308,5 +309,7 @@ test("an attack with a creature targeted is at that creature, not at the object 
     OB.onPreRollObject({ subject: activity });
     OB.onRollObject([{ total: 17, dice: [{ results: [{ result: 12, active: true }] }] }], { subject: activity });
     assert.equal(sent.at(-1)?.type, "objectAttack", "control: with no creature targeted, it is at the object");
+    OB.onRollObject([{ total: 17, dice: [{ results: [{ result: 12, active: true }] }] }], { subject: activity });
+    assert.equal(sent.length, 1, "a second roll without a new pick is not at the object");
   } finally { setLocalHandler(null); globalThis.game.user.updateTokenTargets([]); }
 });

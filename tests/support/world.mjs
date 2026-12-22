@@ -376,7 +376,8 @@ export function flightWorld(o = {}) {
           globalThis.Hooks.callAll("dnd5e.rollAttackV2", [roll], { subject: a });
           return [roll];
         };
-        a.rollDamage ??= async () => [{ total: damage, options: { type } }];
+        a.damageCalls = [];
+        a.rollDamage ??= async (config, dialog) => { a.damageCalls.push([config, dialog]); return [{ total: damage, options: { type } }]; };
       }
     };
     globalThis.Hooks.on("createItem", live);
