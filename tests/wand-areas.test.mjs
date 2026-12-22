@@ -54,6 +54,7 @@ test("Wand of Web: Web is an AoE spell entry with its area, range, charges and s
   const web = s.spells.find(x => x.name === WEB);
   assert.ok(web, `no Web entry: ${s.spells.map(x => x.name)}`);
   assert.deepEqual(web.scopes, ["aoe"]);
+  assert.equal(web.level, 2, "Web is a level 2 spell");
   assert.deepEqual(web.area, { type: "cube", size: 20, width: null, self: false, range: 60 }, "PHB Web: 20-foot Cube within 60 feet");
   assert.ok(web.tags.includes("control"), `tags ${web.tags}`);
   assert.equal(web.effect, "7 charges left, DC 13", "the wand's 7 charges and its own DC");
@@ -145,4 +146,22 @@ test("a spot that needs a move still asks for the click on the lit square", asyn
     P.setAoe("spot", 0);
     assert.match(barItems(wz).status ?? "", /Click the lit square to stand there, then Apply/);
   } finally { await P.stopPlanning(false); }
+});
+
+test("a spell that could not be loaded is tried again on the next draw", async () => {
+  const { castSpell, clearCastSpells: clear } = await import("../scripts/cast-spells.mjs");
+  clear();
+  const pack = globalThis.game.packs.get("dnd5e.spells24");
+  const activity = { spell: { uuid: "Compendium.dnd5e.spells24.Item.notYetThere0000" } };
+  assert.equal(castSpell(activity), null, "not in the compendium");
+  await settle(5);
+  const doc = new globalThis.Item({ ...dnd5e2024("spells", "Web"), _id: "notYetThere0000" });
+  env.liveActivities(doc);
+  Object.defineProperty(doc, "pack", { value: "dnd5e.spells24", enumerable: false, configurable: true });
+  pack.contents.set(doc.id, doc);
+  pack.loadedIds.delete(doc.id); // in the compendium now, not yet loaded
+  assert.equal(castSpell(activity), null, "starts a second load");
+  await settle(5);
+  assert.equal(castSpell(activity)?.name, "Web", "loaded on the second try");
+  pack.contents.delete(doc.id);
 });
