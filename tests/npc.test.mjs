@@ -239,6 +239,7 @@ test("0.80.0 Light Sensitivity: the 2024 Cloaker goes for an enemy out of Bright
   const dark = enemy("Dark", { distance: 15 });
   assert.deepEqual(N.suggestTarget(npcOf("Cloaker"), [near, dark]), { tokenId: "dark", reason: "Light Sensitivity: out of the Bright Light" });
   assert.deepEqual(N.suggestTarget(npcOf("Cloaker"), [{ ...near, lit: false, sun: true }, dark]), { tokenId: "near", reason: "nearest" });
+  assert.deepEqual(N.suggestTarget(npcOf("Cloaker"), [{ ...near, sun: true }, dark]), { tokenId: "dark", reason: "Light Sensitivity: out of the Bright Light" }, "daylight too: still its Bright Light");
 });
 
 test("0.80.0 out of the light, its other traits still choose: Pack Tactics among the enemies in the dark", () => {

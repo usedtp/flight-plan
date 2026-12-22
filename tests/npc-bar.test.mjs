@@ -315,5 +315,8 @@ test("0.80.0 the 2024 Sahuagin Warrior goes for the fighter beyond a wall the GM
   const side = from.x < c[0] ? "right" : "left";
   env.placeable(scene, "Wall", { c, flags: { [MODULE]: { ground: { [side]: { type: "swim", feet: 0 } } } } });
   assert.deepEqual(N.npcAim(sahuagin, "attack"), { tokenId: "wiz", reason: "Limited Amphibiousness: Wizard is in the water" });
+  scene.tokens.get("wiz").actor.system.attributes.movement = { walk: 30, swim: 30 };
+  const swims = N.npcAim(sahuagin, "attack");
+  assert.ok(!/in the water/.test(swims.reason), `a wizard with a Swim Speed: no edge in the water; seen ${JSON.stringify(swims)}`);
 });
 
