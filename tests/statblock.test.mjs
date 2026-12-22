@@ -290,7 +290,7 @@ test("the one-check of 001a13f: a failed plan check said only \"state unreadable
   assert.equal(passed, 3);
   assert.equal(failures.length, 1, failures.join("\n"));
   assert.doesNotMatch(failures[0], /state unreadable/, failures[0]);
-  assert.match(failures[0], /its button plans Fire Breath; seen \{"goal":null,"choice":null,"card":null\} \(before: not planning; bar about no one, bar hidden false \| after: not planning; bar about no one/, failures[0]);
+  assert.match(failures[0], /its button plans Fire Breath; seen \{"goal":null,"choice":null,"card":null\} \(before: not planning; bar about no one, bar hidden false; [^|]*turn of none[^|]*\| after: not planning; bar about no one/, failures[0]);
 });
 
 test("the live step shows the bar for itself when this GM hid it, and hides it again after", async () => {

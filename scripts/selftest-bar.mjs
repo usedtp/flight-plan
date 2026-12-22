@@ -25,7 +25,7 @@ import { allMessages, answerWaiting, changeRoute, getRequest, isOpen, onRouteReq
 import { acceptProposal, getProposal, withdrawProposal } from "./proposals.mjs";
 import { onExtraRequest } from "./requests.mjs";
 import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs";
-import { ledger } from "./tokens.mjs";
+import { activeCombat, inCombat, ledger } from "./tokens.mjs";
 import { coachView } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { startAbility } from "./statblock.mjs";
@@ -242,7 +242,11 @@ export async function statblockStep(t, h) {
   // What each action saw, for the expects and their messages (the kit reads a message with no argument).
   const seen = { ready: null, attacks: null, plan: null, trace: [] };
   const now = () => `${session ? `planning ${session.tokenDoc?.name}: goal ${session.goal}, choice ${session.choice}, card ${session.pick?.card}` : "not planning"}`
-    + `; bar about ${subject()?.name ?? "no one"}, bar hidden ${!!game.settings.get(MODULE_ID, "barHidden")}`;
+    + `; bar about ${subject()?.name ?? "no one"}, bar hidden ${!!game.settings.get(MODULE_ID, "barHidden")}`
+    // Why the bar is about no one (panel-state chosen): the scene, the combat it reads, its turn and the selection.
+    + `; scene ${canvas?.scene?.id ?? "none"}, hound on ${hound?.parent?.id ?? "none"}, combat ${game.combat?.id ?? "none"} started ${!!game.combat?.started}`
+    + ` on ${game.combat?.scene?.id ?? "no scene"}, test combat ${combat.id}, active ${activeCombat()?.id ?? "none"}, turn of ${game.combat?.combatant?.tokenId ?? "none"}`
+    + `, hound ${hound?.id ?? "none"} in combat ${hound ? inCombat(hound) : false}, selected ${(canvas?.tokens?.controlled ?? []).map(o => o.document?.id).join("+") || "none"}`;
   const hidden = game.settings.get(MODULE_ID, "barHidden") ?? null;
   try {
     await t.check("Stat block: the Hell Hound's Fire Breath is its own button under Hurt enemies, plans itself, and shows when it recharges once used", {
