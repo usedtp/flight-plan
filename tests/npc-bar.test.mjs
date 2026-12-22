@@ -118,6 +118,7 @@ test("30.16 enemy facts: distance, Bloodied, alone, concentrating, AC and the NP
   const [wolf2, mage] = fight([["wolf", "wolf", 5, 2], [dnd5e2024("monsters", "Mage"), "mage", 6, 2, { disposition: 1 }], ["fighter", "ft", 2, 2]]);
   const m = N.enemyFacts(wolf2, mage, ctx);
   assert.deepEqual([f.hurt, f.caster, w.hurt, m.caster, m.hurt], [true, false, false, true, false]);
+  assert.equal(N.enemyFacts(mage, wolf2, ctx).caster, false, "a Wolf has items but no spells");
   wiz.x = 9 * GRID; wiz.y = 9 * GRID;
   const far = N.enemyFacts(wolf, wiz, { ...ctx, feet: 0 });
   assert.deepEqual([far.alone, far.reach, far.npcAlliesNear], [true, false, []]);
