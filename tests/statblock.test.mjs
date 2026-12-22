@@ -442,3 +442,42 @@ test("the Legendary Actions live step runs on real code and data: Fiery Rays wit
   assert.equal(dragons(), before, "its actor is gone");
   assert.ok(!Array.from(scene.tokens).some(x => x.name === "Adult Red Dragon"), "its token is gone");
 });
+
+test("the Legendary Actions live step, with the table's own combat taking the tracker back after each turn change, still reads the sandbox fight", async () => {
+  const { legendaryStep } = await import("../scripts/selftest-bar.mjs");
+  game.settings.register("flight-plan", "enabled", { scope: "world", config: true, type: Boolean, default: true });
+  const scene = env.gridScene();
+  env.plannerCanvas();
+  env.livePage(env.trackerHeader());
+  const combat = env.combatOn(scene);
+  game.user = game.users.get("gm");
+  const ft = env.mover(scene, { id: "fighterL", name: "Test Fighter", x: 100, y: 500 });
+  combat.join(ft);
+  const dragons = () => Array.from(game.actors).filter(a => a.name === "Test Red Dragon").length;
+  const before = dragons();
+  const failures = [];
+  let passed = 0;
+  const t = {
+    notRun: reason => { throw new Error(`not run: ${reason}`); },
+    find2024: async (doc, name) => (doc === "Actor" ? { toObject: () => dnd5e2024("monsters", name) } : null),
+    actor: async data => { const { _id, ...rest } = data; const a = env.actor(rest); for (const it of a.items) env.liveActivities(it); return a; },
+    token: async (actor, at) => env.token(scene, actor, { _id: `dragon-${Math.random()}`, name: actor.prototypeToken?.name ?? actor.name, disposition: actor.prototypeToken?.disposition ?? 0, ...at }),
+    check: async (name, { do: actions, expect }) => {
+      for (const a of actions) await a();
+      for (const [fn, message] of expect) { if (fn()) passed++; else failures.push(message()); }
+    }
+  };
+  // As the one-checks of 001a13f and cccdc1e found: the table's own combat, on another scene, takes the tracker back.
+  const theirs = new globalThis.Combat({ _id: "c-world-l", active: true, started: true, round: 3, turn: 0, scene: "elsewhere" });
+  game.combats.set(theirs.id, theirs);
+  env.trackerShows(combat);
+  const view = () => { if (game.combat?.id !== combat.id) ui.combat.initialize({ combat, render: false }); };
+  const turnOf = async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; ui.combat.initialize({ combat: theirs, render: false }); };
+  await legendaryStep(t, { combat, ft, turnOf, view });
+  game.combats.delete(theirs.id);
+  env.trackerShows(null);
+  assert.deepEqual(failures, []);
+  assert.equal(passed, 4);
+  assert.equal(dragons(), before, "its actor is gone");
+  assert.ok(!Array.from(scene.tokens).some(x => x.name === "Adult Red Dragon"), "its token is gone");
+});
