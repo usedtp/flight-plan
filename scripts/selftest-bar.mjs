@@ -234,7 +234,7 @@ export async function rollHelpStep(t, h) {
  * and once used it stays, dimmed, with when it comes back. Reads the bar's own state, not what is drawn.
  */
 export async function statblockStep(t, h) {
-  const { combat, fresh, selectToken, turnOf } = h;
+  const { combat, fresh, selectToken, turnOf, view } = h;
   let hound = null;
   const abilities = () => (hound ? coachView(hound, summaryFor(hound)).tree.abilities ?? [] : []);
   const breath = () => abilities().find(a => a.name === "Fire Breath") ?? null;
@@ -268,6 +268,9 @@ export async function statblockStep(t, h) {
           return true;
         },
         async () => {
+          // The table's own combat can take the tracker back after a select (one-checks of 001a13f and cccdc1e: the bar
+          // was about no one). game.combat is the tracker's combat: show the test combat again, as the moves do.
+          view();
           seen.trace.push(`before: ${now()}`);
           await startAbility(hound, { abilityGoal: seen.ready?.goal, choice: seen.ready?.choice, ability: "Fire Breath" });
           seen.trace.push(`after: ${now()}`);

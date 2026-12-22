@@ -219,7 +219,7 @@ test("the live step runs on real code and data: the Hell Hound's button plans Fi
   };
   game.user = game.users.get("gm");
   let fresh = 0;
-  await statblockStep(t, { combat, turnOf: async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; }, selectToken: async () => {}, fresh: async () => { fresh++; } });
+  await statblockStep(t, { combat, turnOf: async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; }, selectToken: async () => {}, view: () => {}, fresh: async () => { fresh++; } });
   assert.deepEqual(results.filter(([ok]) => !ok), [], JSON.stringify(results, null, 1));
   assert.equal(results.length, 4);
   assert.equal(P.isPlanning(), false, "planning stopped");
@@ -250,7 +250,7 @@ test("the drawn bar's ability buttons are wired to plan with their ability; a us
 });
 
 /** A live run of statblockStep as the usedtp Logger kit runs a check: a message is read with no argument when its expect fails. */
-async function runStep({ hidden = null, turn = true } = {}) {
+async function runStep({ hidden = null, turn = true, world = false } = {}) {
   const { statblockStep } = await import("../scripts/selftest-bar.mjs");
   const { registerDismissSetting } = await import("../scripts/dismiss.mjs");
   game.settings.register("flight-plan", "enabled", { scope: "world", config: true, type: Boolean, default: true });
@@ -279,8 +279,15 @@ async function runStep({ hidden = null, turn = true } = {}) {
       }
     }
   };
-  const turnOf = async tk => { if (turn) combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; };
-  await statblockStep(t, { combat, turnOf, selectToken: async () => {}, fresh: async () => {} });
+  // world: the table's own combat, on another scene, takes the tracker back after the step selects its token, as the
+  // one-checks of 001a13f and cccdc1e found (KIT-GAP env.trackerShows: game.combat is the tracker's combat).
+  const view = () => { if (game.combat?.id !== combat.id) ui.combat.initialize({ combat, render: false }); };
+  const theirs = world ? new globalThis.Combat({ _id: "c-world", active: true, started: true, round: 3, turn: 0, scene: "elsewhere" }) : null;
+  if (theirs) { game.combats.set(theirs.id, theirs); env.trackerShows(combat); }
+  const turnOf = async tk => { view(); if (turn) combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; };
+  const selectToken = async () => { view(); if (theirs) ui.combat.initialize({ combat: theirs, render: false }); };
+  await statblockStep(t, { combat, turnOf, selectToken, view, fresh: async () => {} });
+  if (theirs) { game.combats.delete(theirs.id); env.trackerShows(null); }
   return { failures, passed, combat };
 }
 
@@ -291,6 +298,12 @@ test("the one-check of 001a13f: a failed plan check said only \"state unreadable
   assert.equal(failures.length, 1, failures.join("\n"));
   assert.doesNotMatch(failures[0], /state unreadable/, failures[0]);
   assert.match(failures[0], /its button plans Fire Breath; seen \{"goal":null,"choice":null,"card":null\} \(before: not planning; bar about no one, bar hidden false; [^|]*turn of none[^|]*\| after: not planning; bar about no one/, failures[0]);
+});
+
+test("the one-check of cccdc1e: with the table's own combat back on the tracker the bar was about no one; the step puts its combat back", async () => {
+  const { failures, passed } = await runStep({ world: true });
+  assert.deepEqual(failures, []);
+  assert.equal(passed, 4);
 });
 
 test("the live step shows the bar for itself when this GM hid it, and hides it again after", async () => {
