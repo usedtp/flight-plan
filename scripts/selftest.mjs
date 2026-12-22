@@ -22,6 +22,7 @@ import { isHalted, liftHalt } from "./strikes.mjs";
 import { origin, remainingFor, usedThisTurn } from "./tokens.mjs";
 import { pathSteps, overrideSteps, coreSteps, ranOutCardStep, diagonalSteps, diagonalRowStep } from "./selftest-movement.mjs";
 import { mmSteps } from "./selftest-mm.mjs";
+import { itemsSteps } from "./selftest-items.mjs";
 import { reachSteps, usedReactionStep, blockSteps, hideSteps, strikeSteps, darkSteps, cunningActionStep, hideUiSteps, reactiveStrikeRuleStep, avoidSteps } from "./selftest-reactions.mjs";
 import { registerReadySettings } from "./ready-panel.mjs";
 import { registerTurnHooks } from "./turn.mjs";
@@ -772,6 +773,12 @@ async function suiteSteps(t) {
   await t.feature("mm", async () => {
     await h.resetStep("mm");
     await mmSteps(t, h);
+    await h.leave();
+  });
+  // Magic items that cast area spells and attacking objects (0.76.0). Not rare: new steps run in the run after the release.
+  await t.feature("items", async () => {
+    await h.resetStep("items");
+    await itemsSteps(t, h);
     await h.leave();
   });
   await t.feature("teleports", async () => {

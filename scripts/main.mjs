@@ -21,6 +21,8 @@ import { onTraits, registerCreatureHooks, registerCreatureSettings } from "./cre
 import { answerHear, onUnseenAttack, onUnseenDamage, onUnseenHear, registerUnseenHooks, rollUnseenDamage } from "./unseen.mjs";
 import { registerDismissSetting, turnRestores } from "./dismiss.mjs";
 import { registerBarButton } from "./tracker-button.mjs";
+import { setOnCastLoaded } from "./cast-spells.mjs";
+import { onObjectAttack, onObjectDamage, registerObjectHooks, rollObjectDamage } from "./objects.mjs";
 import { label } from "./tokens.mjs";
 import { onProposalReply } from "./proposals.mjs";
 // Self-test and Test Bench code (about 7,000 lines) loads only when used: on a run, and for a GM with Test Bench (FP-8).
@@ -90,6 +92,7 @@ Hooks.once("ready", () => log().guard("ready", () => {
   registerLogFlush();
   setLocalHandler(msg => log().guard("local message", () => onGMMessage(msg)));
   record("ready", { gm: game.user.isGM });
+  setOnCastLoaded(() => { renderPanel(); refreshPlanner(); }); // a magic item's spell read from its compendium (cast-spells.mjs)
   renderPanel();
   try {
     (game.modules.get("usedtp-logger")?.api ?? globalThis.UsedtpLogger)?.selfTest?.register(MODULE_ID, suite, { title: "Flight Plan" });
@@ -133,6 +136,7 @@ registerCoachHooks(() => renderPanel());
 registerCreatureHooks();
 // 05f 30.12: attacks on a creature you can't see now.
 registerUnseenHooks();
+registerObjectHooks();
 hook("updateCombat", () => { renderPanel(); drawPlans(); });
 hook("deleteCombat", () => renderPanel());
 hook("combatTurnChange", async (combat, prior, current) => {
@@ -171,7 +175,8 @@ hook("deleteChatMessage", onCard, QUIET);
 const GM_MESSAGES = {
   submit: msg => executePlan(msg), extraRequest: msg => onExtraRequest(msg), back: msg => onBack(msg),
   proposalReply: msg => onProposalReply(msg), disengage: msg => onDisengage(msg), traits: msg => onTraits(msg),
-  unseenAttack: msg => onUnseenAttack(msg), unseenHear: msg => onUnseenHear(msg), unseenDamage: msg => onUnseenDamage(msg)
+  unseenAttack: msg => onUnseenAttack(msg), unseenHear: msg => onUnseenHear(msg), unseenDamage: msg => onUnseenDamage(msg),
+  objectAttack: msg => onObjectAttack(msg), objectDamage: msg => onObjectDamage(msg)
 };
 
 /**
@@ -200,6 +205,7 @@ function registerButtons() {
     await activity.use();
   });
   handlers["fp-unseen-damage"] = m => rollUnseenDamage(m);
+  handlers["fp-object-damage"] = m => rollObjectDamage(m);
   handlers["fp-hear-yes"] = gmOnly(m => answerHear(m, true));
   handlers["fp-hear-no"] = gmOnly(m => answerHear(m, false));
   handlers["fp-disengage"] = gmOnly(async m => {

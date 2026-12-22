@@ -13,10 +13,11 @@ import { freshExplore } from "./explore.mjs";
 import { MOVE_ACTIONS, session } from "./planner-state.mjs";
 import { SPELL_GOALS } from "./planner-view.mjs";
 import { redraw } from "./planner-draw.mjs";
-import { focusedCreature } from "./fp-targets.mjs";
+import { focusedCreature, setAim } from "./fp-targets.mjs";
 import { targetsFor } from "./goals.mjs";
 import { firstGuess, focusedUnseen, squareUses } from "./unseen.mjs";
 import { canSee } from "./sight.mjs";
+import { setObjectAim } from "./object-aim.mjs";
 
 /* ---- 17i goals with lit squares (0.26.0) ---- */
 
@@ -141,6 +142,10 @@ export function setExplore(kind, value) {
   if (!session) return;
   if (kind === "who") session.explore = freshExplore();
   session.explore[kind] = kind === "spot" ? Number(value) : value;
+  if (session.goal === "object" && kind === "who") {
+    setObjectAim(session.tokenDoc.uuid, value); // the attack roll is checked against it
+    setAim(session.tokenDoc.actor?.uuid, null); // not also at a creature an earlier Attack goal picked
+  }
   record("planner.explore", { token: session.tokenDoc.uuid, goal: session.goal, kind, value });
   redraw(); session.onChange?.();
 }

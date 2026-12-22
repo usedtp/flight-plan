@@ -16,6 +16,7 @@ import { holdsOn } from "./grapple.mjs";
 import { teleportOn, teleportsOf } from "./teleport.mjs";
 import { answerOf } from "./walls-core.mjs";
 import { baseName } from "./teleport-core.mjs";
+import { objectLine, readObject } from "./object-core.mjs";
 
 /** Conditions of allies the goal End a condition can ask about (05b 18.4). */
 const ENDABLE = ["poisoned", "blinded", "deafened", "paralyzed", "grappled", "charmed", "frightened", "stunned", "petrified", "exhaustion"];
@@ -112,6 +113,18 @@ export function doorSquare(tokenDoc) {
   return doors[0] ?? null;
 }
 
+/**
+ * The objects on the scene a creature could attack (PHB 2024 Breaking Objects): tiles the GM marked (objects.mjs), not
+ * destroyed, not hidden from this user. Squares: x, y, width, height. A player's row shows the book's numbers only.
+ */
+export function objectsOn(scene, { gm = !!game.user?.isGM } = {}) {
+  const size = canvas.grid.size;
+  return Array.from(scene?.tiles ?? []).filter(tile => gm || !tile.hidden).map(tile => ({ tile, o: readObject(tile.flags?.[MODULE_ID]?.object) }))
+    .filter(({ o }) => o && o.hp > 0)
+    .map(({ tile, o }) => ({ id: tile.id, name: o.name, ac: o.ac, door: o.door, line2: objectLine(o, { gm }),
+      x: Math.floor(tile.x / size), y: Math.floor(tile.y / size), width: Math.max(1, Math.round(tile.width / size)), height: Math.max(1, Math.round(tile.height / size)) }));
+}
+
 const ATTITUDE = { 1: "friendly", [-1]: "hostile" };
 /** The facts for Search, Study, Utilize and Influence (05b 18.6). Guarded: what cannot be read is not offered. */
 function exploreFacts(tokenDoc) {
@@ -125,7 +138,8 @@ function exploreFacts(tokenDoc) {
     illusions: read("illusions", () => [...new Set(Array.from(tokenDoc.parent?.regions ?? []).map(r => (r.flags?.dnd5e?.item ? fromUuidSync(r.flags.dnd5e.item) : null))
       .filter(i => i?.system?.school === "ill").map(i => i.name))], []),
     inMaze: read("the effects", () => Array.from(tokenDoc.actor?.effects ?? []).some(e => !e.disabled && lower(e.name).includes("maze")), false),
-    doorNear: read("doors", () => !!doorSquare(tokenDoc), false)
+    doorNear: read("doors", () => !!doorSquare(tokenDoc), false),
+    objects: read("objects", () => objectsOn(tokenDoc.parent, { gm }), [])
   };
 }
 
