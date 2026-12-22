@@ -248,3 +248,54 @@ test("the drawn bar's ability buttons are wired to plan with their ability; a us
   assert.deepEqual([P.session?.goal, P.session?.choice, P.session?.pick?.card], ["spellDamage", "aoe", "Fire Breath"]);
   await P.stopPlanning(true);
 });
+
+/** A live run of statblockStep as the usedtp Logger kit runs a check: a message is read with no argument when its expect fails. */
+async function runStep({ hidden = null, turn = true } = {}) {
+  const { statblockStep } = await import("../scripts/selftest-bar.mjs");
+  const { registerDismissSetting } = await import("../scripts/dismiss.mjs");
+  game.settings.register("flight-plan", "enabled", { scope: "world", config: true, type: Boolean, default: true });
+  registerDismissSetting();
+  const scene = env.gridScene();
+  env.plannerCanvas();
+  env.livePage(env.trackerHeader());
+  const combat = env.combatOn(scene);
+  game.user = game.users.get("gm");
+  env.setSetting("barHidden", hidden === "this" ? { combatId: combat.id, seen: [] } : hidden);
+  const failures = [];
+  let passed = 0;
+  const t = {
+    notRun: reason => { throw new Error(`not run: ${reason}`); },
+    find2024: async (doc, name) => (doc === "Actor" ? { toObject: () => dnd5e2024("monsters", name) } : null),
+    actor: async data => { const { _id, ...rest } = data; const a = env.actor(rest); for (const it of a.items) env.liveActivities(it); return a; },
+    token: async (actor, at) => env.token(scene, actor, { _id: `hound-${Math.random()}`, name: actor.name, ...at }),
+    check: async (name, { do: actions, expect }) => {
+      const results = [];
+      for (const a of actions) results.push(await a(results));
+      for (const [fn, message] of expect) {
+        if (fn(results)) { passed++; continue; }
+        let text;
+        try { text = typeof message === "function" ? message() : message; } catch (err) { text = `condition (state unreadable: ${err?.message})`; }
+        failures.push(`timed out waiting for ${text}`);
+      }
+    }
+  };
+  const turnOf = async tk => { if (turn) combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; };
+  await statblockStep(t, { combat, turnOf, selectToken: async () => {}, fresh: async () => {} });
+  return { failures, passed, combat };
+}
+
+test("the one-check of 001a13f: a failed plan check said only \"state unreadable\"; the step now says what it saw", async () => {
+  // Nobody's turn and nothing selected: the bar is about no one, so its draw ends the plan, and the plan check fails.
+  const { failures, passed } = await runStep({ turn: false });
+  assert.equal(passed, 3);
+  assert.equal(failures.length, 1, failures.join("\n"));
+  assert.doesNotMatch(failures[0], /state unreadable/, failures[0]);
+  assert.match(failures[0], /its button plans Fire Breath; seen \{"goal":null,"choice":null,"card":null\} \(before: not planning; bar about no one, bar hidden false \| after: not planning; bar about no one/, failures[0]);
+});
+
+test("the live step shows the bar for itself when this GM hid it, and hides it again after", async () => {
+  const { failures, passed, combat } = await runStep({ hidden: "this" });
+  assert.deepEqual(failures, []);
+  assert.equal(passed, 4);
+  assert.deepEqual(game.settings.get("flight-plan", "barHidden"), { combatId: combat.id, seen: [] }, "put back as it was");
+});

@@ -29,6 +29,7 @@ import { ledger } from "./tokens.mjs";
 import { coachView } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { startAbility } from "./statblock.mjs";
+import { subject } from "./panel-state.mjs";
 
 /*
  * Bar steps click the installed bar, so a dry run leaves them out as not run (never as passed, B84) unless it was asked
@@ -238,6 +239,11 @@ export async function statblockStep(t, h) {
   const abilities = () => (hound ? coachView(hound, summaryFor(hound)).tree.abilities ?? [] : []);
   const breath = () => abilities().find(a => a.name === "Fire Breath") ?? null;
   const mine = () => Array.from(combat.combatants ?? []).filter(c => hound && c.tokenId === hound.id);
+  // What each action saw, for the expects and their messages (the kit reads a message with no argument).
+  const seen = { ready: null, attacks: null, plan: null, trace: [] };
+  const now = () => `${session ? `planning ${session.tokenDoc?.name}: goal ${session.goal}, choice ${session.choice}, card ${session.pick?.card}` : "not planning"}`
+    + `; bar about ${subject()?.name ?? "no one"}, bar hidden ${!!game.settings.get(MODULE_ID, "barHidden")}`;
+  const hidden = game.settings.get(MODULE_ID, "barHidden") ?? null;
   try {
     await t.check("Stat block: the Hell Hound's Fire Breath is its own button under Hurt enemies, plans itself, and shows when it recharges once used", {
       do: [
@@ -246,17 +252,23 @@ export async function statblockStep(t, h) {
           if (!game.settings.get(MODULE_ID, "enabled")) t.notRun("Flight Plan is switched off in this world");
           const source = await t.find2024("Actor", "Hell Hound");
           if (!source) t.notRun("no 2024 Hell Hound in dnd5e's compendiums");
+          await game.settings.set(MODULE_ID, "barHidden", null);
           const actor = await t.actor({ ...source.toObject(), name: "Test Hell Hound" });
           hound = await t.token(actor, { x: 0, y: 0 });
           await combat.createEmbeddedDocuments("Combatant", [{ tokenId: hound.id, sceneId: hound.parent.id, actorId: hound.actorId, initiative: 1 }]);
           // The GM's bar is about the Hell Hound: its turn, selected.
           await turnOf(hound);
           await selectToken(hound);
-          return { ready: breath() ? { ...breath() } : null, attacks: summaryFor(hound).multiattack?.n ?? null };
+          seen.ready = breath() ? { ...breath() } : null;
+          seen.attacks = summaryFor(hound).multiattack?.n ?? null;
+          return true;
         },
         async () => {
-          await startAbility(hound, { abilityGoal: breath()?.goal, choice: breath()?.choice, ability: "Fire Breath" });
-          return { goal: session?.goal ?? null, choice: session?.choice ?? null, card: session?.pick?.card ?? null };
+          seen.trace.push(`before: ${now()}`);
+          await startAbility(hound, { abilityGoal: seen.ready?.goal, choice: seen.ready?.choice, ability: "Fire Breath" });
+          seen.trace.push(`after: ${now()}`);
+          seen.plan = { goal: session?.goal ?? null, choice: session?.choice ?? null, card: session?.pick?.card ?? null };
+          return true;
         },
         async () => {
           await stopPlanning(true);
@@ -265,16 +277,18 @@ export async function statblockStep(t, h) {
         }
       ],
       expect: [
-        [r => r[0]?.ready?.goal === "spellDamage" && r[0].ready.group === "hurt" && r[0].ready.choice === "aoe" && !r[0].ready.spent
-          && r[0].ready.line2 === "Action, Recharge 5-6", r => `Fire Breath ready under Hurt enemies as an area, "Action, Recharge 5-6"; seen ${JSON.stringify(r[0]?.ready)}`],
-        [r => r[0]?.attacks === 2, r => `Multiattack counts two Bite attacks; seen ${r[0]?.attacks}`],
-        [r => r[1]?.goal === "spellDamage" && r[1].choice === "aoe" && r[1].card === "Fire Breath", r => `its button plans Fire Breath; seen ${JSON.stringify(r[1])}`],
+        [() => seen.ready?.goal === "spellDamage" && seen.ready.group === "hurt" && seen.ready.choice === "aoe" && !seen.ready.spent
+          && seen.ready.line2 === "Action, Recharge 5-6", () => `Fire Breath ready under Hurt enemies as an area, "Action, Recharge 5-6"; seen ${JSON.stringify(seen.ready)}`],
+        [() => seen.attacks === 2, () => `Multiattack counts two Bite attacks; seen ${seen.attacks}`],
+        [() => seen.plan?.goal === "spellDamage" && seen.plan.choice === "aoe" && seen.plan.card === "Fire Breath",
+          () => `its button plans Fire Breath; seen ${JSON.stringify(seen.plan)} (${seen.trace.join(" | ")})`],
         [() => breath()?.spent === true && breath()?.line2 === "Recharging: back on 5-6", () => `used up: kept, dimmed, says when it comes back; seen ${JSON.stringify(breath())}`]
       ]
     });
   } finally {
     await stopPlanning(true);
     if (mine().length) await combat.deleteEmbeddedDocuments("Combatant", mine().map(c => c.id));
+    if ((game.settings.get(MODULE_ID, "barHidden") ?? null) !== hidden) await game.settings.set(MODULE_ID, "barHidden", hidden);
     await fresh?.();
   }
 }
