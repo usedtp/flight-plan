@@ -59,6 +59,7 @@ test("PHB 2024 Object Armor Class and Object Hit Points tables; DMG 2024 Doors",
   assert.deepEqual(OC.objectStats({ door: "wooden" }), { name: "Wooden door", ac: 15, hp: 18, max: 18, threshold: 0, door: true });
   assert.deepEqual(Object.values(OC.DOORS).map(d => [d.ac, d.hp]), [[13, 4], [19, 72], [17, 40], [15, 18]]);
   assert.equal(OC.objectStats({ substance: "cheese", size: "small" }), null, "not in the table");
+  assert.equal(OC.objectStats({ substance: "stone", size: "large", threshold: 10 }).threshold, 10, "the GM's damage threshold is kept");
 });
 
 test("PHB: a natural 1 misses and a natural 20 hits, whatever the AC; else the total against the AC", () => {
@@ -80,6 +81,7 @@ test("PHB: Immunity to Poison and Psychic; Damage Threshold: under it nothing, a
 
 test("the GM marks a tile as a wooden door: the door wall under it is linked; Not an object clears it; a player cannot mark", async () => {
   const { tile, wall } = await room();
+  assert.deepEqual(await OB.markObject(tile, { kind: "wooden" }), tile.flags[MODULE].object, "markObject returns what it wrote");
   assert.deepEqual(tile.flags[MODULE].object, { name: "Wooden door", ac: 15, hp: 18, max: 18, threshold: 0, door: true, wall: wall.id });
   asPlayer();
   assert.equal(await OB.markObject(tile, { kind: "none" }), null);
@@ -125,8 +127,10 @@ test("planning: picking the door aims the attack at it and lights spots in the L
     assert.ok(x.spots.length > 0, "spots");
     for (const sp of x.spots) assert.ok(Math.max(Math.abs(sp.stand.x - 5), Math.abs(sp.stand.y - 2)) === 1, `next to the door: ${JSON.stringify(sp.stand)}`);
     assert.match(x.note, /a hit needs 15 or more/);
+    assert.equal(x.title, "Spots in reach, best first");
     P.setGoalChoice("Shortbow");
     P.setExplore("who", tile.id);
+    assert.equal(P.goalState().explore.title, "Spots in range with a clear line, best first");
     assert.ok(P.goalState().explore.spots.some(sp => Math.max(Math.abs(sp.stand.x - 5), Math.abs(sp.stand.y - 2)) > 1), "the Shortbow can stand back: the door's own wall does not block it");
   } finally { await P.stopPlanning(false); }
 });
@@ -155,6 +159,8 @@ test("the attack: the roll goes to the GM, who says Hit against AC 15; the damag
     assert.equal(tile.flags[MODULE].object.hp, 9);
     const hp = Array.from(globalThis.game.messages).at(-1);
     assert.match(hp.content, /9 damage, 9 of 18 HP left/);
+    await OB.onObjectDamage({ type: "objectDamage", tokenUuid: ft.uuid, messageId: card.id, parts: [{ value: 9, type: "slashing" }] });
+    assert.equal(tile.flags[MODULE].object.hp, 9, "the same card's damage applies once");
     assert.ok(hp.whisper.length > 0 && hp.whisper.every(id => globalThis.game.users.get(id).isGM), "the GM only");
   } finally { setLocalHandler(null); }
 });
@@ -164,7 +170,10 @@ test("a miss gets no damage button; a hit that brings the door to 0 destroys it 
   const activity = Array.from(Array.from(ft.actor.items).find(i => i.name === "Longsword").system.activities).find(a => a.type === "attack");
   await OB.onObjectAttack({ type: "objectAttack", tokenUuid: ft.uuid, tile: tile.id, total: 14, natural: 9, activity: activity.uuid });
   assert.match(Array.from(globalThis.game.messages).at(-1).content, /Miss \(AC 15\)/);
-  assert.doesNotMatch(Array.from(globalThis.game.messages).at(-1).content, /fp-object-damage/);
+  const miss = Array.from(globalThis.game.messages).at(-1);
+  assert.doesNotMatch(miss.content, /fp-object-damage/);
+  await OB.onObjectDamage({ type: "objectDamage", tokenUuid: ft.uuid, messageId: miss.id, parts: [{ value: 5, type: "slashing" }] });
+  assert.equal(tile.flags[MODULE].object.hp, 18, "no damage for a miss");
   await OB.onObjectAttack({ type: "objectAttack", tokenUuid: ft.uuid, tile: tile.id, total: 14, natural: 20, activity: activity.uuid });
   const card = Array.from(globalThis.game.messages).at(-1);
   assert.match(card.content, /Hit/, "a natural 20 hits");
@@ -226,4 +235,24 @@ test("a ranged attack at an object needs a clear line: no spot with a wall betwe
     assert.ok(spots.length > 0, "spots on the chest's side");
     assert.ok(!spots.some(sp => sp.stand.y < 4 && sp.stand.x <= 5), `no spot straight behind the wall from the chest: ${JSON.stringify(spots.map(sp => sp.stand))}`);
   } finally { await P.stopPlanning(false); }
+});
+
+test("the player is told when no GM is online to judge the attack, and not when one is", async () => {
+  const { ft, tile } = await room();
+  const activity = Array.from(Array.from(ft.actor.items).find(i => i.name === "Longsword").system.activities).find(a => a.type === "attack");
+  const { setObjectAim } = await import("../scripts/object-aim.mjs");
+  const { setLocalHandler } = await import("../scripts/gm-messages.mjs");
+  const roll = () => { setObjectAim(ft.uuid, tile.id); OB.onPreRollObject({ subject: activity }); OB.onRollObject([{ total: 17, dice: [{ results: [{ result: 12, active: true }] }] }], { subject: activity }); };
+  const warned = () => env.notes.filter(n => /no GM is online to say Hit or Miss/.test(n.message ?? n.text ?? n)).length;
+  setLocalHandler(() => null);
+  try {
+    roll();
+    assert.equal(warned(), 0, "the GM is here");
+  } finally { setLocalHandler(null); }
+  asPlayer();
+  globalThis.game.users.get("gm").active = false;
+  try {
+    roll();
+    assert.equal(warned(), 1);
+  } finally { globalThis.game.users.get("gm").active = true; }
 });
