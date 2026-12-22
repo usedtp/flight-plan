@@ -52,10 +52,10 @@ test("30.16 flee by the DMG 2024 Fight or Flight rule, Wisdom 7 or less waits fo
 });
 
 test("30.16 goal: Retreat when fleeing, a ready save feature on 2 or more, a Leader's ally feature, else Attack", () => {
-  assert.equal(N.suggestGoal({ style: "instinct", flee: true, special: { ready: true, best: 3 } }), "retreat");
-  assert.equal(N.suggestGoal({ style: "instinct", flee: false, special: { ready: true, best: 2 } }), "special");
-  assert.equal(N.suggestGoal({ style: "instinct", flee: false, special: { ready: true, best: 1 } }), "attack", "one target: not worth it");
-  assert.equal(N.suggestGoal({ style: "instinct", flee: false, special: { ready: false, best: 4 } }), "attack", "not recharged");
+  const breath = { name: "Fire Breath", goal: "spellDamage" };
+  assert.equal(N.suggestGoal({ style: "instinct", flee: true, ability: breath }), "retreat");
+  assert.equal(N.suggestGoal({ style: "instinct", flee: false, ability: breath }), "ability");
+  assert.equal(N.suggestGoal({ style: "instinct", flee: false, ability: null }), "attack", "no ability worth using");
   assert.equal(N.suggestGoal({ style: "leader", flee: false, allyRow: "row:Leadership" }), "row:Leadership");
   assert.equal(N.suggestGoal({ style: "leader", flee: true, allyRow: "row:Leadership" }), "retreat", "fleeing comes first, also for a Leader");
   assert.equal(N.suggestGoal({ style: "cunning", flee: false, allyRow: "row:Leadership" }), "attack", "only a Leader puts allies first");

@@ -12,7 +12,7 @@ const C = await import("../scripts/coach.mjs");
 const { summaryFor } = await import("../scripts/goal-scene.mjs");
 // Monsters: dnd5e's own 2024 compendium data from the test kit (SRD 5.2). Characters: the fixture (not in the compendiums).
 const PCS = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
-const MONSTERS = { wolf: "Wolf", hound: "Hell Hound", captain: "Bandit Captain", commander: "Hobgoblin Captain", zombie: "Zombie" };
+const MONSTERS = { wolf: "Wolf", hound: "Hell Hound", captain: "Bandit Captain", commander: "Hobgoblin Captain", zombie: "Zombie", mummy: "Mummy" };
 const FIX = new Proxy({}, { get: (_o, key) => (MONSTERS[key] ? dnd5e2024("monsters", MONSTERS[key]) : structuredClone(PCS[key])) });
 C.registerCoachSettings(() => {});
 
@@ -131,27 +131,52 @@ test("30.16 flee: a Bloodied wolf whose pack is mostly down, with no enemy down,
   assert.equal(v.line, "Pack style: Int 3, Wis 12, likely to flee (DMG), or DC 10 Wisdom save");
 });
 
-test("30.16 special: the Hell Hound's ready Fire Breath catching two enemies is suggested; one enemy is not worth it", () => {
+const breathArea = t => summaryFor(t).abilities.find(a => a.name === "Fire Breath").area;
+
+test("0.77.0 the Hell Hound's ready Fire Breath (15 ft Cone: 2 targets by the DMG table) catching two enemies is suggested on its own button", () => {
   const [hound] = fight([["hound", "hh", 2, 2], ["fighter", "ft", 3, 2], ["wizard", "wiz", 3, 3]]);
   const s = summaryFor(hound);
-  assert.deepEqual(s.special.map(x => x.name), ["Fire Breath"]);
-  assert.equal(N.specialBest(hound, s), 2);
-  assert.equal(view(hound).goal, "special");
+  assert.deepEqual(s.abilities.map(x => [x.name, x.goal, x.choice]), [["Fire Breath", "spellDamage", "aoe"]]);
+  assert.equal(N.areaBest(hound, breathArea(hound)), 2);
+  const v = view(hound);
+  assert.deepEqual([v.goal, v.ability, v.line], ["spellDamage", "Fire Breath", "Pack style: Int 6, Wis 13, catches 2"]);
+  assert.equal(N.goalMark(v, "spellDamage", "Fire Breath")?.cls, " fp-suggested", "the mark sits on the ability's button");
+  assert.equal(N.goalMark(v, "spellDamage"), null, "and not on a Spell damage goal button");
   hound.actor.items.find(i => i.name === "Fire Breath").system.uses.spent = 1;
-  assert.equal(view(hound).goal, "attack", "spent: not recharged");
+  assert.deepEqual([view(hound).goal, view(hound).ability], ["attack", undefined], "spent: not recharged");
 });
 
 test("30.16 special: an area placed at range is counted from where it lands, not from the creature", () => {
   const [hound] = fight([["hound", "hh", 0, 0], ["fighter", "ft", 20, 0], ["wizard", "wiz", 20, 1]]);
   const burst = [...hound.actor.items.find(i => i.name === "Fire Breath").system.activities][0];
   Object.assign(burst, { range: { units: "ft", value: 60 }, target: { template: { type: "sphere", size: "10" } } });
-  assert.equal(N.specialBest(hound, summaryFor(hound)), 2, "100 ft off: a move of 50 ft and a 60 ft range reach them");
+  assert.equal(N.areaBest(hound, breathArea(hound)), 2, "100 ft off: a move of 50 ft and a 60 ft range reach them");
 });
 
-test("30.16 special: with the wizard far off, the breath catches one and the Hell Hound attacks", () => {
+test("0.77.0 with the wizard far off, the breath catches one of two enemies and the Hell Hound attacks", () => {
   const [hound] = fight([["hound", "hh", 2, 2], ["fighter", "ft", 3, 2], ["wizard", "wiz", 15, 15]]);
-  assert.equal(N.specialBest(hound, summaryFor(hound)), 1);
+  assert.equal(N.areaBest(hound, breathArea(hound)), 1);
   assert.equal(view(hound).goal, "attack");
+});
+
+test("0.77.0 the breath counts every creature in the fight, also one the GM's own screen does not draw (the NPC's view, not the GM's)", () => {
+  const [hound, ft] = fight([["hound", "hh", 2, 2], ["fighter", "ft", 3, 2], ["wizard", "wiz", 3, 3]]);
+  assert.ok(ft.object, "the fighter is drawn on the canvas");
+  ft.object.isVisible = false;
+  assert.equal(N.areaBest(hound, breathArea(hound)), 2);
+});
+
+test("0.77.0 a Cunning Mummy aims Dreadful Glare (a Wisdom save) at the enemy with the lowest Wisdom save", () => {
+  // The zombie is 60 ft off: out of a melee reach after a 20 ft move, within Dreadful Glare's 60 ft.
+  const [mummy, wolf, zombie] = fight([["mummy", "mu", 2, 2], ["wolf", "w1", 3, 2, { disposition: 1 }], ["zombie", "z1", 14, 2, { disposition: 1 }]]);
+  // dnd5e prepares each save's total on the live actor; the compendium data has none (KIT-GAP: derived data).
+  wolf.actor.system.abilities.wis.save = { value: 3 };
+  zombie.actor.system.abilities.wis.save = { value: -2 };
+  env.setSetting("npcStyles", { [N.npcKind(mummy.actor)]: "cunning" });
+  assert.deepEqual(N.npcAim(mummy, "control", "Dreadful Glare"), { tokenId: "z1", reason: "lowest WIS save" });
+  assert.equal(N.npcAim(mummy, "control", null), null, "no ability picked: no target suggestion on Control");
+  assert.notEqual(N.npcAim(mummy, "attack", null)?.reason, "lowest WIS save", "its attacks aim as before");
+  env.setSetting("npcStyles", {});
 });
 
 test("30.15 leader: an ally feature makes a Leader; with no bar row for it the suggestion goes on to Attack", () => {
@@ -214,6 +239,7 @@ test("30.15 marks and menu: the style words open the menu without starting the g
   const menu = N.styleMenu(v);
   assert.deepEqual([...menu.matchAll(/data-style="(\w+)"/g)].map(m => m[1]), ["auto", "mindless", "instinct", "pack", "cunning", "leader"]);
   assert.match(menu, /class="fp-on" data-fp="npcstyle-pick" data-style="pack"/, "the style now is pressed");
+  assert.deepEqual([...menu.matchAll(/data-style="\w+">(\w+)</g)].map(m => m[1]), ["Auto", "Mindless", "Instinct", "Pack", "Cunning", "Leader"], "each style by its name");
 
   const picks = barOf(menu);
   N.wireNpc(picks, wolf, () => { redraws++; });

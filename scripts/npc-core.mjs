@@ -44,12 +44,28 @@ export function fleeCheck(state) {
   return state.frightened || routed;
 }
 
-/** The suggested goal id: "retreat", "special", an ally feature row id, or "attack". */
+/** The suggested goal id: "retreat", an ally feature row id, "ability" (pickAbility's pick), or "attack". */
 export function suggestGoal(state) {
   if (state.flee) return "retreat";
   if (state.style === "leader" && state.allyRow) return state.allyRow;
-  if (state.special?.ready && state.special.best >= 2) return "special";
+  if (state.ability) return "ability";
   return "attack";
+}
+
+/**
+ * 0.77.0: which of its own stat block abilities a monster uses instead of a plain Attack (the owner's tactics notes, from "The
+ * Monsters Know What They're Doing": a monster prefers its own feature, often one with a save, and holds a limited area
+ * until it catches enough; numbers from the 2024 DMG). candidates: { name, goal, choice, kind, area, caught, save, inMultiattack }.
+ * kind "uses" (per day or per rest) is never suggested: when to spend it is the GM's call. An area is worth it once it
+ * catches as many as the DMG Targets in Area of Effect table gives for its size, or every enemy present when fewer.
+ * Otherwise an ability with a save that is not already part of its Multiattack. Returns the pick or null.
+ */
+export function pickAbility(candidates = [], { enemies = 0, targetsFor = () => 2 } = {}) {
+  const usable = candidates.filter(c => c.kind !== "uses");
+  const areas = usable.filter(c => c.area && c.caught >= Math.max(1, Math.min(targetsFor(c.area), enemies)))
+    .sort((a, b) => b.caught - a.caught);
+  if (areas.length) return areas[0];
+  return usable.find(c => !c.area && c.save !== undefined && !c.inMultiattack) ?? null;
 }
 
 /** The nearest of a list; the first on a tie. */
@@ -85,6 +101,12 @@ export function suggestTarget(npc, enemies = []) {
       const said = `${mateOf(e).name} is next to it`;
       return pick(e, hasItem(npc.items, "pack tactics") ? `Pack Tactics: ${said} (Advantage)` : said);
     }
+  }
+  // 0.77.0: Int 12 or more aims a save at the enemy worst at that save (the owner's tactics notes: "plans", "sees weaknesses").
+  if ((npc.style === "cunning" || npc.style === "leader") && npc.save) {
+    const at = e => e.saves?.[npc.save] ?? Infinity;
+    const low = pool.reduce((best, e) => (at(e) < at(best) || (at(e) === at(best) && e.distance < best.distance) ? e : best));
+    if (at(low) !== Infinity) return pick(low, `lowest ${npc.save.toUpperCase()} save`);
   }
   if (npc.style === "cunning" || npc.style === "leader") {
     const lowestAc = Math.min(...pool.map(e => e.ac ?? Infinity));

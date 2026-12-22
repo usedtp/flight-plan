@@ -14,7 +14,10 @@ import { usesFor } from "./goals.mjs";
 import { areaCreatures } from "./aoe.mjs";
 import { aoeSpots } from "./area-core.mjs";
 import { level2, level3 } from "./goal-tree.mjs";
-import { FLEE_LINE, LEADER_NAMES, STYLES, fleeCheck, styleLine, styleOf, suggestGoal, suggestTarget } from "./npc-core.mjs";
+import { FLEE_LINE, LEADER_NAMES, STYLES, fleeCheck, pickAbility, styleLine, styleOf, suggestGoal, suggestTarget } from "./npc-core.mjs";
+import { areaTargets } from "./statblock-core.mjs";
+import { summaryFor } from "./goal-scene.mjs";
+import { session } from "./planner-state.mjs";
 
 const setting = (key, fallback) => { try { return game.settings.get(MODULE_ID, key) ?? fallback; } catch { return fallback; } };
 const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
@@ -76,26 +79,28 @@ export function fleeState(t, style, wis, combat = activeCombat(t.parent)) {
   };
 }
 
-/** The most enemies the NPC's best ready area feature catches from where it can stand this turn (aoe.mjs). */
-export function specialBest(t, summary) {
-  const names = new Set((summary.special ?? []).map(s => s.name));
+/** The most enemies one stat block area ability catches from where the NPC can stand this turn (aoe.mjs). */
+export function areaBest(t, area) {
   const size = canvas.grid.size;
   const pos = UsedtpLogger.doors.savedPosition(t);
-  const creatures = areaCreatures(t, { gm: true });
-  let best = 0;
-  for (const item of Array.from(t.actor.items ?? []).filter(i => names.has(i.name))) {
-    for (const a of list(item.system?.activities)) {
-      const tpl = a?.target?.template;
-      if (!Number(tpl?.size)) continue;
-      const spots = aoeSpots({
-        area: { type: tpl.type, size: Number(tpl.size), width: Number(tpl.width) || null }, self: a.range?.units === "self", range: Number(a.range?.value) || 0,
-        caster: { x: Math.round(pos.x / size), y: Math.round(pos.y / size), width: t.width, height: t.height },
-        speed: coachLeft(t).feet, creatures, allies: { mode: "max" }, limit: 1
-      });
-      best = Math.max(best, spots[0]?.enemies.length ?? 0);
-    }
-  }
-  return best;
+  const spots = aoeSpots({
+    area: { type: area.type, size: area.size, width: area.width }, self: area.self, range: area.range,
+    caster: { x: Math.round(pos.x / size), y: Math.round(pos.y / size), width: t.width, height: t.height },
+    speed: coachLeft(t).feet, creatures: areaCreatures(t, { gm: true }), allies: { mode: "max" }, limit: 1
+  });
+  return spots[0]?.enemies.length ?? 0;
+}
+
+/** 0.77.0: the stat block ability the NPC would use this turn (npc-core pickAbility), or null. Only abilities ready on the bar now. */
+export function abilityPick(t, summary, tree) {
+  const shown = new Set((tree?.abilities ?? []).filter(a => !a.spent).map(a => a.name));
+  const multi = new Set((summary.multiattack?.names ?? []).map(norm));
+  const candidates = (summary.abilities ?? []).filter(a => shown.has(a.name)).map(a => ({
+    ...a, inMultiattack: multi.has(norm(a.name)), caught: a.area ? areaBest(t, a.area) : 0
+  }));
+  const combat = activeCombat(t.parent);
+  const enemies = othersIn(t, combat).filter(e => isHostile(t.disposition, e.disposition) && !isDown(e.actor) && canSee(t, e) !== false).length;
+  return pickAbility(candidates, { enemies, targetsFor: areaTargets });
 }
 
 /** A Leader's goal row that holds its ally feature, when the bar still has it. */
@@ -116,10 +121,12 @@ export function npcView(t, summary, tree) {
   const facts = npcFacts(t);
   const style = styleOf(facts, setting("npcStyles", {}));
   const flee = fleeCheck(fleeState(t, style, facts.wis));
-  const special = inTree(tree, "special") ? { ready: true, best: specialBest(t, summary) } : { ready: false, best: 0 };
+  const ability = abilityPick(t, summary, tree);
   const allyRow = style === "leader" ? allyGoal(t, tree, summary) : null;
-  const goal = suggestGoal({ style, flee, special, allyRow });
-  const line = [styleLine(style, facts), goal === "retreat" ? FLEE_LINE : null].filter(Boolean).join(", ");
+  const goal = suggestGoal({ style, flee, ability, allyRow });
+  const caught = goal === "ability" && ability.area ? `catches ${ability.caught}` : null;
+  const line = [styleLine(style, facts), goal === "retreat" ? FLEE_LINE : null, caught].filter(Boolean).join(", ");
+  if (goal === "ability") return { kind: facts.kind, name: facts.name, style, line, goal: ability.goal, ability: ability.name, save: ability.save ?? null };
   return { kind: facts.kind, name: facts.name, style, line, goal: inTree(tree, goal) ? goal : null };
 }
 
@@ -145,30 +152,35 @@ export function enemyFacts(t, e, { combat, feet, reach }) {
     alone: !others.some(o => o.id !== e.id && sameSide(e, o) && !isDown(o.actor) && tokenDistance(o, e) <= 5),
     concentrating: conc ? String(conc.name).replace(/^concentrating:\s*/i, "") : null,
     ac: Number(e.actor.system?.attributes?.ac?.value) || 0,
+    saves: Object.fromEntries(Object.entries(e.actor.system?.abilities ?? {}).map(([k, a]) => [k, Number(a?.save?.value ?? a?.save) || 0])),
     npcAlliesNear: others.filter(o => o.id !== e.id && sameSide(t, o) && tokenDistance(o, e) <= 5).map(o => ({ name: o.name, incapacitated: isDown(o.actor) }))
   };
 }
 
 const AIM_GOALS = ["attack", "baAttack"];
 
-/** The suggested target on the Targets step of this goal: { tokenId, reason } or null. Only enemies the NPC sees, still up. */
-export function npcAim(t, goalId) {
-  if (!AIM_GOALS.includes(goalId) || !suggestsFor(t)) return null;
+/**
+ * The suggested target on the Targets step of this goal: { tokenId, reason } or null. Only enemies the NPC sees, still up.
+ * 0.77.0: also for a stat block ability with a save (card: the picked ability): a Cunning or Leader NPC aims at the worst save.
+ */
+export function npcAim(t, goalId, card = session?.pick?.card ?? null) {
+  const own = card ? (summaryFor(t).abilities ?? []).find(a => a.name === card && a.goal === goalId) : null;
+  if ((!AIM_GOALS.includes(goalId) && !own) || !suggestsFor(t)) return null;
   const combat = activeCombat(t.parent);
   const facts = npcFacts(t, combat);
   const style = styleOf(facts, setting("npcStyles", {}));
-  const ctx = { combat, feet: coachLeft(t).feet, reach: reachOf(t) };
+  const ctx = { combat, feet: coachLeft(t).feet, reach: own ? own.range || 5 : reachOf(t) };
   const enemies = othersIn(t, combat).filter(e => isHostile(t.disposition, e.disposition) && !isDown(e.actor) && canSee(t, e) !== false);
-  return suggestTarget({ style, wis: facts.wis, items: facts.items }, enemies.map(e => enemyFacts(t, e, ctx)));
+  return suggestTarget({ style, wis: facts.wis, items: facts.items, save: own?.save ?? null }, enemies.map(e => enemyFacts(t, e, ctx)));
 }
 
 /* ---- drawing ---- */
 
 const MARK = '<span class="fp-suggest" data-fp="suggest">suggested</span>';
 
-/** The goal row's mark and style words, when this is the suggested goal. */
-export function goalMark(view, goalId) {
-  if (!view?.goal || view.goal !== goalId) return null;
+/** The goal row's mark and style words, when this is the suggested goal; 0.77.0: or the suggested stat block ability's button. */
+export function goalMark(view, goalId, ability = null) {
+  if (!view?.goal || view.goal !== goalId || (view.ability ?? null) !== ability) return null;
   return { cls: " fp-suggested", mark: MARK, line: `<span class="fp-npcstyle" data-fp="npcstyle" role="button" tabindex="0" title="Change the style of every ${esc(view.name)}">${esc(view.line)}</span>` };
 }
 
