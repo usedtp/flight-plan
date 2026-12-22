@@ -20,6 +20,7 @@ import { enabled, esc, menus, pickerEntries, setDrawer, subject, TOGGLES } from 
 import { goalCards } from "./panel-cards.mjs";
 import { barItems } from "./panel-items.mjs";
 import { wireBar } from "./panel-wire.mjs";
+import { wireAbilities } from "./statblock.mjs";
 import { refreshView } from "./familiar-view.mjs";
 import { attackCount } from "./attacks.mjs";
 import { readiedBar } from "./ready-panel.mjs";
@@ -68,7 +69,7 @@ const drawPanel = () => log().guard("panel", () => {
     : r.label ? `<span class="fp-k">${esc(r.label)}</span>` : "");
   const goalHtml = i => {
     const marked = coach.hinted.has(i.goal);
-    const sug = goalMark(npc, i.goal, i.ability ?? null);
+    const sug = goalMark(npc, i.goal ?? i.abilityGoal, i.ability ?? null);
     const sub = [i.line2, marked ? "not used yet" : null].filter(Boolean).join(", ");
     const own = abilityLook(i); // 0.77.0: a monster's own stat block ability
     const title = own?.title ?? (i.grant ? `Use ${i.grant}.` : `Plan with this goal: ${i.label}. ${stepsFor(i.goal)[0]?.label ?? ""}`);
@@ -127,6 +128,7 @@ const drawPanel = () => log().guard("panel", () => {
   wireBar(el, { t, plan, allWaypoints, holds, rider, layout, status, left });
   wireTurn(el, t);
   wireNpc(el, t, () => drawPanel());
+  wireAbilities(el, t, layout);
   const bar = el;
   log().guard("creature card", () => fillCard(bar, t), { notify: false });
 }, { notify: false });

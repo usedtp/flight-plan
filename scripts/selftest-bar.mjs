@@ -28,7 +28,7 @@ import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs"
 import { ledger } from "./tokens.mjs";
 import { coachView } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
-import { startAbility } from "./panel-wire.mjs";
+import { startAbility } from "./statblock.mjs";
 
 /*
  * Bar steps click the installed bar, so a dry run leaves them out as not run (never as passed, B84) unless it was asked
@@ -255,7 +255,7 @@ export async function statblockStep(t, h) {
           return { ready: breath() ? { ...breath() } : null, attacks: summaryFor(hound).multiattack?.n ?? null };
         },
         async () => {
-          await startAbility(hound, { goal: breath()?.goal, choice: breath()?.choice, ability: "Fire Breath" });
+          await startAbility(hound, { abilityGoal: breath()?.goal, choice: breath()?.choice, ability: "Fire Breath" });
           return { goal: session?.goal ?? null, choice: session?.choice ?? null, card: session?.pick?.card ?? null };
         },
         async () => {

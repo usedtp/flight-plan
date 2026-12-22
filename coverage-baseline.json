@@ -147,6 +147,7 @@
   "scripts/spell-core.mjs": 100,
   "scripts/spells.mjs": 63,
   "scripts/statblock-core.mjs": 100,
+  "scripts/statblock.mjs": 100,
   "scripts/strike-core.mjs": 100,
   "scripts/strikes.mjs": 83,
   "scripts/surface.mjs": 44,

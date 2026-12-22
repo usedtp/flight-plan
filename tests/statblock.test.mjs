@@ -31,6 +31,18 @@ test("MM 2024: each ability is filed under the goal it serves, from its dnd5e da
   assert.ok(ability("Gorgon", "Petrifying Breath").tags.includes("control") && ability("Gorgon", "Petrifying Breath").tags.includes("debuff") === false);
 });
 
+test("an area is a template with a shape and a size; one cast from itself or at a range", () => {
+  const breath = () => structuredClone(items("Hell Hound").find(i => i.name === "Fire Breath"));
+  const own = S.abilityOf(breath()).area;
+  assert.deepEqual([own.type, own.size, own.self], ["cone", 15, true], "a breath comes from the creature");
+  const thrown = breath();
+  for (const a of Object.values(thrown.system.activities)) Object.assign(a, { range: { units: "ft", value: 60 }, target: { ...a.target, template: { type: "sphere", size: "10" } } });
+  assert.deepEqual([S.abilityOf(thrown).area.self, S.abilityOf(thrown).area.range], [false, 60], "placed 60 ft away");
+  const shapeOnly = breath();
+  for (const a of Object.values(shapeOnly.system.activities)) a.target.template = { type: "cone", size: "" };
+  assert.deepEqual([S.abilityOf(shapeOnly).scope, S.abilityOf(shapeOnly).area], ["single", undefined], "a shape with no size is no area to place");
+});
+
 test("MM 2024: what the bar already offers another way, or is no action on its turn, is not an ability button", () => {
   assert.equal(ability("Goblin Warrior", "Nimble Escape"), null, "Bonus Action Hide is on Stay safe");
   assert.equal(ability("Hell Hound", "Multiattack"), null, "Multiattack counts the Attack action");
@@ -106,7 +118,7 @@ test("used up: Fire Breath stays last in its row, dimmed with when it comes back
   const s = GT.summarise(actor);
   const items = GT.goalItems(GT.goalTree(s)).filter(i => i.place === "g-hurt");
   const last = items.at(-1);
-  assert.deepEqual([last.label, last.line2, last.spent, last.goal], ["Fire Breath", "Recharging: back on 5-6", true, undefined]);
+  assert.deepEqual([last.label, last.line2, last.spent, last.abilityGoal, last.goal], ["Fire Breath", "Recharging: back on 5-6", true, undefined, undefined]);
   assert.deepEqual(GT.abilityLook(last), { cls: " fp-ability fp-spent", disabled: true, title: "Fire Breath: Recharging: back on 5-6." });
   assert.deepEqual(GT.abilityLook({ ability: "Fire Breath", label: "Fire Breath" }), { cls: " fp-ability", disabled: false, title: "Plan with Fire Breath, from its stat block." });
   assert.equal(GT.abilityLook({ goal: "attack", label: "Attack" }), null, "other goal buttons look as before");
@@ -184,7 +196,7 @@ test("tactics: a Cunning or Leader monster aims a save at the enemy worst at it;
 test("the live step runs on real code and data: the Hell Hound's button plans Fire Breath, and used up it shows when it recharges", async () => {
   const P = await import("../scripts/planner.mjs");
   const { statblockStep } = await import("../scripts/selftest-bar.mjs");
-  await import("../scripts/panel-wire.mjs"); // the button's startAbility, which the step presses
+  // The step presses the button's own startAbility (statblock.mjs).
   const { registerDismissSetting } = await import("../scripts/dismiss.mjs");
   game.settings.register("flight-plan", "enabled", { scope: "world", config: true, type: Boolean, default: true });
   registerDismissSetting();
@@ -213,4 +225,26 @@ test("the live step runs on real code and data: the Hell Hound's button plans Fi
   assert.equal(P.isPlanning(), false, "planning stopped");
   assert.equal(Array.from(combat.combatants).length, 0, "its combatant removed");
   assert.equal(fresh, 1, "the fight put back as the other steps expect it");
+});
+
+test("the drawn bar's ability buttons are wired to plan with their ability; a used up one and the goal buttons are left to others", async () => {
+  const P = await import("../scripts/planner.mjs");
+  const { wireAbilities } = await import("../scripts/statblock.mjs");
+  const scene = env.gridScene();
+  env.plannerCanvas();
+  env.livePage(env.trackerHeader());
+  const combat = env.combatOn(scene);
+  game.user = game.users.get("gm");
+  const hound = env.token(scene, monster("Hell Hound"), { _id: "hound2", name: "Test Hell Hound" });
+  combat.join(hound); combat.turnOf(hound);
+  const button = fp => ({ fp, on: [], addEventListener(type, fn) { if (type === "click") this.on.push(fn); } });
+  const buttons = new Map();
+  const el = { querySelector: sel => { const fp = /data-fp=([\w-]+)/.exec(sel)?.[1]; if (!buttons.has(fp)) buttons.set(fp, button(fp)); return buttons.get(fp); } };
+  const items = GT.goalItems(GT.goalTree(GT.summarise(hound.actor)));
+  const used = { fp: "ability-9", ability: "Old Breath", spent: true, label: "Old Breath" };
+  wireAbilities(el, hound, { rows: [{ items: [...items, used] }] });
+  assert.deepEqual([...buttons.keys()], ["ability-0"], "only the ready ability; goal buttons are wired by panel-wire.mjs");
+  await buttons.get("ability-0").on[0]();
+  assert.deepEqual([P.session?.goal, P.session?.choice, P.session?.pick?.card], ["spellDamage", "aoe", "Fire Breath"]);
+  await P.stopPlanning(true);
 });

@@ -248,8 +248,8 @@ export function withMostUsed(tree, ids = []) {
 
 /** Bar items for the layout (one button per goal, placed in its group's row). */
 export const goalItems = tree => {
-  // A used up one has no goal: nothing to press until it comes back.
-  const abilities = (tree.abilities ?? []).map((a, i) => ({ fp: `ability-${i}`, ...(a.spent ? { spent: true } : { goal: a.goal, choice: a.choice }),
+  // Its goal is abilityGoal: statblock.mjs wires these buttons, panel-wire.mjs the goal buttons. A used up one has none.
+  const abilities = (tree.abilities ?? []).map((a, i) => ({ fp: `ability-${i}`, ...(a.spent ? { spent: true } : { abilityGoal: a.goal, choice: a.choice }),
     ability: a.name, label: a.name, line2: a.line2, group: a.group }));
   // 0.77.0: in each goal row, the monster's own abilities that are ready come first and those used up come last.
   const own = (g, spent) => abilities.filter(a => a.group === g.id && !!a.spent === spent).map(({ group, ...a }) => ({ ...a, place: `g-${g.id}` }));

@@ -57,16 +57,6 @@ async function startGoal(tokenDoc, goal) {
   return renderPanel();
 }
 
-/** 0.77.0: a stat block ability's own button: its goal, with the ability picked (level 2 its scope, level 3 the ability). */
-export async function startAbility(tokenDoc, { goal, choice, ability }) {
-  startPlanning(tokenDoc, () => renderPanel());
-  setGoal(goal);
-  setGoalChoice(choice);
-  if (goal !== "special") setGoalCard(ability);
-  record("goal", { token: tokenDoc.uuid, goal, ability, who: game.user.name });
-  return renderPanel();
-}
-
 /** Hide the bar. A path being planned is saved first. */
 export async function hideBar() {
   const combat = activeCombat();
@@ -152,7 +142,7 @@ export function wireBar(el, { t, plan, allWaypoints, holds, rider, layout, statu
   const on = (fp, fn) => el.querySelector(`[data-fp=${fp}]`)?.addEventListener("click", ev => log().guard(`panel.${fp}`, () => fn(ev)));
   on("dismiss", () => hideBar());
   for (const id of layout.toggles) on(id, () => { menus[id] = !menus[id]; return renderPanel(); });
-  for (const g of layout.rows.flatMap(r => r.items).filter(i => i.goal)) on(g.fp, () => (g.ability ? startAbility(t, g) : startGoal(t, g.goal)));
+  for (const g of layout.rows.flatMap(r => r.items).filter(i => i.goal)) on(g.fp, () => startGoal(t, g.goal));
   for (const b of el.querySelectorAll("[data-fp=wait]")) {
     b.addEventListener("click", () => log().guard("panel.wait", () => answerWaiting(b.dataset.msg, b.dataset.action)));
   }

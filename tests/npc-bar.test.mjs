@@ -167,7 +167,8 @@ test("0.77.0 the breath counts every creature in the fight, also one the GM's ow
 });
 
 test("0.77.0 a Cunning Mummy aims Dreadful Glare (a Wisdom save) at the enemy with the lowest Wisdom save", () => {
-  const [mummy, wolf, zombie] = fight([["mummy", "mu", 2, 2], ["wolf", "w1", 3, 2, { disposition: 1 }], ["zombie", "z1", 4, 4, { disposition: 1 }]]);
+  // The zombie is 60 ft off: out of a melee reach after a 20 ft move, within Dreadful Glare's 60 ft.
+  const [mummy, wolf, zombie] = fight([["mummy", "mu", 2, 2], ["wolf", "w1", 3, 2, { disposition: 1 }], ["zombie", "z1", 14, 2, { disposition: 1 }]]);
   // dnd5e prepares each save's total on the live actor; the compendium data has none (KIT-GAP: derived data).
   wolf.actor.system.abilities.wis.save = { value: 3 };
   zombie.actor.system.abilities.wis.save = { value: -2 };
@@ -238,6 +239,7 @@ test("30.15 marks and menu: the style words open the menu without starting the g
   const menu = N.styleMenu(v);
   assert.deepEqual([...menu.matchAll(/data-style="(\w+)"/g)].map(m => m[1]), ["auto", "mindless", "instinct", "pack", "cunning", "leader"]);
   assert.match(menu, /class="fp-on" data-fp="npcstyle-pick" data-style="pack"/, "the style now is pressed");
+  assert.deepEqual([...menu.matchAll(/data-style="\w+">(\w+)</g)].map(m => m[1]), ["Auto", "Mindless", "Instinct", "Pack", "Cunning", "Leader"], "each style by its name");
 
   const picks = barOf(menu);
   N.wireNpc(picks, wolf, () => { redraws++; });
