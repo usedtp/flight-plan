@@ -266,6 +266,11 @@ test("the hooks: one tile HUD button handler; a failing draw is logged, not show
   OB.registerObjectHooks();
   assert.equal(env.hookCount("renderTileHUD"), before + 1);
   assert.ok(isExplore("object"), "Attack an object works as the explore goals do (who, then spots)");
+  const { setObjectAim } = await import("../scripts/object-aim.mjs");
+  setObjectAim("Scene.x.Token.y", tile.id);
+  Hooks.callAll("deleteCombat", {});
+  await settle(3);
+  assert.equal(objectAimOf("Scene.x.Token.y"), null, "the fight's end forgets the object picked");
   const notes = env.notes.length;
   Hooks.callAll("renderTileHUD", { object: { document: tile } }, {});
   await settle(3);
