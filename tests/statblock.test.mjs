@@ -221,7 +221,7 @@ test("the live step runs on real code and data: the Hell Hound's button plans Fi
   let fresh = 0;
   await statblockStep(t, { combat, turnOf: async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; }, selectToken: async () => {}, view: () => {}, fresh: async () => { fresh++; } });
   assert.deepEqual(results.filter(([ok]) => !ok), [], JSON.stringify(results, null, 1));
-  assert.equal(results.length, 5);
+  assert.equal(results.length, 6);
   assert.equal(P.isPlanning(), false, "planning stopped");
   assert.equal(Array.from(combat.combatants).length, 0, "its combatant removed");
   assert.equal(fresh, 1, "the fight put back as the other steps expect it");
@@ -296,7 +296,10 @@ test("the one-check of 001a13f: a failed plan check said only \"state unreadable
   // Nobody's turn and nothing selected: the bar is about no one, so its draw ends the plan, and the plan check fails.
   const { failures, passed } = await runStep({ turn: false });
   assert.equal(passed, 4);
-  assert.equal(failures.length, 1, failures.join("\n"));
+  // Nobody's turn: no suggestion either (0.78.0), and it says what it saw.
+  assert.equal(failures.length, 2, failures.join("\n"));
+  assert.match(failures[0], /the GM's suggestion says Brute .*; seen null/, failures[0]);
+  failures.shift();
   assert.doesNotMatch(failures[0], /state unreadable/, failures[0]);
   assert.match(failures[0], /its button plans Fire Breath; seen \{"goal":null,"choice":null,"card":null\} \(before: not planning; bar about no one, bar hidden false; [^|]*turn of none[^|]*\| after: not planning; bar about no one/, failures[0]);
 });
@@ -304,13 +307,13 @@ test("the one-check of 001a13f: a failed plan check said only \"state unreadable
 test("the one-check of cccdc1e: with the table's own combat back on the tracker the bar was about no one; the step puts its combat back", async () => {
   const { failures, passed } = await runStep({ world: true });
   assert.deepEqual(failures, []);
-  assert.equal(passed, 5);
+  assert.equal(passed, 6);
 });
 
 test("the live step shows the bar for itself when this GM hid it, and hides it again after", async () => {
   const { failures, passed, combat } = await runStep({ hidden: "this" });
   assert.deepEqual(failures, []);
-  assert.equal(passed, 5);
+  assert.equal(passed, 6);
   assert.deepEqual(game.settings.get("flight-plan", "barHidden"), { combatId: combat.id, seen: [] }, "put back as it was");
 });
 
@@ -319,7 +322,7 @@ test("the full run of 0.77.0: the Hell Hound stayed on the map, so the reach rin
   const before = hounds();
   const { failures, passed, scene } = await runStep();
   assert.deepEqual(failures, []);
-  assert.equal(passed, 5);
+  assert.equal(passed, 6);
   const { hostilesOf } = await import("../scripts/tokens.mjs");
   const { reachRings } = await import("../scripts/reach.mjs");
   // The goal steps that ran next: the fighter and the goblin on the same scene.

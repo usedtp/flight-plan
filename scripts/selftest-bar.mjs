@@ -29,6 +29,7 @@ import { activeCombat, inCombat, ledger } from "./tokens.mjs";
 import { coachView } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
 import { startAbility } from "./statblock.mjs";
+import { npcView } from "./npc.mjs";
 import { subject } from "./panel-state.mjs";
 
 /*
@@ -240,7 +241,7 @@ export async function statblockStep(t, h) {
   const breath = () => abilities().find(a => a.name === "Fire Breath") ?? null;
   const mine = () => Array.from(combat.combatants ?? []).filter(c => hound && c.tokenId === hound.id);
   // What each action saw, for the expects and their messages (the kit reads a message with no argument).
-  const seen = { ready: null, attacks: null, plan: null, spent: null, trace: [] };
+  const seen = { ready: null, attacks: null, plan: null, spent: null, view: null, trace: [] };
   const now = () => `${session ? `planning ${session.tokenDoc?.name}: goal ${session.goal}, choice ${session.choice}, card ${session.pick?.card}` : "not planning"}`
     + `; bar about ${subject()?.name ?? "no one"}, bar hidden ${!!game.settings.get(MODULE_ID, "barHidden")}`
     // Why the bar is about no one (panel-state chosen): the scene, the combat it reads, its turn and the selection.
@@ -280,6 +281,9 @@ export async function statblockStep(t, h) {
           // The table's own combat can take the tracker back after a select (one-checks of 001a13f and cccdc1e: the bar
           // was about no one). game.combat is the tracker's combat: show the test combat again, as the moves do.
           view();
+          // 0.78.0: the GM's suggestion words on its turn (npc.mjs npcView): style, fighting style, motive, talking. Read after
+          // view(): with the table's own combat on the tracker there is no active combat and no suggestion.
+          seen.view = npcView(hound, summaryFor(hound), coachView(hound, summaryFor(hound)).tree)?.line ?? null;
           seen.trace.push(`before: ${now()}`);
           await startAbility(hound, { abilityGoal: seen.ready?.goal, choice: seen.ready?.choice, ability: "Fire Breath" });
           seen.trace.push(`after: ${now()}`);
@@ -302,6 +306,8 @@ export async function statblockStep(t, h) {
         [() => seen.ready?.goal === "spellDamage" && seen.ready.group === "hurt" && seen.ready.choice === "aoe" && !seen.ready.spent
           && seen.ready.line2 === "Action, Recharge 5-6", () => `Fire Breath ready under Hurt enemies as an area, "Action, Recharge 5-6"; seen ${JSON.stringify(seen.ready)}`],
         [() => seen.attacks === 2, () => `Multiattack counts two Bite attacks; seen ${seen.attacks}`],
+        [() => String(seen.view ?? "").endsWith("; Brute: closes in and trades blows; wants to spread corruption; may talk if outmatched"),
+          () => `the GM's suggestion says Brute (Str 17, Con 14), a fiend's motive and Wis 13 may talk; seen ${JSON.stringify(seen.view)}`],
         [() => seen.plan?.goal === "spellDamage" && seen.plan.choice === "aoe" && seen.plan.card === "Fire Breath",
           () => `its button plans Fire Breath; seen ${JSON.stringify(seen.plan)} (${seen.trace.join(" | ")})`],
         [() => seen.spent?.spent === true && seen.spent.line2 === "Recharging: back on 5-6", () => `used up: kept, dimmed, says when it comes back; seen ${JSON.stringify(seen.spent)}`],
