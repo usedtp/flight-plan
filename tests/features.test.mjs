@@ -692,7 +692,7 @@ await test("17b.3 Dash used on the sheet sends a sheet Dash with the Speed; Dise
 await test("B80: every feature file's calls sit in one t.feature that starts with the reset step", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../scripts/selftest.mjs", import.meta.url), "utf8");
-  const ids = ["movement", "reactions", "bar", "checks", "holds", "jumps", "teleports", "spells", "mounts", "walls", "mm"];
+  const ids = ["movement", "reactions", "bar", "checks", "holds", "jumps", "teleports", "spells", "mounts", "walls", "mm", "items"];
   const blocks = new Map([...src.matchAll(/^ {2}await t\.feature\("([^"]+)", async \(\) => \{\n([\s\S]*?)^ {2}\}\);$/gm)].map(m => [m[1], m[2]]));
   assert.deepEqual([...blocks.keys()].sort(), [...ids, "scenarios"].sort(), "one block per feature file, plus the scenario builds");
   assert.equal((src.match(/t\.feature\(/g) ?? []).length, ids.length + 1, "no second block for a feature");
@@ -926,7 +926,7 @@ async function suiteFeatures(only) {
   }
   return features;
 }
-const EVERY_RUN = ["bar", "spells", "jumps", "mm", "scenarios"];
+const EVERY_RUN = ["bar", "spells", "jumps", "mm", "items", "scenarios"];
 
 await test("B103: the rare list in the suite is the features marked rare in tests/features.json", async () => {
   const { readFileSync } = await import("node:fs");

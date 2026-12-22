@@ -38,6 +38,11 @@
     "node": ["tests/jump.test.mjs", "tests/leap.test.mjs"],
     "live": "jumps"
   },
+  "items": {
+    "files": ["scripts/selftest-items.mjs", "scripts/objects.mjs", "scripts/object-core.mjs", "scripts/object-aim.mjs", "scripts/cast-spells.mjs"],
+    "node": ["tests/objects.test.mjs", "tests/wand-areas.test.mjs", "tests/items-steps.test.mjs", "tests/items-dryrun.test.mjs"],
+    "live": "items"
+  },
   "mm": {
     "files": ["scripts/selftest-mm.mjs"],
     "node": ["tests/mm-spaces.test.mjs", "tests/mm-reach.test.mjs", "tests/mm-moves.test.mjs"],

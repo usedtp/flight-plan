@@ -26,6 +26,7 @@ import { featureAbilities, mastered, masteryAbilities } from "./abilities-core.m
 import { holds } from "./roll-options.mjs";
 import { ROLL_TRAITS } from "./roll-traits.mjs";
 import { baseName } from "./teleport-core.mjs";
+import { castSpell } from "./cast-spells.mjs";
 
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
@@ -50,6 +51,8 @@ const GOAL_LIST = [
   { id: "baAttack", label: "Bonus Action attack", group: "hurt", when: s => (s.bonusAttacks ?? []).length > 0 },
   { id: "spellDamage", label: "Spell damage", group: "hurt", when: s => has(s, "damage") },
   { id: "special", label: "Special action", group: "hurt", when: s => (s.special ?? []).length > 0 },
+  // PHB 2024 Breaking Objects: an object the GM marked on the map (objects.mjs), with a weapon in hand.
+  { id: "object", label: "Attack an object", group: "hurt", when: s => (s.objects ?? []).length > 0 && objectWeapons(s).length > 0 },
   { id: "grapple", label: "Grapple", group: "hinder", when: () => true },
   { id: "shove", label: "Shove", group: "hinder", when: () => true },
   { id: "control", label: "Control", group: "hinder", when: s => has(s, "control") },
@@ -374,8 +377,11 @@ const URGES = [["persuade", "Persuade", "Charisma (Persuasion), it must understa
   ["calm", "Calm a Beast or Monstrosity", "Wisdom (Animal Handling)", "ani"]];
 export const URGE_SKILLS = Object.fromEntries(URGES.map(u => [u[0], u[3]]));
 
+/** The weapons that can attack an object: the equipped ones (summarise's items of kind weapon). */
+const objectWeapons = s => (s.items ?? []).filter(i => i.kind === "weapon");
 function exploreRows(goal, s) {
   const creatures = s.creatures ?? [];
+  if (goal === "object") return objectWeapons(s).map(w => ({ id: w.name, label: w.name }));
   if (goal === "search") return Object.entries(SEARCH_SKILLS).filter(([id]) => creatures.length || (id !== "mind" && id !== "ailment"))
     .map(([id, k]) => ({ id, label: k.label, line2: `Wisdom (${k.name})` }));
   if (goal === "study") return [
@@ -448,12 +454,12 @@ const ROW_NOTES = {
 
 /** One spell as a card row. warning: what ends when this is cast (PHB line 523: casting a Concentration spell ends the last). */
 export function spellRow(spell, summary = {}) {
-  const when = spell.action ?? "Action";
+  const when = spell.action === "Magic action" ? "Action" : spell.action ?? "Action"; // a magic item's spell (castAreas)
   const warn = spell.concentration && summary.concentratingOn ? `${summary.concentratingOn} will end` : null;
   const effect = spell.effect || ROW_NOTES[String(spell.name).toLowerCase()];
   const choose = spell.chooses && !/you choose who/i.test(effect ?? "") ? "You choose who is affected" : null;
-  const line2 = [when, effect, spell.concentration ? "Concentration" : null, choose].filter(Boolean).join(", ");
-  return { name: spell.name, line2, when, item: false, concentration: !!spell.concentration, warning: warn };
+  const line2 = [spell.action ?? when, effect, spell.concentration ? "Concentration" : null, choose].filter(Boolean).join(", ");
+  return { name: spell.name, line2, when, item: !!spell.item, concentration: !!spell.concentration, warning: warn };
 }
 
 /** One magic item as a card row: blue outline; line 2 names the action and what is left. */
@@ -535,6 +541,7 @@ const STEPS = {
   utilize: choice => (choice === "signal" || choice === "anchor" ? [step("item", "Which item"), step("rest", "Rest of turn")]
     : [step("item", "Which item"), ...(choice === "bind" ? [step("who", "Who")] : []), step("spot", "Spot, best first"), ...PATH]),
   influence: () => [step("who", "Which creature"), step("ask", "What you ask"), step("check", "The check, if the DM says hesitant")],
+  object: () => [step("who", "Which object"), step("spot", "Spot in reach, best first"), ...PATH, step("check", "The attack")],
   dodge: () => [step("rest", "Rest of turn")],
   disengage: () => [...PATH],
   dash: () => [...PATH],
@@ -683,12 +690,8 @@ const arr = c => (Array.isArray(c) ? c : Array.from(c?.values?.() ?? c ?? []));
 const ACTION = { action: "Action", bonus: "Bonus Action", reaction: "Reaction" };
 const norm = s => String(s ?? "").trim().toLowerCase();
 
-/** A spell a "cast" activity names (a wand of Magic Missiles), when Foundry can read it without waiting. */
-function castSpell(activity) {
-  try { return typeof fromUuidSync === "function" && activity.spell?.uuid ? fromUuidSync(activity.spell.uuid) : null; } catch { return null; }
-}
-
-/** Tags from a spell or item's activities (damage, healing) and school (illusion). A "cast" activity counts as the spell it casts. */
+/** Tags from a spell or item's activities (damage, healing) and school (illusion). A "cast" activity counts as the spell it
+ * casts, except an area spell, which is its own AoE entry (castAreas). */
 function tagsOf(item, depth = 0) {
   const acts = arr(item.system?.activities);
   const tags = new Set();
@@ -697,8 +700,49 @@ function tagsOf(item, depth = 0) {
   if (item.system?.school === "ill") tags.add("illusion");
   const name = norm(item.name).replace(/\u2019/g, "'");
   for (const [tag, list] of Object.entries(BY_NAME)) if (item.type === "spell" && list.has(name)) tags.add(tag);
-  if (!depth) for (const a of acts.filter(x => x.type === "cast")) { const sp = castSpell(a); if (sp) tagsOf(sp, 1).forEach(t => tags.add(t)); }
+  if (!depth) for (const a of acts.filter(x => x.type === "cast")) { const sp = castSpell(a); if (sp && !areaOfCast(a, sp)) tagsOf(sp, 1).forEach(t => tags.add(t)); }
   return [...tags];
+}
+
+/** The area a cast activity's spell fills (the activity's own target when it overrides the spell's), or null. */
+function areaOfCast(activity, spell) {
+  const target = activity.target?.override ? activity.target : spell.system?.target;
+  const range = activity.range?.override ? activity.range : spell.system?.range;
+  const t = target?.template;
+  if (!t?.type || !Number(t.size)) return null;
+  return { type: t.type, size: Number(t.size) || null, width: Number(t.width) || null, self: range?.units === "self", range: Number(range?.value) || 0 };
+}
+
+/**
+ * Magic items that cast an area spell (Wand of Web, Necklace of Fireballs, Staff of Fire): one AoE entry per spell, named
+ * "Web (Wand of Web)", so the bar gives it the area spots it gives a spell. Only items the creature can use now: identified,
+ * and attuned when the item needs it (DMG 2024, Attunement).
+ */
+function castAreas(all) {
+  const usable = i => i.type !== "spell" && i.system?.identified !== false
+    && (i.system?.magicAvailable ?? (i.system?.attunement !== "required" || !!i.system?.attuned)) !== false;
+  const out = [];
+  for (const item of all.filter(usable)) {
+    const uses = item.system?.uses ?? {};
+    const charges = Number(uses.max) ? Number(uses.max) - Number(uses.spent ?? 0) : null;
+    for (const a of arr(item.system?.activities).filter(x => x.type === "cast")) {
+      const sp = castSpell(a);
+      const area = sp && areaOfCast(a, sp);
+      if (!area) continue;
+      const ignored = arr(a.spell?.properties);
+      const concentration = a.duration?.override ? !!a.duration.concentration : arr(sp.system?.properties).includes("concentration") && !ignored.includes("concentration");
+      const dc = a.spell?.challenge?.override ? Number(a.spell.challenge.save) || null : null;
+      const affects = sp.system?.target?.affects ?? {};
+      out.push({
+        name: `${sp.name} (${item.name})`, item: item.name, level: Number(a.spell?.level ?? sp.system?.level) || 0, tags: tagsOf(sp, 1),
+        range: area.range, scopes: ["aoe"], action: "Magic action", concentration, area,
+        effect: [charges !== null ? `${charges} charges left` : null, dc ? `DC ${dc}` : null].filter(Boolean).join(", "),
+        ...(affects.choice || /creatures? of your choice/i.test(sp.system?.description?.value ?? "") ? { chooses: true } : {}),
+        ...(arr(sp.system?.activities).some(x => x.type === "save") ? { save: true } : {})
+      });
+    }
+  }
+  return out;
 }
 const MAGIC_EQUIPMENT = ["wand", "rod", "staff"];
 
@@ -778,6 +822,7 @@ export function summarise(actor, ctx = {}) {
       ...(arr(sys.activities).some(a => a.type === "save") ? { save: true } : {})
     };
   });
+  spells.push(...castAreas(all));
   const magic = i => i.type === "consumable" || (i.type === "equipment" && MAGIC_EQUIPMENT.includes(i.system?.type?.value));
   const items = all.filter(i => magic(i) || (i.type === "weapon" && i.system?.equipped)).map(i => {
     const sys = i.system ?? {};
@@ -830,6 +875,7 @@ export function summarise(actor, ctx = {}) {
     creatures: ctx.creatures ?? [], illusions: ctx.illusions ?? [], inMaze: !!ctx.inMaze, doorNear: !!ctx.doorNear,
     downAlly: !!ctx.downAlly, choiceAllies: !!ctx.choiceAllies, canReady: !!ctx.canReady,
     gear: all.some(i => ["consumable", "loot", "tool", "equipment"].includes(i.type)),
+    objects: ctx.objects ?? [],
     objectNear: !!ctx.objectNear, mount: ctx.mount ?? { near: false, mounted: false }, hazard: !!ctx.hazard, allyConditions: ctx.allyConditions ?? [],
     allies: ctx.allies ?? [], helper: ctx.helper ?? null,
     speeds: speedsOf(actor), athlete: features.some(n => norm(n) === "athlete"),

@@ -8,13 +8,14 @@ import { MODULE_ID, record, sendToGM } from "./movement-log.mjs";
 import { handlers, markAllowed, notifyOwners, postCard } from "./cards.mjs";
 import { checkHandlers, postCheckCard } from "./checks.mjs";
 import { gridFeet, label, remainingFor } from "./tokens.mjs";
+import { useOf } from "./goal-core.mjs";
 import { bodyOf, sceneFor } from "./away.mjs";
 import { doorSquare } from "./goal-scene.mjs";
 import { nearSpots, searchSpots, slowSpots } from "./explore-core.mjs";
 import { attitudeMode, INFLUENCE_SKILLS, INFLUENCE_WAIT, influenceDc, waitLeft, waitText } from "./mounts-core.mjs";
 import { bindTargets, GEAR_CHECKS, LORE_SKILLS, SEARCH_SKILLS, studySkill, URGE_SKILLS } from "./goal-tree.mjs";
 
-export const isExplore = goal => ["search", "study", "utilize", "influence"].includes(goal);
+export const isExplore = goal => ["search", "study", "utilize", "influence", "object"].includes(goal);
 export const freshExplore = () => ({ who: null, spot: null });
 
 const ATTITUDES = { friendly: "Friendly", indifferent: "Indifferent", hostile: "Hostile" };
@@ -103,6 +104,29 @@ function utilize(tokenDoc, info, summary, picks) {
   if (info.choice === "signal") info.note = "Take the Utilize action where you are.";
 }
 
+/**
+ * Attack an object (PHB 2024 Breaking Objects): which object, then squares within the weapon's reach, or its normal
+ * range with a clear line. The attack roll is checked against the object's AC (objects.mjs).
+ */
+function attackObject(tokenDoc, info, summary, picks) {
+  const chosen = whoStep(info, summary.objects ?? [], o => o.line2, picks.who);
+  if (!chosen) return;
+  const item = Array.from(tokenDoc?.actor?.items ?? []).find(i => i.name === info.choice);
+  const use = item ? useOf(item) : null;
+  const melee = !use || use.melee;
+  const within = melee ? use?.reach ?? 5 : use.normal ?? 5;
+  info.title = melee ? "Spots in reach, best first" : "Spots in range with a clear line, best first";
+  info.note = `Attack it with ${info.choice}: a hit needs ${chosen.ac} or more, and Flight Plan checks the roll. No creature targeted.`;
+  const target = { x: chosen.x, y: chosen.y, width: chosen.width, height: chosen.height, name: chosen.name };
+  // A clear line to any side of the object's space, just inside it: a door's own wall runs through its middle.
+  const size = canvas.grid.size;
+  const walls = (canvas.walls?.placeables?.length ?? 0) > 0;
+  const box = { x0: target.x * size + 1, y0: target.y * size + 1, x1: (target.x + target.width) * size - 1, y1: (target.y + target.height) * size - 1 };
+  const sides = [{ x: box.x0, y: (box.y0 + box.y1) / 2 }, { x: box.x1, y: (box.y0 + box.y1) / 2 }, { x: (box.x0 + box.x1) / 2, y: box.y0 }, { x: (box.x0 + box.x1) / 2, y: box.y1 }];
+  const clear = sp => !walls || sides.some(p => !CONFIG.Canvas.polygonBackends.sight.testCollision({ x: (sp.stand.x + 0.5) * size, y: (sp.stand.y + 0.5) * size }, p, { type: "sight", mode: "any" }));
+  spotsFor(tokenDoc, info, base => nearSpots({ ...base, target, within, limit: 50 }).filter(sp => melee || clear(sp)).slice(0, 5));
+}
+
 function influence(info, summary, picks) {
   const calm = info.choice === "calm";
   const list = (summary.creatures ?? []).filter(c => !calm || ["beast", "monstrosity"].includes(c.type));
@@ -123,6 +147,7 @@ export function exploreInfo(tokenDoc, goal, choice, picks, summary) {
   if (goal === "study") study(info, summary, picks);
   if (goal === "utilize") utilize(tokenDoc, info, summary, picks);
   if (goal === "influence") influence(info, summary, picks);
+  if (goal === "object") attackObject(tokenDoc, info, summary, picks);
   info.shown = picks.spot === null ? null : info.spots[picks.spot] ?? null;
   return info;
 }

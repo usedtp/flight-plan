@@ -185,7 +185,10 @@ export function barItems(t) {
     if (warn.text) status = `${warn.text} ${status}`;
     else if (warn.why && s?.preview?.some(p => p?.marks?.length)) status = `No Opportunity Attacks: ${warn.why}. ${status}`;
     if (session.note) status = `Note for the GM: ${session.note}. ${status}`;
-    if ((session.area && session.aoe.spot !== null) || ((session.held || (session.aid && session.goal !== "summon")) && session.lit?.length)) status = `Click the lit square to stand there, then Apply. ${status}`;
+    // A spot on your own square adds no path point (backlog: Wand of Web): say so, and ask for no click.
+    const stay = session.area && session.aoe.spot !== null && session.area.shown && !session.area.shown.moved;
+    if (stay) status = `Stay where you are and use ${session.area.spell.name}. ${status}`;
+    else if ((session.area && session.aoe.spot !== null) || ((session.held || (session.aid && session.goal !== "summon")) && session.lit?.length)) status = `Click the lit square to stand there, then Apply. ${status}`;
     if (bringable()) addButton("bring", "fa-solid fa-people-arrows", "Bring", "Take willing creatures along.");
     if (placing()) status = `Click where ${placing()} lands (within the allowed distance). ${status}`;
     if (endSquare()) addButton("setpoint", "fa-solid fa-location-dot", "Set waypoint", "Lock the end square (or click it again). The next click goes on from it.");

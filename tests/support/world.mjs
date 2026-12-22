@@ -4,7 +4,7 @@
 //   const env = flightWorld();                        // GM "gm" signed in, player "p1"
 //   const scene = env.gridScene();                    // on the canvas, 100 px squares of 5 ft
 //   const pc = env.mover(scene, { id: "pc", x: 0 });  // a TokenDocument that walks the grid
-import { installWorld, OWNERSHIP } from "usedtp-logger/test-kit";
+import { dnd5e2024, installWorld, OWNERSHIP } from "usedtp-logger/test-kit";
 
 export { OWNERSHIP };
 export const GRID = 100;
@@ -347,6 +347,87 @@ export function flightWorld(o = {}) {
     u.setFlag = async (scope, key, value) => { u.flags[scope] = { ...u.flags[scope], [key]: value }; return u; };
     u.unsetFlag = async (scope, key) => { delete u.flags[scope]?.[key]; return u; };
   }
+
+  // KIT-GAP: Foundry's wall collision test (CONFIG.Canvas.polygonBackends move and sight testCollision) on a scene's walls:
+  // a closed door or a wall blocks a straight line that crosses it.
+  env.wallCollisions = scene => {
+    const cross = (a, b, c, d) => {
+      const o = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+      return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
+    };
+    const test = (from, to) => Array.from(scene.walls ?? []).some(w => !(w.door && w.ds === 1)
+      && cross(from, to, { x: w.c[0], y: w.c[1] }, { x: w.c[2], y: w.c[3] }));
+    globalThis.CONFIG.Canvas = { ...globalThis.CONFIG.Canvas,
+      polygonBackends: { ...globalThis.CONFIG.Canvas?.polygonBackends, move: { testCollision: test }, sight: { testCollision: test } } };
+  };
+
+  // KIT-GAP: items made on an actor get live activities, and an attack activity rolls as dnd5e 6.1.2 does for the hooks:
+  // dnd5e.preRollAttackV2 (config.subject), then dnd5e.rollAttackV2 (rolls, { subject }); rollDamage gives rolls with
+  // options.type. The d20 follows CONFIG.Dice.randomUniform as Foundry's dice do. bonus: the attack's modifier.
+  env.dnd5eRolls = ({ bonus = 5, damage = 7, type = "slashing" } = {}) => {
+    const live = item => {
+      env.liveActivities(item);
+      for (const a of Array.from(item.system?.activities ?? [])) {
+        a.rollAttack ??= async () => {
+          const config = { subject: a };
+          globalThis.Hooks.call("dnd5e.preRollAttackV2", config, {}, {});
+          const d20 = Math.ceil((1 - (globalThis.CONFIG.Dice.randomUniform?.() ?? Math.random())) * 20);
+          const roll = { total: d20 + bonus, dice: [{ results: [{ result: d20, active: true }] }] };
+          globalThis.Hooks.callAll("dnd5e.rollAttackV2", [roll], { subject: a });
+          return [roll];
+        };
+        a.damageCalls = [];
+        a.rollDamage ??= async (config, dialog) => { a.damageCalls.push([config, dialog]); return [{ total: damage, options: { type } }]; };
+      }
+    };
+    globalThis.Hooks.on("createItem", live);
+    return live;
+  };
+
+  // KIT-GAP: Foundry v14's game.settings.get throws for a setting no module registered; the kit gives undefined.
+  // env.strictSettings() turns the throw on and returns the undo.
+  env.strictSettings = () => {
+    const get = g.settings.get;
+    g.settings.get = (m, k) => { if (!g.settings.settings.has(`${m}.${k}`)) throw new Error(`"${m}.${k}" is not a registered game setting`); return get.call(g.settings, m, k); };
+    return () => { g.settings.get = get; };
+  };
+
+  // KIT-GAP: the movement log's entries as the GM's browser would save them: flush() with Foundry's file picker standing in.
+  env.flushLog = async () => {
+    const ML = await import("../../scripts/movement-log.mjs");
+    const FP = globalThis.foundry.applications.apps.FilePicker.implementation;
+    const saved = { up: FP.uploadPersistent, browse: FP.browse, mk: FP.createDirectory };
+    const entries = [];
+    FP.browse = async () => ({ files: [] });
+    FP.createDirectory = async () => ({});
+    FP.uploadPersistent = async (id, path, file) => { entries.push(...JSON.parse(await file.text()).entries); return { path: `${path}/${file.name}` }; };
+    try { await ML.flush(); } finally { Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse, createDirectory: saved.mk }); }
+    return entries;
+  };
+
+  // KIT-GAP: dnd5e's 2024 spell compendium, as Foundry v14 reads it. Until a spell is loaded, fromUuidSync on its uuid
+  // gives the index entry (no system data); fromUuid loads it. loaded: true for a pack already read.
+  env.spellPack = (names, { loaded = true } = {}) => {
+    const pack = g.packs.get("dnd5e.spells24") ?? env.pack("dnd5e.spells24", { docs: [] });
+    const Cls = globalThis.Item;
+    for (const n of names) {
+      const doc = env.liveActivities(new Cls(dnd5e2024("spells", n)));
+      Object.defineProperty(doc, "pack", { value: "dnd5e.spells24", enumerable: false, configurable: true });
+      pack.contents.set(doc.id, doc);
+    }
+    const ready = new Set(loaded ? names.map(n => dnd5e2024("spells", n)._id) : []);
+    pack.loadedIds = ready;
+    pack.get = id => { const d = pack.contents.get(id); return !d ? undefined : ready.has(id) ? d : { _id: d.id, name: d.name, type: d.type, uuid: d.uuid }; };
+    const fromUuid = globalThis.fromUuid;
+    if (!fromUuid.spellPack) {
+      globalThis.fromUuid = Object.assign(async uuid => {
+        const m = /^Compendium\.dnd5e\.spells24\.Item\.(.+)$/.exec(String(uuid));
+        if (m) g.packs.get("dnd5e.spells24")?.loadedIds?.add(m[1]);
+        return fromUuid(uuid);
+      }, { spellPack: true });
+    }
+    return pack;
+  };
 
   return env;
 }

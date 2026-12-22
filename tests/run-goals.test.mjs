@@ -193,7 +193,7 @@ await test("goal-tree.mjs summarise: one summary from plain actor data (conditio
   assert.equal(wand.action, "Magic action");
   assert.equal(wand.charges, 5, "7 charges, 2 spent");
   assert.deepEqual(wand.tags, [], "the cast spell cannot be read here: no tag, so no row until B60 reads it");
-  globalThis.fromUuidSync = () => ({ system: { activities: [{ type: "save", damage: { parts: [{}] } }] } });
+  globalThis.fromUuidSync = () => ({ system: { target: {}, activities: [{ type: "save", damage: { parts: [{}] } }] } }); // a spell always has a target field (0.76.0 reads only full spells, not index entries)
   try { assert.deepEqual(GT.summarise(actor, {}).items.find(i => i.name === "Wand of Magic Missiles").tags, ["damage"], "when Foundry can read the spell it casts, its tags count (a compendium uuid may give only an index entry live: checked in the self-test)"); } finally { delete globalThis.fromUuidSync; }
 });
 
