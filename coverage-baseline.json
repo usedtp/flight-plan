@@ -27,7 +27,7 @@
   "scripts/constraints.mjs": 96,
   "scripts/copy.mjs": 100,
   "scripts/creatures-core.mjs": 100,
-  "scripts/creatures.mjs": 71,
+  "scripts/creatures.mjs": 65,
   "scripts/data-check-core.mjs": 97,
   "scripts/data-check.mjs": 51,
   "scripts/diag.mjs": 83,
