@@ -64,6 +64,7 @@ test("PHB 2024 Object Armor Class and Object Hit Points tables; DMG 2024 Doors",
 });
 
 test("PHB: a natural 1 misses and a natural 20 hits, whatever the AC; else the total against the AC", () => {
+  assert.equal(OC.objectLine({ ac: 15, hp: 9, max: 18, threshold: 0 }), "AC 15, 18 HP", "by default the player's line: no damage done");
   assert.equal(OC.hitsObject({ total: 15, natural: 10, ac: 15 }), true);
   assert.equal(OC.hitsObject({ total: 14, natural: 10, ac: 15 }), false);
   assert.equal(OC.hitsObject({ total: 30, natural: 1, ac: 15 }), false);
@@ -213,6 +214,7 @@ test("the GM's tile HUD button opens the form, and the form's picks mark the til
   env.dialogAnswers.push({ kind: "object", name: "Iron chest", substance: "iron", size: "small", fragile: false, threshold: 0 });
   await added[0].on.click({ preventDefault() {} });
   assert.match(env.dialogs.at(-1).options.content, /Now: Wooden door, AC 15, 18 of 18 HP/);
+  assert.equal(env.dialogs.at(-1).options.rejectClose, false, "closing the form is no error");
   for (const on of ['value="wood" selected', 'value="medium" selected', 'value="object" selected']) assert.ok(env.dialogs.at(-1).options.content.includes(on), `the form opens with ${on}`);
   assert.equal((env.dialogs.at(-1).options.content.match(/ selected/g) ?? []).length, 3, "one choice picked in each list");
   assert.deepEqual(tile.flags[MODULE].object, { name: "Iron chest", ac: 19, hp: 10, max: 10, threshold: 0, door: false, wall: null });

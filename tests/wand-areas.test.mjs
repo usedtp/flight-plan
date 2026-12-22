@@ -25,7 +25,7 @@ const { barItems } = await import("../scripts/panel-items.mjs");
 const PCS = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
 
 const WEB = "Web (Wand of Web)";
-env.spellPack(["Web", "Fireball", "Burning Hands", "Wall of Fire", "Slow", "Stinking Cloud", "Lightning Bolt"]);
+env.spellPack(["Web", "Fireball", "Burning Hands", "Wall of Fire", "Slow", "Stinking Cloud", "Lightning Bolt", "Magic Missile"]);
 
 /** The 2024 wizard holding real 2024 magic items, attuned unless told; goblins in a combat on the wizard's turn. */
 function wizard(names = ["Wand of Web"], { attuned = true, goblins = [[5, 2], [6, 2]] } = {}) {
@@ -164,4 +164,11 @@ test("a spell that could not be loaded is tried again on the next draw", async (
   await settle(5);
   assert.equal(castSpell(activity)?.name, "Web", "loaded on the second try");
   pack.contents.delete(doc.id);
+});
+
+test("Wand of Magic Missiles: a spell with no area still makes the wand a single-target damage item", () => {
+  const { wz } = wizard(["Wand of Magic Missiles"]);
+  const s = GT.summarise(wz.actor);
+  assert.deepEqual(s.items.find(i => i.name === "Wand of Magic Missiles")?.tags, ["damage"]);
+  assert.ok(!s.spells.some(x => /Wand of Magic Missiles/.test(x.name)), "no AoE entry");
 });
