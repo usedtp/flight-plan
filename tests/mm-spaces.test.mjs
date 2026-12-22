@@ -336,3 +336,33 @@ test("0.81.0 walkWalls: ice or snow lasts until the next wall, like Difficult Te
   assert.deepEqual(WC.walkWalls(4, gap, { through: () => ({ difficult: false }) }).ground, [null, null, null, null], "squeezed through: normal ground beyond");
   assert.deepEqual([WC.GROUND.ice, WC.GROUND.gap], ["Ice or snow (Difficult Terrain; Ice Walk crosses it freely)", "Narrow gap (only Amorphous squeezes through)"]);
 });
+
+test("Halted (Sentinel): a halted Guard's walk is priced to stop where it stands", async () => {
+  const scene = env.gridScene();
+  const guard = monster(scene, "Guard");
+  guard.actor.statuses = new Set(["fphalted"]); // as the Halted effect gives it (strikes.mjs)
+  const p = P.pricePlan(guard, [at(2)]);
+  assert.equal(p.end, 0, JSON.stringify({ end: p.end, why: p.why }));
+  // Inside Spirit Guardians the Speed is read from the area, not from what is left: Halted still stops it where it stands.
+  game.settings.register(MODULE, "movementEffects", { scope: "world", config: false, type: Boolean, default: true });
+  const cleric = monster(scene, "Priest", { x: 3, y: 2, disposition: 1 });
+  await cleric.setFlag(MODULE, "aura", { id: "spirit-guardians", excluded: [] });
+  const slowed = P.pricePlan(guard, [at(2)]);
+  assert.deepEqual([slowed.end, slowed.why], [0, "Halted (Sentinel)"]);
+});
+
+test("the GM's wall window: closing it is no error and saves nothing; the window names the side it is reached from", async () => {
+  const scene = env.gridScene();
+  env.plannerCanvas();
+  const w = wall(scene, 2);
+  const guard = monster(scene, "Guard");
+  game.user = game.users.get("gm");
+  env.dialogAnswer = null;
+  await W.openWallWindow(guard, w.id, west);
+  const shown = env.dialogs.at(-1).options;
+  assert.equal(shown.rejectClose, false, "closed with the X: no error");
+  assert.equal(scene.walls.get(w.id).getFlag(MODULE, "ground"), undefined, "nothing saved");
+  assert.ok(shown.content.includes(`from the <b>${WC.sideName(across(2), west)}</b> side`), shown.content);
+  assert.equal(WC.sideName(across(2), west), "west");
+  assert.equal(WC.sideName([0, 0, GRID, 0], WC.sideOf([0, 0, GRID, 0], { x: 50, y: -50 })), "north");
+});
