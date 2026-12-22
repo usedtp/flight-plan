@@ -27,6 +27,7 @@ const { summaryFor, objectsOn } = await import("../scripts/goal-scene.mjs");
 const GT = await import("../scripts/goal-tree.mjs");
 const P = await import("../scripts/planner.mjs");
 const { knownTypes, mayAct } = await import("../scripts/gm-messages.mjs");
+const { isExplore } = await import("../scripts/explore.mjs");
 const PCS = JSON.parse(readFileSync(new URL("./fixtures/npc-2024.json", import.meta.url), "utf8"));
 
 /** A fighter with a Longsword and a Shortbow, on its turn, and a wooden door tile 3 squares east over a door wall. */
@@ -255,4 +256,17 @@ test("the player is told when no GM is online to judge the attack, and not when 
     roll();
     assert.equal(warned(), 1);
   } finally { globalThis.game.users.get("gm").active = true; }
+});
+
+test("the hooks: one tile HUD button handler; a failing draw is logged, not shown to the GM as a notice", async () => {
+  const { tile } = await room();
+  const before = env.hookCount("renderTileHUD");
+  OB.registerObjectHooks();
+  assert.equal(env.hookCount("renderTileHUD"), before + 1);
+  assert.ok(isExplore("object"), "Attack an object works as the explore goals do (who, then spots)");
+  const notes = env.notes.length;
+  Hooks.callAll("renderTileHUD", { object: { document: tile } }, {});
+  await settle(3);
+  assert.equal(env.notes.length, notes, "no notice");
+  assert.ok(env.errors().some(([msg]) => msg === "renderTileHUD"), `logged: ${JSON.stringify(env.errors())}`);
 });

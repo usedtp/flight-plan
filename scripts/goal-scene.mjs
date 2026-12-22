@@ -138,8 +138,8 @@ function exploreFacts(tokenDoc) {
     illusions: read("illusions", () => [...new Set(Array.from(tokenDoc.parent?.regions ?? []).map(r => (r.flags?.dnd5e?.item ? fromUuidSync(r.flags.dnd5e.item) : null))
       .filter(i => i?.system?.school === "ill").map(i => i.name))], []),
     inMaze: read("the effects", () => Array.from(tokenDoc.actor?.effects ?? []).some(e => !e.disabled && lower(e.name).includes("maze")), false),
-    doorNear: read("doors", () => !!doorSquare(tokenDoc), false),
-    objects: read("objects", () => objectsOn(tokenDoc.parent, { gm }), [])
+    objects: read("objects", () => objectsOn(tokenDoc.parent, { gm }), []),
+    doorNear: read("doors", () => !!doorSquare(tokenDoc), false)
   };
 }
 

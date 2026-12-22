@@ -875,7 +875,8 @@ export function summarise(actor, ctx = {}) {
     creatures: ctx.creatures ?? [], illusions: ctx.illusions ?? [], inMaze: !!ctx.inMaze, doorNear: !!ctx.doorNear,
     downAlly: !!ctx.downAlly, choiceAllies: !!ctx.choiceAllies, canReady: !!ctx.canReady,
     gear: all.some(i => ["consumable", "loot", "tool", "equipment"].includes(i.type)),
-    objectNear: !!ctx.objectNear, objects: ctx.objects ?? [], mount: ctx.mount ?? { near: false, mounted: false }, hazard: !!ctx.hazard, allyConditions: ctx.allyConditions ?? [],
+    objects: ctx.objects ?? [],
+    objectNear: !!ctx.objectNear, mount: ctx.mount ?? { near: false, mounted: false }, hazard: !!ctx.hazard, allyConditions: ctx.allyConditions ?? [],
     allies: ctx.allies ?? [], helper: ctx.helper ?? null,
     speeds: speedsOf(actor), athlete: features.some(n => norm(n) === "athlete"),
     teleports: ctx.teleports ?? [], water: !!ctx.water, climbable: !!ctx.climbable, holds: ctx.holds ?? []
