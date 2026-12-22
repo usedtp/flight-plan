@@ -436,9 +436,9 @@ test("the Legendary Actions live step runs on real code and data: Fiery Rays wit
     }
   };
   const turnOf = async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; };
-  await legendaryStep(t, { combat, ft, turnOf, view: () => {} });
+  await legendaryStep(t, { SQ: 100, combat, ft, turnOf, view: () => {} });
   assert.deepEqual(failures, []);
-  assert.equal(passed, 4);
+  assert.equal(passed, 5);
   assert.equal(dragons(), before, "its actor is gone");
   assert.ok(!Array.from(scene.tokens).some(x => x.name === "Adult Red Dragon"), "its token is gone");
 });
@@ -473,11 +473,11 @@ test("the Legendary Actions live step, with the table's own combat taking the tr
   env.trackerShows(combat);
   const view = () => { if (game.combat?.id !== combat.id) ui.combat.initialize({ combat, render: false }); };
   const turnOf = async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; ui.combat.initialize({ combat: theirs, render: false }); };
-  await legendaryStep(t, { combat, ft, turnOf, view });
+  await legendaryStep(t, { SQ: 100, combat, ft, turnOf, view });
   game.combats.delete(theirs.id);
   env.trackerShows(null);
   assert.deepEqual(failures, []);
-  assert.equal(passed, 4);
+  assert.equal(passed, 5);
   assert.equal(dragons(), before, "its actor is gone");
   assert.ok(!Array.from(scene.tokens).some(x => x.name === "Adult Red Dragon"), "its token is gone");
 });
@@ -516,8 +516,61 @@ test("the Light Sensitivity live step runs on real code and 2024 Cloaker data, w
     await lightStep(t, { SQ: 100, combat, ft, turnOf, view });
   } finally { game.combats.delete(theirs.id); env.trackerShows(null); env.light(); }
   assert.deepEqual(failures, []);
-  assert.equal(passed, 5);
+  assert.equal(passed, 6);
   assert.equal(scene.environment.globalLight.enabled, true, "the daylight is back on");
   assert.equal(Array.from(scene.lights ?? []).length, 0, "its light is gone");
   assert.ok(!Array.from(game.actors).some(a => /^Test (Cloaker|Lit|Dark)$/.test(a.name)), "its actors are gone");
+});
+
+// Mick's full run of 0.81.0: 237 passed, 11 failed, every failure after the Legendary Actions and Light Sensitivity steps
+// in the bar feature, and all of them the fighter acting Prone (Drop prone gone, Stand up shown, moves costing double).
+// Cause: the Huge dragon was made on square 0,0, over the fighter's square 2,2; turnOf moves the turn on with
+// combat.nextTurn, the fighter's turn ended inside the dragon's space, and Flight Plan made it Prone (spaces.mjs
+// onTurnEndSpaces), as it should. This runs both steps with the live run's squares and its turn ends.
+test("the full run of 0.81.0: the Legendary Actions and Light Sensitivity steps leave no creature in another's space, so nobody ends a turn Prone", async () => {
+  const { legendaryStep, lightStep } = await import("../scripts/selftest-bar.mjs");
+  const { onTurnEndSpaces } = await import("../scripts/spaces.mjs");
+  for (const key of ["enabled", "creatureSpaces"]) game.settings.register("flight-plan", key, { scope: "world", config: true, type: Boolean, default: true });
+  const scene = env.gridScene();
+  scene.environment = { globalLight: { enabled: true } };
+  env.sceneLights(scene);
+  env.plannerCanvas();
+  env.livePage(env.trackerHeader());
+  const combat = env.combatOn(scene);
+  game.user = game.users.get("gm");
+  // The live run's tokens: the fighter on 2,2, the goblin on 10,8, the ally parked on 13,0.
+  const ft = env.mover(scene, { id: "fighterFR", name: "Test Fighter", x: 200, y: 200 });
+  const gt = env.mover(scene, { id: "goblinFR", name: "Test Goblin", x: 1000, y: 800, disposition: -1, owner: false });
+  env.mover(scene, { id: "allyFR", name: "Test Ally", x: 1300, y: 0 });
+  combat.join(ft); combat.join(gt);
+  const failures = [];
+  let passed = 0;
+  const t = {
+    notRun: reason => { throw new Error(`not run: ${reason}`); },
+    find2024: async (doc, name) => (doc === "Actor" ? { toObject: () => dnd5e2024("monsters", name) } : null),
+    actor: async data => { const { _id, ...rest } = data; const a = env.actor(rest); for (const it of a.items) env.liveActivities(it); return a; },
+    // As t.token does in Foundry: the token takes its size from the actor's prototype (the dragon is Huge, 3 by 3).
+    token: async (actor, at) => env.covers(env.token(scene, actor, { _id: `fr-${Math.random()}`, name: actor.name, disposition: actor.prototypeToken?.disposition ?? 0,
+      width: actor.prototypeToken?.width ?? 1, height: actor.prototypeToken?.height ?? 1, ...at })),
+    until: async (fn, message) => { for (let i = 0; i < 20; i++) { if (fn()) return; await env.settle?.(); } failures.push(`timed out waiting for ${message()}`); },
+    check: async (name, { do: actions, expect }) => {
+      for (const a of actions) await a();
+      for (const [fn, message] of expect) { if (fn()) passed++; else failures.push(message()); }
+    }
+  };
+  // As the live turnOf: each turn passed on ends that creature's turn (features.mjs runs onTurnEndSpaces for it).
+  const turnOf = async tk => {
+    const ending = Array.from(combat.combatants).find(c => c.id === combat.current?.combatantId)?.token;
+    if (ending && ending.id !== tk.id) await onTurnEndSpaces(ending);
+    combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round };
+  };
+  await turnOf(ft);
+  try {
+    await legendaryStep(t, { SQ: 100, combat, ft, turnOf, view: () => {} });
+    await lightStep(t, { SQ: 100, combat, ft, turnOf, view: () => {} });
+  } finally { env.light(); }
+  assert.equal(ft.actor.statuses.has("prone"), false, "the fighter is not Prone");
+  assert.equal(gt.actor.statuses.has("prone"), false, "the goblin is not Prone");
+  assert.deepEqual(failures, []);
+  assert.equal(passed, 11);
 });

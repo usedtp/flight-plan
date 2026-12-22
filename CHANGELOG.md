@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.81.1
+- Fix: in the live run of 0.81.0, 11 self-test steps after the new Legendary Actions and Light Sensitivity steps failed, all with the test fighter acting Prone (no Drop prone button, Stand up shown, a 10 ft move costing 20 ft, too few squares lit for the goals). The Legendary Actions step made its Huge test dragon on the corner squares, over the fighter's square; moving the turn on ended the fighter's turn inside the dragon's space, and Flight Plan made it Prone, as the rules say. Flight Plan itself was not at fault, and nothing changes at the table. Both steps now make their creatures on squares nobody stands on, and each checks the fighter is not left Prone. A Node test runs both steps with the live run's squares, token sizes and turn ends, and saw the fighter Prone before the fix. (why: hand-built test data)
+
 ## 0.81.0
 - Two more 2024 Monster Manual movement traits in the move pricing, through the GM's answer about what is beyond a wall (Crossing walls), which now offers two more kinds of ground. "Ice or snow": Difficult Terrain, but Ice Walk (the White Dragons) crosses it at no extra cost. "Narrow gap": a wall that stops every creature except one with Amorphous (the Black Pudding, Gray Ooze, Ochre Jelly and Shadow), which squeezes through at no extra cost. Earth Glide and Tunneler already burrowed through a wall the GM called earth or stone (0.68.0). Players see the same prices on their own moves; nothing else changes for them.
 
