@@ -172,3 +172,8 @@ test("Wand of Magic Missiles: a spell with no area still makes the wand a single
   assert.deepEqual(s.items.find(i => i.name === "Wand of Magic Missiles")?.tags, ["damage"]);
   assert.ok(!s.spells.some(x => /Wand of Magic Missiles/.test(x.name)), "no AoE entry");
 });
+
+test("an index entry with activities but no target is not taken for the spell", async () => {
+  const { castSpell } = await import("../scripts/cast-spells.mjs");
+  assert.equal(castSpell({ cachedSpell: { name: "Web", system: { activities: [] } } }), null);
+});
