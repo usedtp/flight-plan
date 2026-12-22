@@ -191,6 +191,6 @@ export function summaryFor(tokenDoc) {
   } catch (err) { log().warn("goal-scene: could not read the Reaction", { message: err.message }); }
   let between = false;
   try { between = betweenTurns(tokenDoc, combat); } catch (err) { log().warn("goal-scene: could not read Legendary Actions", { message: err.message }); }
-  return withTagTeam(tokenDoc, summarise(tokenDoc.actor, { canReady, between, mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), ...who, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
-    allies: allies.map(t => ({ id: t.id, name: t.name })) }));
+  return withTagTeam(tokenDoc, summarise(tokenDoc.actor, { canReady, mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), ...who, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
+    allies: allies.map(t => ({ id: t.id, name: t.name })), between }));
 }

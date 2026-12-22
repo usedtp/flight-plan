@@ -274,3 +274,11 @@ test("0.79.0 between its turns the 2024 Adult Red Dragon's bar offers its Legend
   assert.equal(C.coachLeft(dragon).legendary, undefined, "its own turn: a normal turn");
   assert.deepEqual(C.coachView(dragon, summaryFor(dragon)).tree.abilities.filter(a => a.when === "Legendary"), [], "none on its own turn");
 });
+
+test("0.79.0 a legendary monster that is not in the fight gets no Legendary Actions on another creature's turn", () => {
+  const [ft] = fight([["fighter", "ft", 2, 2]]);
+  const dragon = env.mover(scene, { id: "drg", x: 5 * GRID, y: 2 * GRID, disposition: -1, owner: false, name: "Adult Red Dragon", actor: { ...FIX.dragon, _id: "a-drg" } });
+  dragon.actor.system.resources.legact = { max: 3, spent: 0, value: 3 };
+  combat.turnOf(ft);
+  assert.equal(C.coachLeft(dragon).legendary, undefined);
+});

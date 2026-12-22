@@ -375,6 +375,22 @@ test("MM 2024 Legendary Actions: each is filed under its goal, a cast by the spe
   assert.deepEqual(S.abilitiesOf(m.items).map(a => a.when).filter(w => w === "Legendary"), [], "never on its own turn's list");
 });
 
+test("MM 2024 Legendary Actions: Command is a special order with no damage, Pounce hurts enemies and is no longer a buff", () => {
+  const m = dnd5e2024("monsters", "Adult Red Dragon");
+  const rows = Object.fromEntries(S.legendariesOf(m.items, { max: 3 }).map(a => [a.name, [a.goal, a.tags]]));
+  assert.deepEqual(rows["Commanding Presence: Command"], ["special", []]);
+  assert.deepEqual(rows["Pounce"], ["spellDamage", ["damage"]]);
+  assert.deepEqual(rows["Fiery Rays: Scorching Ray"], ["spellDamage", ["damage"]]);
+});
+
+test("MM 2024 Legendary Actions: an action with no cost written costs one use", () => {
+  const m = structuredClone(dnd5e2024("monsters", "Adult Red Dragon"));
+  const pounce = m.items.find(i => i.name === "Pounce");
+  for (const a of Object.values(pounce.system.activities)) if (a.activation?.type === "legendary") a.activation.value = null;
+  const row = S.legendariesOf(m.items, { max: 3, spent: 3 }).find(a => a.name === "Pounce");
+  assert.deepEqual([row.cost, row.limit.ready], [1, false]);
+});
+
 test("between its turns, a legendary monster's bar offers only its Legendary Actions and Reactions, with their uses", () => {
   const d = monster("Adult Red Dragon");
   d.system.resources.legact = { max: 3, spent: 0, value: 3 };
