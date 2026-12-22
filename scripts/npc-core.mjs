@@ -93,7 +93,8 @@ export function suggestTarget(npc, enemies = []) {
     const lone = pool.filter(e => e.alone);
     if (lone.length) return pick(nearestOf(lone), "alone");
   }
-  if (npc.style === "pack") {
+  // 0.78.0: Pack Tactics acts whatever style the GM set (an Advantage it always has).
+  if (npc.style === "pack" || hasItem(npc.items, "pack tactics")) {
     const mateOf = e => (e.npcAlliesNear ?? []).find(a => !a.incapacitated);
     const near = pool.filter(mateOf);
     if (near.length) {
@@ -140,11 +141,38 @@ export function motiveOf(type) {
   return MOTIVES[norm(type)] ?? null;
 }
 
-/** 0.78.0: what Wisdom says about talking (the owner's tactics notes, p10): 12 or more may talk if outmatched; 14 or more fights only when sure to win. */
-export function talkLine(wis) {
-  if (wis >= 14) return "fights only when sure to win, or forced; may bargain, bully or bluff";
-  if (wis >= 12) return "may talk if outmatched";
+/**
+ * Can it speak? dnd5e's languages ({ value, custom, communication }): a language, telepathy, or words that are not
+ * "understands X but can't speak" (Hell Hound).
+ */
+export function speaks(languages = {}) {
+  if ((languages.value ?? []).length) return true;
+  if (Number(languages.communication?.telepathy?.value) > 0) return true;
+  const custom = String(languages.custom ?? "").trim();
+  return !!custom && !/can['\u2019]?t speak|cannot speak/i.test(custom);
+}
+
+/**
+ * 0.78.0: what Wisdom says about talking (the owner's tactics notes, p10): 12 or more may talk if outmatched; 14 or more fights
+ * only when sure to win, and may bargain, bully or bluff. A creature with no voice backs off instead of talking.
+ */
+export function talkLine(wis, voice = true) {
+  if (wis >= 14) return voice ? "fights only when sure to win, or forced; may bargain, bully or bluff" : "fights only when sure to win, or forced";
+  if (wis >= 12) return voice ? "may talk if outmatched" : "backs off if outmatched";
   return null;
+}
+
+/** 0.78.0: its own traits that give it Advantage on attacks (2024 MM), named on the line with what the creature does about them. */
+const EDGES = {
+  "pack tactics": "Pack Tactics: goes for an enemy an ally is next to (Advantage)",
+  "blood frenzy": "Blood Frenzy: goes for an enemy already hurt (Advantage)",
+  "bloodied fury": "Bloodied Fury: fights harder once Bloodied (Advantage)",
+  "bloodied frenzy": "Bloodied Frenzy: fights harder once Bloodied (Advantage)"
+};
+
+/** The edge lines for its item names, in stat block order. */
+export function edgeLines(items = []) {
+  return items.map(norm).filter(n => EDGES[n]).map(n => EDGES[n]);
 }
 
 /**

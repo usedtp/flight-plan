@@ -306,8 +306,8 @@ export async function statblockStep(t, h) {
         [() => seen.ready?.goal === "spellDamage" && seen.ready.group === "hurt" && seen.ready.choice === "aoe" && !seen.ready.spent
           && seen.ready.line2 === "Action, Recharge 5-6", () => `Fire Breath ready under Hurt enemies as an area, "Action, Recharge 5-6"; seen ${JSON.stringify(seen.ready)}`],
         [() => seen.attacks === 2, () => `Multiattack counts two Bite attacks; seen ${seen.attacks}`],
-        [() => String(seen.view ?? "").endsWith("; Brute: closes in and trades blows; wants to spread corruption; may talk if outmatched"),
-          () => `the GM's suggestion says Brute (Str 17, Con 14), a fiend's motive and Wis 13 may talk; seen ${JSON.stringify(seen.view)}`],
+        [() => String(seen.view ?? "").endsWith("; Brute: closes in and trades blows; Pack Tactics: goes for an enemy an ally is next to (Advantage); wants to spread corruption; backs off if outmatched"),
+          () => `the GM's suggestion says Brute (Str 17, Con 14), its Pack Tactics, a fiend's motive, and Wis 13 with no voice backs off; seen ${JSON.stringify(seen.view)}`],
         [() => seen.plan?.goal === "spellDamage" && seen.plan.choice === "aoe" && seen.plan.card === "Fire Breath",
           () => `its button plans Fire Breath; seen ${JSON.stringify(seen.plan)} (${seen.trace.join(" | ")})`],
         [() => seen.spent?.spent === true && seen.spent.line2 === "Recharging: back on 5-6", () => `used up: kept, dimmed, says when it comes back; seen ${JSON.stringify(seen.spent)}`],

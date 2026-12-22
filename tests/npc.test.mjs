@@ -153,3 +153,34 @@ test("0.78.0 fighting style from Strength, Dexterity and Constitution on real 20
   assert.equal(N.fightingStyle(), "cautious", "no scores");
   for (const id of ["shock", "skirmisher", "sniper", "brute", "cautious"]) assert.match(N.FIGHTING[id], /^[A-Z][a-z ]+: /, id);
 });
+
+// Mick's review of 0.78.0 before release: a Wolf's line left out Pack Tactics, and a Wolf and a Hell Hound (which cannot speak)
+// were said to "may talk". Read from the real 2024 stat blocks.
+const factsOf = name => { const m = dnd5e2024("monsters", name); return { items: m.items.map(i => i.name), wis: m.system.abilities.wis.value, languages: m.system.traits.languages }; };
+
+test("0.78.0 talking needs a voice: a Wolf (no languages) and a Hell Hound (understands Infernal but can't speak) back off instead; a Mage or Lich may talk", () => {
+  const talk = name => { const f = factsOf(name); return N.talkLine(f.wis, N.speaks(f.languages)); };
+  assert.equal(N.speaks(factsOf("Wolf").languages), false);
+  assert.equal(N.speaks(factsOf("Hell Hound").languages), false, "Understands Infernal but can't speak");
+  assert.equal(N.speaks(factsOf("Mage").languages), true);
+  assert.equal(N.speaks({ value: [], custom: "", communication: { telepathy: { value: 60, units: "ft" } } }), true, "telepathy counts");
+  assert.equal(talk("Wolf"), "backs off if outmatched", "Wis 12, no voice");
+  assert.equal(talk("Hell Hound"), "backs off if outmatched", "Wis 13, no voice");
+  assert.equal(talk("Mage"), "may talk if outmatched", "Wis 12, Common");
+  assert.equal(talk("Lich"), "fights only when sure to win, or forced; may bargain, bully or bluff", "Wis 14, all languages");
+  assert.equal(N.talkLine(14, false), "fights only when sure to win, or forced", "Wis 14 with no voice cannot bargain");
+});
+
+test("0.78.0 a trait that gives Advantage is named on the line: Pack Tactics on a Wolf, Bloodied Fury on a Boar", () => {
+  assert.deepEqual(N.edgeLines(factsOf("Wolf").items), ["Pack Tactics: goes for an enemy an ally is next to (Advantage)"]);
+  assert.deepEqual(N.edgeLines(factsOf("Boar").items), ["Bloodied Fury: fights harder once Bloodied (Advantage)"]);
+  assert.deepEqual(N.edgeLines(factsOf("Ogre").items), []);
+});
+
+test("0.78.0 Pack Tactics picks the target an ally is next to whatever style the GM set", () => {
+  const items = factsOf("Wolf").items;
+  const far = enemy("Far", { distance: 5 });
+  const mobbed = enemy("Mobbed", { distance: 10, npcAlliesNear: [{ name: "Wolf 2", incapacitated: false }] });
+  const aim = N.suggestTarget({ style: "cunning", wis: 12, items }, [far, mobbed]);
+  assert.deepEqual(aim, { tokenId: "mobbed", reason: "Pack Tactics: Wolf 2 is next to it (Advantage)" });
+});
