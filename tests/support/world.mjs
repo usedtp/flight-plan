@@ -384,6 +384,27 @@ export function flightWorld(o = {}) {
     return live;
   };
 
+  // KIT-GAP: Foundry v14's game.settings.get throws for a setting no module registered; the kit gives undefined.
+  // env.strictSettings() turns the throw on and returns the undo.
+  env.strictSettings = () => {
+    const get = g.settings.get;
+    g.settings.get = (m, k) => { if (!g.settings.settings.has(`${m}.${k}`)) throw new Error(`"${m}.${k}" is not a registered game setting`); return get.call(g.settings, m, k); };
+    return () => { g.settings.get = get; };
+  };
+
+  // KIT-GAP: the movement log's entries as the GM's browser would save them: flush() with Foundry's file picker standing in.
+  env.flushLog = async () => {
+    const ML = await import("../../scripts/movement-log.mjs");
+    const FP = globalThis.foundry.applications.apps.FilePicker.implementation;
+    const saved = { up: FP.uploadPersistent, browse: FP.browse, mk: FP.createDirectory };
+    const entries = [];
+    FP.browse = async () => ({ files: [] });
+    FP.createDirectory = async () => ({});
+    FP.uploadPersistent = async (id, path, file) => { entries.push(...JSON.parse(await file.text()).entries); return { path: `${path}/${file.name}` }; };
+    try { await ML.flush(); } finally { Object.assign(FP, { uploadPersistent: saved.up, browse: saved.browse, createDirectory: saved.mk }); }
+    return entries;
+  };
+
   // KIT-GAP: dnd5e's 2024 spell compendium, as Foundry v14 reads it. Until a spell is loaded, fromUuidSync on its uuid
   // gives the index entry (no system data); fromUuid loads it. loaded: true for a pack already read.
   env.spellPack = (names, { loaded = true } = {}) => {
