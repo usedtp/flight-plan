@@ -131,6 +131,8 @@ test("30.16 flee: a Bloodied wolf whose pack is mostly down, with no enemy down,
   w3.actor.system.attributes.hp.value = 0;
   const s = N.fleeState(wolf, "pack", 12);
   assert.deepEqual([s.hurt, s.alliesDown, s.alliesTotal, s.enemiesDown, s.frightened], ["Bloodied", 2, 3, 0, false]);
+  assert.ok(s.items.includes("Pack Tactics"), "its stat block items, for the traits that fight on");
+  assert.equal(N.fleeState(w2, "pack", 12).hurt, "Down", "a monster at 0 is Down, never Dying (no death saves)");
   const v = view(wolf);
   assert.equal(v.goal, "retreat");
   assert.equal(v.line, "Pack style: Int 3, Wis 12, likely to flee (DMG), or DC 10 Wisdom save; Shock attacker: strikes hard and fast, often from hiding; Pack Tactics: goes for an enemy an ally is next to (Advantage); wants food and its territory; backs off if outmatched");
