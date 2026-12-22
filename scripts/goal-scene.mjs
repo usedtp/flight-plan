@@ -4,7 +4,7 @@
  */
 import { log } from "./diag.mjs";
 import { MODULE_ID } from "./movement-log.mjs";
-import { activeCombat, isTurnOf, tokenDistance } from "./tokens.mjs";
+import { betweenTurns, activeCombat, isTurnOf, tokenDistance } from "./tokens.mjs";
 import { reactionUsed } from "./reaction.mjs";
 import { cantReact } from "./blocks.mjs";
 import { featureMovesOn } from "./spells.mjs";
@@ -189,6 +189,8 @@ export function summaryFor(tokenDoc) {
   try {
     canReady = featureMovesOn() && canReadyNow({ combat: !!combat, ownTurn: !!combat && isTurnOf(tokenDoc), reactionUsed: reactionUsed(tokenDoc), cantReact: cantReact(tokenDoc) });
   } catch (err) { log().warn("goal-scene: could not read the Reaction", { message: err.message }); }
-  return withTagTeam(tokenDoc, summarise(tokenDoc.actor, { canReady, mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), ...who, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
+  let between = false;
+  try { between = betweenTurns(tokenDoc, combat); } catch (err) { log().warn("goal-scene: could not read Legendary Actions", { message: err.message }); }
+  return withTagTeam(tokenDoc, summarise(tokenDoc.actor, { canReady, between, mount, hazard: inHazard(tokenDoc), allyConditions, objectNear: false, downAlly, choiceAllies: choiceAllies(), ...who, ...awayFacts(tokenDoc), ...exploreFacts(tokenDoc),
     allies: allies.map(t => ({ id: t.id, name: t.name })) }));
 }

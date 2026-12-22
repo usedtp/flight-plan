@@ -27,7 +27,7 @@ import { holds } from "./roll-options.mjs";
 import { ROLL_TRAITS } from "./roll-traits.mjs";
 import { baseName } from "./teleport-core.mjs";
 import { castSpell } from "./cast-spells.mjs";
-import { abilitiesOf, limitOf, multiattackOf } from "./statblock-core.mjs";
+import { abilitiesOf, legendariesOf, limitOf, multiattackOf } from "./statblock-core.mjs";
 
 /** Groups in drawing order (18.1). */
 export const GROUPS = [
@@ -825,7 +825,8 @@ function spellcastingUse(spell, all) {
  */
 function statblockOf(actor, all, ctx) {
   if (!monsterOwn(actor)) return { spells: [], special: [], abilities: [] };
-  const list = abilitiesOf(all, { skip: ctx.teleports ?? [] });
+  // 0.79.0: between its turns (ctx.between), its Legendary Actions too.
+  const list = [...abilitiesOf(all, { skip: ctx.teleports ?? [] }), ...(ctx.between ? legendariesOf(all, actor.system?.resources?.legact) : [])];
   const ready = list.filter(a => a.limit?.ready ?? true);
   const lineOf = a => [a.when, a.limit?.text].filter(Boolean).join(", ");
   return {

@@ -359,3 +359,70 @@ test("the reach ring step reads every reach ring drawing on the canvas, not only
   await P.stopPlanning(false);
   assert.deepEqual(reachWords(), ["Test Fighter 5 ft / Test Ally 5 ft", ""], "planning ended: this copy's drawing says nothing");
 });
+
+// Release 3 (Mick's go Dec 22): Legendary Actions filed under the goals they serve, between the monster's turns.
+test("MM 2024 Legendary Actions: each is filed under its goal, a cast by the spell it casts, with the uses left", () => {
+  const m = dnd5e2024("monsters", "Adult Red Dragon");
+  const rows = S.legendariesOf(m.items, { max: 3, spent: 1 }).map(a => [a.name, a.goal, a.when, a.limit.text, a.limit.ready]);
+  assert.ok(rows.length >= 3, JSON.stringify(rows));
+  for (const r of rows) assert.deepEqual(r.slice(2), ["Legendary", "2 of 3 left", true], r[0]);
+  const rays = rows.find(r => /^Fiery Rays: /.test(r[0]));
+  assert.ok(rays, `the cast names its spell: ${JSON.stringify(rows)}`);
+  assert.equal(rays[1], "spellDamage", "Scorching Ray deals damage");
+  assert.ok(rows.some(r => r[0] === "Pounce"), "Pounce, a utility, is its own row");
+  const spent = S.legendariesOf(m.items, { max: 3, spent: 3 })[0].limit;
+  assert.deepEqual([spent.ready, spent.back], [false, "Used up: back at the start of its turn"]);
+  assert.deepEqual(S.abilitiesOf(m.items).map(a => a.when).filter(w => w === "Legendary"), [], "never on its own turn's list");
+});
+
+test("between its turns, a legendary monster's bar offers only its Legendary Actions and Reactions, with their uses", () => {
+  const d = monster("Adult Red Dragon");
+  d.system.resources.legact = { max: 3, spent: 0, value: 3 };
+  const summary = GT.summarise(d, { between: true });
+  const tree = C.stillTree(GT.goalTree(summary), { used: true, action: false, bonus: false, reaction: true, legendary: 3, feet: 0, attacks: 0 }, summary);
+  const shown = tree.abilities.map(a => [a.name, a.when, a.line2]);
+  assert.ok(shown.length >= 3 && shown.every(a => a[1] === "Legendary" || a[1] === "Reaction"), JSON.stringify(shown));
+  assert.ok(shown.some(a => /^Fiery Rays: /.test(a[0]) && a[2] === "Legendary, 3 of 3 left"), JSON.stringify(shown));
+  const goals = tree.groups.flatMap(g => g.goals.map(x => x.id));
+  assert.ok(!goals.includes("attack"), `no Attack action between turns: ${goals}`);
+  const own = C.stillTree(GT.goalTree(GT.summarise(d)), { used: true, action: true, bonus: true, reaction: true, feet: 30, attacks: 0 }, GT.summarise(d));
+  assert.ok(!own.abilities.some(a => a.when === "Legendary"), "on its own turn: none");
+  const none = C.stillTree(GT.goalTree(summary), { used: true, action: false, bonus: false, reaction: true, legendary: 0, feet: 0, attacks: 0 }, summary);
+  assert.ok(!none.abilities.some(a => a.when === "Legendary"), "no uses left: none");
+});
+
+test("tactics: a Legendary Action is never the suggestion (when to spend one is the GM's call)", () => {
+  assert.equal(N.pickAbility([{ name: "Fiery Rays: Scorching Ray", kind: "legendary", save: undefined, inMultiattack: false }, { name: "Pounce", kind: "legendary", save: "dex" }], { enemies: 2 }), null);
+});
+
+test("the Legendary Actions live step runs on real code and data: Fiery Rays with 2 of 3 uses between turns, none on its own, and it cleans up", async () => {
+  const { legendaryStep } = await import("../scripts/selftest-bar.mjs");
+  game.settings.register("flight-plan", "enabled", { scope: "world", config: true, type: Boolean, default: true });
+  const scene = env.gridScene();
+  env.plannerCanvas();
+  env.livePage(env.trackerHeader());
+  const combat = env.combatOn(scene);
+  game.user = game.users.get("gm");
+  const ft = env.mover(scene, { id: "fighterL", name: "Test Fighter", x: 100, y: 500 });
+  combat.join(ft);
+  const dragons = () => Array.from(game.actors).filter(a => a.name === "Test Red Dragon").length;
+  const before = dragons();
+  const failures = [];
+  let passed = 0;
+  const t = {
+    notRun: reason => { throw new Error(`not run: ${reason}`); },
+    find2024: async (doc, name) => (doc === "Actor" ? { toObject: () => dnd5e2024("monsters", name) } : null),
+    actor: async data => { const { _id, ...rest } = data; const a = env.actor(rest); for (const it of a.items) env.liveActivities(it); return a; },
+    token: async (actor, at) => env.token(scene, actor, { _id: `dragon-${Math.random()}`, name: actor.prototypeToken?.name ?? actor.name, disposition: actor.prototypeToken?.disposition ?? 0, ...at }),
+    check: async (name, { do: actions, expect }) => {
+      for (const a of actions) await a();
+      for (const [fn, message] of expect) { if (fn()) passed++; else failures.push(message()); }
+    }
+  };
+  const turnOf = async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; };
+  await legendaryStep(t, { combat, ft, turnOf, view: () => {} });
+  assert.deepEqual(failures, []);
+  assert.equal(passed, 4);
+  assert.equal(dragons(), before, "its actor is gone");
+  assert.ok(!Array.from(scene.tokens).some(x => x.name === "Adult Red Dragon"), "its token is gone");
+});

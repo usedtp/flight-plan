@@ -30,6 +30,13 @@ export function isTurnOf(tokenDoc) {
   return owner ? c.combatant?.id === owner.id : c.combatant?.tokenId === tokenDoc.id;
 }
 
+/** 0.79.0: a monster no player owns, with Legendary Action Uses, in the fight, on another creature's turn (MM 2024 "Legendary Actions"). */
+export function betweenTurns(t, combat = activeCombat(t?.parent)) {
+  const actor = t?.actor;
+  return !!combat && actor?.type === "npc" && !actor.hasPlayerOwner && Number(actor.system?.resources?.legact?.max) > 0 && !isTurnOf(t)
+    && Array.from(combat.combatants ?? []).some(c => c.tokenId === t.id);
+}
+
 /** A key that changes every turn, so per-turn data resets itself. */
 export function turnKey(combat = game.combat) {
   return combat ? `${combat.id}.${combat.round}.${combat.turn}` : "none";
