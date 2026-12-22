@@ -352,6 +352,9 @@ test("the one-check of 18b386f: in a dry run the reach ring step read the other 
   const first = canvas.interface.children.find(c => c.name === "flight-plan-reach" && !c.destroyed);
   assert.equal(first.fpLabels.join(" / "), "Test Fighter 5 ft / Test Ally 5 ft", "what the old step read");
   assert.deepEqual(P.reachLabels(), ["Test Goblin 5 ft"], "this copy's ring: the goblin, the fighter's only enemy");
+  const mine = canvas.interface.children.find(c => c.name === "flight-plan-reach" && c !== other);
+  mine.destroyed = true; // a canvas redraw destroys it
+  assert.deepEqual(P.reachLabels(), [], "a destroyed drawing has no labels");
   await P.stopPlanning(false);
   assert.deepEqual(P.reachLabels(), [], "planning ended: no labels");
 });
