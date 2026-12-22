@@ -215,7 +215,8 @@ export const TRAITS = {
   "blurred form": ["none", "Blurred Form: hard to hit"]
 };
 const traitName = n => norm(n).replace(/\s*\(.*\)$/, "");
-const restoration = n => /restoration$/.test(n) && n !== "restoration";
+// The Restoration traits (Diabolical, Exalted, ...), not the spells Lesser and Greater Restoration a stat block casts.
+const restoration = n => /restoration$/.test(n) && !["restoration", "lesser restoration", "greater restoration"].includes(n);
 
 /** The trait entries [key, [act, line]] for its item names, in stat block order. The Restoration traits come back after death. */
 function traitsOf(items = []) {

@@ -207,6 +207,10 @@ test("0.78.0 a trait that fights on (Regeneration, Undead Fortitude, the Restora
   assert.equal(N.fleeCheck({ ...base, items: monsterItems("Troll") }), false, "Regeneration");
   assert.equal(N.fleeCheck({ ...base, items: monsterItems("Boar") }), false, "Bloodied Fury");
   assert.equal(N.fleeCheck({ ...base, items: monsterItems("Troll"), hurt: "Near death" }), true, "Near death still may");
+  assert.equal(N.fleeCheck({ ...base, items: monsterItems("Deva") }), false, "Exalted Restoration");
+  assert.ok(N.edgeLines(monsterItems("Deva")).includes("Exalted Restoration: fights on, it comes back after death"));
+  assert.ok(!N.edgeLines(monsterItems("Couatl")).some(l => /Restoration/.test(l)), "the Couatl casts the spell Greater Restoration: not a trait");
+  assert.equal(N.fleeCheck({ ...base, items: ["Restoration"] }), true, "a bare Restoration is no trait");
 });
 
 test("0.78.0 the pick acts on traits: Magic Resistance goes for a spellcaster, Blood Frenzy for the hurt, an aura stays close", () => {
