@@ -549,8 +549,8 @@ export async function allySteps(t, h, g) {
     // asserts: scripts/planner.mjs:815 (label pushed to reachLayer.fpLabels), :793 (reset), scripts/reach.mjs:36 (reachRings)
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
     const made = await equip(goblin, ["Glaive"]);
-    // Every copy's drawing: a dry run loads a second copy with its own drawing of the same name, and the first one on the
-    // canvas was the other copy's, "Test Fighter 5 ft / Test Ally 5 ft" (one-check of 18b386f).
+    // Every drawing of that name, not only the first. Run alone in a dry run this step still got "Test Fighter 5 ft /
+    // Test Ally 5 ft": the bar was about the goblin (docs/LEARNINGS.md, open).
     const words = () => reachWords().find(w => w === "Test Goblin 10 ft") ?? reachWords().join(" | ");
     for (const c of reachDrawings()) c.fpLabels = []; // an earlier closed planner keeps its drawing
     try {

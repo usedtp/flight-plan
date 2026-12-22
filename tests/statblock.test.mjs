@@ -332,7 +332,7 @@ test("the full run of 0.77.0: the Hell Hound stayed on the map, so the reach rin
   assert.equal(hounds(), before, "its actor is gone");
 });
 
-test("the one-check of 18b386f: in a dry run the reach ring step read the other copy's drawing first; it now reads every copy's", async () => {
+test("the reach ring step reads every reach ring drawing on the canvas, not only the first one", async () => {
   const P = await import("../scripts/planner.mjs");
   const { reachWords } = await import("../scripts/selftest-goals-allies.mjs");
   const scene = env.gridScene();
@@ -343,7 +343,7 @@ test("the one-check of 18b386f: in a dry run the reach ring step read the other 
   const ft = env.mover(scene, { id: "fighter18", name: "Test Fighter", x: 100, y: 500 });
   const gt = env.token(scene, monster("Goblin Warrior"), { _id: "gob18", name: "Test Goblin", disposition: -1, x: 300, y: 500 });
   combat.join(ft); combat.join(gt); combat.turnOf(ft);
-  // The other loaded copy keeps its own drawing of the same name, first on the canvas (copy.mjs: both copies redraw).
+  // Another drawing of the same name, first on the canvas.
   const other = new PIXI.Container();
   other.name = "flight-plan-reach";
   other.fpLabels = ["Test Fighter 5 ft", "Test Ally 5 ft"];
