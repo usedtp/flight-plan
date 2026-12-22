@@ -235,12 +235,12 @@ export async function rollHelpStep(t, h) {
  */
 export async function statblockStep(t, h) {
   const { combat, fresh, selectToken, turnOf, view } = h;
-  let hound = null;
+  let hound = null, houndActor = null;
   const abilities = () => (hound ? coachView(hound, summaryFor(hound)).tree.abilities ?? [] : []);
   const breath = () => abilities().find(a => a.name === "Fire Breath") ?? null;
   const mine = () => Array.from(combat.combatants ?? []).filter(c => hound && c.tokenId === hound.id);
   // What each action saw, for the expects and their messages (the kit reads a message with no argument).
-  const seen = { ready: null, attacks: null, plan: null, trace: [] };
+  const seen = { ready: null, attacks: null, plan: null, spent: null, trace: [] };
   const now = () => `${session ? `planning ${session.tokenDoc?.name}: goal ${session.goal}, choice ${session.choice}, card ${session.pick?.card}` : "not planning"}`
     + `; bar about ${subject()?.name ?? "no one"}, bar hidden ${!!game.settings.get(MODULE_ID, "barHidden")}`
     // Why the bar is about no one (panel-state chosen): the scene, the combat it reads, its turn and the selection.
@@ -248,6 +248,15 @@ export async function statblockStep(t, h) {
     + ` on ${game.combat?.scene?.id ?? "no scene"}, test combat ${combat.id}, active ${activeCombat()?.id ?? "none"}, turn of ${game.combat?.combatant?.tokenId ?? "none"}`
     + `, hound ${hound?.id ?? "none"} in combat ${hound ? inCombat(hound) : false}, selected ${(canvas?.tokens?.controlled ?? []).map(o => o.document?.id).join("+") || "none"}`;
   const hidden = game.settings.get(MODULE_ID, "barHidden") ?? null;
+  // The full run of 0.77.0: a Hell Hound left on the map was a second enemy for the goal steps after this one (Hide, reach
+  // ring). The step takes its combatant, token and actor away; the runner removes them only when the whole run ends.
+  const scene = () => hound?.parent ?? null;
+  const gone = () => !(scene()?.tokens?.has?.(hound?.id)) && !(houndActor && game.actors?.has?.(houndActor.id));
+  const remove = async () => {
+    if (mine().length) await combat.deleteEmbeddedDocuments("Combatant", mine().map(c => c.id));
+    if (hound && scene()?.tokens?.has?.(hound.id)) await scene().deleteEmbeddedDocuments("Token", [hound.id]);
+    if (houndActor && game.actors?.has?.(houndActor.id)) await houndActor.delete();
+  };
   try {
     await t.check("Stat block: the Hell Hound's Fire Breath is its own button under Hurt enemies, plans itself, and shows when it recharges once used", {
       do: [
@@ -257,8 +266,8 @@ export async function statblockStep(t, h) {
           const source = await t.find2024("Actor", "Hell Hound");
           if (!source) t.notRun("no 2024 Hell Hound in dnd5e's compendiums");
           await game.settings.set(MODULE_ID, "barHidden", null);
-          const actor = await t.actor({ ...source.toObject(), name: "Test Hell Hound" });
-          hound = await t.token(actor, { x: 0, y: 0 });
+          houndActor = await t.actor({ ...source.toObject(), name: "Test Hell Hound" });
+          hound = await t.token(houndActor, { x: 0, y: 0 });
           await combat.createEmbeddedDocuments("Combatant", [{ tokenId: hound.id, sceneId: hound.parent.id, actorId: hound.actorId, initiative: 1 }]);
           // The GM's bar is about the Hell Hound: its turn, selected.
           await turnOf(hound);
@@ -280,6 +289,12 @@ export async function statblockStep(t, h) {
         async () => {
           await stopPlanning(true);
           await hound.actor.items.getName("Fire Breath").update({ "system.uses.spent": 1 });
+          seen.spent = breath() ? { ...breath() } : null;
+          return true;
+        },
+        async () => {
+          await stopPlanning(true);
+          await remove();
           return true;
         }
       ],
@@ -289,12 +304,13 @@ export async function statblockStep(t, h) {
         [() => seen.attacks === 2, () => `Multiattack counts two Bite attacks; seen ${seen.attacks}`],
         [() => seen.plan?.goal === "spellDamage" && seen.plan.choice === "aoe" && seen.plan.card === "Fire Breath",
           () => `its button plans Fire Breath; seen ${JSON.stringify(seen.plan)} (${seen.trace.join(" | ")})`],
-        [() => breath()?.spent === true && breath()?.line2 === "Recharging: back on 5-6", () => `used up: kept, dimmed, says when it comes back; seen ${JSON.stringify(breath())}`]
+        [() => seen.spent?.spent === true && seen.spent.line2 === "Recharging: back on 5-6", () => `used up: kept, dimmed, says when it comes back; seen ${JSON.stringify(seen.spent)}`],
+        [() => gone(), () => `its Hell Hound is off the map for the steps after it; token ${scene()?.tokens?.has?.(hound?.id) ? "still there" : "gone"}, actor ${houndActor && game.actors?.has?.(houndActor.id) ? "still there" : "gone"}`]
       ]
     });
   } finally {
     await stopPlanning(true);
-    if (mine().length) await combat.deleteEmbeddedDocuments("Combatant", mine().map(c => c.id));
+    await remove();
     if ((game.settings.get(MODULE_ID, "barHidden") ?? null) !== hidden) await game.settings.set(MODULE_ID, "barHidden", hidden);
     await fresh?.();
   }

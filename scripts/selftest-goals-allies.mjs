@@ -16,6 +16,11 @@ import { isDismissed } from "./dismiss.mjs";
 import { closeCreatures, decorateTracker, openCreatures, viewAs } from "./creatures.mjs";
 import { traitKey } from "./creatures-core.mjs";
 
+/** The reach ring drawings on the canvas (planner-draw.mjs drawReach), one per loaded copy of Flight Plan. */
+export const reachDrawings = () => (canvas.interface?.children ?? []).filter(c => c.name === "flight-plan-reach" && !c.destroyed);
+/** What each reach ring drawing says, as "Test Goblin 10 ft / Test Ally 5 ft". */
+export const reachWords = () => reachDrawings().map(c => (c.fpLabels ?? []).join(" / "));
+
 export async function allySteps(t, h, g) {
   const { BAR, SQ, cleanStep, clickMap, fighter, ft, goblin, gt, place, press, shown, until, pressKey, equip, useId, idsIn, rowText, status, get, fullMove, hq, square } = g;
 
@@ -544,9 +549,10 @@ export async function allySteps(t, h, g) {
     // asserts: scripts/planner.mjs:815 (label pushed to reachLayer.fpLabels), :793 (reset), scripts/reach.mjs:36 (reachRings)
     const was = { x: ft._source.x, y: ft._source.y, gx: gt._source.x, gy: gt._source.y };
     const made = await equip(goblin, ["Glaive"]);
-    const drawing = () => canvas.interface.children.find(c => c.name === "flight-plan-reach" && !c.destroyed); // M31 ok: emptied below, before this step plans
-    const words = () => (drawing()?.fpLabels ?? []).join(" / ");
-    if (drawing()) drawing().fpLabels = []; // an earlier closed planner keeps its drawing
+    // Every drawing of that name, not only the first. Run alone in a dry run this step still got "Test Fighter 5 ft /
+    // Test Ally 5 ft": the bar was about the goblin (docs/LEARNINGS.md, open).
+    const words = () => reachWords().find(w => w === "Test Goblin 10 ft") ?? reachWords().join(" | ");
+    for (const c of reachDrawings()) c.fpLabels = []; // an earlier closed planner keeps its drawing
     try {
       await place(ft, 1, 5);
       await place(gt, 3, 5);

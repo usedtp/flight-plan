@@ -221,7 +221,7 @@ test("the live step runs on real code and data: the Hell Hound's button plans Fi
   let fresh = 0;
   await statblockStep(t, { combat, turnOf: async tk => { combat.current = { combatantId: Array.from(combat.combatants).find(c => c.tokenId === tk.id)?.id, round: combat.round }; }, selectToken: async () => {}, view: () => {}, fresh: async () => { fresh++; } });
   assert.deepEqual(results.filter(([ok]) => !ok), [], JSON.stringify(results, null, 1));
-  assert.equal(results.length, 4);
+  assert.equal(results.length, 5);
   assert.equal(P.isPlanning(), false, "planning stopped");
   assert.equal(Array.from(combat.combatants).length, 0, "its combatant removed");
   assert.equal(fresh, 1, "the fight put back as the other steps expect it");
@@ -267,7 +267,8 @@ async function runStep({ hidden = null, turn = true, world = false } = {}) {
     notRun: reason => { throw new Error(`not run: ${reason}`); },
     find2024: async (doc, name) => (doc === "Actor" ? { toObject: () => dnd5e2024("monsters", name) } : null),
     actor: async data => { const { _id, ...rest } = data; const a = env.actor(rest); for (const it of a.items) env.liveActivities(it); return a; },
-    token: async (actor, at) => env.token(scene, actor, { _id: `hound-${Math.random()}`, name: actor.name, ...at }),
+    // As the kit's t.token: the token is made from the actor's prototype (dnd5e's "Hell Hound", hostile).
+    token: async (actor, at) => env.token(scene, actor, { _id: `hound-${Math.random()}`, name: actor.prototypeToken?.name ?? actor.name, disposition: actor.prototypeToken?.disposition ?? 0, ...at }),
     check: async (name, { do: actions, expect }) => {
       const results = [];
       for (const a of actions) results.push(await a(results));
@@ -288,13 +289,13 @@ async function runStep({ hidden = null, turn = true, world = false } = {}) {
   const selectToken = async () => { view(); if (theirs) ui.combat.initialize({ combat: theirs, render: false }); };
   await statblockStep(t, { combat, turnOf, selectToken, view, fresh: async () => {} });
   if (theirs) { game.combats.delete(theirs.id); env.trackerShows(null); }
-  return { failures, passed, combat };
+  return { failures, passed, combat, scene };
 }
 
 test("the one-check of 001a13f: a failed plan check said only \"state unreadable\"; the step now says what it saw", async () => {
   // Nobody's turn and nothing selected: the bar is about no one, so its draw ends the plan, and the plan check fails.
   const { failures, passed } = await runStep({ turn: false });
-  assert.equal(passed, 3);
+  assert.equal(passed, 4);
   assert.equal(failures.length, 1, failures.join("\n"));
   assert.doesNotMatch(failures[0], /state unreadable/, failures[0]);
   assert.match(failures[0], /its button plans Fire Breath; seen \{"goal":null,"choice":null,"card":null\} \(before: not planning; bar about no one, bar hidden false; [^|]*turn of none[^|]*\| after: not planning; bar about no one/, failures[0]);
@@ -303,12 +304,55 @@ test("the one-check of 001a13f: a failed plan check said only \"state unreadable
 test("the one-check of cccdc1e: with the table's own combat back on the tracker the bar was about no one; the step puts its combat back", async () => {
   const { failures, passed } = await runStep({ world: true });
   assert.deepEqual(failures, []);
-  assert.equal(passed, 4);
+  assert.equal(passed, 5);
 });
 
 test("the live step shows the bar for itself when this GM hid it, and hides it again after", async () => {
   const { failures, passed, combat } = await runStep({ hidden: "this" });
   assert.deepEqual(failures, []);
-  assert.equal(passed, 4);
+  assert.equal(passed, 5);
   assert.deepEqual(game.settings.get("flight-plan", "barHidden"), { combatId: combat.id, seen: [] }, "put back as it was");
+});
+
+test("the full run of 0.77.0: the Hell Hound stayed on the map, so the reach ring and Hide steps after it saw a second enemy; the step now removes its creature", async () => {
+  const hounds = () => Array.from(game.actors).filter(a => a.name === "Test Hell Hound").length;
+  const before = hounds();
+  const { failures, passed, scene } = await runStep();
+  assert.deepEqual(failures, []);
+  assert.equal(passed, 5);
+  const { hostilesOf } = await import("../scripts/tokens.mjs");
+  const { reachRings } = await import("../scripts/reach.mjs");
+  // The goal steps that ran next: the fighter and the goblin on the same scene.
+  const fighter = env.mover(scene, { id: "Test Fighter", x: 100, y: 500 });
+  env.token(scene, monster("Goblin Warrior"), { _id: "gob", name: "Test Goblin", disposition: -1, x: 300, y: 500 });
+  // Hide lights a square no enemy sees (goals.mjs: hostilesOf); the reach ring labels every enemy (reach.mjs reachRings).
+  assert.deepEqual(hostilesOf(fighter).map(h => h.name), ["Test Goblin"], "Hide counts only the goblin");
+  assert.deepEqual(reachRings(fighter, { gm: true }).map(r => r.name), ["Test Goblin"], "one reach ring label, the goblin's");
+  assert.ok(!Array.from(scene.tokens).some(t => t.name === "Hell Hound"), "its token is gone");
+  assert.equal(hounds(), before, "its actor is gone");
+});
+
+test("the reach ring step reads every reach ring drawing on the canvas, not only the first one", async () => {
+  const P = await import("../scripts/planner.mjs");
+  const { reachWords } = await import("../scripts/selftest-goals-allies.mjs");
+  const scene = env.gridScene();
+  env.plannerCanvas({ layers: true });
+  env.livePage(env.trackerHeader());
+  const combat = env.combatOn(scene);
+  game.user = game.users.get("gm");
+  const ft = env.mover(scene, { id: "fighter18", name: "Test Fighter", x: 100, y: 500 });
+  const gt = env.token(scene, monster("Goblin Warrior"), { _id: "gob18", name: "Test Goblin", disposition: -1, x: 300, y: 500 });
+  combat.join(ft); combat.join(gt); combat.turnOf(ft);
+  // Another drawing of the same name, first on the canvas.
+  const other = new PIXI.Container();
+  other.name = "flight-plan-reach";
+  other.fpLabels = ["Test Fighter 5 ft", "Test Ally 5 ft"];
+  canvas.interface.addChild(other);
+  P.startPlanning(ft);
+  await env.settle?.();
+  const first = canvas.interface.children.find(c => c.name === "flight-plan-reach" && !c.destroyed);
+  assert.equal(first.fpLabels.join(" / "), "Test Fighter 5 ft / Test Ally 5 ft", "what the old step read");
+  assert.deepEqual(reachWords(), ["Test Fighter 5 ft / Test Ally 5 ft", "Test Goblin 5 ft"], "this copy's ring is the goblin's, the fighter's only enemy");
+  await P.stopPlanning(false);
+  assert.deepEqual(reachWords(), ["Test Fighter 5 ft / Test Ally 5 ft", ""], "planning ended: this copy's drawing says nothing");
 });

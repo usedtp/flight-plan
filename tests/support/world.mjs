@@ -270,11 +270,23 @@ export function flightWorld(o = {}) {
    * KIT-GAP: PIXI and the canvas layers the planner draws on, and its click listeners (no DOM in Node). Drawing is
    * never what a test using this checks. Same stand-in as tests/planner-gone.test.mjs.
    */
-  env.plannerCanvas = () => {
+  env.plannerCanvas = ({ layers = false } = {}) => {
     const noop = () => new Proxy(function () {}, { set: () => true, get: (o, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : k === "children" ? [] : noop()), apply: () => noop(), construct: () => noop() });
     globalThis.PIXI = noop();
     globalThis.window.removeEventListener ??= () => {};
     Object.assign(globalThis.canvas, { app: { view: { style: {} } }, interface: noop(), stage: noop() });
+    if (!layers) return;
+    // KIT-GAP: PIXI.Container keeping its children and fields, for a test that reads what was drawn on canvas.interface
+    // (the reach ring labels). Graphics and Text stay stand-ins.
+    class Container {
+      constructor() { this.children = []; this.destroyed = false; }
+      addChild(c) { this.children.push(c); return c; }
+      removeChildren() { const was = this.children; this.children = []; return was; }
+      destroy() { this.destroyed = true; }
+    }
+    const stand = noop();
+    globalThis.PIXI = new Proxy(stand, { get: (o, k) => (k === "Container" ? Container : stand[k]) });
+    Object.assign(globalThis.canvas, { interface: new Container(), ready: true });
   };
 
   /** Errors the module logged, as [label, error message] (guard logs "<label> failed"). */
