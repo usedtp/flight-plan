@@ -40,7 +40,7 @@
   },
   "items": {
     "files": ["scripts/selftest-items.mjs", "scripts/objects.mjs", "scripts/object-core.mjs", "scripts/object-aim.mjs", "scripts/cast-spells.mjs"],
-    "node": ["tests/objects.test.mjs", "tests/wand-areas.test.mjs", "tests/items-steps.test.mjs"],
+    "node": ["tests/objects.test.mjs", "tests/wand-areas.test.mjs", "tests/items-steps.test.mjs", "tests/items-dryrun.test.mjs"],
     "live": "items"
   },
   "mm": {

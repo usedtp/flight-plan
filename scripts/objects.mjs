@@ -9,6 +9,7 @@
 import { log } from "./diag.mjs";
 import { MODULE_ID, sendToGM } from "./movement-log.mjs";  // the cards are recorded by postCard
 import { postCard } from "./cards.mjs";
+import { acting } from "./copy.mjs";
 import { tokenOfActor } from "./spells.mjs";
 import { clearObjectAims, objectAimOf, setObjectAim } from "./object-aim.mjs";
 import { damageObject, DOORS, hitsObject, OBJECT_AC, OBJECT_HP, objectStats, readObject } from "./object-core.mjs";
@@ -151,7 +152,8 @@ export function onTileHud(hud, html) {
 }
 
 export function registerObjectHooks() {
-  const hook = (name, fn) => Hooks.on(name, (...args) => log().guard(name, () => fn(...args), { notify: false }));
+  // Only the acting copy (copy.mjs): in a usedtp Logger dry run the branch copy judges, never both copies.
+  const hook = (name, fn) => Hooks.on(name, (...args) => (acting() ? log().guard(name, () => fn(...args), { notify: false }) : undefined));
   hook("dnd5e.preRollAttackV2", onPreRollObject);
   hook("dnd5e.rollAttackV2", onRollObject);
   hook("renderTileHUD", onTileHud);

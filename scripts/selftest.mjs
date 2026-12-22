@@ -7,6 +7,7 @@ import { handlers } from "./cards.mjs";
 import { openOptions, postCheckCard, rollCheck } from "./checks.mjs";
 import { registerCompanionHooks } from "./companions.mjs";
 import { executePlan, resolvePause, running } from "./execute.mjs";
+import { onObjectAttack, onObjectDamage, registerObjectHooks } from "./objects.mjs";
 import { onFeatureMessage, registerFeatureButtons, registerFeatureHooks, registerFeatureSettings, registerHouseRules } from "./features.mjs";
 import { forcedMove } from "./forced.mjs";
 import { holdsOn } from "./grapple.mjs";
@@ -923,7 +924,11 @@ export async function dryRunSetup() {
   registerCreatureHooks();
   // main.mjs registers these itself; without them the branch never sees an activity used (B47 Patient Defense).
   Hooks.on("dnd5e.postUseActivity", (...args) => log().guard("dnd5e.postUseActivity", () => onActivityUsed(...args)));
-  setLocalHandler(async msg => (await onFeatureMessage(msg)) || (msg?.type === "disengage" ? onDisengage(msg) : msg?.type === "traits" ? onTraits(msg) : false));
+  // 0.76.0: the object hooks and messages are main.mjs's; without them a dry run judged no attack at an object.
+  registerObjectHooks();
+  const objectMessages = { objectAttack: onObjectAttack, objectDamage: onObjectDamage };
+  setLocalHandler(async msg => (await onFeatureMessage(msg)) || (msg?.type === "disengage" ? onDisengage(msg) : msg?.type === "traits" ? onTraits(msg)
+    : Object.hasOwn(objectMessages, msg?.type) ? objectMessages[msg.type](msg) : false));
   return { suite, title: "Flight Plan", cleanup: () => { stopActing(); delete globalThis.flightPlanDryRun; } };
 }
 
