@@ -175,5 +175,7 @@ test("Wand of Magic Missiles: a spell with no area still makes the wand a single
 
 test("an index entry with activities but no target is not taken for the spell", async () => {
   const { castSpell } = await import("../scripts/cast-spells.mjs");
-  assert.equal(castSpell({ cachedSpell: { name: "Web", system: { activities: [] } } }), null);
+  const entry = dnd5e2024("spells", "Web");
+  delete entry.system.target; // what an index entry that lists activities would lack
+  assert.equal(castSpell({ cachedSpell: entry }), null);
 });
