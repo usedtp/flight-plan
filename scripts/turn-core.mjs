@@ -114,6 +114,12 @@ export function sheetUse(steps, { name, useId = null, cost, attack = false, n = 
   }]);
 }
 
+/** 0.82.0: a thing another module marked as used (sheetUse) is taken back: its done step leaves the row. */
+export function takeBack(steps, name) {
+  const next = steps.filter(s => !(s.sheet && s.label === name));
+  return next.length === steps.length ? steps : withWarnings(next);
+}
+
 /** The step this Apply is about: the one pressed, the next attack still to make, or the same goal not yet rolled. */
 function targetStep(steps, add) {
   const fromSheet = add.use ? steps.find(s => s.sheet && s.label === add.use) : null;

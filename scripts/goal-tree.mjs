@@ -22,7 +22,7 @@
  */
 
 import { standUpCost } from "./geometry.mjs";
-import { featureAbilities, mastered, masteryAbilities } from "./abilities-core.mjs";
+import { featureAbilities, mastered, masteryAbilities, rageOn } from "./abilities-core.mjs";
 import { holds } from "./roll-options.mjs";
 import { ROLL_TRAITS } from "./roll-traits.mjs";
 import { baseName } from "./teleport-core.mjs";
@@ -915,8 +915,9 @@ export function summarise(actor, ctx = {}) {
   const weapons = all.filter(i => i.type === "weapon" && i.system?.equipped)
     .map(i => ({ name: i.name, mastery: i.system?.mastery ?? "", baseItem: i.system?.type?.baseItem ?? "" }));
   const known = actor?.system?.traits?.weaponProf?.mastery?.value ?? [];
+  const raging = rageOn(actor); // 0.82.0: a Rage that is on is not offered again
   for (const r of [...featureAbilities(features, classes), ...masteryAbilities(weapons, known)])
-    if (!items.some(x => x.name === r.name)) items.push(r);
+    if (!(raging && r.name === "Rage") && !items.some(x => x.name === r.name)) items.push(r);
   // A stat block attack that grapples says so with an escape DC (18.3 Grapple, "its own grapple attack").
   const grappleAttacks = all.filter(i => ["weapon", "feat"].includes(i.type) && /escape\s+DC/i.test(i.system?.description?.value ?? "")
     && arr(i.system?.activities).some(a => a.type === "attack")).map(i => i.name);

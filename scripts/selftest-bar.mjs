@@ -28,6 +28,9 @@ import { onDashActivity, onUndashMessage, playerDashButton } from "./spells.mjs"
 import { activeCombat, inCombat, ledger } from "./tokens.mjs";
 import { coachLeft, coachView } from "./coach.mjs";
 import { summaryFor } from "./goal-scene.mjs";
+import { level3 } from "./goal-tree.mjs";
+import { markUsed, turnFeet, turnView } from "./turn.mjs";
+import { budgetLine } from "./turn-core.mjs";
 import { startAbility } from "./statblock.mjs";
 import { enemyFacts, npcAim, npcView } from "./npc.mjs";
 import { subject } from "./panel-state.mjs";
@@ -374,6 +377,55 @@ export async function legendaryStep(t, h) {
   } finally {
     await remove();
   }
+}
+
+/**
+ * 0.82.0: with dnd5e's own 2024 Rage on the fighter, on its turn: Rage is listed under Buff until its effect is on, and a
+ * Bonus Action marked by another module (usedtp Rage Tracker, "Extend Rage") shows as used and can be taken back. Reads
+ * what the bar draws from, not the screen.
+ */
+export async function rageStep(t, h) {
+  const { fighter, ft, turnOf, view } = h;
+  const seen = {};
+  let made = [], effect = null;
+  const listed = () => level3("buff", "single", summaryFor(ft)).some(r => r.name === "Rage");
+  const budget = () => budgetLine(turnView(ft).steps, { ...turnFeet(ft), reaction: false });
+  const remove = async () => {
+    if (effect && fighter.effects.has(effect.id)) await effect.delete();
+    for (const i of made) if (fighter.items.has(i.id)) await i.delete();
+    await ft.unsetFlag(MODULE_ID, "turn");
+  };
+  try {
+    await t.check("Rage: not offered while it is on; a Bonus Action that extended it shows as used, and can be taken back", {
+      do: [
+        async () => {
+          made = await t.items(fighter, "dnd5e.classes24", ["Rage"]);
+          await turnOf(ft);
+          view();
+          await ft.unsetFlag(MODULE_ID, "turn");
+          seen.before = listed();
+          const [rage] = made, own = Array.from(rage.effects)[0].toObject();
+          // As dnd5e's own card applies it: the feature's effect copied onto the actor.
+          [effect] = await fighter.createEmbeddedDocuments("ActiveEffect", [{ ...own, disabled: false, transfer: false, system: { ...own.system, origin: { item: rage.uuid } } }]);
+          seen.raging = listed();
+          seen.free = budget();
+          seen.answer = await markUsed(ft, { name: "Extend Rage", cost: "bonus" });
+          seen.spent = budget();
+          seen.left = coachLeft(ft).bonus;
+          await markUsed(ft, { name: "Extend Rage", cost: "bonus", undo: true });
+          seen.back = budget();
+          await remove();
+        }
+      ],
+      expect: [
+        [() => seen.before === true && seen.raging === false, () => `Rage listed before it is on, not while it is on; seen ${seen.before} then ${seen.raging}`],
+        [() => /Bonus Action left/.test(seen.free ?? ""), () => `Bonus Action left at the start; seen ${seen.free}`],
+        [() => seen.answer === true && /Bonus Action used/.test(seen.spent ?? "") && seen.left === false, () => `Bonus Action used once marked; seen ${seen.answer}, ${seen.spent}, left ${seen.left}`],
+        [() => /Bonus Action left/.test(seen.back ?? ""), () => `Bonus Action left again after it is taken back; seen ${seen.back}`],
+        [() => !Array.from(fighter.items).some(i => i.name === "Rage") && !turnView(ft).steps.length, () => "its Rage and its marks are gone for the steps after it"]
+      ]
+    });
+  } finally { await remove(); }
 }
 
 /**

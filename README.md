@@ -83,6 +83,7 @@ The bar is laid out by what each user does most.
 - **Swap:** swap places with a creature within 5 ft. Bait and Switch costs 5 ft.
 - Dwarven Plate: the wearer is asked to reduce the move by 5 or 10 ft with its Reaction.
 - Other modules: `game.modules.get("flight-plan").api.forcedMove(token, { from, feet, direction })`.
+- Other modules: `api.markUsed(token, { name: "Extend Rage", cost: "bonus" })` shows a Bonus Action (or `"action"`) as used on that creature's own turn; `undo: true` takes it back. GM only.
 
 **Sentinel and Polearm Master** (by feat name)
 - **Guardian:** a hostile within 5 ft of a Sentinel that Disengages, or hits someone else, posts a GM card: **Grant** or **Take**, or **Skip**. With no certain hit (no target, or several) the button says **It hit**.

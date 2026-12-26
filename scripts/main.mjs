@@ -15,7 +15,7 @@ import { executePlan, resolvePause, rollback } from "./execute.mjs";
 import { gmOnly, handlers, registerCardHooks } from "./cards.mjs";
 import { registerApprovalButtons, registerApprovalSetting, runArmed } from "./approval.mjs";
 import { renderPanel, onToggleKey, showBar } from "./panel.mjs";
-import { registerTurnHooks } from "./turn.mjs";
+import { markUsed, registerTurnHooks } from "./turn.mjs";
 import { registerCoachHooks, registerCoachSettings } from "./coach.mjs";
 import { onTraits, registerCreatureHooks, registerCreatureSettings } from "./creatures.mjs";
 import { answerHear, onUnseenAttack, onUnseenDamage, onUnseenHear, registerUnseenHooks, rollUnseenDamage } from "./unseen.mjs";
@@ -80,9 +80,10 @@ Hooks.once("init", () => {
 // Table Rules sets its api in "init", so house rules are registered in "setup".
 Hooks.once("setup", () => log().guard("setup", () => {
   registerHouseRules();
-  // Public API: other modules move creatures with game.modules.get("flight-plan").api.forcedMove().
+  // Public API: other modules move creatures with game.modules.get("flight-plan").api.forcedMove(), and say with
+  // markUsed() that a creature spent its Action or Bonus Action with no use on the sheet.
   const mod = game.modules.get(MODULE_ID);
-  if (mod) mod.api = { forcedMove };
+  if (mod) mod.api = { forcedMove, markUsed };
 }));
 
 Hooks.once("ready", () => log().guard("ready", () => {

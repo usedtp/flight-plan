@@ -5,7 +5,7 @@
 import { log } from "./diag.mjs";
 import { record } from "./movement-log.mjs";
 import { activeCombat, isTurnOf, ledger, tokenSpeed, usedThisTurn } from "./tokens.mjs";
-import { landed, moveStep, onHitThings, recordRoll, removeStep, setResult, sheetUse, swapThing, turnFor, turnSteps } from "./turn-core.mjs";
+import { landed, moveStep, onHitThings, recordRoll, removeStep, setResult, sheetUse, swapThing, takeBack, turnFor, turnSteps } from "./turn-core.mjs";
 import { attacksPerAction } from "./abilities-core.mjs";
 import { goalById, level2, level3 } from "./goal-tree.mjs";
 import { usesFor } from "./goals.mjs";
@@ -62,6 +62,19 @@ export const recordSheet = (t, use) => inTurn(async () => {
   await write(t, next);
   record("turn.sheet", { token: t.uuid, name: use.name, who: game.user.name });
 });
+
+/**
+ * 0.82.0, public api: another module says an Action or Bonus Action was spent on this creature's own turn, with no use on
+ * the sheet (usedtp Rage Tracker: extending a Rage). undo takes that mark back. GM only. Answers whether it was marked.
+ * @param {TokenDocument} t
+ * @param {{name: string, cost: "action"|"bonus", undo?: boolean}} what
+ */
+export async function markUsed(t, { name, cost, undo = false } = {}) {
+  if (!game.user.isGM || !name || !["action", "bonus"].includes(cost) || !isTurnOf(t)) return false;
+  if (undo) await inTurn(() => change(t, steps => takeBack(steps, name)));
+  else await recordSheet(t, { name, cost });
+  return true;
+}
 
 /** What an attack with this item can do on a hit. */
 function thingsFor(t, item) {
