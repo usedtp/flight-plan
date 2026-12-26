@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.82.0
+- A creature that is already raging is no longer offered Rage: not under Buff on its bar, and not in the reminders of what it has left. Before, Flight Plan listed Rage for the whole fight, so a raging Barbarian was told to Rage again. It reads dnd5e's own Rage effect on a creature with the Rage feature; when that effect goes off, Rage is back on the list.
+- The new module usedtp Rage Tracker can tell Flight Plan that the Barbarian spent its Bonus Action to extend its Rage, so the bar's budget line says "Bonus Action used" and Bonus Actions drop off the bar, as they do after any other Bonus Action. Taking the tick back in Rage Tracker gives it back. Nothing changes without Rage Tracker. For module authors: `api.markUsed(token, { name, cost, undo })`, GM only, on that creature's own turn.
+- Self-test: a new step on dnd5e's own 2024 Rage checks both, and takes its Rage off the test fighter after. It runs in a Node test on the real module code first.
+- Tests only: eight older lines the nightly break check had listed (the bar redrawing on selection, Disengage from the sheet, the route buttons, familiar and Utilize lists) are now each covered by a test.
+
 ## 0.81.1
 - Fix: in the live run of 0.81.0, 11 self-test steps after the new Legendary Actions and Light Sensitivity steps failed, all with the test fighter acting Prone (no Drop prone button, Stand up shown, a 10 ft move costing 20 ft, too few squares lit for the goals). The Legendary Actions step made its Huge test dragon on the corner squares, over the fighter's square; moving the turn on ended the fighter's turn inside the dragon's space, and Flight Plan made it Prone, as the rules say. Flight Plan itself was not at fault, and nothing changes at the table. Both steps now make their creatures on squares nobody stands on, and each checks the fighter is not left Prone. A Node test runs both steps with the live run's squares, token sizes and turn ends, and saw the fighter Prone before the fix. (why: hand-built test data)
 

@@ -72,6 +72,19 @@ export function masteryLine(weapon, known = []) {
 /** The base name of a feature: "Maneuver: Trip Attack" and "Trip Attack (Battle Master)" are "trip attack". */
 export const base = name => norm(name).replace(/^maneuvers?:\s*/, "").replace(/\s*\(.*\)$/, "");
 
+/** "Rage", "Rage: Bear", "Rage (Eagle)"; not "Rage of the Gods", a feature of its own. */
+const RAGE_NAME = /^rage(?!\s+of\b)\b/;
+
+/** 0.82.0: is this creature's own Rage on? Its Rage feature, and an effect that is on and named for it or made by it. */
+export function rageOn(actor) {
+  const rage = Array.from(actor?.items ?? []).find(i => i.type === "feat" && base(i.name) === "rage");
+  if (!rage) return false;
+  // dnd5e 6 notes what applied an effect in system.origin; an effect dragged on by hand has Foundry's own origin.
+  const from = e => [e.system?.origin?.item, e.system?.origin?.activity, e.origin].some(s => !!rage.uuid && `${s ?? ""}.`.startsWith(`${rage.uuid}.`));
+  return Array.from(actor.appliedEffects ?? actor.effects ?? []).some(e => !e.disabled && !e.isSuppressed && !e.duration?.expired
+    && (RAGE_NAME.test(norm(e.name)) || from(e)));
+}
+
 /** Rows for the features a creature has (names), and its classes (names). */
 export function featureAbilities(features = [], classes = []) {
   const names = new Set(features.map(base));
